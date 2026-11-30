@@ -1,0 +1,176 @@
+{
+  "light-1280x800": {
+    "dimensions": [
+      1280,
+      800
+    ],
+    "button_rect": [
+      573,
+      424,
+      690,
+      452
+    ],
+    "pointer_center": [
+      631,
+      437
+    ],
+    "roi": [
+      570,
+      421,
+      693,
+      455
+    ],
+    "away_vs_hover_changed_pixels": 3252,
+    "away_vs_active_changed_pixels": 3252,
+    "hover_vs_active_changed_pixels": 728,
+    "empty_dimensions": [
+      1280,
+      800
+    ]
+  },
+  "light-1440x900": {
+    "dimensions": [
+      1440,
+      900
+    ],
+    "button_rect": [
+      573,
+      424,
+      690,
+      452
+    ],
+    "pointer_center": [
+      631,
+      437
+    ],
+    "roi": [
+      570,
+      421,
+      693,
+      455
+    ],
+    "away_vs_hover_changed_pixels": 3252,
+    "away_vs_active_changed_pixels": 3252,
+    "hover_vs_active_changed_pixels": 727,
+    "empty_dimensions": [
+      1440,
+      900
+    ]
+  },
+  "light-1920x1080": {
+    "dimensions": [
+      1920,
+      1080
+    ],
+    "button_rect": [
+      681,
+      424,
+      798,
+      452
+    ],
+    "pointer_center": [
+      739,
+      437
+    ],
+    "roi": [
+      678,
+      421,
+      801,
+      455
+    ],
+    "away_vs_hover_changed_pixels": 3251,
+    "away_vs_active_changed_pixels": 3252,
+    "hover_vs_active_changed_pixels": 726,
+    "empty_dimensions": [
+      1920,
+      1080
+    ]
+  },
+  "dark-1280x800": {
+    "dimensions": [
+      1280,
+      800
+    ],
+    "button_rect": [
+      573,
+      424,
+      690,
+      452
+    ],
+    "pointer_center": [
+      631,
+      437
+    ],
+    "roi": [
+      570,
+      421,
+      693,
+      455
+    ],
+    "away_vs_hover_changed_pixels": 3155,
+    "away_vs_active_changed_pixels": 3251,
+    "hover_vs_active_changed_pixels": 734,
+    "empty_dimensions": [
+      1280,
+      800
+    ]
+  },
+  "dark-1440x900": {
+    "dimensions": [
+      1440,
+      900
+    ],
+    "button_rect": [
+      573,
+      424,
+      690,
+      452
+    ],
+    "pointer_center": [
+      631,
+      437
+    ],
+    "roi": [
+      570,
+      421,
+      693,
+      455
+    ],
+    "away_vs_hover_changed_pixels": 3155,
+    "away_vs_active_changed_pixels": 3251,
+    "hover_vs_active_changed_pixels": 734,
+    "empty_dimensions": [
+      1440,
+      900
+    ]
+  },
+  "dark-1920x1080": {
+    "dimensions": [
+      1920,
+      1080
+    ],
+    "button_rect": [
+      681,
+      424,
+      798,
+      452
+    ],
+    "pointer_center": [
+      739,
+      437
+    ],
+    "roi": [
+      678,
+      421,
+      801,
+      455
+    ],
+    "away_vs_hover_changed_pixels": 3152,
+    "away_vs_active_changed_pixels": 3251,
+    "hover_vs_active_changed_pixels": 735,
+    "empty_dimensions": [
+      1920,
+      1080
+    ]
+  }
+}

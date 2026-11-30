@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::domain::connection::ConnectionHandle;
-use crate::domain::safety::effective_statement_keyword;
 use crate::domain::query::{CellValue, ColumnMeta, Row};
+use crate::domain::safety::effective_statement_keyword;
 use crate::ports::{
     MockConnectionRepository, MockDbConnector, MockIntrospectionCache, MockQueryHistoryRepository,
     MockRunConfigRepository, MockSavedQueryRepository, TransactionFailure, TransactionFailureOutcome,
@@ -63,7 +63,7 @@ fn mock_connections_full_access() -> MockConnectionRepository {
             environment: Default::default(),
             readonly: false,
             create_if_missing: false,
-}))
+        }))
     });
     repo
 }
@@ -93,7 +93,7 @@ fn mock_connections_read_only() -> MockConnectionRepository {
             environment: Default::default(),
             readonly: true,
             create_if_missing: false,
-}))
+        }))
     });
     repo
 }
@@ -742,10 +742,12 @@ async fn execute_multi_rejects_malformed_transaction_query_result() {
 
     let svc = QueryService::new(
         Box::new(connector),
-        Box::new({ let mut history = MockQueryHistoryRepository::new();
+        Box::new({
+            let mut history = MockQueryHistoryRepository::new();
             // #600: the statement ran, so its failure belongs in history.
             history.expect_save().times(1).returning(|_, _, _, _, _, _| Ok(()));
-            history }),
+            history
+        }),
         Box::new(MockSavedQueryRepository::new()),
         Box::new(MockRunConfigRepository::new()),
         Arc::clone(&registry),
@@ -785,10 +787,12 @@ async fn execute_multi_partial_failure_preserves_earlier_results() {
 
     let svc = QueryService::new(
         Box::new(connector),
-        Box::new({ let mut history = MockQueryHistoryRepository::new();
+        Box::new({
+            let mut history = MockQueryHistoryRepository::new();
             // #600: the statement ran, so its failure belongs in history.
             history.expect_save().times(1).returning(|_, _, _, _, _, _| Ok(()));
-            history }),
+            history
+        }),
         Box::new(MockSavedQueryRepository::new()),
         Box::new(MockRunConfigRepository::new()),
         Arc::clone(&registry),
@@ -836,10 +840,12 @@ async fn execute_multi_commit_failure_reports_unknown_outcome() {
 
     let svc = QueryService::new(
         Box::new(connector),
-        Box::new({ let mut history = MockQueryHistoryRepository::new();
+        Box::new({
+            let mut history = MockQueryHistoryRepository::new();
             // #600: the statement ran, so its failure belongs in history.
             history.expect_save().times(1).returning(|_, _, _, _, _, _| Ok(()));
-            history }),
+            history
+        }),
         Box::new(MockSavedQueryRepository::new()),
         Box::new(MockRunConfigRepository::new()),
         Arc::clone(&registry),
@@ -922,12 +928,16 @@ fn classify_values_and_pragma_are_reads() {
 #[test]
 fn effective_keyword_resolves_the_cte_list_not_its_first_parenthesis() {
     assert_eq!(
-        effective_statement_keyword("WITH RECURSIVE t(n) AS (SELECT 1) SELECT n FROM t", DriverType::Postgres)
-            .as_deref(),
+        effective_statement_keyword(
+            "WITH RECURSIVE t(n) AS (SELECT 1) SELECT n FROM t",
+            DriverType::Postgres
+        )
+        .as_deref(),
         Some("SELECT")
     );
     assert_eq!(
-        effective_statement_keyword("-- lead\nWITH d AS (SELECT 1) UPDATE t SET x = 1", DriverType::Postgres).as_deref(),
+        effective_statement_keyword("-- lead\nWITH d AS (SELECT 1) UPDATE t SET x = 1", DriverType::Postgres)
+            .as_deref(),
         Some("UPDATE")
     );
     assert_eq!(
@@ -956,9 +966,7 @@ async fn failed_statement_is_recorded_in_history_600() {
             sql.contains("nope")
                 && result.is_some()
                 && result.is_some_and(|result| result.row_count == 0)
-                && error
-                    .as_deref()
-                    .is_some_and(|error| error.contains("does not exist"))
+                && error.as_deref().is_some_and(|error| error.contains("does not exist"))
         })
         .times(1)
         .returning(|_, _, _, _, _, _| Ok(()));
@@ -1012,4 +1020,30 @@ async fn failed_statement_history_redacts_credentials_600() {
         .execute(&conn_id, "ALTER ROLE app PASSWORD 'supersecret'", &[], None, None)
         .await;
     assert!(result.is_err());
+}
+
+#[test]
+fn review_r1_result_routing_is_case_insensitive() {
+    for driver in [DriverType::Postgres, DriverType::SQLite] {
+        for sql in [
+            "select 1",
+            "SeLeCt 1",
+            "with t(n) as (select 1) select n from t",
+            "values (1)",
+            "insert into t values (1) returning id",
+        ] {
+            assert!(
+                matches!(classify_statement(sql, driver), StatementClass::Read),
+                "{driver:?}: {sql}"
+            );
+        }
+    }
+    assert!(matches!(
+        classify_statement("pragma table_info(t)", DriverType::SQLite),
+        StatementClass::Read
+    ));
+    assert!(matches!(
+        classify_statement("update t set id=1", DriverType::Postgres),
+        StatementClass::Write
+    ));
 }

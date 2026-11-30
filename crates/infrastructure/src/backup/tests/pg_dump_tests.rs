@@ -2,6 +2,224 @@
 use super::*;
 
 #[test]
+fn psql_version_parser_requires_an_explicit_supported_major_and_minor() {
+    assert_eq!(psql_version("psql (PostgreSQL) 17.12\n"), Some((17, 12)));
+    assert_eq!(psql_version("psql (PostgreSQL) 18.0"), Some((18, 0)));
+    assert_eq!(psql_version("psql (PostgreSQL) 16.15"), Some((16, 15)));
+    assert_eq!(psql_version("psql (PostgreSQL) 17.11devel"), None);
+    assert_eq!(psql_version("psql (PostgreSQL) 17devel"), None);
+    assert_eq!(psql_version("psql (PostgreSQL) 17"), None);
+    assert_eq!(psql_version("psql (PostgreSQL) unknown"), None);
+    assert_eq!(psql_version("not psql 17"), None);
+    assert_eq!(psql_version(""), None);
+}
+
+#[tokio::test]
+async fn plain_restore_tool_check_rejects_old_or_unrecognized_clients() -> Result<(), Box<dyn std::error::Error>> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    for (version, exit_code, accepted) in [
+        ("psql (PostgreSQL) 16.15", 0, false),
+        ("psql (PostgreSQL) 17.0", 0, false),
+        ("psql (PostgreSQL) 17.10", 0, false),
+        ("psql (PostgreSQL) 17.11", 0, true),
+        ("psql (PostgreSQL) 17.12", 0, true),
+        ("psql (PostgreSQL) 18.1", 0, false),
+        ("psql (PostgreSQL) 18.5", 0, false),
+        ("psql (PostgreSQL) 18.6", 0, true),
+        ("psql (PostgreSQL) 19.0", 0, true),
+        ("psql (PostgreSQL) 17devel", 0, false),
+        ("psql (PostgreSQL) 17.11devel", 0, false),
+        ("psql (PostgreSQL) 18.6rc1", 0, false),
+        ("psql (PostgreSQL) 17.11\nunexpected output", 0, false),
+        ("psql (PostgreSQL) 17", 0, false),
+        ("psql (PostgreSQL) unknown", 0, false),
+        ("psql (PostgreSQL) 17.12", 1, false),
+    ] {
+        let path = std::env::temp_dir().join(format!("db-pro-psql-version-{}", uuid::Uuid::new_v4()));
+        tokio::fs::write(
+            &path,
+            format!("#!/bin/sh\nprintf '%s\\n' '{version}'\nexit {exit_code}\n"),
+        )
+        .await?;
+        tokio::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).await?;
+        let result = PgDumpEngine::check_plain_restore_tool(&path).await;
+        tokio::fs::remove_file(path).await?;
+        assert_eq!(result.is_ok(), accepted, "version {version:?}: {result:?}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn custom_restore_tool_check_requires_archive_validation_fix() -> Result<(), Box<dyn std::error::Error>> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    for (version, exit_code, accepted) in [
+        ("pg_restore (PostgreSQL) 16.16", 0, false),
+        ("pg_restore (PostgreSQL) 17.11", 0, false),
+        ("pg_restore (PostgreSQL) 17.12", 0, true),
+        ("pg_restore (PostgreSQL) 18.6", 0, false),
+        ("pg_restore (PostgreSQL) 18.7", 0, true),
+        ("pg_restore (PostgreSQL) 19.0", 0, true),
+        ("pg_restore (PostgreSQL) 17.12devel", 0, false),
+        ("pg_restore (PostgreSQL) 18.7devel", 0, false),
+        ("pg_restore (PostgreSQL) 19.0devel", 0, false),
+        ("pg_restore (PostgreSQL) 17.12rc1", 0, false),
+        ("pg_restore (PostgreSQL) 18.7beta1", 0, false),
+        ("pg_restore (PostgreSQL) 17.12 garbage", 0, false),
+        ("pg_restore (PostgreSQL) 17.12\nunexpected output", 0, false),
+        ("pg_restore (PostgreSQL) 17.12.1", 0, false),
+        ("pg_restore (PostgreSQL) 17", 0, false),
+        ("pg_restore (PostgreSQL) unknown", 0, false),
+        ("pg_restore (PostgreSQL) 18.7", 1, false),
+    ] {
+        let path = std::env::temp_dir().join(format!("db-pro-pg-restore-version-{}", uuid::Uuid::new_v4()));
+        tokio::fs::write(
+            &path,
+            format!("#!/bin/sh\nprintf '%s\\n' '{version}'\nexit {exit_code}\n"),
+        )
+        .await?;
+        tokio::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).await?;
+        let result = PgDumpEngine::check_custom_restore_tool(&path).await;
+        tokio::fs::remove_file(path).await?;
+        assert_eq!(result.is_ok(), accepted, "version {version:?}: {result:?}");
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn custom_restore_preflight_rejects_old_tool_before_connection_side_effects(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    const CHILD_ENV: &str = "DB_PRO_RESTORE_PREFLIGHT_CHILD";
+    const ROOT_ENV: &str = "DB_PRO_RESTORE_PREFLIGHT_ROOT";
+    const TOOL_LOG_ENV: &str = "DB_PRO_RESTORE_PREFLIGHT_TOOL_LOG";
+    const SSH_LOG_ENV: &str = "DB_PRO_RESTORE_PREFLIGHT_SSH_LOG";
+    const TEST_NAME: &str =
+        "backup::pg_dump::tests::custom_restore_preflight_rejects_old_tool_before_connection_side_effects";
+
+    if std::env::var_os(CHILD_ENV).is_some() {
+        let root_env = std::env::var(ROOT_ENV)?;
+        let root = Path::new(&root_env);
+        let config = ConnectionConfig {
+            host: "db.invalid".to_owned(),
+            port: 1,
+            database: "dbpro_fixture".to_owned(),
+            username: "dbpro".to_owned(),
+            query_timeout_ms: 100,
+            ssh_tunnel: Some(db_pro_core::domain::connection::SshTunnelConfig {
+                host: "ssh.invalid".to_owned(),
+                port: 22,
+                user: "dbpro".to_owned(),
+                private_key_path: String::new(),
+                password: None,
+            }),
+            ..Default::default()
+        };
+        let options = RestoreOptions {
+            connection_id: "c1".to_owned(),
+            input_path: root.join("archive.dump").to_string_lossy().into_owned(),
+            format: BackupFormat::Custom,
+            max_input_bytes: None,
+        };
+        let error = PgDumpEngine::new(config)
+            .restore(&options, "unused")
+            .await
+            .expect_err("an old pg_restore must be rejected");
+        assert!(
+            matches!(error, DbError::Validation(ref message) if message.contains("requires pg_restore 17.12+")),
+            "unexpected preflight error: {error:?}"
+        );
+        return Ok(());
+    }
+
+    let root = std::env::temp_dir().join(format!("db-pro-restore-preflight-{}", uuid::Uuid::new_v4()));
+    let bin = root.join("bin");
+    let tmp = root.join("tmp");
+    tokio::fs::create_dir_all(&bin).await?;
+    tokio::fs::create_dir_all(&tmp).await?;
+    tokio::fs::write(root.join("archive.dump"), b"fixture").await?;
+    let pg_restore = bin.join("pg_restore");
+    let ssh = bin.join("ssh");
+    let tool_log = root.join("pg_restore.log");
+    let ssh_log = root.join("ssh.log");
+    tokio::fs::write(
+        &pg_restore,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"${TOOL_LOG_ENV}\"\nprintf '%s\\n' 'pg_restore (PostgreSQL) 17.11'\n"
+        ),
+    )
+    .await?;
+    tokio::fs::write(
+        &ssh,
+        format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"${SSH_LOG_ENV}\"\nexit 1\n"),
+    )
+    .await?;
+    tokio::fs::set_permissions(&pg_restore, std::fs::Permissions::from_mode(0o700)).await?;
+    tokio::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o700)).await?;
+
+    let output = Command::new(std::env::current_exe()?)
+        .args(["--exact", TEST_NAME, "--nocapture"])
+        .env(CHILD_ENV, "1")
+        .env(ROOT_ENV, &root)
+        .env(TOOL_LOG_ENV, &tool_log)
+        .env(SSH_LOG_ENV, &ssh_log)
+        .env("PG_RESTORE_PATH", &pg_restore)
+        .env("PATH", &bin)
+        .env("TMPDIR", &tmp)
+        .output()
+        .await?;
+    assert!(
+        output.status.success(),
+        "preflight child failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(tokio::fs::read_to_string(&tool_log).await?, "--version\n");
+    assert!(
+        !ssh_log.exists(),
+        "SSH must not start before the version gate accepts pg_restore"
+    );
+    let mut tmp_entries = tokio::fs::read_dir(&tmp).await?;
+    assert_eq!(
+        tmp_entries.next_entry().await?.map(|entry| entry.path()),
+        None,
+        "pgpass must not be created before the version gate accepts pg_restore"
+    );
+    tokio::fs::remove_dir_all(&root).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn custom_restore_spool_enforces_limit_and_detaches_from_source_mutation(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let source = std::env::temp_dir().join(format!("db-pro-custom-restore-source-{}", uuid::Uuid::new_v4()));
+    tokio::fs::write(&source, b"archive").await?;
+
+    let spool_path = {
+        let spool = PgDumpEngine::prepare_custom_restore_input(&source, 7).await?;
+        let spool_path = spool.path.clone();
+        tokio::fs::write(&source, b"mutated source with a different size").await?;
+        assert_eq!(tokio::fs::read(&spool_path).await?, b"archive");
+        spool_path
+    };
+    assert!(
+        !spool_path.exists(),
+        "dropping the guard must remove the private archive"
+    );
+
+    let error = match PgDumpEngine::prepare_custom_restore_input(&source, 6).await {
+        Ok(_) => return Err("an oversized custom restore was accepted".into()),
+        Err(error) => error,
+    };
+    assert!(error.to_string().contains("exceeds the restore input limit"), "{error}");
+
+    tokio::fs::remove_file(source).await?;
+    Ok(())
+}
+
+#[test]
 fn ensure_tool_available_rejects_missing_binary() {
     let err = PgDumpEngine::ensure_tool_available("db-pro-definitely-missing-tool-xyz").unwrap_err();
     let msg = err.to_string();
@@ -44,32 +262,40 @@ fn restore_argv_has_no_transaction_boundary_and_is_documented_as_such() {
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
-};
+    };
     let plain = RestoreOptions {
         connection_id: "c1".to_owned(),
         input_path: "/tmp/dump.sql".to_owned(),
         format: BackupFormat::Plain,
+        max_input_bytes: None,
     };
     let custom = RestoreOptions {
         connection_id: "c1".to_owned(),
         input_path: "/tmp/dump.dump".to_owned(),
         format: BackupFormat::Custom,
+        max_input_bytes: None,
     };
 
     let pgpass_path = Path::new("/tmp/db-pro-pgpass-test");
-    let plain_args = PgDumpEngine::restore_command(&plain, &config, pgpass_path)
+    let psql_path = Path::new("/opt/postgresql/17/bin/psql");
+    let pg_restore_path = Path::new("/opt/postgresql/17/bin/pg_restore");
+    let plain_command = PgDumpEngine::restore_command(&plain, &config, pgpass_path, psql_path);
+    let custom_command = PgDumpEngine::restore_command(&custom, &config, pgpass_path, pg_restore_path);
+    assert_eq!(plain_command.as_std().get_program(), psql_path.as_os_str());
+    assert_eq!(custom_command.as_std().get_program(), pg_restore_path.as_os_str());
+    let plain_args = plain_command
         .as_std()
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect::<Vec<_>>();
-    let custom_args = PgDumpEngine::restore_command(&custom, &config, pgpass_path)
+    let custom_args = custom_command
         .as_std()
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect::<Vec<_>>();
 
-    assert_eq!(plain_args.first().map(String::as_str), Some("-f"));
-    assert_eq!(plain_args.get(1).map(String::as_str), Some("/tmp/dump.sql"));
+    assert_eq!(plain_args.first().map(String::as_str), Some("-X"));
+    assert!(!plain_args.iter().any(|arg| arg == "/tmp/dump.sql"), "{plain_args:?}");
     assert_eq!(custom_args.first().map(String::as_str), Some("/tmp/dump.dump"));
     for args in [&plain_args, &custom_args] {
         assert!(
@@ -88,7 +314,7 @@ fn restore_argv_has_no_transaction_boundary_and_is_documented_as_such() {
     }
 
     // #430: credentials go through a pgpass file, never the child's environment.
-    let envs: Vec<(String, Option<String>)> = PgDumpEngine::restore_command(&plain, &config, pgpass_path)
+    let envs: Vec<(String, Option<String>)> = PgDumpEngine::restore_command(&plain, &config, pgpass_path, psql_path)
         .as_std()
         .get_envs()
         .map(|(key, value)| {
@@ -109,6 +335,49 @@ fn restore_argv_has_no_transaction_boundary_and_is_documented_as_such() {
         !envs.iter().any(|(key, _)| key == "PGPASSWORD"),
         "PGPASSWORD must not reach the child environment: {envs:?}"
     );
+}
+
+#[tokio::test]
+async fn unsafe_plain_restore_is_rejected_before_connection_setup() -> Result<(), Box<dyn std::error::Error>> {
+    let path = std::env::temp_dir().join(format!("db-pro-unsafe-restore-{}.sql", uuid::Uuid::new_v4()));
+    tokio::fs::write(&path, b"\\! touch /tmp/db-pro-should-not-run\n").await?;
+    let config = ConnectionConfig {
+        name: "fixture".to_owned(),
+        host: "127.0.0.1".to_owned(),
+        port: 1,
+        database: "dbpro_fixture".to_owned(),
+        username: "dbpro".to_owned(),
+        driver: db_pro_core::domain::connection::DriverType::Postgres,
+        ssl_mode: db_pro_core::domain::connection::SslMode::Disable,
+        ssh_tunnel: None,
+        ssh_profile_id: None,
+        ssl_root_cert_path: None,
+        ssl_client_cert_path: None,
+        ssl_client_key_path: None,
+        query_timeout_ms: 100,
+        max_rows: 500,
+        color: None,
+        tags: Vec::new(),
+        group: None,
+        favorite: false,
+        environment: Default::default(),
+        readonly: false,
+        create_if_missing: false,
+    };
+    let options = RestoreOptions {
+        connection_id: "c1".to_owned(),
+        input_path: path.to_string_lossy().into_owned(),
+        format: BackupFormat::Plain,
+        max_input_bytes: None,
+    };
+
+    let error = PgDumpEngine::new(config)
+        .restore(&options, "unused")
+        .await
+        .expect_err("unsafe plain restore must be rejected");
+    assert!(matches!(error, DbError::Validation(message) if message.contains("psql meta-command")));
+    tokio::fs::remove_file(path).await?;
+    Ok(())
 }
 
 #[test]
@@ -157,7 +426,7 @@ async fn pgpass_file_is_owner_only_and_removed_on_drop() -> Result<(), Box<dyn s
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
-};
+    };
 
     let path = {
         let guard = PgPassFile::create(&config, "p\\a:ss").await?;

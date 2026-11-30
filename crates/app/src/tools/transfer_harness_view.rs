@@ -180,11 +180,8 @@ fn csv_import_preview_outcome(next_index: usize) -> TransferHarnessOutcome {
             Ok(rows) => {
                 job.status = TransferStatus::Succeeded;
                 job.progress.rows_read = rows.len() as u64;
-                job.progress.message = format!(
-                    "headers={}; preview {} row(s)",
-                    source.headers().join(", "),
-                    rows.len()
-                );
+                job.progress.message =
+                    format!("headers={}; preview {} row(s)", source.headers().join(", "), rows.len());
             }
             Err(err) => {
                 job.status = TransferStatus::Failed;
@@ -394,8 +391,7 @@ fn masked_csv_export_outcome(spec: MaskedExportSpec) -> TransferHarnessOutcome {
             let mut source = MaskedSource { rows: masked, idx: 0 };
             let _ = TransferService::run(&mut job, &mut source, &mut target, &cancel);
             restrict_owner_only(&path);
-            outcome.message =
-                format!("Demo masked CSV written to {} (synthetic rows)", path.display());
+            outcome.message = format!("Demo masked CSV written to {} (synthetic rows)", path.display());
         }
         Err(err) => {
             job.status = TransferStatus::Failed;
@@ -453,10 +449,7 @@ fn copy_output_outcome(
                 jobs,
                 message: format!(
                     "Copied {} → {} · {format_name} · wrote {} skipped {}",
-                    output.source_connection_id,
-                    output.target_connection_id,
-                    output.rows_written,
-                    output.rows_skipped
+                    output.source_connection_id, output.target_connection_id, output.rows_written, output.rows_skipped
                 ),
                 copy_body: Some(output.body),
                 masking_error: None,
@@ -572,7 +565,10 @@ impl TransferHarnessContext<'_> {
 
     pub(crate) fn run_synthetic_transfer_harness(&mut self, cancel_midway: bool) {
         let next_index = self.next_index();
-        self.spawn(move || synthetic_outcome(next_index, cancel_midway), "Synthetic transfer running…");
+        self.spawn(
+            move || synthetic_outcome(next_index, cancel_midway),
+            "Synthetic transfer running…",
+        );
     }
 
     pub(crate) fn run_csv_export_harness(&mut self) {
@@ -582,7 +578,10 @@ impl TransferHarnessContext<'_> {
 
     pub(crate) fn run_csv_import_preview_harness(&mut self) {
         let next_index = self.next_index();
-        self.spawn(move || csv_import_preview_outcome(next_index), "CSV import preview running…");
+        self.spawn(
+            move || csv_import_preview_outcome(next_index),
+            "CSV import preview running…",
+        );
     }
 
     pub(crate) fn run_jsonl_export_harness(&mut self) {
@@ -623,6 +622,7 @@ impl TransferHarnessContext<'_> {
             format,
             conflict,
             columns: split_list(&transfer.copy_columns),
+            key_columns: split_list(&transfer.copy_key_columns),
         };
         self.spawn(
             move || copy_output_outcome(request, connector),

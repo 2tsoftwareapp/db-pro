@@ -176,10 +176,7 @@ fn history_redaction_masks_every_credential_form_599() {
             "CREATE USER MAPPING FOR u SERVER s OPTIONS (user 'u', password 'mappingpw')",
             "mappingpw",
         ),
-        (
-            "SELECT dblink_connect('host=db password=dblinkpw');",
-            "dblinkpw",
-        ),
+        ("SELECT dblink_connect('host=db password=dblinkpw');", "dblinkpw"),
         (
             "CREATE SUBSCRIPTION sub CONNECTION 'host=db password=subpw' PUBLICATION p;",
             "subpw",
@@ -195,4 +192,91 @@ fn history_redaction_masks_every_credential_form_599() {
     // Statements without secrets are stored unchanged so history stays recognisable.
     let plain = "SELECT id, name FROM users WHERE id = 42;";
     assert_eq!(history_sql_for_test(plain), plain);
+}
+
+#[test]
+fn review_r6_redacts_escape_and_dollar_quoted_passwords() {
+    for (sql, expected) in [
+        (
+            "ALTER ROLE app PASSWORD E'fake_escape'",
+            "ALTER ROLE app PASSWORD E'***'",
+        ),
+        (
+            r"ALTER ROLE app PASSWORD E'fake\'secret'",
+            "ALTER ROLE app PASSWORD E'***'",
+        ),
+        (
+            "ALTER ROLE app PASSWORD $$fake_dollar$$",
+            "ALTER ROLE app PASSWORD $$***$$",
+        ),
+        (
+            "ALTER ROLE app PASSWORD $Tag$fake $tag$ secret$Tag$",
+            "ALTER ROLE app PASSWORD $Tag$***$Tag$",
+        ),
+        (
+            "ALTER ROLE app PASSWORD /* gap */ E'fake_comment'",
+            "ALTER ROLE app PASSWORD /* gap */ E'***'",
+        ),
+    ] {
+        assert_eq!(redact_secrets(sql), (expected.to_owned(), true), "{sql}");
+    }
+}
+
+#[test]
+fn review_r6_redacts_every_connection_string_password() {
+    let text = "password=first password=second password=third";
+    assert_eq!(redact_secrets(text).0, "password=*** password=*** password=***");
+    assert_eq!(
+        redact_secrets("password='fake with spaces' pwd=other").0,
+        "password='***' pwd=***"
+    );
+}
+
+#[test]
+fn review_r6_redacts_unicode_escape_password_literals() {
+    assert_eq!(
+        redact_secrets("ALTER ROLE app PASSWORD U&'fake_unicode'").0,
+        "ALTER ROLE app PASSWORD U&'***'"
+    );
+}
+
+#[test]
+fn review_r6_redacts_unicode_dollar_tags_and_spaced_connection_keys() {
+    assert_eq!(
+        redact_secrets("ALTER ROLE app PASSWORD $mật$fake_unicode_tag$mật$").0,
+        "ALTER ROLE app PASSWORD $mật$***$mật$"
+    );
+    assert_eq!(
+        redact_secrets("password = first pwd = 'fake with spaces'").0,
+        "password = *** pwd = '***'"
+    );
+}
+
+#[test]
+fn review_r6_redacts_all_urls_and_bearer_tokens() {
+    for text in [
+        "SELECT 'postgresql://u:fake_first@localhost/db', 'postgresql://u:fake_second@localhost/db'",
+        "SELECT 'Bearer fake_first', 'Bearer fake_second'",
+    ] {
+        let redacted = redact_secrets(text).0;
+        assert!(!redacted.contains("fake_first"), "{redacted}");
+        assert!(!redacted.contains("fake_second"), "{redacted}");
+    }
+}
+
+#[test]
+fn review_r6_redacts_complete_unquoted_libpq_values() {
+    for password in [
+        "fake,secret",
+        "fake;secret",
+        r"fake\ secret",
+        r#"fake"secret"#,
+        "fake'secret",
+        r#""fake"secret"#,
+    ] {
+        assert_eq!(
+            redact_secrets(&format!("host=localhost password={password} user=reader")).0,
+            "host=localhost password=*** user=reader"
+        );
+    }
 }

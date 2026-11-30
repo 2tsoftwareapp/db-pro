@@ -1,9 +1,9 @@
-use crate::app::overlay_state::ExportFormat;
 use super::diagram_view::{
     diagram_candidates, diagram_foreign_key_label, diagram_node_height, diagram_search_mode,
     diagram_show_all_after_search_edit,
 };
 use super::*;
+use crate::app::overlay_state::ExportFormat;
 use crate::diagram::*;
 use crate::{
     UiCheckConstraint, UiDependencyDirection, UiDependencyKind, UiDriver, UiSchemaColumn, UiSslMode, UiTableDependency,
@@ -1586,7 +1586,10 @@ fn selected_connection_is_not_shown_as_connected() {
             .1,
         app.theme.accent
     );
-    assert_eq!(app.statusbar_state(app.connection.lifecycle.is_connected()).2, "Not connected");
+    assert_eq!(
+        app.statusbar_state(app.connection.lifecycle.is_connected()).2,
+        "Not connected"
+    );
     assert!(!app.can_mutate_active_connection());
     app.connection.lifecycle.set_connected(true);
     assert_eq!(
@@ -1594,15 +1597,24 @@ fn selected_connection_is_not_shown_as_connected() {
             .1,
         app.theme.success
     );
-    assert_eq!(app.statusbar_state(app.connection.lifecycle.is_connected()).2, "Connected");
+    assert_eq!(
+        app.statusbar_state(app.connection.lifecycle.is_connected()).2,
+        "Connected"
+    );
     assert!(app.can_mutate_active_connection());
     app.connection.catalog.connections_mut()[0].readonly = true;
     assert!(!app.can_mutate_active_connection());
     app.feedback.runtime_message = "Table data failed · timeout".to_owned();
     assert!(app.has_runtime_error());
-    assert_eq!(app.statusbar_state(app.connection.lifecycle.is_connected()).2, "Connected");
+    assert_eq!(
+        app.statusbar_state(app.connection.lifecycle.is_connected()).2,
+        "Connected"
+    );
     app.connection.lifecycle.set_connected(false);
-    assert_eq!(app.statusbar_state(app.connection.lifecycle.is_connected()).2, "Runtime error");
+    assert_eq!(
+        app.statusbar_state(app.connection.lifecycle.is_connected()).2,
+        "Runtime error"
+    );
 }
 
 #[test]
@@ -1905,8 +1917,14 @@ fn trigger_toggle_capability_is_postgres_only_with_provider_reason() {
 
     for (driver, reason) in [
         ("SQLite", "SQLite cannot enable or disable individual triggers"),
-        ("MySQL", "MySQL does not support enabling or disabling individual triggers"),
-        ("SQL Server", "SQL Server trigger enable/disable is not enabled for this provider"),
+        (
+            "MySQL",
+            "MySQL does not support enabling or disabling individual triggers",
+        ),
+        (
+            "SQL Server",
+            "SQL Server trigger enable/disable is not enabled for this provider",
+        ),
     ] {
         let lookup = CapabilityLookup::for_driver_label(driver);
         assert!(!lookup.allows(|caps| caps.supports(TriggerEnableDisable)));
@@ -2166,7 +2184,8 @@ fn diagram_search_mode_can_leave_explicit_show_all() {
 
 #[test]
 fn diagram_move_node_updates_rect_and_incident_edge_bbox() {
-    let mut graph = ErGraph::build(&[
+    let mut graph = ErGraph::build(
+        &[
             UiTableSummary {
                 schema: "main".to_owned(),
                 name: "a".to_owned(),
@@ -2187,13 +2206,19 @@ fn diagram_move_node_updates_rect_and_incident_edge_bbox() {
                     to_columns: vec!["id".to_owned()],
                 }],
             },
-        ], 1, (2, 120.0));
+        ],
+        1,
+        (2, 120.0),
+    );
     let old_bbox = graph.edges[0].world_bbox;
 
     graph.move_node(1, egui::pos2(4000.0, 2000.0));
 
     assert_eq!(graph.nodes[1].world_rect.min, egui::pos2(4000.0, 2000.0));
-    assert_ne!(graph.edges[0].world_bbox, old_bbox, "incident edge bbox must follow the node");
+    assert_ne!(
+        graph.edges[0].world_bbox, old_bbox,
+        "incident edge bbox must follow the node"
+    );
     assert!(graph.world_bounds.contains(graph.nodes[1].world_rect.min));
 }
 
@@ -2787,13 +2812,14 @@ fn explorer_search_matches_table_names_case_insensitively() {
     // #572: a schema with many tables must be fully browsable, not truncated at
     // 100 with a "refine filter" hint.
     let tables = (0..350).map(|index| format!("orders_{index}")).collect::<Vec<_>>();
-    let (matching_count, visible_tables) =
-        filtered_explorer_tables(&tables, "orders", ExplorerMatchMode::Contains);
+    let (matching_count, visible_tables) = filtered_explorer_tables(&tables, "orders", ExplorerMatchMode::Contains);
     assert_eq!(matching_count, 350);
     assert_eq!(visible_tables.len(), 350, "every table stays reachable");
 
     // The cap survives only as a guard against pathological schemas.
-    let many = (0..=EXPLORER_MAX_TABLES).map(|index| format!("t_{index}")).collect::<Vec<_>>();
+    let many = (0..=EXPLORER_MAX_TABLES)
+        .map(|index| format!("t_{index}"))
+        .collect::<Vec<_>>();
     let (matching_count, visible_tables) = filtered_explorer_tables(&many, "t_", ExplorerMatchMode::Contains);
     assert_eq!(matching_count, EXPLORER_MAX_TABLES + 1);
     assert_eq!(visible_tables.len(), EXPLORER_MAX_TABLES);
@@ -3017,7 +3043,9 @@ fn command_palette_connection_switch_preserves_session_when_dispatch_fails() {
             environment: db_pro_core::domain::connection::ConnectionEnvironment::Development,
         },
     ];
-    app.connection.lifecycle.set_active_connection_id(Some("active".to_owned()));
+    app.connection
+        .lifecycle
+        .set_active_connection_id(Some("active".to_owned()));
     app.connection.lifecycle.set_connected(true);
 
     app.switch_connection_from_palette("target".to_owned());
@@ -3498,26 +3526,30 @@ fn command_palette_shortcut_is_available_from_the_native_shell() {
     let (bridge, _command_rx, _event_tx) = TaskBridge::with_channels();
     let mut app = DbProApp::with_task_bridge(bridge);
     let ctx = egui::Context::default();
-    let _ = crate::test_frame::frame(&ctx, egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1024.0, 640.0))),
-        events: vec![
-            egui::Event::ModifiersChanged(egui::Modifiers {
-                ctrl: true,
-                ..Default::default()
-            }),
-            egui::Event::Key {
-                key: egui::Key::K,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers {
+    let _ = crate::test_frame::frame(
+        &ctx,
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1024.0, 640.0))),
+            events: vec![
+                egui::Event::ModifiersChanged(egui::Modifiers {
                     ctrl: true,
                     ..Default::default()
+                }),
+                egui::Event::Key {
+                    key: egui::Key::K,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers {
+                        ctrl: true,
+                        ..Default::default()
+                    },
                 },
-            },
-        ],
-        ..Default::default()
-    }, |ui| app.handle_shortcuts(ui.ctx()));
+            ],
+            ..Default::default()
+        },
+        |ui| app.handle_shortcuts(ui.ctx()),
+    );
 
     assert_eq!(app.palette.mode, Some(PaletteMode::QuickOpen));
 }
@@ -3527,28 +3559,32 @@ fn command_palette_shortcut_accepts_mac_command_modifier() {
     let (bridge, _command_rx, _event_tx) = TaskBridge::with_channels();
     let mut app = DbProApp::with_task_bridge(bridge);
     let ctx = egui::Context::default();
-    let _ = crate::test_frame::frame(&ctx, egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1024.0, 640.0))),
-        events: vec![
-            egui::Event::ModifiersChanged(egui::Modifiers {
-                mac_cmd: true,
-                command: true,
-                ..Default::default()
-            }),
-            egui::Event::Key {
-                key: egui::Key::K,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers {
+    let _ = crate::test_frame::frame(
+        &ctx,
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1024.0, 640.0))),
+            events: vec![
+                egui::Event::ModifiersChanged(egui::Modifiers {
                     mac_cmd: true,
                     command: true,
                     ..Default::default()
+                }),
+                egui::Event::Key {
+                    key: egui::Key::K,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers {
+                        mac_cmd: true,
+                        command: true,
+                        ..Default::default()
+                    },
                 },
-            },
-        ],
-        ..Default::default()
-    }, |ui| app.handle_shortcuts(ui.ctx()));
+            ],
+            ..Default::default()
+        },
+        |ui| app.handle_shortcuts(ui.ctx()),
+    );
 
     assert_eq!(app.palette.mode, Some(PaletteMode::QuickOpen));
 }
@@ -3596,48 +3632,60 @@ fn native_text_edit_maps_linux_ctrl_to_command_shortcuts() {
     let mut value = "select me".to_owned();
     let screen_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1024.0, 640.0));
 
-    let _ = crate::test_frame::frame(&ctx, egui::RawInput {
-        screen_rect: Some(screen_rect),
-        ..Default::default()
-    }, |ui| {
-        egui::CentralPanel::default().show(ui, |ui| {
-            ui.add(egui::TextEdit::singleline(&mut value).id(id)).request_focus();
-        });
-    });
+    let _ = crate::test_frame::frame(
+        &ctx,
+        egui::RawInput {
+            screen_rect: Some(screen_rect),
+            ..Default::default()
+        },
+        |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                ui.add(egui::TextEdit::singleline(&mut value).id(id)).request_focus();
+            });
+        },
+    );
 
     let modifiers = egui::Modifiers {
         ctrl: true,
         command: true,
         ..Default::default()
     };
-    let _ = crate::test_frame::frame(&ctx, egui::RawInput {
-        screen_rect: Some(screen_rect),
-        events: vec![
-            egui::Event::ModifiersChanged(modifiers),
-            egui::Event::Key {
-                key: egui::Key::A,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers,
-            },
-        ],
-        ..Default::default()
-    }, |ui| {
-        egui::CentralPanel::default().show(ui, |ui| {
-            ui.add(egui::TextEdit::singleline(&mut value).id(id));
-        });
-    });
+    let _ = crate::test_frame::frame(
+        &ctx,
+        egui::RawInput {
+            screen_rect: Some(screen_rect),
+            events: vec![
+                egui::Event::ModifiersChanged(modifiers),
+                egui::Event::Key {
+                    key: egui::Key::A,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                },
+            ],
+            ..Default::default()
+        },
+        |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                ui.add(egui::TextEdit::singleline(&mut value).id(id));
+            });
+        },
+    );
 
-    let _ = crate::test_frame::frame(&ctx, egui::RawInput {
-        screen_rect: Some(screen_rect),
-        events: vec![egui::Event::Text("replaced".to_owned())],
-        ..Default::default()
-    }, |ui| {
-        egui::CentralPanel::default().show(ui, |ui| {
-            ui.add(egui::TextEdit::singleline(&mut value).id(id));
-        });
-    });
+    let _ = crate::test_frame::frame(
+        &ctx,
+        egui::RawInput {
+            screen_rect: Some(screen_rect),
+            events: vec![egui::Event::Text("replaced".to_owned())],
+            ..Default::default()
+        },
+        |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                ui.add(egui::TextEdit::singleline(&mut value).id(id));
+            });
+        },
+    );
 
     assert_eq!(value, "replaced");
 }
@@ -3651,34 +3699,42 @@ fn global_panel_shortcuts_do_not_steal_text_input_combinations() {
     let screen_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1024.0, 640.0));
     let mut value = String::new();
 
-    let _ = crate::test_frame::frame(&ctx, egui::RawInput {
-        screen_rect: Some(screen_rect),
-        ..Default::default()
-    }, |ui| {
-        egui::CentralPanel::default().show(ui, |ui| {
-            ui.add(egui::TextEdit::singleline(&mut value).id(id)).request_focus();
-        });
-    });
+    let _ = crate::test_frame::frame(
+        &ctx,
+        egui::RawInput {
+            screen_rect: Some(screen_rect),
+            ..Default::default()
+        },
+        |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                ui.add(egui::TextEdit::singleline(&mut value).id(id)).request_focus();
+            });
+        },
+    );
 
     let modifiers = egui::Modifiers {
         ctrl: true,
         command: true,
         ..Default::default()
     };
-    let _ = crate::test_frame::frame(&ctx, egui::RawInput {
-        screen_rect: Some(screen_rect),
-        events: vec![
-            egui::Event::ModifiersChanged(modifiers),
-            egui::Event::Key {
-                key: egui::Key::B,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers,
-            },
-        ],
-        ..Default::default()
-    }, |ui| app.handle_shortcuts(ui.ctx()));
+    let _ = crate::test_frame::frame(
+        &ctx,
+        egui::RawInput {
+            screen_rect: Some(screen_rect),
+            events: vec![
+                egui::Event::ModifiersChanged(modifiers),
+                egui::Event::Key {
+                    key: egui::Key::B,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                },
+            ],
+            ..Default::default()
+        },
+        |ui| app.handle_shortcuts(ui.ctx()),
+    );
 
     assert!(app.workspace.sidebar_open);
 }
@@ -3692,34 +3748,42 @@ fn global_palette_shortcuts_do_not_steal_text_input_combinations() {
     let screen_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1024.0, 640.0));
     let mut value = String::new();
 
-    let _ = crate::test_frame::frame(&ctx, egui::RawInput {
-        screen_rect: Some(screen_rect),
-        ..Default::default()
-    }, |ui| {
-        egui::CentralPanel::default().show(ui, |ui| {
-            ui.add(egui::TextEdit::singleline(&mut value).id(id)).request_focus();
-        });
-    });
+    let _ = crate::test_frame::frame(
+        &ctx,
+        egui::RawInput {
+            screen_rect: Some(screen_rect),
+            ..Default::default()
+        },
+        |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                ui.add(egui::TextEdit::singleline(&mut value).id(id)).request_focus();
+            });
+        },
+    );
 
     let modifiers = egui::Modifiers {
         ctrl: true,
         command: true,
         ..Default::default()
     };
-    let _ = crate::test_frame::frame(&ctx, egui::RawInput {
-        screen_rect: Some(screen_rect),
-        events: vec![
-            egui::Event::ModifiersChanged(modifiers),
-            egui::Event::Key {
-                key: egui::Key::K,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers,
-            },
-        ],
-        ..Default::default()
-    }, |ui| app.handle_shortcuts(ui.ctx()));
+    let _ = crate::test_frame::frame(
+        &ctx,
+        egui::RawInput {
+            screen_rect: Some(screen_rect),
+            events: vec![
+                egui::Event::ModifiersChanged(modifiers),
+                egui::Event::Key {
+                    key: egui::Key::K,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                },
+            ],
+            ..Default::default()
+        },
+        |ui| app.handle_shortcuts(ui.ctx()),
+    );
 
     assert_eq!(app.palette.mode, None);
 }
@@ -4285,7 +4349,6 @@ fn connection_test_success_is_invalidated_when_the_draft_changes() {
     );
 }
 
-
 #[test]
 fn schema_refresh_reloads_the_selected_table_after_summary_completion() {
     let (bridge, command_rx, event_tx) = TaskBridge::with_channels();
@@ -4518,9 +4581,7 @@ fn dispatch_caps_reads_with_the_toolbar_row_limit() {
                                event_tx: &std::sync::mpsc::SyncSender<UiEvent>|
      -> String {
         app.dispatch_query();
-        let UiCommand::RunQuery { request_id, sql, .. } =
-            command_rx.try_recv().expect("query command expected")
-        else {
+        let UiCommand::RunQuery { request_id, sql, .. } = command_rx.try_recv().expect("query command expected") else {
             panic!("expected RunQuery command");
         };
         event_tx
@@ -4620,11 +4681,10 @@ fn test_format_cell_csv_and_cell_to_json() {
         result_grid_export::format_cell_csv(&UiCell::Number("42.50".to_owned())),
         "42.50"
     );
-    // #593: the clipboard path is raw — no RFC-4180 quoting, so a paste into an
-    // editor or `psql` reproduces the cell exactly.
+    // Copy CSV retains RFC-4180 quoting even when formula guarding is disabled.
     assert_eq!(
         result_grid_export::format_cell_csv(&UiCell::Text("Hello, \"World\"".to_owned())),
-        "Hello, \"World\""
+        "\"Hello, \"\"World\"\"\""
     );
 
     assert_eq!(
@@ -4761,8 +4821,9 @@ fn test_export_result_writes_escaped_delimited_text() {
     let written = std::fs::read_to_string(&path).expect("export file must exist");
     let _ = std::fs::remove_file(&path);
     assert_eq!(
-    // #612: CSV bắt đầu bằng BOM UTF-8 cho Excel; so sánh phần payload.
-        written.trim_start_matches('\u{feff}'), "note,amount\n\"line, one\ntwo\",42.50\n\\N,9007199254740993\n",
+        // #612: CSV bắt đầu bằng BOM UTF-8 cho Excel; so sánh phần payload.
+        written.trim_start_matches('\u{feff}'),
+        "note,amount\n\"line, one\ntwo\",42.50\n\\N,9007199254740993\n",
         "NULL is the \\N sentinel, the exact digits survive, and the embedded newline stays quoted"
     );
 }
@@ -5008,9 +5069,14 @@ fn staged_save_completion_reruns_the_active_inline_sql() {
     *app.connection.lifecycle.active_connection_id_mut() = Some("sqlite".to_owned());
     app.schema.explorer.selected_table = Some("customers".to_owned());
     let inline_sql = "SELECT * FROM \"main\".\"customers\" WHERE first_name = 'Alice'".to_owned();
-    app.table.data_query.begin_inline_query(RequestId(73), inline_sql.clone(), None);
+    app.table
+        .data_query
+        .begin_inline_query(RequestId(73), inline_sql.clone(), None);
     app.on_query_completed(RequestId(73), result());
-    assert_eq!(app.table.data_query.active_inline_query_sql.as_deref(), Some(inline_sql.as_str()));
+    assert_eq!(
+        app.table.data_query.active_inline_query_sql.as_deref(),
+        Some(inline_sql.as_str())
+    );
 
     app.staged_apply_completed();
 
@@ -7266,9 +7332,7 @@ fn saved_task_persists_without_secrets_and_blocks_destructive_without_confirm() 
 
 #[test]
 fn scheduled_task_tick_dispatches_once_while_app_active() {
-    use db_pro_core::domain::saved_task::{
-        SavedTask, SavedTaskPayload, SavedTaskStore, TaskSchedule,
-    };
+    use db_pro_core::domain::saved_task::{SavedTask, SavedTaskPayload, SavedTaskStore, TaskSchedule};
     let (bridge, command_rx, _event_tx) = TaskBridge::with_channels();
     let mut app = DbProApp::with_task_bridge(bridge);
     *app.connection.catalog.connections_mut() = vec![UiConnectionSummary {
@@ -7464,17 +7528,23 @@ fn navigator_tree_scrolls_with_the_mouse_wheel() {
     };
 
     let _ = crate::test_frame::frame(&ctx, input(Vec::new()), |ctx| app.draw_sidebar(ctx));
-    let _ = crate::test_frame::frame(&ctx, input(vec![egui::Event::PointerMoved(pointer)]), |ctx| app.draw_sidebar(ctx));
-    let _ = crate::test_frame::frame(&ctx, input(vec![egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, -120.0),
-        phase: egui::TouchPhase::Move,
-        modifiers: egui::Modifiers::default(),
-    }]), |ctx| {
-        assert_eq!(ctx.pointer_hover_pos(), Some(pointer));
-        assert!(ctx.input(|input| input.smooth_scroll_delta.y < 0.0));
-        app.draw_sidebar(ctx);
+    let _ = crate::test_frame::frame(&ctx, input(vec![egui::Event::PointerMoved(pointer)]), |ctx| {
+        app.draw_sidebar(ctx)
     });
+    let _ = crate::test_frame::frame(
+        &ctx,
+        input(vec![egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -120.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::default(),
+        }]),
+        |ctx| {
+            assert_eq!(ctx.pointer_hover_pos(), Some(pointer));
+            assert!(ctx.input(|input| input.smooth_scroll_delta.y < 0.0));
+            app.draw_sidebar(ctx);
+        },
+    );
 
     let sidebar_ui_id = egui::Id::new("dbpro_sidebar_content");
     let scroll_id = sidebar_ui_id.with(egui::IdSalt::new("codex_navigator_scroll"));
@@ -7712,16 +7782,20 @@ fn clicking_a_dock_tab_switches_the_output_pane() {
     app.theme.apply(&ctx);
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0));
     let frame = |app: &mut DbProApp, events: Vec<egui::Event>| {
-        crate::test_frame::frame(&ctx, egui::RawInput {
-            screen_rect: Some(screen),
-            events,
-            ..Default::default()
-        }, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.set_min_size(screen.size());
-                app.draw_query(ui);
-            });
-        })
+        crate::test_frame::frame(
+            &ctx,
+            egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.set_min_size(screen.size());
+                    app.draw_query(ui);
+                });
+            },
+        )
     };
 
     let output = frame(&mut app, Vec::new());

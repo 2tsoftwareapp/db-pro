@@ -1,0 +1,4 @@
+PG_RUN_ALL "SELECT 1; SELECT 2": kinds=[ResultSet, ResultSet] rows=[[Row([Int64(1)])], [Row([Int64(2)])]] error=None
+PG_RUN_ALL "select 1; select 2": kinds=[Command, Command] rows=[[], []] error=None
+HISTORY_EXECUTE Ok(QueryResult { columns: [], rows: [], row_count: 0, duration_ms: 0 })
+PERSISTED_HISTORY sql="ALTER ROLE review_history_target PASSWORD E'fake_escape_secret'" success=true

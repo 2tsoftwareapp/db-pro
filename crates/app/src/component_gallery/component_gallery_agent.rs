@@ -5,6 +5,20 @@ use lucide_icons::Icon;
 impl DbProApp {
     pub(super) fn draw_gallery_agent_ui_section(&mut self, ui: &mut Ui) {
         let theme = self.theme;
+        if matches!(
+            std::env::var("DB_PRO_CAPTURE_GALLERY_SECTION").as_deref(),
+            Ok("agent-patch") | Ok("agent-patch-empty")
+        ) {
+            self.draw_section_heading(
+                ui,
+                "Agent Patch Confirmation",
+                "Review proposed SQL with synchronized syntax highlighting before applying or rejecting the change.",
+            );
+            Card::new(theme).fill_width().show(ui, |ui| {
+                self.draw_gallery_agent_patch_confirmation(ui);
+            });
+            return;
+        }
         self.draw_section_heading(
             ui,
             "AI Agent Workspace & Execution Components",
@@ -22,6 +36,40 @@ impl DbProApp {
         });
 
         self.draw_gallery_destructive_dialog(ui);
+    }
+
+    fn draw_gallery_agent_patch_confirmation(&self, ui: &mut Ui) {
+        let original = "SELECT id, email\nFROM customers\nWHERE active = true\nORDER BY email;";
+        let proposed = if std::env::var("DB_PRO_CAPTURE_GALLERY_SECTION").as_deref() == Ok("agent-patch-empty") {
+            original
+        } else {
+            "SELECT id, email\nFROM customers\nWHERE active = true AND region = 'APAC'\nORDER BY email;"
+        };
+        let session = agent_workflow_state::AgentUiSession {
+            pending_confirmation: Some(agent_workflow_state::AgentUiConfirmation {
+                run_id: db_pro_core::domain::agent::AgentRunId::new(),
+                call_id: "gallery-patch".to_owned(),
+                kind: db_pro_core::domain::agent_workflow::AgentConfirmationKind::ApplyPatch,
+                preview: Some(db_pro_core::domain::agent::AgentToolOutput::PatchPreview {
+                    patch: db_pro_core::domain::agent::AgentSqlPatch {
+                        document_id: "gallery-query".to_owned(),
+                        expected_version: 1,
+                        range: (0, 0),
+                        replacement: proposed.to_owned(),
+                    },
+                    original: original.to_owned(),
+                    proposed: proposed.to_owned(),
+                }),
+                document_id: "gallery-query".to_owned(),
+            }),
+            ..Default::default()
+        };
+        agent_thread_surface_view::AgentThreadSurfaceContext {
+            theme: self.theme,
+            document_id: "gallery-query",
+            session: &session,
+        }
+        .draw(ui);
     }
 
     fn draw_gallery_agent_composer(&mut self, ui: &mut Ui) {
@@ -339,7 +387,12 @@ impl DbProApp {
 
     fn draw_gallery_label(&self, ui: &mut Ui, text: &str) {
         ui.add_space(16.0);
-        ui.label(RichText::new(text).size(FONT_SIZE_UI_LABEL).strong().color(self.theme.text_secondary));
+        ui.label(
+            RichText::new(text)
+                .size(FONT_SIZE_UI_LABEL)
+                .strong()
+                .color(self.theme.text_secondary),
+        );
         ui.add_space(6.0);
     }
 }

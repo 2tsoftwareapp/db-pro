@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use db_pro_core::application::TableCopyConnector;
 use db_pro_core::domain::connection::{ConnectionHandle, ConnectionId};
-use db_pro_core::domain::query::QueryResult;
+use db_pro_core::domain::query::{QueryParam, QueryResult};
 use db_pro_core::ports::{DbConnector, ParameterizedTransactionStatement};
 use db_pro_runtime::DbProRuntime;
 
@@ -44,13 +44,26 @@ impl TableCopyConnector for LiveCopy {
         Ok(self.dialect(connection_id)?.placeholder(index))
     }
 
-    fn query(&self, connection_id: &str, sql: &str) -> Result<QueryResult, String> {
+    fn query(&self, connection_id: &str, sql: &str, params: &[QueryParam]) -> Result<QueryResult, String> {
         let handle = self.handle(connection_id)?;
         let connector = self.runtime.connector();
         let sql = sql.to_owned();
+        let params = params.to_vec();
         self.tokio.block_on(async move {
             connector
-                .query(&handle, &sql, &[])
+                .query(&handle, &sql, &params)
+                .await
+                .map_err(|error| error.to_string())
+        })
+    }
+
+    fn validate_atomic_write_target(&self, connection_id: &str, table: &str) -> Result<(), String> {
+        let handle = self.handle(connection_id)?;
+        let connector = self.runtime.connector();
+        let table = table.to_owned();
+        self.tokio.block_on(async move {
+            connector
+                .validate_atomic_write_target(&handle, &table)
                 .await
                 .map_err(|error| error.to_string())
         })
@@ -61,11 +74,20 @@ impl TableCopyConnector for LiveCopy {
         connection_id: &str,
         statements: Vec<ParameterizedTransactionStatement>,
     ) -> Result<(), String> {
+        self.execute_transaction_with_atomic_targets(connection_id, Vec::new(), statements)
+    }
+
+    fn execute_transaction_with_atomic_targets(
+        &self,
+        connection_id: &str,
+        targets: Vec<String>,
+        statements: Vec<ParameterizedTransactionStatement>,
+    ) -> Result<(), String> {
         let handle = self.handle(connection_id)?;
         let connector = self.runtime.connector();
         self.tokio.block_on(async move {
             connector
-                .execute_parameterized_transaction(&handle, &statements)
+                .execute_parameterized_transaction_with_atomic_targets(&handle, &targets, &statements)
                 .await
                 .map(|_| ())
                 .map_err(|failure| {

@@ -5,8 +5,8 @@ use safety_lexer::{
     skip_block_comment, skip_dollar_quote, skip_line_comment, skip_quoted, special_token_end, token_is_word,
     tokenize_sql, SqlToken, SqlTokenKind,
 };
-use safety_split::{BlockSplitter, StatementBodyTerminator};
 pub use safety_policy::{validate_against_policy, ConnectionSafetyPolicy};
+use safety_split::{BlockSplitter, StatementBodyTerminator};
 
 #[path = "safety/safety_cte.rs"]
 mod safety_cte;
@@ -75,9 +75,9 @@ pub fn effective_statement_keyword(sql: &str, driver: DriverType) -> Option<Stri
     let trimmed = strip_leading_comments(sql.trim_start()).trim_start();
     let first = first_sql_word(trimmed)?;
     if !first.eq_ignore_ascii_case("WITH") {
-        return Some(first.to_owned());
+        return Some(first.to_ascii_uppercase());
     }
-    scan_with_statement(trimmed, backslash_escapes).or_else(|| Some(first.to_owned()))
+    scan_with_statement(trimmed, backslash_escapes).or_else(|| Some(first.to_ascii_uppercase()))
 }
 
 fn first_sql_word(sql: &str) -> Option<&str> {
@@ -139,7 +139,7 @@ fn scan_with_statement(sql: &str, backslash_escapes: bool) -> Option<String> {
     }
 
     let verb = *tokens.get(index)?;
-    (verb.kind == SqlTokenKind::Word).then(|| sql[verb.start..verb.end].to_owned())
+    (verb.kind == SqlTokenKind::Word).then(|| sql[verb.start..verb.end].to_ascii_uppercase())
 }
 
 /// Index just past the `)` matching the `(` at `open`.
@@ -324,10 +324,7 @@ pub fn split_statements_for_driver(sql: &str, driver: DriverType) -> Vec<String>
 /// (SQLite runs a batch one statement at a time); the splitter already knows
 /// which `;` values those are, and a second, simpler splitter is exactly how the
 /// two paths drifted apart before.
-fn split_with_body_terminators(
-    sql: &str,
-    driver: DriverType,
-) -> (Vec<String>, Vec<StatementBodyTerminator>) {
+fn split_with_body_terminators(sql: &str, driver: DriverType) -> (Vec<String>, Vec<StatementBodyTerminator>) {
     let backslash_escapes = backslash_escapes_for_driver(driver);
     let mut statements = Vec::new();
     let mut current = String::new();
@@ -369,7 +366,10 @@ pub fn split_statement_body_for_driver(statement: &str, driver: DriverType) -> V
     let (_, terminators) = split_with_body_terminators(statement, driver);
     let mut parts = Vec::new();
     let mut start = 0;
-    for terminator in terminators.iter().filter(|terminator| terminator.after_complete_statement) {
+    for terminator in terminators
+        .iter()
+        .filter(|terminator| terminator.after_complete_statement)
+    {
         let part = statement[start..terminator.offset].trim();
         if !part.is_empty() {
             parts.push(part.to_owned());

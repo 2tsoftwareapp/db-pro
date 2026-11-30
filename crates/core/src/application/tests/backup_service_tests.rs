@@ -227,6 +227,7 @@ async fn restore_uses_persisted_custom_secret_reference() {
             connection_id: connection_id.to_string(),
             input_path: "/tmp/backup.dump".into(),
             format: BackupFormat::Custom,
+            max_input_bytes: None,
         })
         .await
         .expect("restore should use the persisted custom secret");
@@ -308,6 +309,7 @@ async fn sqlite_restore_does_not_require_a_database_secret() {
             connection_id: connection_id.to_string(),
             input_path: "/tmp/sqlite-backup.db".into(),
             format: BackupFormat::Custom,
+            max_input_bytes: None,
         })
         .await
         .expect("SQLite restore should not require a database secret");
@@ -350,6 +352,7 @@ async fn sqlite_restore_is_refused_while_the_connection_is_active() {
             connection_id: connection_id.to_string(),
             input_path: "/tmp/sqlite-backup.db".into(),
             format: BackupFormat::Custom,
+            max_input_bytes: None,
         })
         .await
         .expect_err("restore must be refused while the connection is active");
@@ -399,6 +402,7 @@ async fn successful_restore_drops_the_cached_schema_for_the_connection() {
             connection_id: connection_id.to_string(),
             input_path: "/tmp/sqlite-backup.db".into(),
             format: BackupFormat::Custom,
+            max_input_bytes: None,
         })
         .await
         .expect("restore should succeed");

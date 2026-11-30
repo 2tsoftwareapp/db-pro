@@ -44,10 +44,10 @@ fn bind_params_inner(
                 if is_special_decimal(v) {
                     bind_value(v.as_str(), args, types.as_deref_mut())
                 } else {
-                let decimal = v
-                    .parse::<sqlx::types::BigDecimal>()
-                    .map_err(|error| DbError::QueryFailed(format!("invalid decimal parameter: {error}")))?;
-                bind_value(decimal, args, types.as_deref_mut())
+                    let decimal = v
+                        .parse::<sqlx::types::BigDecimal>()
+                        .map_err(|error| DbError::QueryFailed(format!("invalid decimal parameter: {error}")))?;
+                    bind_value(decimal, args, types.as_deref_mut())
                 }
             }
             QueryParam::Text(v) => bind_value(v.as_str(), args, types.as_deref_mut()),
@@ -87,10 +87,7 @@ fn bind_params_inner(
                     .map_err(|error| DbError::QueryFailed(format!("invalid PostgreSQL INET parameter: {error}")))?;
                 bind_value(network, args, types.as_deref_mut())
             }
-            // #592: bind the document's exact text. `sqlx::types::Json` goes
-            // through `serde_json`, which rounds large numbers and reorders
-            // keys, so saving one edited field rewrote the whole value.
-            QueryParam::Json(v) => bind_json_text(&v.to_string(), args, types.as_deref_mut()),
+            QueryParam::Json(v) => bind_value(sqlx::types::Json(v), args, types.as_deref_mut()),
         };
         result.map_err(|e| DbError::QueryFailed(format!("failed to bind parameter: {e}")))?;
     }
@@ -99,21 +96,6 @@ fn bind_params_inner(
 
 /// Capture SQLx's type selection for non-null values after conversion.
 /// Callers that only execute do not allocate or collect a second type vector.
-/// Bind JSON text with an explicit `jsonb` cast (#592).
-fn bind_json_text(
-    text: &str,
-    args: &mut PgArguments,
-    types: Option<&mut Vec<sqlx::postgres::PgTypeInfo>>,
-) -> Result<(), sqlx::error::BoxDynError> {
-    if let Some(types) = types {
-        args.add(text)?;
-        types.push(sqlx::postgres::PgTypeInfo::with_name("JSONB"));
-        return Ok(());
-    }
-    args.add(text)?;
-    Ok(())
-}
-
 fn bind_value<'q, T>(
     value: T,
     args: &mut PgArguments,
@@ -460,16 +442,17 @@ fn decode_cell(row: &sqlx::postgres::PgRow, i: usize, data_type: &str) -> Result
             .try_get::<sqlx::postgres::types::PgInterval, _>(i)
             .map(|v| CellValue::Interval(format_interval(v)))
             .map_err(crate::error::from_sqlx),
-        // #591: arrays, ranges, money, point and composites arrive in binary and
-        // used to fall through to the opaque `\x` hex branch. Decoding them into
-        // their canonical PostgreSQL text makes the grid readable and editable.
+        // #591: these structured classes share the wire-format fallback below:
+        // provider text stays canonical text; binary stays byte-exact.
         "INET" | "CIDR" => decode_inet(row, i),
         "MONEY" | "POINT" | "LSEG" | "LINE" | "BOX" | "PATH" | "POLYGON" | "CIRCLE" | "MACADDR" | "MACADDR8"
         | "BIT" | "VARBIT" | "TSVECTOR" | "TSQUERY" | "INT4RANGE" | "INT8RANGE" | "NUMRANGE" | "TSRANGE"
         | "TSTZRANGE" | "DATERANGE" | "PG_LSN" | "TXID_SNAPSHOT" | "PG_SNAPSHOT" => {
             decode_textual_value(row, i, data_type)
         }
-        _ if dt_upper.ends_with("[]") => decode_array(row, i, data_type),
+        // Unsupported array element codecs stay byte-exact and read-only. A
+        // binary array contains typed elements and dimensions, not UTF-8 text.
+        _ if dt_upper.ends_with("[]") => decode_textual_value(row, i, data_type),
         // #592: keep the server's exact text. Decoding through
         // `serde_json::Value` rounded big numbers, reordered object keys and
         // rewrote the document on save; the raw payload round-trips verbatim.
@@ -573,95 +556,6 @@ fn decode_json_text(row: &sqlx::postgres::PgRow, i: usize, data_type: &str) -> R
     String::from_utf8(payload.to_vec())
         .map(CellValue::Text)
         .map_err(|error| DbError::QueryFailed(format!("invalid PostgreSQL {data_type} text: {error}")))
-}
-
-/// Render a PostgreSQL array (#591).
-///
-/// sqlx only implements `Decode` for a known element type, so the payload is
-/// rendered from the wire format instead: a binary array (dimension header +
-/// element OIDs + length-prefixed values) becomes `{a,b}` text via
-/// [`format_binary_array`], and a text-format array is passed through.
-fn decode_array(row: &sqlx::postgres::PgRow, i: usize, data_type: &str) -> Result<CellValue, DbError> {
-    let raw = row.try_get_raw(i).map_err(crate::error::from_sqlx)?;
-    match raw.format() {
-        PgValueFormat::Text => raw
-            .as_str()
-            .map(|text| CellValue::Text(text.to_owned()))
-            .map_err(|error| DbError::QueryFailed(format!("cannot decode PostgreSQL {data_type} array: {error}"))),
-        PgValueFormat::Binary => raw
-            .as_bytes()
-            .map_err(|error| DbError::QueryFailed(format!("cannot decode PostgreSQL {data_type} array: {error}")))
-            .and_then(|bytes| {
-                format_binary_array(bytes).map(CellValue::Text).ok_or_else(|| {
-                    DbError::QueryFailed(format!("invalid PostgreSQL {data_type} array binary value"))
-                })
-            }),
-    }
-}
-
-/// `{a,b,c}` from a binary array payload; `None` when the framing is invalid.
-///
-/// Nested arrays are flattened into one brace level because the grid renders a
-/// scalar cell, and a NULL element renders as the bare `NULL` token PostgreSQL
-/// itself emits for text output.
-fn format_binary_array(bytes: &[u8]) -> Option<String> {
-    let mut offset = 0;
-    let dimensions = read_u32(bytes, &mut offset)?;
-    let _has_nulls = read_u32(bytes, &mut offset)?;
-    let _element_oid = read_u32(bytes, &mut offset)?;
-    let total = array_element_count(bytes, &mut offset, dimensions)?;
-    let mut values = Vec::new();
-    for _ in 0..total {
-        values.push(read_array_element(bytes, &mut offset)?);
-    }
-    Some(format!("{{{}}}", values.join(",")))
-}
-
-/// Element count from the dimension header (one header per dimension).
-fn array_element_count(bytes: &[u8], offset: &mut usize, dimensions: u32) -> Option<usize> {
-    let mut total: usize = 1;
-    for _ in 0..dimensions {
-        let length = read_u32(bytes, offset)? as usize;
-        let _lower_bound = read_u32(bytes, offset)?;
-        total = total.checked_mul(length.max(1))?;
-    }
-    Some(total)
-}
-
-/// One length-prefixed element; `-1` is the NULL sentinel.
-fn read_array_element(bytes: &[u8], offset: &mut usize) -> Option<String> {
-    let length = read_u32(bytes, offset)? as i32;
-    if length < 0 {
-        return Some("NULL".to_owned());
-    }
-    let end = offset.checked_add(length as usize)?;
-    let payload = bytes.get(*offset..end)?;
-    *offset = end;
-    format_array_element(payload)
-}
-
-
-/// One array element as array-literal text (#591).
-///
-/// Elements that would break the literal (empty, containing a delimiter/brace/
-/// quote/backslash, or spelled like the NULL token) are double-quoted.
-fn format_array_element(payload: &[u8]) -> Option<String> {
-    let text = String::from_utf8(payload.to_vec()).ok()?;
-    let needs_quotes = text.is_empty()
-        || text.contains([',', '{', '}', '"', '\\'])
-        || text.eq_ignore_ascii_case("null");
-    if !needs_quotes {
-        return Some(text);
-    }
-    let escaped = text.replace('\\', "\\\\").replace('"', "\\\"");
-    Some(format!("\"{escaped}\""))
-}
-
-
-fn read_u32(bytes: &[u8], offset: &mut usize) -> Option<u32> {
-    let slice = bytes.get(*offset..*offset + 4)?;
-    *offset += 4;
-    Some(u32::from_be_bytes([slice[0], slice[1], slice[2], slice[3]]))
 }
 
 fn decode_numeric(row: &sqlx::postgres::PgRow, i: usize) -> Result<CellValue, DbError> {

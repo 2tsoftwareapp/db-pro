@@ -7,51 +7,8 @@ use super::config::{
     DIFF_CONTENT_RIGHT_PADDING, DIFF_LINE_NUM_CHAR_WIDTH, DIFF_LINE_NUM_COLUMN_GAP, DIFF_MARKER_COLUMN_WIDTH,
     DIFF_OLD_NUM_INSET,
 };
+pub use super::model::{DiffLine, DiffLineType};
 use crate::DbProTheme;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DiffLineType {
-    Context,
-    Added,
-    Removed,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DiffLine {
-    pub line_type: DiffLineType,
-    pub old_line_num: Option<usize>,
-    pub new_line_num: Option<usize>,
-    pub content: String,
-}
-
-impl DiffLine {
-    pub fn context(old_num: usize, new_num: usize, content: impl Into<String>) -> Self {
-        Self {
-            line_type: DiffLineType::Context,
-            old_line_num: Some(old_num),
-            new_line_num: Some(new_num),
-            content: content.into(),
-        }
-    }
-
-    pub fn added(new_num: usize, content: impl Into<String>) -> Self {
-        Self {
-            line_type: DiffLineType::Added,
-            old_line_num: None,
-            new_line_num: Some(new_num),
-            content: content.into(),
-        }
-    }
-
-    pub fn removed(old_num: usize, content: impl Into<String>) -> Self {
-        Self {
-            line_type: DiffLineType::Removed,
-            old_line_num: Some(old_num),
-            new_line_num: None,
-            content: content.into(),
-        }
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DiffLineVisual {

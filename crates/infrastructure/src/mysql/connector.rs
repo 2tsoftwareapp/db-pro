@@ -1,9 +1,9 @@
 use async_trait::async_trait;
 use db_pro_core::domain::connection::{ConnectionConfig, ConnectionHandle, SslMode};
 use db_pro_core::domain::error::DbError;
-use db_pro_core::domain::query::QueryParam;
+use db_pro_core::domain::query::{CellValue, QueryParam};
 use db_pro_core::domain::schema::IntrospectResult;
-use db_pro_core::ports::DbConnector;
+use db_pro_core::ports::{DbConnector, SqlDialect};
 use sqlx::mysql::{MySqlConnectOptions, MySqlPool, MySqlPoolOptions, MySqlSslMode};
 use sqlx::{Column, Row as SqlxRow};
 use std::collections::HashMap;
@@ -164,6 +164,7 @@ impl MySqlConnector {
         handle: &ConnectionHandle,
         mut lease: crate::transaction_session::SessionLease<sqlx::pool::PoolConnection<sqlx::MySql>>,
         timeout: Duration,
+        targets: &[String],
         statements: &[db_pro_core::ports::ParameterizedTransactionStatement],
     ) -> Result<Vec<db_pro_core::ports::TransactionStatementResult>, db_pro_core::ports::TransactionFailure> {
         use db_pro_core::ports::{TransactionFailureOutcome, TransactionStatementResult};
@@ -190,6 +191,64 @@ impl MySqlConnector {
                 return Err(boundary_unknown(DbError::QueryFailed(format!(
                     "MySQL SAVEPOINT failed: {error}"
                 ))));
+            }
+            let validation = tokio::time::timeout(timeout, validate_mysql_atomic_targets(&mut *conn, targets)).await;
+            let validation_error = match validation {
+                Ok(Ok(())) => None,
+                Ok(Err(error)) => Some(error),
+                Err(_) => {
+                    return Err(db_pro_core::ports::TransactionFailure {
+                        phase: db_pro_core::ports::TransactionFailurePhase::Validation,
+                        statement_index: 0,
+                        outcome: TransactionFailureOutcome::Unknown,
+                        results: Vec::new(),
+                        error: DbError::QueryTimeout {
+                            timeout_ms: timeout.as_millis() as u64,
+                        },
+                    });
+                }
+            };
+            if let Some(error) = validation_error {
+                let cleanup = tokio::time::timeout(timeout, async {
+                    mysql_text_execute(&mut *conn, &format!("ROLLBACK TO SAVEPOINT {savepoint}"))
+                        .await
+                        .map_err(|error| format!("savepoint rollback failed: {error}"))?;
+                    mysql_text_execute(&mut *conn, &format!("RELEASE SAVEPOINT {savepoint}"))
+                        .await
+                        .map_err(|error| format!("savepoint release failed: {error}"))?;
+                    Ok::<(), String>(())
+                })
+                .await;
+                let failure = match cleanup {
+                    Ok(Ok(())) => {
+                        lease.allow_reuse();
+                        db_pro_core::ports::TransactionFailure {
+                            phase: db_pro_core::ports::TransactionFailurePhase::Validation,
+                            statement_index: 0,
+                            outcome: TransactionFailureOutcome::LeftOpen,
+                            results: Vec::new(),
+                            error,
+                        }
+                    }
+                    Ok(Err(cleanup_error)) => db_pro_core::ports::TransactionFailure {
+                        phase: db_pro_core::ports::TransactionFailurePhase::Validation,
+                        statement_index: 0,
+                        outcome: TransactionFailureOutcome::Unknown,
+                        results: Vec::new(),
+                        error: DbError::Internal(format!("{error}; {cleanup_error}; connection discarded")),
+                    },
+                    Err(_) => db_pro_core::ports::TransactionFailure {
+                        phase: db_pro_core::ports::TransactionFailurePhase::Validation,
+                        statement_index: 0,
+                        outcome: TransactionFailureOutcome::Unknown,
+                        results: Vec::new(),
+                        error: DbError::Internal(format!(
+                            "{error}; savepoint cleanup timed out after {} ms; connection discarded",
+                            timeout.as_millis()
+                        )),
+                    },
+                };
+                return Err(failure);
             }
             let deadline = std::time::Instant::now() + timeout;
             let mut results = Vec::with_capacity(statements.len());
@@ -335,6 +394,81 @@ impl Default for MySqlConnector {
     fn default() -> Self {
         Self::new()
     }
+}
+
+fn validate_mysql_engine(table: &str, engine: &str) -> Result<(), DbError> {
+    if engine.eq_ignore_ascii_case("InnoDB") || engine.eq_ignore_ascii_case("NDB") {
+        Ok(())
+    } else {
+        Err(DbError::Unsupported(format!(
+            "MySQL target table {table} uses {engine}; atomic copy requires a transactional storage engine (InnoDB or NDB)"
+        )))
+    }
+}
+
+fn mysql_target_parts(table: &str) -> Result<(Option<&str>, &str, String), DbError> {
+    let parts: Vec<&str> = table
+        .split('.')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect();
+    let (schema, table_name) = match parts.as_slice() {
+        [table_name] => (None, *table_name),
+        [schema, table_name] => (Some(*schema), *table_name),
+        _ => return Err(DbError::Validation(format!("invalid MySQL table name: {table}"))),
+    };
+    let qualified = parts
+        .iter()
+        .map(|part| MySqlDialect.quote_identifier(part))
+        .collect::<Vec<_>>()
+        .join(".");
+    Ok((schema, table_name, qualified))
+}
+
+fn mysql_engine_lookup(table: &str) -> Result<(String, Vec<QueryParam>), DbError> {
+    let (schema, table_name, _) = mysql_target_parts(table)?;
+    Ok(if let Some(schema) = schema {
+        (
+            "SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?".into(),
+            vec![
+                QueryParam::Text(schema.to_owned()),
+                QueryParam::Text(table_name.to_owned()),
+            ],
+        )
+    } else {
+        (
+            "SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?".into(),
+            vec![QueryParam::Text(table_name.to_owned())],
+        )
+    })
+}
+
+async fn validate_mysql_atomic_targets(conn: &mut sqlx::MySqlConnection, targets: &[String]) -> Result<(), DbError> {
+    for table in targets {
+        let (_, _, qualified) = mysql_target_parts(table)?;
+        // Opening the table holds its metadata lock until the transaction ends,
+        // preventing a concurrent ALTER TABLE from changing the validated engine.
+        sqlx::query(&format!("SELECT 1 FROM {qualified} LIMIT 0"))
+            .execute(&mut *conn)
+            .await
+            .map_err(|error| DbError::QueryFailed(format!("MySQL target lock for {table} failed: {error}")))?;
+        let (sql, params) = mysql_engine_lookup(table)?;
+        let mut args = sqlx::mysql::MySqlArguments::default();
+        super::query_mapper::bind_params(&params, &mut args)?;
+        let row = sqlx::query_with(&sql, args)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(|error| DbError::QueryFailed(format!("MySQL engine lookup for {table} failed: {error}")))?;
+        let engine = row
+            .and_then(|row| row.try_get::<Option<String>, _>(0).ok().flatten())
+            .ok_or_else(|| {
+                DbError::Unsupported(format!(
+                    "MySQL target table {table} has no transactional storage engine"
+                ))
+            })?;
+        validate_mysql_engine(table, &engine)?;
+    }
+    Ok(())
 }
 
 async fn open_pool(config: &ConnectionConfig, password: &str) -> Result<MySqlPool, DbError> {
@@ -700,6 +834,16 @@ impl DbConnector for MySqlConnector {
         handle: &ConnectionHandle,
         statements: &[db_pro_core::ports::ParameterizedTransactionStatement],
     ) -> Result<Vec<db_pro_core::ports::TransactionStatementResult>, db_pro_core::ports::TransactionFailure> {
+        self.execute_parameterized_transaction_with_atomic_targets(handle, &[], statements)
+            .await
+    }
+
+    async fn execute_parameterized_transaction_with_atomic_targets(
+        &self,
+        handle: &ConnectionHandle,
+        targets: &[String],
+        statements: &[db_pro_core::ports::ParameterizedTransactionStatement],
+    ) -> Result<Vec<db_pro_core::ports::TransactionStatementResult>, db_pro_core::ports::TransactionFailure> {
         use db_pro_core::ports::{
             TransactionFailure, TransactionFailureOutcome, TransactionFailurePhase, TransactionStatementResult,
         };
@@ -737,36 +881,76 @@ impl DbConnector for MySqlConnector {
         };
         if let Some(lease) = joined {
             return self
-                .execute_parameterized_transaction_joined(handle, lease, timeout, statements)
+                .execute_parameterized_transaction_joined(handle, lease, timeout, targets, statements)
                 .await;
         }
 
-        let mut tx = pool.begin().await.map_err(|e| TransactionFailure {
+        let mut conn = pool.acquire().await.map_err(|error| TransactionFailure {
             phase: TransactionFailurePhase::Begin,
             statement_index: 0,
             outcome: TransactionFailureOutcome::NotStarted,
             results: Vec::new(),
-            error: DbError::QueryFailed(format!("MySQL transaction begin failed: {e}")),
+            error: DbError::ConnectionFailed(format!("MySQL acquire failed: {error}")),
         })?;
+        let begin = tokio::time::timeout(timeout, mysql_text_execute(&mut conn, "BEGIN")).await;
+        if let Err(error) = match begin {
+            Ok(result) => {
+                result.map_err(|error| DbError::QueryFailed(format!("MySQL transaction begin failed: {error}")))
+            }
+            Err(_) => {
+                conn.close_on_drop();
+                return Err(TransactionFailure {
+                    phase: TransactionFailurePhase::Begin,
+                    statement_index: 0,
+                    outcome: TransactionFailureOutcome::Unknown,
+                    results: Vec::new(),
+                    error: DbError::QueryTimeout {
+                        timeout_ms: timeout.as_millis() as u64,
+                    },
+                });
+            }
+        } {
+            conn.close_on_drop();
+            return Err(TransactionFailure {
+                phase: TransactionFailurePhase::Begin,
+                statement_index: 0,
+                outcome: TransactionFailureOutcome::NotStarted,
+                results: Vec::new(),
+                error,
+            });
+        }
         let _active = match sqlx::query_scalar::<_, u64>("SELECT CONNECTION_ID()")
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut *conn)
             .await
         {
             Ok(connection_id) => Some(self.track_guard(handle.0, connection_id)),
             Err(_) => None,
         };
 
+        let validation = tokio::time::timeout(timeout, validate_mysql_atomic_targets(&mut conn, targets)).await;
+        let validation_error = match validation {
+            Ok(Ok(())) => None,
+            Ok(Err(error)) => Some(error),
+            Err(_) => Some(DbError::QueryTimeout {
+                timeout_ms: timeout.as_millis() as u64,
+            }),
+        };
+        if let Some(error) = validation_error {
+            let (error, outcome) = rollback_mysql_transaction(&mut conn, timeout, error).await;
+            return Err(TransactionFailure {
+                phase: TransactionFailurePhase::Validation,
+                statement_index: 0,
+                outcome,
+                results: Vec::new(),
+                error,
+            });
+        }
+
         let mut results = Vec::with_capacity(statements.len());
         for (index, statement) in statements.iter().enumerate() {
             let mut args = sqlx::mysql::MySqlArguments::default();
             if let Err(error) = super::query_mapper::bind_params(&statement.params, &mut args) {
-                let (error, outcome) = match tx.rollback().await {
-                    Ok(()) => (error, TransactionFailureOutcome::RolledBack),
-                    Err(rollback_error) => (
-                        DbError::Internal(format!("bind failed: {error}; rollback failed: {rollback_error}")),
-                        TransactionFailureOutcome::Unknown,
-                    ),
-                };
+                let (error, outcome) = rollback_mysql_transaction(&mut conn, timeout, error).await;
                 return Err(TransactionFailure {
                     phase: TransactionFailurePhase::Statement,
                     statement_index: index,
@@ -776,17 +960,11 @@ impl DbConnector for MySqlConnector {
                 });
             }
 
-            let affected = match sqlx::query_with(&statement.sql, args).execute(&mut *tx).await {
+            let affected = match sqlx::query_with(&statement.sql, args).execute(&mut *conn).await {
                 Ok(result) => result.rows_affected(),
-                Err(e) => {
-                    let error = DbError::QueryFailed(format!("MySQL statement {index} failed: {e}"));
-                    let (error, outcome) = match tx.rollback().await {
-                        Ok(()) => (error, TransactionFailureOutcome::RolledBack),
-                        Err(rollback_error) => (
-                            DbError::Internal(format!("statement failed: {error}; rollback failed: {rollback_error}")),
-                            TransactionFailureOutcome::Unknown,
-                        ),
-                    };
+                Err(error) => {
+                    let error = DbError::QueryFailed(format!("MySQL statement {index} failed: {error}"));
+                    let (error, outcome) = rollback_mysql_transaction(&mut conn, timeout, error).await;
                     return Err(TransactionFailure {
                         phase: TransactionFailurePhase::Statement,
                         statement_index: index,
@@ -799,13 +977,7 @@ impl DbConnector for MySqlConnector {
 
             if statement.expect_affected_rows && affected == 0 {
                 let error = DbError::Conflict("table mutation affected no rows".into());
-                let (error, outcome) = match tx.rollback().await {
-                    Ok(()) => (error, TransactionFailureOutcome::RolledBack),
-                    Err(rollback_error) => (
-                        DbError::Internal(format!("mutation affected no rows; rollback failed: {rollback_error}")),
-                        TransactionFailureOutcome::Unknown,
-                    ),
-                };
+                let (error, outcome) = rollback_mysql_transaction(&mut conn, timeout, error).await;
                 return Err(TransactionFailure {
                     phase: TransactionFailurePhase::Statement,
                     statement_index: index,
@@ -819,15 +991,7 @@ impl DbConnector for MySqlConnector {
                     "table mutation affected {affected} rows; expected at most {}",
                     statement.max_affected_rows.unwrap_or_default()
                 ));
-                let (error, outcome) = match tx.rollback().await {
-                    Ok(()) => (error, TransactionFailureOutcome::RolledBack),
-                    Err(rollback_error) => (
-                        DbError::Internal(format!(
-                            "mutation invariant failed: {error}; rollback failed: {rollback_error}"
-                        )),
-                        TransactionFailureOutcome::Unknown,
-                    ),
-                };
+                let (error, outcome) = rollback_mysql_transaction(&mut conn, timeout, error).await;
                 return Err(TransactionFailure {
                     phase: TransactionFailurePhase::Statement,
                     statement_index: index,
@@ -843,17 +1007,36 @@ impl DbConnector for MySqlConnector {
             });
         }
 
-        if let Err(e) = tx.commit().await {
+        if let Err(error) = commit_mysql_transaction(&mut conn, timeout).await {
             return Err(TransactionFailure {
                 phase: TransactionFailurePhase::Commit,
                 statement_index: statements.len(),
                 outcome: TransactionFailureOutcome::Unknown,
                 results,
-                error: DbError::QueryFailed(format!("MySQL commit failed: {e}")),
+                error,
             });
         }
 
         Ok(results)
+    }
+
+    async fn validate_atomic_write_target(&self, handle: &ConnectionHandle, table: &str) -> Result<(), DbError> {
+        let (sql, params) = mysql_engine_lookup(table)?;
+        let result = self.query(handle, &sql, &params).await?;
+        let engine = match result.rows.first().and_then(|row| row.0.first()) {
+            Some(CellValue::Text(engine)) => engine,
+            Some(CellValue::Null) | None => {
+                return Err(DbError::Unsupported(format!(
+                    "MySQL target table {table} has no transactional storage engine"
+                )));
+            }
+            Some(other) => {
+                return Err(DbError::QueryFailed(format!(
+                    "MySQL target table {table} returned an invalid storage engine: {other:?}"
+                )));
+            }
+        };
+        validate_mysql_engine(table, engine)
     }
 
     async fn introspect(&self, handle: &ConnectionHandle) -> Result<IntrospectResult, DbError> {
@@ -946,6 +1129,56 @@ fn mysql_text_execute<'c>(
 ) -> futures_util::future::BoxFuture<'c, Result<sqlx::mysql::MySqlQueryResult, sqlx::Error>> {
     use sqlx::Executor;
     conn.execute(sqlx::raw_sql(sql))
+}
+
+async fn rollback_mysql_transaction(
+    conn: &mut sqlx::pool::PoolConnection<sqlx::MySql>,
+    timeout: Duration,
+    error: DbError,
+) -> (DbError, db_pro_core::ports::TransactionFailureOutcome) {
+    use db_pro_core::ports::TransactionFailureOutcome;
+
+    match tokio::time::timeout(timeout, mysql_text_execute(conn, "ROLLBACK")).await {
+        Ok(Ok(_)) => (error, TransactionFailureOutcome::RolledBack),
+        Ok(Err(rollback_error)) => {
+            conn.close_on_drop();
+            (
+                DbError::Internal(format!(
+                    "{error}; rollback failed: {rollback_error}; connection discarded"
+                )),
+                TransactionFailureOutcome::Unknown,
+            )
+        }
+        Err(_) => {
+            conn.close_on_drop();
+            (
+                DbError::Internal(format!(
+                    "{error}; rollback timed out after {} ms; connection discarded",
+                    timeout.as_millis()
+                )),
+                TransactionFailureOutcome::Unknown,
+            )
+        }
+    }
+}
+
+async fn commit_mysql_transaction(
+    conn: &mut sqlx::pool::PoolConnection<sqlx::MySql>,
+    timeout: Duration,
+) -> Result<(), DbError> {
+    match tokio::time::timeout(timeout, mysql_text_execute(conn, "COMMIT")).await {
+        Ok(Ok(_)) => Ok(()),
+        Ok(Err(error)) => {
+            conn.close_on_drop();
+            Err(DbError::QueryFailed(format!("MySQL commit failed: {error}")))
+        }
+        Err(_) => {
+            conn.close_on_drop();
+            Err(DbError::QueryTimeout {
+                timeout_ms: timeout.as_millis() as u64,
+            })
+        }
+    }
 }
 
 fn left_open(

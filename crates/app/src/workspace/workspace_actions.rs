@@ -1298,9 +1298,13 @@ impl DbProApp {
             Ok("overlays") => component_gallery_view::GalleryCategory::Overlays,
             Ok("navigation") => component_gallery_view::GalleryCategory::Navigation,
             Ok("tables") => component_gallery_view::GalleryCategory::Tables,
-            Ok("devtools") => component_gallery_view::GalleryCategory::DevTools,
+            Ok("devtools") | Ok("diff") | Ok("diff-empty") | Ok("diff-stale") => {
+                component_gallery_view::GalleryCategory::DevTools
+            }
             Ok("database-shell") => component_gallery_view::GalleryCategory::DatabaseShell,
-            Ok("agent") => component_gallery_view::GalleryCategory::AgentUi,
+            Ok("agent") | Ok("agent-patch") | Ok("agent-patch-empty") => {
+                component_gallery_view::GalleryCategory::AgentUi
+            }
             Ok("rendering") => component_gallery_view::GalleryCategory::Rendering,
             _ => component_gallery_view::GalleryCategory::Badges,
         };
@@ -1311,6 +1315,12 @@ impl DbProApp {
             self.gallery_state.form_state.submitted = true;
             self.gallery_state.form_state.validate_field("form_name", "");
             self.gallery_state.form_state.validate_field("form_host", "");
+        }
+        if matches!(
+            std::env::var("DB_PRO_CAPTURE_GALLERY_SECTION").as_deref(),
+            Ok("diff" | "diff-empty" | "diff-stale" | "agent-patch" | "agent-patch-empty")
+        ) {
+            self.workspace.bottom_panel_open = false;
         }
         self.workspace.active_tab = WorkspaceTab::ComponentGallery;
     }

@@ -1,0 +1,86 @@
+{
+  "light-1280x800": {
+    "pointer": [
+      1220,
+      256
+    ],
+    "rect": [
+      1206,
+      243,
+      1234,
+      269
+    ],
+    "hover_changed_pixels": 714,
+    "active_changed_pixels": 721
+  },
+  "light-1440x900": {
+    "pointer": [
+      1380,
+      256
+    ],
+    "rect": [
+      1366,
+      243,
+      1394,
+      269
+    ],
+    "hover_changed_pixels": 714,
+    "active_changed_pixels": 720
+  },
+  "light-1920x1080": {
+    "pointer": [
+      1757,
+      256
+    ],
+    "rect": [
+      1743,
+      243,
+      1771,
+      269
+    ],
+    "hover_changed_pixels": 591,
+    "active_changed_pixels": 594
+  },
+  "dark-1280x800": {
+    "pointer": [
+      1220,
+      256
+    ],
+    "rect": [
+      1206,
+      243,
+      1234,
+      269
+    ],
+    "hover_changed_pixels": 714,
+    "active_changed_pixels": 722
+  },
+  "dark-1440x900": {
+    "pointer": [
+      1380,
+      256
+    ],
+    "rect": [
+      1366,
+      243,
+      1394,
+      269
+    ],
+    "hover_changed_pixels": 714,
+    "active_changed_pixels": 722
+  },
+  "dark-1920x1080": {
+    "pointer": [
+      1757,
+      256
+    ],
+    "rect": [
+      1743,
+      243,
+      1771,
+      269
+    ],
+    "hover_changed_pixels": 591,
+    "active_changed_pixels": 595
+  }
+}

@@ -77,6 +77,7 @@ async fn backup_and_restore_publish_only_valid_sqlite_files() {
                 connection_id: "test".into(),
                 input_path: invalid.to_string_lossy().into_owned(),
                 format: BackupFormat::Plain,
+                max_input_bytes: None,
             },
             "",
         )
@@ -86,6 +87,54 @@ async fn backup_and_restore_publish_only_valid_sqlite_files() {
     assert!(source.exists());
 
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn restore_enforces_input_limit_before_replacing_the_target() -> Result<(), Box<dyn std::error::Error>> {
+    let root = temporary_root("restore-input-limit");
+    let source = root.join("source.db");
+    let target = root.join("target.db");
+    create_items_database(&source, "INSERT INTO items VALUES (1, 'restored');");
+    create_items_database(&target, "INSERT INTO items VALUES (1, 'original');");
+    let source_size = tokio::fs::metadata(&source).await?.len();
+    let engine = SqliteBackupEngine::new(config(&target));
+
+    let error = match engine
+        .restore(
+            &RestoreOptions {
+                connection_id: "test".into(),
+                input_path: source.to_string_lossy().into_owned(),
+                format: BackupFormat::Plain,
+                max_input_bytes: Some(source_size - 1),
+            },
+            "",
+        )
+        .await
+    {
+        Ok(()) => return Err("an oversized SQLite restore was accepted".into()),
+        Err(error) => error,
+    };
+    assert!(
+        matches!(error, DbError::Validation(ref message) if message.contains("exceeds the restore input limit")),
+        "unexpected limit error: {error}"
+    );
+    assert_eq!(values(&target), vec!["original"]);
+
+    engine
+        .restore(
+            &RestoreOptions {
+                connection_id: "test".into(),
+                input_path: source.to_string_lossy().into_owned(),
+                format: BackupFormat::Plain,
+                max_input_bytes: Some(source_size),
+            },
+            "",
+        )
+        .await?;
+    assert_eq!(values(&target), vec!["restored"]);
+
+    tokio::fs::remove_dir_all(root).await?;
+    Ok(())
 }
 
 #[tokio::test]
@@ -279,6 +328,7 @@ async fn restore_replaces_the_database_and_invalidates_stale_sidecars() {
                 connection_id: "test".into(),
                 input_path: artifact.to_string_lossy().into_owned(),
                 format: BackupFormat::Plain,
+                max_input_bytes: None,
             },
             "",
         )
@@ -315,6 +365,7 @@ async fn failed_restore_keeps_the_previous_target_and_removes_the_staged_file() 
                 connection_id: "test".into(),
                 input_path: input.to_string_lossy().into_owned(),
                 format: BackupFormat::Plain,
+                max_input_bytes: None,
             },
             "",
         )
@@ -383,6 +434,7 @@ async fn restore_captures_committed_writes_that_are_still_in_the_wal() {
                 connection_id: "test".into(),
                 input_path: source.to_string_lossy().into_owned(),
                 format: BackupFormat::Plain,
+                max_input_bytes: None,
             },
             "",
         )
@@ -412,6 +464,7 @@ async fn restore_accepts_read_only_sqlite_artifact() {
                 connection_id: "test".into(),
                 input_path: source.to_string_lossy().into_owned(),
                 format: BackupFormat::Plain,
+                max_input_bytes: None,
             },
             "",
         )

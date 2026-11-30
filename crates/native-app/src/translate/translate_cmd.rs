@@ -807,6 +807,7 @@ fn map_backup_command(command: UiCommand) -> Option<RuntimeCommand> {
                 } else {
                     db_pro_core::domain::backup::BackupFormat::Plain
                 },
+                max_input_bytes: None,
             },
         }),
         _ => None,

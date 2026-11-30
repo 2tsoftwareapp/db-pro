@@ -1,4 +1,4 @@
-use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
 use db_pro_core::domain::error::DbError;
 use db_pro_core::domain::query::{CellValue, QueryParam};
 use tiberius::{ColumnData, Row};
@@ -91,9 +91,9 @@ pub fn decode_cell(row: &Row, index: usize) -> Result<CellValue, DbError> {
         ColumnData::Binary(value) => value
             .as_ref()
             .map_or(Ok(CellValue::Null), |value| Ok(CellValue::Bytes(value.to_vec()))),
-        ColumnData::Numeric(value) => value
-            .as_ref()
-            .map_or(Ok(CellValue::Null), |value| Ok(CellValue::Decimal(value.to_string()))),
+        ColumnData::Numeric(value) => value.as_ref().map_or(Ok(CellValue::Null), |value| {
+            Ok(CellValue::Decimal(format_sqlserver_numeric(*value)))
+        }),
         ColumnData::Xml(value) => value
             .as_ref()
             .map_or(Ok(CellValue::Null), |value| Ok(CellValue::Text(value.to_string()))),
@@ -101,7 +101,7 @@ pub fn decode_cell(row: &Row, index: usize) -> Result<CellValue, DbError> {
             .try_get::<NaiveDateTime, _>(index)
             .map_err(|error| DbError::QueryFailed(format!("SQL Server datetime decode failed: {error}")))?
             .map_or(Ok(CellValue::Null), |value| {
-                Ok(CellValue::Timestamp(value.format("%Y-%m-%dT%H:%M:%S%.6f").to_string()))
+                Ok(CellValue::Timestamp(format_sqlserver_timestamp(value)))
             }),
         ColumnData::Date(value) => {
             if value.is_none() {
@@ -129,6 +129,35 @@ pub fn decode_cell(row: &Row, index: usize) -> Result<CellValue, DbError> {
                     Ok(CellValue::TimestampTz(value.to_rfc3339()))
                 })
         }
+    }
+}
+
+fn format_sqlserver_numeric(value: tiberius::numeric::Numeric) -> String {
+    let scale = usize::from(value.scale());
+    let magnitude = value.value().unsigned_abs();
+    if scale == 0 {
+        return value.value().to_string();
+    }
+    let factor = 10u128.pow(scale as u32);
+    let sign = if value.value() < 0 { "-" } else { "" };
+    format!(
+        "{sign}{}.{:0width$}",
+        magnitude / factor,
+        magnitude % factor,
+        width = scale
+    )
+}
+
+fn format_sqlserver_timestamp(value: NaiveDateTime) -> String {
+    let mut rendered = value.format("%Y-%m-%dT%H:%M:%S%.9f").to_string();
+    if value.nanosecond().is_multiple_of(1_000) {
+        rendered.truncate(rendered.len() - 3);
+        rendered
+    } else if value.nanosecond().is_multiple_of(100) {
+        rendered.truncate(rendered.len() - 2);
+        rendered
+    } else {
+        rendered
     }
 }
 

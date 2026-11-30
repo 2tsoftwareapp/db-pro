@@ -34,6 +34,7 @@ pub struct PoolEntry {
     pub pool: PgPool,
     pub query_timeout: std::time::Duration,
     pub max_rows: u64,
+    readonly: bool,
     /// Backends currently executing a query on this handle. Cancel calls
     /// `pg_cancel_backend` for each one from a different pooled connection.
     active_backends: Mutex<Vec<i32>>,
@@ -511,6 +512,7 @@ impl DbConnector for PostgresConnector {
             pool,
             query_timeout: std::time::Duration::from_millis(config.query_timeout_ms),
             max_rows: config.max_rows,
+            readonly: config.readonly,
             active_backends: Mutex::new(Vec::new()),
             open_session: crate::transaction_session::SessionSlot::default(),
         };
@@ -557,6 +559,7 @@ impl DbConnector for PostgresConnector {
             .ok_or_else(|| DbError::ConnectionFailed("handle not found".into()))?;
         let timeout = entry.query_timeout;
         let max_rows = entry.max_rows;
+        let readonly = entry.readonly;
         let pool = entry.pool.clone();
         let session = entry.open_session.clone();
         drop(pools);
@@ -578,7 +581,26 @@ impl DbConnector for PostgresConnector {
             let (previous, _active) = self.begin_scoped_run(handle.0, &mut lease, in_transaction).await?;
             let queried = {
                 let conn = std::ops::DerefMut::deref_mut(lease.conn());
-                fetch_typed_query(conn, sql, pg_args, &param_types, max_rows).await
+                if readonly && in_transaction {
+                    // Preserve the caller's transaction while enforcing the
+                    // read boundary on the already-held connection.
+                    sqlx::query("SET TRANSACTION READ ONLY")
+                        .execute(&mut *conn)
+                        .await
+                        .map_err(crate::error::from_sqlx)?;
+                    fetch_typed_query(conn, sql, pg_args, &param_types, max_rows).await
+                } else if readonly {
+                    // Each read owns a READ ONLY transaction. Rolling it back also
+                    // removes session defaults changed by SELECT set_config(...).
+                    let mut tx = sqlx::Connection::begin_with(conn, "BEGIN READ ONLY")
+                        .await
+                        .map_err(crate::error::from_sqlx)?;
+                    let result = fetch_typed_query(&mut tx, sql, pg_args, &param_types, max_rows).await;
+                    let rolled_back = tx.rollback().await.map_err(crate::error::from_sqlx);
+                    super::search_path::combine(result, rolled_back)
+                } else {
+                    fetch_typed_query(conn, sql, pg_args, &param_types, max_rows).await
+                }
             };
             Self::finish_scoped_run(&mut lease, previous, in_transaction, queried).await
         };

@@ -131,6 +131,7 @@ async fn pg_backup_and_restore_work_through_live_ssh_tunnel() {
                     connection_id: "ssh-live-verification".into(),
                     input_path: backup_path.to_string_lossy().into_owned(),
                     format: BackupFormat::Plain,
+                    max_input_bytes: None,
                 },
                 &password,
             )

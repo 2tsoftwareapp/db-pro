@@ -109,6 +109,26 @@ pub trait DbConnector: Send + Sync {
         })
     }
 
+    /// Execute parameterized writes while validating all target tables on the
+    /// transaction connection. Providers with mutable storage-engine metadata
+    /// must hold the corresponding metadata locks until commit or savepoint release.
+    async fn execute_parameterized_transaction_with_atomic_targets(
+        &self,
+        handle: &ConnectionHandle,
+        targets: &[String],
+        statements: &[ParameterizedTransactionStatement],
+    ) -> Result<Vec<TransactionStatementResult>, TransactionFailure> {
+        let _ = targets;
+        self.execute_parameterized_transaction(handle, statements).await
+    }
+
+    /// Verify that a target table can participate in an atomic write batch.
+    /// Providers with nontransactional storage engines must reject unsupported
+    /// targets instead of reporting a successful rollback.
+    async fn validate_atomic_write_target(&self, _handle: &ConnectionHandle, _table: &str) -> Result<(), DbError> {
+        Ok(())
+    }
+
     async fn introspect(&self, handle: &ConnectionHandle) -> Result<IntrospectResult, DbError>;
 
     async fn explain(
@@ -171,6 +191,21 @@ impl<T: DbConnector + ?Sized> DbConnector for Arc<T> {
         self.as_ref()
             .execute_parameterized_transaction(handle, statements)
             .await
+    }
+
+    async fn execute_parameterized_transaction_with_atomic_targets(
+        &self,
+        handle: &ConnectionHandle,
+        targets: &[String],
+        statements: &[ParameterizedTransactionStatement],
+    ) -> Result<Vec<TransactionStatementResult>, TransactionFailure> {
+        self.as_ref()
+            .execute_parameterized_transaction_with_atomic_targets(handle, targets, statements)
+            .await
+    }
+
+    async fn validate_atomic_write_target(&self, handle: &ConnectionHandle, table: &str) -> Result<(), DbError> {
+        self.as_ref().validate_atomic_write_target(handle, table).await
     }
 
     async fn introspect(&self, handle: &ConnectionHandle) -> Result<IntrospectResult, DbError> {

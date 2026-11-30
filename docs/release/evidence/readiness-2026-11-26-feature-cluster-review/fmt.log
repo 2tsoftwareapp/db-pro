@@ -1,0 +1,1209 @@
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/application/mod.rs:47:
+ pub use monitoring_service::MonitoringService;
+ pub use object_mutation_service::ObjectMutationService;
+ pub use query_schema::{active_query_schema, with_query_schema};
+-pub use query_service::{MultiQueryError, MultiQueryResult, QueryService, StatementResultKind};
+ #[cfg(test)]
+ pub(crate) use query_service::history_sql_for_test;
++pub use query_service::{MultiQueryError, MultiQueryResult, QueryService, StatementResultKind};
+ pub use query_session::{active_query_session, with_query_session};
+ pub use registry::ConnectionRegistry;
+ pub use rls_service::RlsService;
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/application/query_service.rs:180:
+             Ok(result) => {
+                 if let Err(error) = result.validate() {
+                     // #600: an invalid result set is still a failed run worth keeping.
+-                    self.record_failed_statement(connection_id, sql, started.elapsed(), database, schema, &error.to_string())
+-                        .await;
++                    self.record_failed_statement(
++                        connection_id,
++                        sql,
++                        started.elapsed(),
++                        database,
++                        schema,
++                        &error.to_string(),
++                    )
++                    .await;
+                     return Err(DbError::QueryFailed(error));
+                 }
+                 result
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/application/query_service.rs:188:
+             }
+             Err(error) => {
+-                self.record_failed_statement(connection_id, sql, started.elapsed(), database, schema, &error.to_string())
+-                    .await;
++                self.record_failed_statement(
++                    connection_id,
++                    sql,
++                    started.elapsed(),
++                    database,
++                    schema,
++                    &error.to_string(),
++                )
++                .await;
+                 return Err(error);
+             }
+         };
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/application/query_service.rs:195:
+         self.invalidate_schema_cache_if_ddl(connection_id, sql, driver).await;
+-        self.record_history(connection_id, sql, Some(&result), database, schema).await;
++        self.record_history(connection_id, sql, Some(&result), database, schema)
++            .await;
+ 
+         Ok(result)
+     }
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/application/query_service.rs:488:
+ }
+ 
+ impl QueryService {
+-/// Persist one history entry, masking credentials (#599) and never failing the query.
+-async fn record_history(
+-    &self,
+-    connection_id: &ConnectionId,
+-    sql: &str,
+-    result: Option<&QueryResult>,
+-    database: Option<&str>,
+-    schema: Option<&str>,
+-) {
+-    let redacted_sql = history_sql(sql);
+-    if let Err(error) = self
+-        .history
+-        .save(
+-            connection_id,
+-            &redacted_sql,
+-            result,
+-            database.map(str::to_owned),
+-            schema.map(str::to_owned),
+-            None,
+-        )
+-        .await
+-    {
+-        tracing::warn!("failed to save query history: {error}");
++    /// Persist one history entry, masking credentials (#599) and never failing the query.
++    async fn record_history(
++        &self,
++        connection_id: &ConnectionId,
++        sql: &str,
++        result: Option<&QueryResult>,
++        database: Option<&str>,
++        schema: Option<&str>,
++    ) {
++        let redacted_sql = history_sql(sql);
++        if let Err(error) = self
++            .history
++            .save(
++                connection_id,
++                &redacted_sql,
++                result,
++                database.map(str::to_owned),
++                schema.map(str::to_owned),
++                None,
++            )
++            .await
++        {
++            tracing::warn!("failed to save query history: {error}");
++        }
+     }
+-}
+ 
+-/// Persist a statement that failed, with its redacted error text (#600).
+-async fn record_failed_statement(
+-    &self,
+-    connection_id: &ConnectionId,
+-    sql: &str,
+-    elapsed: std::time::Duration,
+-    database: Option<&str>,
+-    schema: Option<&str>,
+-    error: &str,
+-) {
+-    let redacted_sql = history_sql(sql);
+-    let (redacted_error, _) = crate::domain::audit::redact_secrets(error);
+-    let failed = failed_history_result(elapsed);
+-    if let Err(save_error) = self
+-        .history
+-        .save(
+-            connection_id,
+-            &redacted_sql,
+-            Some(&failed),
+-            database.map(str::to_owned),
+-            schema.map(str::to_owned),
+-            Some(redacted_error),
+-        )
+-        .await
+-    {
+-        tracing::warn!("failed to save failed query to history: {save_error}");
++    /// Persist a statement that failed, with its redacted error text (#600).
++    async fn record_failed_statement(
++        &self,
++        connection_id: &ConnectionId,
++        sql: &str,
++        elapsed: std::time::Duration,
++        database: Option<&str>,
++        schema: Option<&str>,
++        error: &str,
++    ) {
++        let redacted_sql = history_sql(sql);
++        let (redacted_error, _) = crate::domain::audit::redact_secrets(error);
++        let failed = failed_history_result(elapsed);
++        if let Err(save_error) = self
++            .history
++            .save(
++                connection_id,
++                &redacted_sql,
++                Some(&failed),
++                database.map(str::to_owned),
++                schema.map(str::to_owned),
++                Some(redacted_error),
++            )
++            .await
++        {
++            tracing::warn!("failed to save failed query to history: {save_error}");
++        }
+     }
+-}
+ }
+ 
+ /// Synthetic result describing a failed statement: zero rows, real elapsed time (#600).
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/application/tests/export_service_tests.rs:76:
+             environment: Default::default(),
+             readonly: false,
+             create_if_missing: false,
+-}))
++        }))
+     });
+     ExportService::new(Box::new(connector), registry, Box::new(connections))
+ }
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/application/tests/export_service_tests.rs:290:
+             environment: Default::default(),
+             readonly: true,
+             create_if_missing: false,
+-}))
++        }))
+     });
+ 
+     let svc = ExportService::new(Box::new(MockDbConnector::new()), registry, Box::new(connections));
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/application/tests/query_service_tests.rs:3:
+ 
+ use super::*;
+ use crate::domain::connection::ConnectionHandle;
+-use crate::domain::safety::effective_statement_keyword;
+ use crate::domain::query::{CellValue, ColumnMeta, Row};
++use crate::domain::safety::effective_statement_keyword;
+ use crate::ports::{
+     MockConnectionRepository, MockDbConnector, MockIntrospectionCache, MockQueryHistoryRepository,
+     MockRunConfigRepository, MockSavedQueryRepository, TransactionFailure, TransactionFailureOutcome,
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/application/tests/query_service_tests.rs:63:
+             environment: Default::default(),
+             readonly: false,
+             create_if_missing: false,
+-}))
++        }))
+     });
+     repo
+ }
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/application/tests/query_service_tests.rs:93:
+             environment: Default::default(),
+             readonly: true,
+             create_if_missing: false,
+-}))
++        }))
+     });
+     repo
+ }
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/application/tests/query_service_tests.rs:742:
+ 
+     let svc = QueryService::new(
+         Box::new(connector),
+-        Box::new({ let mut history = MockQueryHistoryRepository::new();
++        Box::new({
++            let mut history = MockQueryHistoryRepository::new();
+             // #600: the statement ran, so its failure belongs in history.
+             history.expect_save().times(1).returning(|_, _, _, _, _, _| Ok(()));
+-            history }),
++            history
++        }),
+         Box::new(MockSavedQueryRepository::new()),
+         Box::new(MockRunConfigRepository::new()),
+         Arc::clone(&registry),
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/application/tests/query_service_tests.rs:785:
+ 
+     let svc = QueryService::new(
+         Box::new(connector),
+-        Box::new({ let mut history = MockQueryHistoryRepository::new();
++        Box::new({
++            let mut history = MockQueryHistoryRepository::new();
+             // #600: the statement ran, so its failure belongs in history.
+             history.expect_save().times(1).returning(|_, _, _, _, _, _| Ok(()));
+-            history }),
++            history
++        }),
+         Box::new(MockSavedQueryRepository::new()),
+         Box::new(MockRunConfigRepository::new()),
+         Arc::clone(&registry),
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/application/tests/query_service_tests.rs:836:
+ 
+     let svc = QueryService::new(
+         Box::new(connector),
+-        Box::new({ let mut history = MockQueryHistoryRepository::new();
++        Box::new({
++            let mut history = MockQueryHistoryRepository::new();
+             // #600: the statement ran, so its failure belongs in history.
+             history.expect_save().times(1).returning(|_, _, _, _, _, _| Ok(()));
+-            history }),
++            history
++        }),
+         Box::new(MockSavedQueryRepository::new()),
+         Box::new(MockRunConfigRepository::new()),
+         Arc::clone(&registry),
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/application/tests/query_service_tests.rs:922:
+ #[test]
+ fn effective_keyword_resolves_the_cte_list_not_its_first_parenthesis() {
+     assert_eq!(
+-        effective_statement_keyword("WITH RECURSIVE t(n) AS (SELECT 1) SELECT n FROM t", DriverType::Postgres)
+-            .as_deref(),
++        effective_statement_keyword(
++            "WITH RECURSIVE t(n) AS (SELECT 1) SELECT n FROM t",
++            DriverType::Postgres
++        )
++        .as_deref(),
+         Some("SELECT")
+     );
+     assert_eq!(
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/application/tests/query_service_tests.rs:930:
+-        effective_statement_keyword("-- lead\nWITH d AS (SELECT 1) UPDATE t SET x = 1", DriverType::Postgres).as_deref(),
++        effective_statement_keyword("-- lead\nWITH d AS (SELECT 1) UPDATE t SET x = 1", DriverType::Postgres)
++            .as_deref(),
+         Some("UPDATE")
+     );
+     assert_eq!(
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/application/tests/query_service_tests.rs:956:
+             sql.contains("nope")
+                 && result.is_some()
+                 && result.is_some_and(|result| result.row_count == 0)
+-                && error
+-                    .as_deref()
+-                    .is_some_and(|error| error.contains("does not exist"))
++                && error.as_deref().is_some_and(|error| error.contains("does not exist"))
+         })
+         .times(1)
+         .returning(|_, _, _, _, _, _| Ok(()));
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/application/tests/rls_service_tests.rs:28:
+         environment: Default::default(),
+         readonly: false,
+         create_if_missing: false,
+-};
++    };
+     let mut connections = MockConnectionRepository::new();
+     connections
+         .expect_get_config()
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/application/tests/schema_service_tests.rs:31:
+             environment: Default::default(),
+             readonly: false,
+             create_if_missing: false,
+-}))
++        }))
+     });
+     repo
+ }
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/application/tests/schema_service_tests.rs:215:
+             environment: Default::default(),
+             readonly: false,
+             create_if_missing: false,
+-}))
++        }))
+     });
+ 
+     let svc = SchemaService::new(
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/application/tests/table_data_service_tests.rs:52:
+             environment: Default::default(),
+             readonly: false,
+             create_if_missing: false,
+-}))
++        }))
+     });
+     repo
+ }
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/application/tests/table_data_service_tests.rs:703:
+             // Read-only connection triggers validation failure
+             readonly: true,
+             create_if_missing: false,
+-}))
++        }))
+     });
+ 
+     let service = TableDataService::new(Box::new(connector), registry, Box::new(repo));
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/application/tests/table_data_service_tests.rs:877:
+             environment: Default::default(),
+             readonly: true,
+             create_if_missing: false,
+-}))
++        }))
+     });
+     let svc = TableDataService::new(Box::new(connector), registry, Box::new(repo));
+     let result = svc
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/application/tests/user_service_tests.rs:28:
+         environment: Default::default(),
+         readonly: false,
+         create_if_missing: false,
+-};
++    };
+     assert!(config.validate().is_ok());
+ 
+     let mut connections = MockConnectionRepository::new();
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/domain/safety/safety_split.rs:205:
+         }
+         if depth == 0 {
+             if token_is_word(statement, token, "BEGIN")
+-                && (kind == SplitKind::Trigger
+-                    || next_token_is_word(statement, tokens, index, "ATOMIC"))
++                && (kind == SplitKind::Trigger || next_token_is_word(statement, tokens, index, "ATOMIC"))
+             {
+                 depth = 1;
+                 if kind != SplitKind::Trigger {
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/domain/safety/safety_split.rs:241:
+ }
+ 
+ fn next_token_is_end_suffix(statement: &str, tokens: &[SqlToken], index: usize) -> bool {
+-    tokens
+-        .get(index + 1)
+-        .is_some_and(|token| END_SUFFIXES.iter().any(|suffix| token_is_word(statement, *token, suffix)))
++    tokens.get(index + 1).is_some_and(|token| {
++        END_SUFFIXES
++            .iter()
++            .any(|suffix| token_is_word(statement, *token, suffix))
++    })
+ }
+ 
+ #[cfg(test)]
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/domain/safety/tests/safety_split_tests.rs:13:
+ fn trigger_and_atomic_classification() {
+     let sql = "CREATE TEMP TRIGGER trg AFTER INSERT ON t";
+     let tokens = tokenize_sql(sql, false);
+-    assert_eq!(classify_create_statement(sql, &tokens, DriverType::SQLite), SplitKind::Trigger);
++    assert_eq!(
++        classify_create_statement(sql, &tokens, DriverType::SQLite),
++        SplitKind::Trigger
++    );
+     let sql = "CREATE FUNCTION f() RETURNS int LANGUAGE sql";
+     let tokens = tokenize_sql(sql, false);
+-    assert_eq!(classify_create_statement(sql, &tokens, DriverType::Postgres), SplitKind::Atomic);
++    assert_eq!(
++        classify_create_statement(sql, &tokens, DriverType::Postgres),
++        SplitKind::Atomic
++    );
+     let sql = "CREATE TABLE t (a int)";
+     let tokens = tokenize_sql(sql, false);
+-    assert_eq!(classify_create_statement(sql, &tokens, DriverType::Postgres), SplitKind::Atomic);
++    assert_eq!(
++        classify_create_statement(sql, &tokens, DriverType::Postgres),
++        SplitKind::Atomic
++    );
+ }
+ 
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/domain/safety.rs:5:
+     skip_block_comment, skip_dollar_quote, skip_line_comment, skip_quoted, special_token_end, token_is_word,
+     tokenize_sql, SqlToken, SqlTokenKind,
+ };
+-use safety_split::{BlockSplitter, StatementBodyTerminator};
+ pub use safety_policy::{validate_against_policy, ConnectionSafetyPolicy};
++use safety_split::{BlockSplitter, StatementBodyTerminator};
+ 
+ #[path = "safety/safety_cte.rs"]
+ mod safety_cte;
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/domain/safety.rs:324:
+ /// (SQLite runs a batch one statement at a time); the splitter already knows
+ /// which `;` values those are, and a second, simpler splitter is exactly how the
+ /// two paths drifted apart before.
+-fn split_with_body_terminators(
+-    sql: &str,
+-    driver: DriverType,
+-) -> (Vec<String>, Vec<StatementBodyTerminator>) {
++fn split_with_body_terminators(sql: &str, driver: DriverType) -> (Vec<String>, Vec<StatementBodyTerminator>) {
+     let backslash_escapes = backslash_escapes_for_driver(driver);
+     let mut statements = Vec::new();
+     let mut current = String::new();
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/domain/safety.rs:369:
+     let (_, terminators) = split_with_body_terminators(statement, driver);
+     let mut parts = Vec::new();
+     let mut start = 0;
+-    for terminator in terminators.iter().filter(|terminator| terminator.after_complete_statement) {
++    for terminator in terminators
++        .iter()
++        .filter(|terminator| terminator.after_complete_statement)
++    {
+         let part = statement[start..terminator.offset].trim();
+         if !part.is_empty() {
+             parts.push(part.to_owned());
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/domain/schema.rs:147:
+     /// Consumers replay a complete definition byte for byte; a summary-only
+     /// definition has to be rebuilt, and rebuilding is lossy (#594).
+     pub fn is_complete_definition(&self) -> bool {
+-        self.definition.trim_start().to_ascii_uppercase().starts_with("CREATE TRIGGER")
+-            || self.definition.trim_start().to_ascii_uppercase().starts_with("CREATE CONSTRAINT TRIGGER")
++        self.definition
++            .trim_start()
++            .to_ascii_uppercase()
++            .starts_with("CREATE TRIGGER")
++            || self
++                .definition
++                .trim_start()
++                .to_ascii_uppercase()
++                .starts_with("CREATE CONSTRAINT TRIGGER")
+     }
+ }
+ 
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/domain/tests/audit_tests.rs:176:
+             "CREATE USER MAPPING FOR u SERVER s OPTIONS (user 'u', password 'mappingpw')",
+             "mappingpw",
+         ),
+-        (
+-            "SELECT dblink_connect('host=db password=dblinkpw');",
+-            "dblinkpw",
+-        ),
++        ("SELECT dblink_connect('host=db password=dblinkpw');", "dblinkpw"),
+         (
+             "CREATE SUBSCRIPTION sub CONNECTION 'host=db password=subpw' PUBLICATION p;",
+             "subpw",
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/domain/tests/cloud_presets_tests.rs:67:
+ /// (user, password, database) must be decoded — not only the password.
+ #[test]
+ fn percent_decoding_is_utf8_aware_and_covers_all_parts_598() {
+-    let parsed = parse_connection_snippet(
+-        "postgresql://user%40srv:m%E1%BA%ADt%20kh%E1%BA%A9u@host:5432/my%20db",
+-    )
+-    .expect("uri parses");
++    let parsed = parse_connection_snippet("postgresql://user%40srv:m%E1%BA%ADt%20kh%E1%BA%A9u@host:5432/my%20db")
++        .expect("uri parses");
+     assert_eq!(parsed.username, "user@srv");
+     assert_eq!(parsed.password.as_deref(), Some("mật khẩu"));
+     assert_eq!(parsed.database, "my db");
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/domain/tests/connection_tests.rs:79:
+         environment: Default::default(),
+         readonly: false,
+         create_if_missing: false,
+-};
++    };
+     let errors = config.validate().unwrap_err();
+     assert_eq!(errors.len(), 5);
+ }
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/domain/tests/connection_tests.rs:108:
+         environment: Default::default(),
+         readonly: false,
+         create_if_missing: false,
+-};
++    };
+     assert!(config.validate().is_ok());
+ }
+ 
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/domain/tests/connection_tests.rs:142:
+         environment: Default::default(),
+         readonly: false,
+         create_if_missing: false,
+-};
++    };
+ 
+     let errors = config.validate().unwrap_err();
+     assert!(errors.iter().any(|error| error.field == "ssh_tunnel"));
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/domain/tests/safety_tests.rs:719:
+ 
+ #[test]
+ fn non_create_statements_keep_every_semicolon_boundary() {
+-    let statements = split_statements("SELECT 'a;b'; INSERT INTO t VALUES (1); SELECT CASE WHEN true THEN 1 ELSE 2 END");
++    let statements =
++        split_statements("SELECT 'a;b'; INSERT INTO t VALUES (1); SELECT CASE WHEN true THEN 1 ELSE 2 END");
+     assert_eq!(statements.len(), 3, "{statements:?}");
+ }
+ 
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/core/src/domain/tests/safety_tests.rs:736:
+ #[test]
+ fn body_units_leave_a_plain_statement_untouched() {
+     let sql = "SELECT 1; SELECT 2";
+-    assert_eq!(split_statement_body_for_driver(sql, DriverType::SQLite), vec![sql.to_owned()]);
++    assert_eq!(
++        split_statement_body_for_driver(sql, DriverType::SQLite),
++        vec![sql.to_owned()]
++    );
+ }
+ 
+ #[test]
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/src/backup/tests/pg_dump_tests.rs:44:
+         environment: Default::default(),
+         readonly: false,
+         create_if_missing: false,
+-};
++    };
+     let plain = RestoreOptions {
+         connection_id: "c1".to_owned(),
+         input_path: "/tmp/dump.sql".to_owned(),
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/src/backup/tests/pg_dump_tests.rs:157:
+         environment: Default::default(),
+         readonly: false,
+         create_if_missing: false,
+-};
++    };
+ 
+     let path = {
+         let guard = PgPassFile::create(&config, "p\\a:ss").await?;
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/src/meta/query_history_repo.rs:68:
+                 database: if row[6].is_empty() { None } else { Some(row[6].clone()) },
+                 schema: if row[7].is_empty() { None } else { Some(row[7].clone()) },
+                 success: row.get(8).map(|value| value != "0").unwrap_or(true),
+-                error_message: row
+-                    .get(9)
+-                    .filter(|value| !value.is_empty())
+-                    .cloned(),
++                error_message: row.get(9).filter(|value| !value.is_empty()).cloned(),
+             });
+         }
+         Ok(history)
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/src/postgres/query_mapper.rs:44:
+                 if is_special_decimal(v) {
+                     bind_value(v.as_str(), args, types.as_deref_mut())
+                 } else {
+-                let decimal = v
+-                    .parse::<sqlx::types::BigDecimal>()
+-                    .map_err(|error| DbError::QueryFailed(format!("invalid decimal parameter: {error}")))?;
+-                bind_value(decimal, args, types.as_deref_mut())
++                    let decimal = v
++                        .parse::<sqlx::types::BigDecimal>()
++                        .map_err(|error| DbError::QueryFailed(format!("invalid decimal parameter: {error}")))?;
++                    bind_value(decimal, args, types.as_deref_mut())
+                 }
+             }
+             QueryParam::Text(v) => bind_value(v.as_str(), args, types.as_deref_mut()),
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/src/postgres/query_mapper.rs:592:
+             .as_bytes()
+             .map_err(|error| DbError::QueryFailed(format!("cannot decode PostgreSQL {data_type} array: {error}")))
+             .and_then(|bytes| {
+-                format_binary_array(bytes).map(CellValue::Text).ok_or_else(|| {
+-                    DbError::QueryFailed(format!("invalid PostgreSQL {data_type} array binary value"))
+-                })
++                format_binary_array(bytes)
++                    .map(CellValue::Text)
++                    .ok_or_else(|| DbError::QueryFailed(format!("invalid PostgreSQL {data_type} array binary value")))
+             }),
+     }
+ }
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/src/postgres/query_mapper.rs:640:
+     format_array_element(payload)
+ }
+ 
+-
+ /// One array element as array-literal text (#591).
+ ///
+ /// Elements that would break the literal (empty, containing a delimiter/brace/
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/src/postgres/query_mapper.rs:647:
+ /// quote/backslash, or spelled like the NULL token) are double-quoted.
+ fn format_array_element(payload: &[u8]) -> Option<String> {
+     let text = String::from_utf8(payload.to_vec()).ok()?;
+-    let needs_quotes = text.is_empty()
+-        || text.contains([',', '{', '}', '"', '\\'])
+-        || text.eq_ignore_ascii_case("null");
++    let needs_quotes =
++        text.is_empty() || text.contains([',', '{', '}', '"', '\\']) || text.eq_ignore_ascii_case("null");
+     if !needs_quotes {
+         return Some(text);
+     }
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/src/postgres/query_mapper.rs:656:
+     let escaped = text.replace('\\', "\\\\").replace('"', "\\\"");
+     Some(format!("\"{escaped}\""))
+ }
+-
+ 
+ fn read_u32(bytes: &[u8], offset: &mut usize) -> Option<u32> {
+     let slice = bytes.get(*offset..*offset + 4)?;
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/src/postgres/tests/query_mapper_tests.rs:260:
+ /// whole result set.
+ #[test]
+ fn numeric_specials_decode_to_their_literals_590() {
+-    assert_eq!(decode_binary_numeric(&numeric_payload(0xC000, &[])).as_deref(), Some("NaN"));
+     assert_eq!(
++        decode_binary_numeric(&numeric_payload(0xC000, &[])).as_deref(),
++        Some("NaN")
++    );
++    assert_eq!(
+         decode_binary_numeric(&numeric_payload(0xD000, &[])).as_deref(),
+         Some("Infinity")
+     );
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/src/postgres/tests/query_mapper_tests.rs:362:
+ fn json_params_bind_as_text_with_explicit_type_592() {
+     let document = r#"{"b":1,"a":0.1234567890123456789}"#;
+     let mut args = PgArguments::default();
+-    let types = bind_params_with_types(&[QueryParam::Json(serde_json::json!({"b": 1}))], &mut args)
+-        .expect("json binds");
++    let types =
++        bind_params_with_types(&[QueryParam::Json(serde_json::json!({"b": 1}))], &mut args).expect("json binds");
+     assert_eq!(types.len(), 1);
+     assert_eq!(types[0].name(), "JSONB");
+     let mut args = PgArguments::default();
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/src/sqlite/actor.rs:464:
+             )
+             .map_err(crate::error::from_rusqlite)
+         }
+-        SqliteOpenMode::CreateIfMissing => {
+-            rusqlite::Connection::open(db_path).map_err(crate::error::from_rusqlite)
+-        }
++        SqliteOpenMode::CreateIfMissing => rusqlite::Connection::open(db_path).map_err(crate::error::from_rusqlite),
+     }
+ }
+ 
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/src/sqlite/tests/actor_tests.rs:153:
+     let path_str = path.to_string_lossy().to_string();
+     let _ = std::fs::remove_file(&path);
+ 
+-    let error = open_connection(&path_str, SqliteOpenMode::Existing)
+-        .expect_err("a missing file must not be created");
++    let error = open_connection(&path_str, SqliteOpenMode::Existing).expect_err("a missing file must not be created");
+     assert!(error.to_string().contains("does not exist"), "{error}");
+     assert!(!path.exists(), "no file may be created");
+ }
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/src/sqlite/tests/actor_tests.rs:182:
+         .expect("seed schema");
+ 
+     let conn = open_connection(&path_str, SqliteOpenMode::ReadOnly).expect("read-only open");
+-    let count: i64 = conn.query_row("SELECT COUNT(*) FROM t", [], |row| row.get(0)).expect("reads work");
++    let count: i64 = conn
++        .query_row("SELECT COUNT(*) FROM t", [], |row| row.get(0))
++        .expect("reads work");
+     assert_eq!(count, 1);
+     let write = conn.execute_batch("INSERT INTO t VALUES (2)");
+     assert!(write.is_err(), "read-only connection must refuse the write");
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/src/sqlite/tests/actor_tests.rs:207:
+     assert_eq!(total, 0);
+     let trigger_exists: i64 = actor
+         .conn
+-        .query_row("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'trg'", [], |row| row.get(0))
++        .query_row(
++            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'trg'",
++            [],
++            |row| row.get(0),
++        )
+         .expect("inspect sqlite_master");
+     assert_eq!(trigger_exists, 1);
+ }
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/src/sqlite/tests/connector_tests.rs:40:
+ fn empty_database_path_is_an_error_not_a_memory_database() {
+     // #597: an empty path used to open `:memory:`, so a blank form silently
+     // produced a database that vanished on disconnect.
+-    let error = sqlite_target(&config("   ", false, false))
+-        .expect_err("an empty path must be rejected");
++    let error = sqlite_target(&config("   ", false, false)).expect_err("an empty path must be rejected");
+     assert!(error.to_string().contains("empty"), "{error}");
+ }
+ 
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/src/sqlite/tests/connector_tests.rs:60:
+     let cfg = config("/tmp/dbpro.db", false, false);
+     let (target, mode) = sqlite_target(&cfg).expect("target");
+     assert_eq!(target, "/tmp/dbpro.db");
+-    assert_eq!(mode, SqliteOpenMode::Existing, "a missing file is not created implicitly");
++    assert_eq!(
++        mode,
++        SqliteOpenMode::Existing,
++        "a missing file is not created implicitly"
++    );
+ 
+     let opt_in = config("/tmp/dbpro.db", false, true);
+     let (_, mode) = sqlite_target(&opt_in).expect("target");
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/tests/integration.rs:43:
+         environment: Default::default(),
+         readonly: false,
+         create_if_missing: false,
+-};
++    };
+ 
+     let handle = connector.connect(&config, "").await.expect("connect failed");
+ 
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/tests/integration.rs:199:
+         environment: Default::default(),
+         readonly: false,
+         create_if_missing: false,
+-};
++    };
+     connector.test_connection(&config, "").await.unwrap();
+ }
+ 
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/tests/integration.rs:252:
+         environment: Default::default(),
+         readonly: false,
+         create_if_missing: false,
+-};
++    };
+     let handle = connector.connect(&config, "").await.unwrap();
+     let expensive_query = "WITH RECURSIVE numbers(value) AS (\
+         SELECT 1 UNION ALL SELECT value + 1 FROM numbers WHERE value < 100000\
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/tests/integration.rs:294:
+         environment: Default::default(),
+         readonly: false,
+         create_if_missing: false,
+-};
++    };
+     let handle = connector.connect(&config, "").await.unwrap();
+     connector
+         .execute(&handle, "CREATE TABLE timeout_probe (id INTEGER)", &[])
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/tests/integration.rs:354:
+         environment: Default::default(),
+         readonly: false,
+         create_if_missing: false,
+-};
++    };
+     let handle = connector.connect(&config, "").await.unwrap();
+     connector
+         .execute(&handle, "PRAGMA foreign_keys = ON", &[])
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/tests/integration.rs:414:
+         environment: Default::default(),
+         readonly: false,
+         create_if_missing: false,
+-};
++    };
+     let handle = connector.connect(&config, "").await.unwrap();
+     connector
+         .execute(&handle, "CREATE TABLE batch_timeout_probe (id INTEGER)", &[])
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/tests/mysql_fixture_matrix.rs:62:
+             environment: Default::default(),
+             readonly: false,
+             create_if_missing: false,
+-},
++        },
+         password.to_string(),
+     ))
+ }
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/tests/mysql_integration.rs:50:
+         environment: Default::default(),
+         readonly: false,
+         create_if_missing: false,
+-})
++    })
+ }
+ 
+ async fn setup() -> Option<(MySqlConnector, ConnectionHandle, String)> {
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/tests/mysql_integration.rs:674:
+         environment: Default::default(),
+         readonly: false,
+         create_if_missing: false,
+-};
++    };
+     Some((
+         config,
+         required("DB_PRO_MYSQL_452_PASSWORD"),
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/tests/pg_integration.rs:75:
+         environment: Default::default(),
+         readonly: false,
+         create_if_missing: false,
+-})
++    })
+ }
+ 
+ /// The password half of `DATABASE_URL`, for the connect calls that `pg_config()` does not carry.
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/tests/pg_object_identity.rs:46:
+         environment: Default::default(),
+         readonly: false,
+         create_if_missing: false,
+-};
++    };
+     let connector = Arc::new(PostgresConnector::new());
+     let handle = connector.connect(&config, password).await.expect("PG connect");
+     (connector, handle)
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/tests/provider_contract_conformance.rs:326:
+             environment: Default::default(),
+             readonly: false,
+             create_if_missing: false,
+-},
++        },
+         password: password.to_string(),
+         binary_column,
+         binary_hex,
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/tests/provider_contract_conformance.rs:366:
+             environment: Default::default(),
+             readonly: false,
+             create_if_missing: false,
+-},
++        },
+         password,
+         binary_column: "blob_data",
+         binary_hex: "deadbeef2024",
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/tests/schema_columns_atomicity_regression.rs:26:
+         environment: Default::default(),
+         readonly: false,
+         create_if_missing: false,
+-};
++    };
+ 
+     let handle = connector.connect(&config, "").await.unwrap();
+     (connector, handle)
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/tests/schema_indexes_runtime_verification.rs:26:
+         environment: Default::default(),
+         readonly: false,
+         create_if_missing: false,
+-};
++    };
+     let handle = connector.connect(&config, "").await.unwrap();
+     (connector, handle)
+ }
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/tests/schema_relations_runtime_verification.rs:26:
+         environment: Default::default(),
+         readonly: false,
+         create_if_missing: false,
+-};
++    };
+ 
+     let handle = connector.connect(&config, "").await.unwrap();
+     (connector, handle)
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/tests/schema_triggers_runtime_verification.rs:31:
+         environment: Default::default(),
+         readonly: false,
+         create_if_missing: false,
+-};
++    };
+     let handle = connector.connect(&config, "").await.unwrap();
+     (connector, handle)
+ }
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/infrastructure/tests/sqlserver_integration.rs:45:
+             environment: Default::default(),
+             readonly: false,
+             create_if_missing: false,
+-},
++        },
+         password,
+     ))
+ }
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/native-app/src/tests/main_tests.rs:82:
+         ssh_tunnel_enabled: true,
+         ssh_host: "bastion".to_owned(),
+         ..Default::default()
+-};
++    };
+ 
+     let (config, password) = draft_to_domain(draft).expect("valid SQLite draft");
+ 
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/native-app/src/translate/tests/translate_map_tests.rs:52:
+         Some(CellValue::Text("2024-01-02".to_owned()))
+     );
+     assert_eq!(
+-        ui_cell_to_domain_typed(
+-            UiCell::Text("2f1c0a52-3d8f-4c1a-9a2f-2f9d0c7b1e11".to_owned()),
+-            "TEXT"
+-        ),
++        ui_cell_to_domain_typed(UiCell::Text("2f1c0a52-3d8f-4c1a-9a2f-2f9d0c7b1e11".to_owned()), "TEXT"),
+         Some(CellValue::Text("2f1c0a52-3d8f-4c1a-9a2f-2f9d0c7b1e11".to_owned()))
+     );
+     assert_eq!(
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/native-app/src/translate/tests/translate_map_tests.rs:82:
+         ui_cell_to_domain_typed(UiCell::Json(document.to_owned()), "json"),
+         Some(CellValue::Text(document.to_owned()))
+     );
+-    assert_eq!(
+-        ui_cell_to_domain_typed(UiCell::Null, "jsonb"),
+-        Some(CellValue::Null)
+-    );
++    assert_eq!(ui_cell_to_domain_typed(UiCell::Null, "jsonb"), Some(CellValue::Null));
+ }
+ 
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/native-app/src/translate/translate_cmd.rs:407:
+ ///
+ /// Older/partial callers send an empty or short `data_types` slice; those cells
+ /// keep the historical content-based inference rather than failing the mutation.
+-fn map_typed_cells(
+-    values: Vec<UiCell>,
+-    data_types: &[String],
+-) -> Option<Vec<db_pro_core::domain::query::CellValue>> {
++fn map_typed_cells(values: Vec<UiCell>, data_types: &[String]) -> Option<Vec<db_pro_core::domain::query::CellValue>> {
+     if data_types.len() != values.len() {
+         return values.into_iter().map(ui_cell_to_domain).collect();
+     }
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/runtime/src/tests/worker_tests.rs:73:
+         environment: Default::default(),
+         readonly: false,
+         create_if_missing: false,
+-};
++    };
+     command_tx
+         .send(RuntimeCommand::TestConnection {
+             request_id,
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/runtime/src/tests/worker_tests.rs:183:
+                 environment: Default::default(),
+                 readonly: false,
+                 create_if_missing: false,
+-},
++            },
+             "",
+         )
+         .await
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/runtime/src/tests/worker_tests.rs:346:
+                 environment: Default::default(),
+                 readonly: false,
+                 create_if_missing: true, // the test owns a fresh scratch file (#597)
+-},
++            },
+             "",
+         )
+         .await
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/ui/src/components/common/format.rs:37:
+     (shown < total).then(|| format_shown_total(shown, total))
+ }
+ 
+-
+ /// Safely truncates a string to at most `max_chars` characters, appending `…` if truncated.
+ ///
+ /// This avoids splitting unicode multi-byte character boundaries and provides consistent
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/ui/src/components/common/mod.rs:10:
+ mod text;
+ 
+ pub use format::{
+-    fmt_opt, fmt_opt_duration_millis, format_bytes, format_count_with_suffix, format_duration_millis, format_page_range,
+-    format_percentage, format_shown_total, shown_total_hint, truncate_ellipsis, VALUE_ABSENT,
++    fmt_opt, fmt_opt_duration_millis, format_bytes, format_count_with_suffix, format_duration_millis,
++    format_page_range, format_percentage, format_shown_total, shown_total_hint, truncate_ellipsis, VALUE_ABSENT,
+ };
+ pub use frames::{
+     activity_bar_frame, agent_message_frame, app_frame, chip_frame, editor_frame, grid_frame, list_row_frame,
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/ui/src/components/dialog/frame.rs:24:
+         let area = egui::ScrollArea::vertical()
+             // Stable per-dialog salt via the caller's ui — never a shared constant,
+             // which would let two dialogs fight over one scroll offset (#609).
+-            .id_salt(self.body_scroll_salt.unwrap_or_else(|| self.ui.id().with("body_scroll")))
++            .id_salt(
++                self.body_scroll_salt
++                    .unwrap_or_else(|| self.ui.id().with("body_scroll")),
++            )
+             .max_width(inner_w)
+             // A body that overflows must advertise its scrollability; hiding the
+             // bar made long dialogs look truncated with no way to discover more.
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/ui/src/components/input/tests/mod_tests.rs:572:
+         |ctx| {
+             CentralPanel::default().show(ctx, |ui| {
+                 ui.vertical(|ui| {
+-                    let first_response =
+-                        Input::new(&mut first, "Name", DbProTheme::dark()).id_salt("test.first").show(ui);
++                    let first_response = Input::new(&mut first, "Name", DbProTheme::dark())
++                        .id_salt("test.first")
++                        .show(ui);
+                     first_id = Some(first_response.id);
+-                    let second_response =
+-                        Input::new(&mut second, "Port", DbProTheme::dark()).id_salt("test.second").show(ui);
++                    let second_response = Input::new(&mut second, "Port", DbProTheme::dark())
++                        .id_salt("test.second")
++                        .show(ui);
+                     second_rect = Some(second_response.rect);
+                 });
+             });
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/ui/src/components/input/tests/mod_tests.rs:614:
+             focus_text_field_under_pointer(ctx);
+             CentralPanel::default().show(ctx, |ui| {
+                 ui.vertical(|ui| {
+-                    Input::new(&mut first, "Name", DbProTheme::dark()).id_salt("test.first").show(ui);
+-                    Input::new(&mut second, "Port", DbProTheme::dark()).id_salt("test.second").show(ui);
++                    Input::new(&mut first, "Name", DbProTheme::dark())
++                        .id_salt("test.first")
++                        .show(ui);
++                    Input::new(&mut second, "Port", DbProTheme::dark())
++                        .id_salt("test.second")
++                        .show(ui);
+                 });
+             });
+         },
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/ui/src/components/input/tests/mod_tests.rs:622:
+     );
+ 
+     assert_eq!(second, "2", "the typed character must land in the clicked field");
+-    assert_eq!(first, "name", "the previously focused field must not receive the character");
++    assert_eq!(
++        first, "name",
++        "the previously focused field must not receive the character"
++    );
+ }
+ 
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/ui/src/components/mod.rs:68:
+     activity_bar_frame, agent_message_frame, app_frame, calculate_dialog_layout, calculate_sheet_layout, chip_frame,
+     clamp_popup_to_screen, editor_frame, format_bytes, format_count_with_suffix, format_duration_millis,
+     format_page_range, format_percentage, grid_frame, icon_text, list_row_frame, panel_frame, shell_surface_frame,
+-    sidebar_frame, shown_total_hint, tab_frame, toolbar_frame, truncate_ellipsis, DialogLayout, ShellSurface,
++    shown_total_hint, sidebar_frame, tab_frame, toolbar_frame, truncate_ellipsis, DialogLayout, ShellSurface,
+ };
+ pub use database::{ConnectionCard, ConnectionCardAction, ConnectionStatus, DatabaseDriver, DatabaseTypeBadge};
+ pub use dev_tools::{ProgressRing, TerminalBlock};
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/ui/src/components/overlay/toast.rs:511:
+                     });
+ 
+                 // Pause the countdown while the toast is hovered (#571).
+-                self.set_hovered(item.id, ctx.pointer_hover_pos().is_some_and(|pos| {
+-                    ctx.memory(|memory| memory.area_rect(egui::Id::new(("toast_manager", item.id))))
+-                        .is_some_and(|rect| rect.contains(pos))
+-                }));
++                self.set_hovered(
++                    item.id,
++                    ctx.pointer_hover_pos().is_some_and(|pos| {
++                        ctx.memory(|memory| memory.area_rect(egui::Id::new(("toast_manager", item.id))))
++                            .is_some_and(|rect| rect.contains(pos))
++                    }),
++                );
+ 
+                 if resp.dismiss_clicked {
+                     to_dismiss.push(item.id);
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/ui/src/editor/renderer.rs:16:
+     selection::SelectionRange,
+     syntax::{CachedSqlTokens, SqlDialect, SqlHighlighter, SyntaxToken, SyntaxTokenKind},
+ };
+-use crate::{
+-    components::interact::text_input_info,
+-    tokens::STROKE_THIN,
+-    DbProTheme,
+-};
++use crate::{components::interact::text_input_info, tokens::STROKE_THIN, DbProTheme};
+ 
+ const DEFAULT_LINE_HEIGHT: f32 = 20.0;
+ const LINE_HEIGHT_MULT: f32 = 1.48;
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/ui/src/editor/renderer.rs:108:
+ impl ImePreedit {
+     fn from_event(event: &egui::ImeEvent) -> Option<Self> {
+         match event {
+-            egui::ImeEvent::Preedit { text, active_range_chars } => Some(Self {
++            egui::ImeEvent::Preedit {
++                text,
++                active_range_chars,
++            } => Some(Self {
+                 text: text.clone(),
+                 // egui 0.36 renamed the composition span to `active_range_chars`
+                 // and made it a `Range`; keep the ordering guard so a reversed
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/ui/src/editor/renderer.rs:974:
+         }
+         // Composition text is drawn where the commit will land, with the
+         // underline every IME shows while a composition is active.
+-        let galley =
+-            ui.painter()
+-                .layout_no_wrap(preedit.text.clone(), frame.font_id.clone(), self.theme.text_primary);
++        let galley = ui
++            .painter()
++            .layout_no_wrap(preedit.text.clone(), frame.font_id.clone(), self.theme.text_primary);
+         let origin = cursor_screen;
+         let rect = Rect::from_min_size(origin, galley.size());
+         ui.painter().galley(origin, galley, self.theme.text_primary);
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/ui/src/editor/renderer.rs:983:
+         ui.painter().line_segment(
+-            [
+-                Pos2::new(rect.min.x, rect.max.y),
+-                Pos2::new(rect.max.x, rect.max.y),
+-            ],
++            [Pos2::new(rect.min.x, rect.max.y), Pos2::new(rect.max.x, rect.max.y)],
+             Stroke::new(STROKE_THIN, self.theme.accent),
+         );
+         // Caret sits inside the composition string, at the IME's caret index.
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/ui/src/editor/renderer.rs:1190:
+     /// `Preedit` updates the composition state that the paint pass draws;
+     /// `Commit` inserts the text and clears it; every other IME event (blur,
+     /// cancellation, `Enabled`/`Disabled`) clears it so nothing lingers.
+-    fn apply_ime_event(
+-        &mut self,
+-        event: &egui::ImeEvent,
+-        ui: &Ui,
+-        editor_id: Id,
+-        response: &mut SqlEditorResponse,
+-    ) {
++    fn apply_ime_event(&mut self, event: &egui::ImeEvent, ui: &Ui, editor_id: Id, response: &mut SqlEditorResponse) {
+         let key = ime_preedit_key(editor_id);
+         if let egui::ImeEvent::Commit(text) = event {
+             if !text.is_empty() {
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/ui/src/editor/renderer.rs:1207:
+                     response.wants_completion = true;
+                 }
+             }
+-            ui.ctx()
+-                .data_mut(|data| data.insert_temp(key, ImePreedit::default()));
++            ui.ctx().data_mut(|data| data.insert_temp(key, ImePreedit::default()));
+             return;
+         }
+         let preedit = ImePreedit::from_event(event).unwrap_or_default();
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/ui/src/editor/tests/buffer_tests.rs:167:
+         edit(&mut buf);
+         let reference = rebuild_reference(&buf);
+         assert_eq!(buf.line_starts_for_test(), reference.0, "case {index}");
+-        assert_eq!(
+-            buf.max_line_len_chars(),
+-            reference.1,
+-            "case {index}"
+-        );
++        assert_eq!(buf.max_line_len_chars(), reference.1, "case {index}");
+         assert_eq!(buf.line_count(), reference.0.len(), "case {index}");
+     }
+ }
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/ui/src/editor/tests/renderer_tests.rs:579:
+ fn ime_preedit_tracks_the_composition_string() {
+     // #570: the editor used to ignore `ImeEvent::Preedit`, so a composing IME
+     // showed nothing at all until commit.
+-    use super::{ImePreedit, Id};
++    use super::{Id, ImePreedit};
+ 
+     let event = egui::ImeEvent::Preedit {
+         text: "tiếng Việ".to_owned(),
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/ui/src/editor/tests/renderer_tests.rs:607:
+         text: String::new(),
+         active_range_chars: None,
+     })
+-        .expect("an empty preedit is still a preedit event");
++    .expect("an empty preedit is still a preedit event");
+     assert!(cleared.is_empty());
+     assert_eq!(cleared.around_cursor(), (String::new(), String::new()));
+ }
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/ui/src/query/tests/schema_completion_tests.rs:772:
+     assert_eq!(prefix, "");
+ 
+     let (prefix, items) = provide_at("select 1 AS\n", &summary, false);
+-    assert!(items.is_empty(), "alias position after newline must not offer completions");
++    assert!(
++        items.is_empty(),
++        "alias position after newline must not offer completions"
++    );
+     assert_eq!(prefix, "");
+ }
+ 
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/ui/src/theme/fonts.rs:46:
+             .unwrap_or_else(|| "font".to_owned());
+         let stem: String = stem
+             .chars()
+-            .map(|character| if character.is_ascii_alphanumeric() { character } else { '_' })
++            .map(|character| {
++                if character.is_ascii_alphanumeric() {
++                    character
++                } else {
++                    '_'
++                }
++            })
+             .collect();
+         format!("{role}_{stem}")
+     }
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/ui/src/theme/fonts.rs:188:
+ /// the loop stops as soon as all three are satisfied — which on every desktop
+ /// platform happens after a single Noto CJK / PingFang / MS Gothic face.
+ pub(crate) fn load_cjk_faces(candidates: &[&str]) -> Vec<FontFace> {
+-    let mut wanted: Vec<(&'static str, &[u32])> = vec![
+-        ("han", HAN_PROBE),
+-        ("kana", KANA_PROBE),
+-        ("hangul", HANGUL_PROBE),
+-    ];
++    let mut wanted: Vec<(&'static str, &[u32])> =
++        vec![("han", HAN_PROBE), ("kana", KANA_PROBE), ("hangul", HANGUL_PROBE)];
+     let mut faces: Vec<FontFace> = Vec::new();
+     for candidate in candidates {
+         if wanted.is_empty() {
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/ui/src/theme/mod.rs:42:
+     if fonts.font_data.contains_key(&key) {
+         return;
+     }
+-    fonts
+-        .font_data
+-        .insert(key.clone(), std::sync::Arc::new(egui::FontData::from_owned(face.bytes.clone())));
++    fonts.font_data.insert(
++        key.clone(),
++        std::sync::Arc::new(egui::FontData::from_owned(face.bytes.clone())),
++    );
+     for family in families {
+         let stack = fonts.families.entry(family.clone()).or_default();
+         if !stack.contains(&key) {
+Diff in /Users/truongdev/Documents/projects/products/db-pro/crates/ui/src/theme/mod.rs:387:
+ 
+         ctx.set_fonts(fonts);
+     }
+-
+-
+ 
+     pub fn apply(self, ctx: &egui::Context) {
+         text_selection_style::install(ctx);

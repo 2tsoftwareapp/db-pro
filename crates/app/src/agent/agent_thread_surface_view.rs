@@ -132,16 +132,14 @@ impl AgentThreadSurfaceContext<'_> {
         for message in &self.session.messages[hidden..] {
             let is_user = message.role == AgentRole::User;
             ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
-                agent_message_frame(self.theme, is_user)
-                .show(ui, |ui| {
+                agent_message_frame(self.theme, is_user).show(ui, |ui| {
                     ui.label(RichText::new(message.content.clone()).color(self.theme.text_primary));
                 });
             });
             ui.add_space(SPACE_XS);
         }
         if !self.session.streaming_text.is_empty() {
-            agent_message_frame(self.theme, false)
-            .show(ui, |ui| {
+            agent_message_frame(self.theme, false).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = crate::tokens::ICON_TEXT_GAP;
                     ui.label(
@@ -149,7 +147,12 @@ impl AgentThreadSurfaceContext<'_> {
                             .font(font_icon(ICON_XS))
                             .color(self.theme.accent),
                     );
-                    ui.label(RichText::new("Agent").font(font_caption()).strong().color(self.theme.accent));
+                    ui.label(
+                        RichText::new("Agent")
+                            .font(font_caption())
+                            .strong()
+                            .color(self.theme.accent),
+                    );
                 });
                 ui.label(RichText::new(&self.session.streaming_text).color(self.theme.text_primary));
             });
@@ -265,29 +268,14 @@ impl AgentThreadSurfaceContext<'_> {
         let Some(db_pro_core::domain::agent::AgentToolOutput::PatchPreview { original, proposed, .. }) = preview else {
             return;
         };
-        ui.label(
-            RichText::new("Proposed SQL change")
-                .small()
-                .color(self.theme.text_secondary),
+        let diff = db_pro_ui::components::diff::build_unified_diff(
+            original,
+            proposed,
+            db_pro_ui::components::diff::DiffOptions::default(),
         );
-        let patch_scroll = ScrollArea::new(self.theme)
-            .max_height(120.0)
-            .id_salt("patch-diff-scroll")
-            .show_with_output(ui, |ui| {
-                if !original.is_empty() {
-                    ui.label(
-                        RichText::new(format!("- {original}"))
-                            .monospace()
-                            .color(self.theme.danger),
-                    );
-                }
-                ui.label(
-                    RichText::new(format!("+ {proposed}"))
-                        .monospace()
-                        .color(self.theme.success),
-                );
-            });
-        crate::components::name_scroll_bars(ui.ctx(), patch_scroll.id, "Patch diff");
+        crate::components::SplitDiffViewer::new("Proposed SQL change", &diff, self.theme)
+            .with_language(db_pro_ui::components::ReviewLanguage::Sql)
+            .show(ui);
     }
 
     fn draw_confirmation_notice(
@@ -393,3 +381,7 @@ pub(super) fn confirmation_title(kind: db_pro_core::domain::agent_workflow::Agen
         db_pro_core::domain::agent_workflow::AgentConfirmationKind::RunUnknown => "Run unclassified query?",
     }
 }
+
+#[cfg(test)]
+#[path = "tests/agent_thread_surface_view_tests.rs"]
+mod tests;

@@ -126,6 +126,16 @@ fn bind_params_accepts_common_scalar_types() {
 }
 
 #[test]
+fn bind_params_accepts_extended_and_negative_mysql_time() {
+    use db_pro_core::domain::query::QueryParam;
+    for value in ["800:59:59.123456", "-100:30:15.500000", "-0:30:00.000000"] {
+        let mut args = sqlx::mysql::MySqlArguments::default();
+        bind_params(&[QueryParam::Time(value.into())], &mut args)
+            .unwrap_or_else(|error| panic!("MySQL TIME {value} must bind without coercion: {error}"));
+    }
+}
+
+#[test]
 fn bind_params_rejects_interval_and_inet() {
     use db_pro_core::domain::query::QueryParam;
     let mut args = sqlx::mysql::MySqlArguments::default();

@@ -233,6 +233,20 @@ impl DbProApp {
 
     pub(super) fn draw_gallery_devtools_section(&mut self, ui: &mut Ui) {
         let theme = self.theme;
+        if matches!(
+            std::env::var("DB_PRO_CAPTURE_GALLERY_SECTION").as_deref(),
+            Ok("diff") | Ok("diff-empty") | Ok("diff-stale")
+        ) {
+            self.draw_section_heading(
+                ui,
+                "Split Code Review",
+                "Synchronized before/after review with syntax highlighting and hunk navigation.",
+            );
+            Card::new(theme).fill_width().show(ui, |ui| {
+                self.draw_split_review_specimen(ui);
+            });
+            return;
+        }
         self.draw_section_heading(
             ui,
             "Developer Tools & Code Primitives",
@@ -370,6 +384,17 @@ impl DbProApp {
 
             ui.add_space(20.0);
 
+            ui.label(
+                RichText::new("Split Code Review")
+                    .size(FONT_SIZE_UI_LABEL)
+                    .strong()
+                    .color(theme.text_secondary),
+            );
+            ui.add_space(SPACE_SM);
+            self.draw_split_review_specimen(ui);
+
+            ui.add_space(20.0);
+
             // Row 3: SQL Editor Toolbar & Action Bar
             ui.label(
                 RichText::new("SQL Editor Toolbar & Diagnostics")
@@ -494,6 +519,26 @@ impl DbProApp {
                 });
             });
         });
+    }
+
+    fn draw_split_review_specimen(&self, ui: &mut Ui) {
+        let theme = self.theme;
+        let review_before = "-- Verify active users\nCREATE INDEX idx_users_email ON users (email);\n\nSELECT id, email\nFROM users\nWHERE deleted_at IS NULL\nORDER BY email;\n\n-- Refresh reporting aggregates\nSELECT count(*) FROM users;";
+        let review_after = "-- Verify active users\nCREATE INDEX CONCURRENTLY idx_users_email ON users (email);\n\nSELECT id, email\nFROM users\nWHERE deleted_at IS NULL AND status = 'active'\nORDER BY email;\n\n-- Refresh reporting aggregates\nSELECT count(*) FROM users WHERE deleted_at IS NULL;";
+        let options = db_pro_ui::components::diff::DiffOptions { context_lines: 1 };
+        let review_diff = match std::env::var("DB_PRO_CAPTURE_GALLERY_SECTION").as_deref() {
+            Ok("diff-empty") => db_pro_ui::components::diff::build_unified_diff(review_before, review_before, options),
+            Ok("diff-stale") => db_pro_ui::components::diff::build_review_diff(
+                db_pro_ui::components::diff::ReviewDiffInput {
+                    expected_base: review_before,
+                    current_base: "-- base changed after review started",
+                    proposed: review_after,
+                },
+                options,
+            ),
+            _ => db_pro_ui::components::diff::build_unified_diff(review_before, review_after, options),
+        };
+        SplitDiffViewer::new("migration_0042_user_verification.sql", &review_diff, theme).show(ui);
     }
 
     pub(super) fn draw_gallery_database_shell_section(&mut self, ui: &mut Ui) {

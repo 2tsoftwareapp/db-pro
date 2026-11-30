@@ -1,14 +1,18 @@
 // cc-scan:allow-file LINE_TOO_LONG — SQL literals stay single-line; wrapping changes statement text
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 
-use db_pro_core::domain::backup::{BackupFormat, BackupOptions, BackupResult, RestoreOptions};
+use db_pro_core::domain::backup::{
+    BackupFormat, BackupOptions, BackupResult, RestoreOptions, DEFAULT_MAX_RESTORE_INPUT_BYTES,
+};
 use db_pro_core::domain::connection::ConnectionConfig;
 use db_pro_core::domain::error::DbError;
 use db_pro_core::ports::BackupEngine;
 
+use crate::backup::plain_restore::open_validated_plain_restore;
 use crate::ssh::{SshTunnel, SshTunnelConfig, SshTunnelHandle};
 
 pub struct PgDumpEngine {
@@ -91,7 +95,11 @@ impl PgDumpEngine {
 
     /// Detect `pg_dump` / `pg_restore` / `psql` on PATH before spawning (#208).
     pub fn ensure_tool_available(tool: &str) -> Result<(), DbError> {
-        Self::which_tool(tool).map(|_| ()).map_err(|hint| {
+        Self::require_tool(tool).map(|_| ())
+    }
+
+    fn require_tool(tool: &str) -> Result<std::path::PathBuf, DbError> {
+        Self::which_tool(tool).map_err(|hint| {
             DbError::Validation(format!(
                 "{tool} was not found on PATH. Install PostgreSQL client tools and ensure `{tool}` is available. {hint}"
             ))
@@ -122,6 +130,111 @@ impl PgDumpEngine {
         Err(format!("Searched PATH but did not find `{tool}`."))
     }
 
+    async fn ensure_plain_restore_tool() -> Result<std::path::PathBuf, DbError> {
+        let path = Self::require_tool("psql").map_err(|_| {
+            DbError::Validation("psql was not found on PATH. Install PostgreSQL 17 or newer client tools.".to_owned())
+        })?;
+        Self::check_plain_restore_tool(&path).await?;
+        Ok(path)
+    }
+
+    async fn check_plain_restore_tool(path: &Path) -> Result<(), DbError> {
+        let mut command = Command::new(path);
+        command.arg("--version");
+        let output = Self::run_command(&mut command, 5_000, "psql version check").await?;
+        let version = String::from_utf8_lossy(&output.stdout);
+        if !output.status.success() || !psql_version_is_supported(&version) {
+            return Err(DbError::Validation(
+                "plain PostgreSQL restore requires psql 17.11+, 18.6+, or 19+ for restricted-mode security fixes"
+                    .to_owned(),
+            ));
+        }
+        Ok(())
+    }
+
+    async fn check_custom_restore_tool(path: &Path) -> Result<(), DbError> {
+        let mut command = Command::new(path);
+        command.arg("--version");
+        let output = Self::run_command(&mut command, 5_000, "pg_restore version check").await?;
+        let version = String::from_utf8_lossy(&output.stdout);
+        if !output.status.success() || !pg_restore_version_is_supported(&version) {
+            return Err(DbError::Validation(
+                "custom PostgreSQL restore requires pg_restore 17.12+, 18.7+, or 19+ for archive-validation security fixes"
+                    .to_owned(),
+            ));
+        }
+        Ok(())
+    }
+
+    async fn ensure_custom_restore_tool() -> Result<std::path::PathBuf, DbError> {
+        let path = Self::require_tool("pg_restore").map_err(|_| {
+            DbError::Validation(
+                "pg_restore was not found on PATH. Install PostgreSQL 17 or newer client tools.".to_owned(),
+            )
+        })?;
+        Self::check_custom_restore_tool(&path).await?;
+        Ok(path)
+    }
+
+    async fn prepare_custom_restore_input(path: &Path, max_input_bytes: u64) -> Result<CustomRestoreInput, DbError> {
+        let mut source = tokio::fs::File::open(path).await.map_err(|error| {
+            DbError::Validation(format!("failed to open custom restore {}: {error}", path.display()))
+        })?;
+        let input_size = source
+            .metadata()
+            .await
+            .map_err(|error| {
+                DbError::Validation(format!("failed to inspect custom restore {}: {error}", path.display()))
+            })?
+            .len();
+        if input_size > max_input_bytes {
+            return Err(DbError::Validation(format!(
+                "custom restore {} exceeds the restore input limit of {max_input_bytes} bytes",
+                path.display()
+            )));
+        }
+
+        let spool_path = std::env::temp_dir().join(format!("db-pro-pg-restore-{}.dump", uuid::Uuid::new_v4()));
+        let mut open_options = tokio::fs::OpenOptions::new();
+        open_options.write(true).create_new(true);
+        #[cfg(unix)]
+        open_options.mode(0o600);
+        let mut spool = open_options
+            .open(&spool_path)
+            .await
+            .map_err(|error| DbError::Validation(format!("failed to create custom restore spool: {error}")))?;
+        let input = CustomRestoreInput { path: spool_path };
+        let mut buffer = [0u8; 64 * 1024];
+        let mut input_bytes = 0u64;
+        loop {
+            let read = source
+                .read(&mut buffer)
+                .await
+                .map_err(|error| DbError::Validation(format!("failed to read custom restore: {error}")))?;
+            if read == 0 {
+                break;
+            }
+            input_bytes = input_bytes.checked_add(read as u64).ok_or_else(|| {
+                DbError::Validation("custom restore input size overflowed the restore input limit".to_owned())
+            })?;
+            if input_bytes > max_input_bytes {
+                return Err(DbError::Validation(format!(
+                    "custom restore {} exceeds the restore input limit of {max_input_bytes} bytes",
+                    path.display()
+                )));
+            }
+            spool
+                .write_all(&buffer[..read])
+                .await
+                .map_err(|error| DbError::Validation(format!("failed to write custom restore spool: {error}")))?;
+        }
+        spool
+            .flush()
+            .await
+            .map_err(|error| DbError::Validation(format!("failed to flush custom restore spool: {error}")))?;
+        Ok(input)
+    }
+
     /// The `psql`/`pg_restore` invocation used by [`Self::restore`].
     ///
     /// Split out so the argv shape is testable without a live PostgreSQL server (#244, E-2 asks for
@@ -130,15 +243,20 @@ impl PgDumpEngine {
     ///
     /// `pgpass_path` is the `.pgpass` file handed over via `PGPASSFILE`; the password itself never
     /// enters the child's environment (#430).
-    fn restore_command(options: &RestoreOptions, config: &ConnectionConfig, pgpass_path: &Path) -> Command {
+    fn restore_command(
+        options: &RestoreOptions,
+        config: &ConnectionConfig,
+        pgpass_path: &Path,
+        tool_path: &Path,
+    ) -> Command {
         let mut cmd = match options.format {
             BackupFormat::Plain => {
-                let mut command = Command::new("psql");
-                command.arg("-f").arg(&options.input_path);
+                let mut command = Command::new(tool_path);
+                command.arg("-X");
                 command
             }
             BackupFormat::Custom => {
-                let mut command = Command::new("pg_restore");
+                let mut command = Command::new(tool_path);
                 command.arg(&options.input_path);
                 command
             }
@@ -151,9 +269,57 @@ impl PgDumpEngine {
             .arg(&config.username)
             .arg("-d")
             .arg(&config.database)
-            .env("PGPASSFILE", pgpass_path)
-            .stdin(Stdio::null());
+            .env("PGPASSFILE", pgpass_path);
         cmd
+    }
+}
+
+struct CustomRestoreInput {
+    path: PathBuf,
+}
+
+impl Drop for CustomRestoreInput {
+    fn drop(&mut self) {
+        if let Err(error) = std::fs::remove_file(&self.path) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                tracing::warn!(path = %self.path.display(), %error, "failed to remove custom restore spool");
+            }
+        }
+    }
+}
+
+fn postgres_tool_version(version: &str, tool: &str) -> Option<(u32, u32)> {
+    let version = version.trim().strip_prefix(&format!("{tool} (PostgreSQL) "))?;
+    let (major, minor) = version.split_once('.')?;
+    if major.is_empty()
+        || minor.is_empty()
+        || !major.bytes().all(|byte| byte.is_ascii_digit())
+        || !minor.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+    Some((major.parse().ok()?, minor.parse().ok()?))
+}
+
+fn psql_version(version: &str) -> Option<(u32, u32)> {
+    postgres_tool_version(version, "psql")
+}
+
+fn psql_version_is_supported(version: &str) -> bool {
+    match psql_version(version) {
+        Some((17, minor)) => minor >= 11,
+        Some((18, minor)) => minor >= 6,
+        Some((major, _)) => major >= 19,
+        None => false,
+    }
+}
+
+fn pg_restore_version_is_supported(version: &str) -> bool {
+    match postgres_tool_version(version, "pg_restore") {
+        Some((17, minor)) => minor >= 12,
+        Some((18, minor)) => minor >= 7,
+        Some((major, _)) => major >= 19,
+        None => false,
     }
 }
 
@@ -314,15 +480,45 @@ impl BackupEngine for PgDumpEngine {
     }
 
     async fn restore(&self, options: &RestoreOptions, password: &str) -> Result<(), DbError> {
-        let tool = match options.format {
-            BackupFormat::Plain => "psql",
-            BackupFormat::Custom => "pg_restore",
+        let max_input_bytes = options.max_input_bytes.unwrap_or(DEFAULT_MAX_RESTORE_INPUT_BYTES);
+        let plain_input = match options.format {
+            BackupFormat::Plain => {
+                Some(open_validated_plain_restore(Path::new(&options.input_path), max_input_bytes).await?)
+            }
+            BackupFormat::Custom => None,
         };
-        Self::ensure_tool_available(tool)?;
+        let tool_path = match options.format {
+            BackupFormat::Plain => Self::ensure_plain_restore_tool().await?,
+            BackupFormat::Custom => Self::ensure_custom_restore_tool().await?,
+        };
+        let custom_input = match options.format {
+            BackupFormat::Custom => {
+                Some(Self::prepare_custom_restore_input(Path::new(&options.input_path), max_input_bytes).await?)
+            }
+            BackupFormat::Plain => None,
+        };
         let (config, _tunnel) = self.effective_config().await?;
         // `PgPassFile` must outlive `run_command` — the file is deleted when the guard drops.
         let pgpass = PgPassFile::create(&config, password).await?;
-        let mut cmd = Self::restore_command(options, &config, &pgpass.path);
+        let custom_options = custom_input.as_ref().map(|input| {
+            let mut options = options.clone();
+            options.input_path = input.path.to_string_lossy().into_owned();
+            options
+        });
+        let mut cmd = Self::restore_command(
+            custom_options.as_ref().unwrap_or(options),
+            &config,
+            &pgpass.path,
+            &tool_path,
+        );
+        if let Some(input) = plain_input.as_ref() {
+            let file = input.file.try_clone().await.map_err(|error| {
+                DbError::Internal(format!("failed to clone validated PostgreSQL restore spool: {error}"))
+            })?;
+            cmd.stdin(Stdio::from(file.into_std().await));
+        } else {
+            cmd.stdin(Stdio::null());
+        }
 
         let output = Self::run_command(&mut cmd, config.query_timeout_ms, "PostgreSQL restore").await?;
 

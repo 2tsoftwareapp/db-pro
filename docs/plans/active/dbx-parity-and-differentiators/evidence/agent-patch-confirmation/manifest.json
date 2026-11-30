@@ -1,0 +1,1026 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-30",
+  "plan_state": "IMPLEMENTING",
+  "baseline_sha": "fcc8f3605e4d0cf173d660bc79707ef683fae0ca",
+  "candidate_sha": null,
+  "evidence_status": "provisional dirty-tree evidence; no commit was authorized",
+  "surface": "Agent patch confirmation with synchronized SplitDiffViewer and SQL syntax highlighting",
+  "fixture_selectors": [
+    "agent-patch",
+    "agent-patch-empty"
+  ],
+  "capture_binary": "target/debug/db-pro-native",
+  "capture_binary_sha256": "82e6da4998ec25a5f3e77a8a2f0c6ef4e2c8bd8b4a922c22730da6b04f37c683",
+  "source_content_sha256": {
+    "crates/app/src/agent/agent_thread_surface_view.rs": "f467c232991ed6d440365c92fc3f142384dc1b40ec02fdecbb103369dcb59e25",
+    "crates/app/src/agent/tests/agent_thread_surface_view_tests.rs": "efd9b27861e5bdfaf2221cd26cf0b26804de69e94aebb1891a04948369779fdd",
+    "crates/app/src/component_gallery/component_gallery_agent.rs": "c2a46b0e554de7c4cae79bd896d042f6512d804148a7075c288608b675157a0e",
+    "crates/app/src/workspace/workspace_actions.rs": "b2062acdcd6dc7dbd2b5a1412550623a6a3b07eda525fef8c7c0309fb93d3eae",
+    "crates/native-app/src/capture.rs": "440e568689104be328530df927ddba45ed95a4e84c3156d1fab1ac53a659e367",
+    "crates/native-app/src/tests/capture_pointer_tests.rs": "ada4e9f4a3dac1ee763dbe0207a26d2ce5df8fea23ffa587e6adc44fab75832e",
+    "crates/ui/src/components/diff/model.rs": "8852722d3bebf1ec93d735bdebd4565cd9f00e3513e461dbe4b3c97d9a9eb3fc",
+    "crates/ui/src/components/diff/split_ui.rs": "45e941cfb51a4676cbb123717e45ddca4ab9283c92b10b32732e501847a5a787"
+  },
+  "themes": [
+    "light",
+    "dark"
+  ],
+  "viewports": [
+    [
+      1280,
+      800
+    ],
+    [
+      1440,
+      900
+    ],
+    [
+      1920,
+      1080
+    ]
+  ],
+  "states": [
+    "away",
+    "hover",
+    "active",
+    "empty"
+  ],
+  "capture_environment": {
+    "feature": "capture",
+    "common": {
+      "DB_PRO_CAPTURE_COMPONENT_GALLERY": "1",
+      "DB_PRO_CAPTURE_REASSERT_SURFACE": "1"
+    },
+    "normal": {
+      "DB_PRO_CAPTURE_GALLERY_SECTION": "agent-patch"
+    },
+    "empty": {
+      "DB_PRO_CAPTURE_GALLERY_SECTION": "agent-patch-empty"
+    },
+    "light": {
+      "DB_PRO_CAPTURE_GALLERY_LIGHT": "1"
+    },
+    "interaction": {
+      "DB_PRO_CAPTURE_POINTER": "<button-center>",
+      "DB_PRO_CAPTURE_POINTER_DOWN": "present only for active"
+    },
+    "timeout_seconds": 75
+  },
+  "loading_state": {
+    "status": "not_applicable",
+    "reason": "The patch preview and diff viewer are synchronous local rendering."
+  },
+  "interaction_metrics": {
+    "light-1280x800": {
+      "dimensions": [
+        1280,
+        800
+      ],
+      "button_rect": [
+        573,
+        424,
+        690,
+        452
+      ],
+      "pointer_center": [
+        631,
+        437
+      ],
+      "roi": [
+        570,
+        421,
+        693,
+        455
+      ],
+      "away_vs_hover_changed_pixels": 3252,
+      "away_vs_active_changed_pixels": 3252,
+      "hover_vs_active_changed_pixels": 728,
+      "empty_dimensions": [
+        1280,
+        800
+      ]
+    },
+    "light-1440x900": {
+      "dimensions": [
+        1440,
+        900
+      ],
+      "button_rect": [
+        573,
+        424,
+        690,
+        452
+      ],
+      "pointer_center": [
+        631,
+        437
+      ],
+      "roi": [
+        570,
+        421,
+        693,
+        455
+      ],
+      "away_vs_hover_changed_pixels": 3252,
+      "away_vs_active_changed_pixels": 3252,
+      "hover_vs_active_changed_pixels": 727,
+      "empty_dimensions": [
+        1440,
+        900
+      ]
+    },
+    "light-1920x1080": {
+      "dimensions": [
+        1920,
+        1080
+      ],
+      "button_rect": [
+        681,
+        424,
+        798,
+        452
+      ],
+      "pointer_center": [
+        739,
+        437
+      ],
+      "roi": [
+        678,
+        421,
+        801,
+        455
+      ],
+      "away_vs_hover_changed_pixels": 3251,
+      "away_vs_active_changed_pixels": 3252,
+      "hover_vs_active_changed_pixels": 726,
+      "empty_dimensions": [
+        1920,
+        1080
+      ]
+    },
+    "dark-1280x800": {
+      "dimensions": [
+        1280,
+        800
+      ],
+      "button_rect": [
+        573,
+        424,
+        690,
+        452
+      ],
+      "pointer_center": [
+        631,
+        437
+      ],
+      "roi": [
+        570,
+        421,
+        693,
+        455
+      ],
+      "away_vs_hover_changed_pixels": 3155,
+      "away_vs_active_changed_pixels": 3251,
+      "hover_vs_active_changed_pixels": 734,
+      "empty_dimensions": [
+        1280,
+        800
+      ]
+    },
+    "dark-1440x900": {
+      "dimensions": [
+        1440,
+        900
+      ],
+      "button_rect": [
+        573,
+        424,
+        690,
+        452
+      ],
+      "pointer_center": [
+        631,
+        437
+      ],
+      "roi": [
+        570,
+        421,
+        693,
+        455
+      ],
+      "away_vs_hover_changed_pixels": 3155,
+      "away_vs_active_changed_pixels": 3251,
+      "hover_vs_active_changed_pixels": 734,
+      "empty_dimensions": [
+        1440,
+        900
+      ]
+    },
+    "dark-1920x1080": {
+      "dimensions": [
+        1920,
+        1080
+      ],
+      "button_rect": [
+        681,
+        424,
+        798,
+        452
+      ],
+      "pointer_center": [
+        739,
+        437
+      ],
+      "roi": [
+        678,
+        421,
+        801,
+        455
+      ],
+      "away_vs_hover_changed_pixels": 3152,
+      "away_vs_active_changed_pixels": 3251,
+      "hover_vs_active_changed_pixels": 735,
+      "empty_dimensions": [
+        1920,
+        1080
+      ]
+    }
+  },
+  "visual_inspection": {
+    "status": "PASS",
+    "method": "Read image tool on full-resolution captures, interaction crop sheets at 2x, and Light/Dark contact sheets covering all 24 cells.",
+    "checks": [
+      "BEFORE and AFTER panes aligned",
+      "SQL token colors preserve monospace geometry",
+      "No row or text clipping",
+      "Empty state displays No changes to display.",
+      "Apply Change and Reject remain visible",
+      "Hover and active visual feedback localized to the Apply button"
+    ],
+    "full_resolution_spot_checks": [
+      "agent-patch-light-1920x1080-away.png",
+      "agent-patch-dark-1920x1080-empty.png"
+    ],
+    "interaction_crop_sheets": [
+      "interaction-light.png",
+      "interaction-dark.png"
+    ],
+    "contact_sheets": [
+      "contact-light.png",
+      "contact-dark.png"
+    ],
+    "result": "No pane clipping, alignment defect, missing action, or empty-state defect observed."
+  },
+  "artifacts": [
+    {
+      "path": "agent-patch-dark-1280x800-active.png",
+      "sha256": "d3e726c35cbde30237850c5e91ae8e1ab0f10de89f99c83a48445a4a4c77e9ab",
+      "bytes": 204117,
+      "pixel_size": [
+        1280,
+        800
+      ],
+      "theme": "dark",
+      "viewport": "1280x800",
+      "state": "active",
+      "interaction": {
+        "button_rect": {
+          "left": 573,
+          "top": 424,
+          "right": 690,
+          "bottom": 452
+        },
+        "pointer_center": {
+          "x": 631,
+          "y": 437
+        },
+        "roi": {
+          "left": 570,
+          "top": 421,
+          "right": 693,
+          "bottom": 455
+        },
+        "changed_pixels": {
+          "away_vs_hover": 3155,
+          "away_vs_active": 3251,
+          "hover_vs_active": 734
+        }
+      }
+    },
+    {
+      "path": "agent-patch-dark-1280x800-away.png",
+      "sha256": "d05359f29e35718fa472912dc9de123f59f720a59d38f37c55e56b20bd2aa70c",
+      "bytes": 205068,
+      "pixel_size": [
+        1280,
+        800
+      ],
+      "theme": "dark",
+      "viewport": "1280x800",
+      "state": "away",
+      "interaction": {
+        "button_rect": {
+          "left": 573,
+          "top": 424,
+          "right": 690,
+          "bottom": 452
+        },
+        "pointer_center": {
+          "x": 631,
+          "y": 437
+        },
+        "roi": {
+          "left": 570,
+          "top": 421,
+          "right": 693,
+          "bottom": 455
+        },
+        "changed_pixels": {
+          "away_vs_hover": 3155,
+          "away_vs_active": 3251,
+          "hover_vs_active": 734
+        }
+      }
+    },
+    {
+      "path": "agent-patch-dark-1280x800-empty.png",
+      "sha256": "14f830c7f70cb0c9ba98c88801c1197932140b40b1435160e02ef86b752a8112",
+      "bytes": 178182,
+      "pixel_size": [
+        1280,
+        800
+      ],
+      "theme": "dark",
+      "viewport": "1280x800",
+      "state": "empty"
+    },
+    {
+      "path": "agent-patch-dark-1280x800-hover.png",
+      "sha256": "aebd0d8c89f712d8c3e87d17ae2cef07fd3a944c6138edbefa3d590298e2593c",
+      "bytes": 203925,
+      "pixel_size": [
+        1280,
+        800
+      ],
+      "theme": "dark",
+      "viewport": "1280x800",
+      "state": "hover",
+      "interaction": {
+        "button_rect": {
+          "left": 573,
+          "top": 424,
+          "right": 690,
+          "bottom": 452
+        },
+        "pointer_center": {
+          "x": 631,
+          "y": 437
+        },
+        "roi": {
+          "left": 570,
+          "top": 421,
+          "right": 693,
+          "bottom": 455
+        },
+        "changed_pixels": {
+          "away_vs_hover": 3155,
+          "away_vs_active": 3251,
+          "hover_vs_active": 734
+        }
+      }
+    },
+    {
+      "path": "agent-patch-dark-1440x900-active.png",
+      "sha256": "36a10bfb7954aee71b6b2ea9aaf868a558fcf4a812be0f85d165183adb2fd1e1",
+      "bytes": 223641,
+      "pixel_size": [
+        1440,
+        900
+      ],
+      "theme": "dark",
+      "viewport": "1440x900",
+      "state": "active",
+      "interaction": {
+        "button_rect": {
+          "left": 573,
+          "top": 424,
+          "right": 690,
+          "bottom": 452
+        },
+        "pointer_center": {
+          "x": 631,
+          "y": 437
+        },
+        "roi": {
+          "left": 570,
+          "top": 421,
+          "right": 693,
+          "bottom": 455
+        },
+        "changed_pixels": {
+          "away_vs_hover": 3155,
+          "away_vs_active": 3251,
+          "hover_vs_active": 734
+        }
+      }
+    },
+    {
+      "path": "agent-patch-dark-1440x900-away.png",
+      "sha256": "4b930b4ffc42ba2e5c87a57e7b3596209764b8cb69a885e639583c1acae9b121",
+      "bytes": 223432,
+      "pixel_size": [
+        1440,
+        900
+      ],
+      "theme": "dark",
+      "viewport": "1440x900",
+      "state": "away",
+      "interaction": {
+        "button_rect": {
+          "left": 573,
+          "top": 424,
+          "right": 690,
+          "bottom": 452
+        },
+        "pointer_center": {
+          "x": 631,
+          "y": 437
+        },
+        "roi": {
+          "left": 570,
+          "top": 421,
+          "right": 693,
+          "bottom": 455
+        },
+        "changed_pixels": {
+          "away_vs_hover": 3155,
+          "away_vs_active": 3251,
+          "hover_vs_active": 734
+        }
+      }
+    },
+    {
+      "path": "agent-patch-dark-1440x900-empty.png",
+      "sha256": "561b67de68d837b032b566d4eeb7960d730083fee5c86a7513d7c78490ffb9de",
+      "bytes": 190631,
+      "pixel_size": [
+        1440,
+        900
+      ],
+      "theme": "dark",
+      "viewport": "1440x900",
+      "state": "empty"
+    },
+    {
+      "path": "agent-patch-dark-1440x900-hover.png",
+      "sha256": "300f7c5b8d589931d69ff86b45105b86801ba2f305bde706000807b1a60c9d87",
+      "bytes": 223449,
+      "pixel_size": [
+        1440,
+        900
+      ],
+      "theme": "dark",
+      "viewport": "1440x900",
+      "state": "hover",
+      "interaction": {
+        "button_rect": {
+          "left": 573,
+          "top": 424,
+          "right": 690,
+          "bottom": 452
+        },
+        "pointer_center": {
+          "x": 631,
+          "y": 437
+        },
+        "roi": {
+          "left": 570,
+          "top": 421,
+          "right": 693,
+          "bottom": 455
+        },
+        "changed_pixels": {
+          "away_vs_hover": 3155,
+          "away_vs_active": 3251,
+          "hover_vs_active": 734
+        }
+      }
+    },
+    {
+      "path": "agent-patch-dark-1920x1080-active.png",
+      "sha256": "9e30e74e5feca7aecfd3bfef88b6e1ac2fc7f5ad9db019414a09fe5ae63154b0",
+      "bytes": 268528,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "theme": "dark",
+      "viewport": "1920x1080",
+      "state": "active",
+      "interaction": {
+        "button_rect": {
+          "left": 681,
+          "top": 424,
+          "right": 798,
+          "bottom": 452
+        },
+        "pointer_center": {
+          "x": 739,
+          "y": 437
+        },
+        "roi": {
+          "left": 678,
+          "top": 421,
+          "right": 801,
+          "bottom": 455
+        },
+        "changed_pixels": {
+          "away_vs_hover": 3152,
+          "away_vs_active": 3251,
+          "hover_vs_active": 735
+        }
+      }
+    },
+    {
+      "path": "agent-patch-dark-1920x1080-away.png",
+      "sha256": "6d6dfbc4c47639e5063f5d3a7e9806f8078766b2bd635b420d3fa3adcdaa259e",
+      "bytes": 268311,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "theme": "dark",
+      "viewport": "1920x1080",
+      "state": "away",
+      "interaction": {
+        "button_rect": {
+          "left": 681,
+          "top": 424,
+          "right": 798,
+          "bottom": 452
+        },
+        "pointer_center": {
+          "x": 739,
+          "y": 437
+        },
+        "roi": {
+          "left": 678,
+          "top": 421,
+          "right": 801,
+          "bottom": 455
+        },
+        "changed_pixels": {
+          "away_vs_hover": 3152,
+          "away_vs_active": 3251,
+          "hover_vs_active": 735
+        }
+      }
+    },
+    {
+      "path": "agent-patch-dark-1920x1080-empty.png",
+      "sha256": "bcecc3bd8584f017986c967d7913974e49c18e59b09e71635d8b68cedb41a361",
+      "bytes": 230389,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "theme": "dark",
+      "viewport": "1920x1080",
+      "state": "empty"
+    },
+    {
+      "path": "agent-patch-dark-1920x1080-hover.png",
+      "sha256": "703ad4ecfdf001e251136017bea540e0dac9164288eb26eba60ed6c012a48d5f",
+      "bytes": 268333,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "theme": "dark",
+      "viewport": "1920x1080",
+      "state": "hover",
+      "interaction": {
+        "button_rect": {
+          "left": 681,
+          "top": 424,
+          "right": 798,
+          "bottom": 452
+        },
+        "pointer_center": {
+          "x": 739,
+          "y": 437
+        },
+        "roi": {
+          "left": 678,
+          "top": 421,
+          "right": 801,
+          "bottom": 455
+        },
+        "changed_pixels": {
+          "away_vs_hover": 3152,
+          "away_vs_active": 3251,
+          "hover_vs_active": 735
+        }
+      }
+    },
+    {
+      "path": "agent-patch-light-1280x800-active.png",
+      "sha256": "30b7c34f154df10d02118ce3bcfa2c2d3b9cf9bb2627374891977106709bc5d4",
+      "bytes": 192959,
+      "pixel_size": [
+        1280,
+        800
+      ],
+      "theme": "light",
+      "viewport": "1280x800",
+      "state": "active",
+      "interaction": {
+        "button_rect": {
+          "left": 573,
+          "top": 424,
+          "right": 690,
+          "bottom": 452
+        },
+        "pointer_center": {
+          "x": 631,
+          "y": 437
+        },
+        "roi": {
+          "left": 570,
+          "top": 421,
+          "right": 693,
+          "bottom": 455
+        },
+        "changed_pixels": {
+          "away_vs_hover": 3252,
+          "away_vs_active": 3252,
+          "hover_vs_active": 728
+        }
+      }
+    },
+    {
+      "path": "agent-patch-light-1280x800-away.png",
+      "sha256": "f6f5c04c76828a47989bebe815c372e16b5975deafb0aa6fd25ffe2d5a0d4315",
+      "bytes": 190924,
+      "pixel_size": [
+        1280,
+        800
+      ],
+      "theme": "light",
+      "viewport": "1280x800",
+      "state": "away",
+      "interaction": {
+        "button_rect": {
+          "left": 573,
+          "top": 424,
+          "right": 690,
+          "bottom": 452
+        },
+        "pointer_center": {
+          "x": 631,
+          "y": 437
+        },
+        "roi": {
+          "left": 570,
+          "top": 421,
+          "right": 693,
+          "bottom": 455
+        },
+        "changed_pixels": {
+          "away_vs_hover": 3252,
+          "away_vs_active": 3252,
+          "hover_vs_active": 728
+        }
+      }
+    },
+    {
+      "path": "agent-patch-light-1280x800-empty.png",
+      "sha256": "efc5928c9c92741d41a131b7df8f5c04326951cde4fee699badd0c57fbc63f92",
+      "bytes": 178993,
+      "pixel_size": [
+        1280,
+        800
+      ],
+      "theme": "light",
+      "viewport": "1280x800",
+      "state": "empty"
+    },
+    {
+      "path": "agent-patch-light-1280x800-hover.png",
+      "sha256": "ad7670dff2e711810f8fed9c420199f5ef9d92c7c49e3d72a01ab6407d2e8998",
+      "bytes": 192554,
+      "pixel_size": [
+        1280,
+        800
+      ],
+      "theme": "light",
+      "viewport": "1280x800",
+      "state": "hover",
+      "interaction": {
+        "button_rect": {
+          "left": 573,
+          "top": 424,
+          "right": 690,
+          "bottom": 452
+        },
+        "pointer_center": {
+          "x": 631,
+          "y": 437
+        },
+        "roi": {
+          "left": 570,
+          "top": 421,
+          "right": 693,
+          "bottom": 455
+        },
+        "changed_pixels": {
+          "away_vs_hover": 3252,
+          "away_vs_active": 3252,
+          "hover_vs_active": 728
+        }
+      }
+    },
+    {
+      "path": "agent-patch-light-1440x900-active.png",
+      "sha256": "3ea3c3f0f0c7125e54681deedae679a32732a878fe6ef7d7f79f126006e6b55d",
+      "bytes": 211533,
+      "pixel_size": [
+        1440,
+        900
+      ],
+      "theme": "light",
+      "viewport": "1440x900",
+      "state": "active",
+      "interaction": {
+        "button_rect": {
+          "left": 573,
+          "top": 424,
+          "right": 690,
+          "bottom": 452
+        },
+        "pointer_center": {
+          "x": 631,
+          "y": 437
+        },
+        "roi": {
+          "left": 570,
+          "top": 421,
+          "right": 693,
+          "bottom": 455
+        },
+        "changed_pixels": {
+          "away_vs_hover": 3252,
+          "away_vs_active": 3252,
+          "hover_vs_active": 727
+        }
+      }
+    },
+    {
+      "path": "agent-patch-light-1440x900-away.png",
+      "sha256": "c02c736ea64c664553cd1f71857bcdb998b02a7cd6b92276ce0fa7be4d2088b7",
+      "bytes": 209874,
+      "pixel_size": [
+        1440,
+        900
+      ],
+      "theme": "light",
+      "viewport": "1440x900",
+      "state": "away",
+      "interaction": {
+        "button_rect": {
+          "left": 573,
+          "top": 424,
+          "right": 690,
+          "bottom": 452
+        },
+        "pointer_center": {
+          "x": 631,
+          "y": 437
+        },
+        "roi": {
+          "left": 570,
+          "top": 421,
+          "right": 693,
+          "bottom": 455
+        },
+        "changed_pixels": {
+          "away_vs_hover": 3252,
+          "away_vs_active": 3252,
+          "hover_vs_active": 727
+        }
+      }
+    },
+    {
+      "path": "agent-patch-light-1440x900-empty.png",
+      "sha256": "3d18dbc41352b1214d08893a40b09931d0e12a07a4b20a6cdfaab844c24037a7",
+      "bytes": 191654,
+      "pixel_size": [
+        1440,
+        900
+      ],
+      "theme": "light",
+      "viewport": "1440x900",
+      "state": "empty"
+    },
+    {
+      "path": "agent-patch-light-1440x900-hover.png",
+      "sha256": "53bcef8285e05340ef5f45ea47c47809803eba51e82d49cdbd306fb07001d94a",
+      "bytes": 209975,
+      "pixel_size": [
+        1440,
+        900
+      ],
+      "theme": "light",
+      "viewport": "1440x900",
+      "state": "hover",
+      "interaction": {
+        "button_rect": {
+          "left": 573,
+          "top": 424,
+          "right": 690,
+          "bottom": 452
+        },
+        "pointer_center": {
+          "x": 631,
+          "y": 437
+        },
+        "roi": {
+          "left": 570,
+          "top": 421,
+          "right": 693,
+          "bottom": 455
+        },
+        "changed_pixels": {
+          "away_vs_hover": 3252,
+          "away_vs_active": 3252,
+          "hover_vs_active": 727
+        }
+      }
+    },
+    {
+      "path": "agent-patch-light-1920x1080-active.png",
+      "sha256": "f5448cbdc9bf24bde304ca1b81d241d84f3f32968aef456e4f16b2dc88303d14",
+      "bytes": 251605,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "theme": "light",
+      "viewport": "1920x1080",
+      "state": "active",
+      "interaction": {
+        "button_rect": {
+          "left": 681,
+          "top": 424,
+          "right": 798,
+          "bottom": 452
+        },
+        "pointer_center": {
+          "x": 739,
+          "y": 437
+        },
+        "roi": {
+          "left": 678,
+          "top": 421,
+          "right": 801,
+          "bottom": 455
+        },
+        "changed_pixels": {
+          "away_vs_hover": 3251,
+          "away_vs_active": 3252,
+          "hover_vs_active": 726
+        }
+      }
+    },
+    {
+      "path": "agent-patch-light-1920x1080-away.png",
+      "sha256": "97662bc20b7daed447654bf0b449c6102f429c13815e734043ed9d2e90486c75",
+      "bytes": 251532,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "theme": "light",
+      "viewport": "1920x1080",
+      "state": "away",
+      "interaction": {
+        "button_rect": {
+          "left": 681,
+          "top": 424,
+          "right": 798,
+          "bottom": 452
+        },
+        "pointer_center": {
+          "x": 739,
+          "y": 437
+        },
+        "roi": {
+          "left": 678,
+          "top": 421,
+          "right": 801,
+          "bottom": 455
+        },
+        "changed_pixels": {
+          "away_vs_hover": 3251,
+          "away_vs_active": 3252,
+          "hover_vs_active": 726
+        }
+      }
+    },
+    {
+      "path": "agent-patch-light-1920x1080-empty.png",
+      "sha256": "dd5a744788a0cf2a5a8728b468b8f7ad7c11a2ebbff83424d33cd7c1d34d10b5",
+      "bytes": 231410,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "theme": "light",
+      "viewport": "1920x1080",
+      "state": "empty"
+    },
+    {
+      "path": "agent-patch-light-1920x1080-hover.png",
+      "sha256": "86bd576f446ccd1081201d50561bc9b5b759aba5674f58f1a60ac65f62789fe2",
+      "bytes": 251635,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "theme": "light",
+      "viewport": "1920x1080",
+      "state": "hover",
+      "interaction": {
+        "button_rect": {
+          "left": 681,
+          "top": 424,
+          "right": 798,
+          "bottom": 452
+        },
+        "pointer_center": {
+          "x": 739,
+          "y": 437
+        },
+        "roi": {
+          "left": 678,
+          "top": 421,
+          "right": 801,
+          "bottom": 455
+        },
+        "changed_pixels": {
+          "away_vs_hover": 3251,
+          "away_vs_active": 3252,
+          "hover_vs_active": 726
+        }
+      }
+    },
+    {
+      "path": "metrics.json",
+      "sha256": "0b97e49943aaca889d6daaa6f00efa0f9ca37630bd4523a24cd3760cde32693c",
+      "bytes": 2670,
+      "kind": "raw_pointer_metrics"
+    },
+    {
+      "path": "contact-light.png",
+      "sha256": "a49e3758eb34f75cadddfbd90a0ee90d020ad60f97c09bf0f821e1289cddca37",
+      "bytes": 302330,
+      "pixel_size": [
+        2640,
+        1200
+      ],
+      "kind": "contact_sheet_or_interaction_crop"
+    },
+    {
+      "path": "contact-dark.png",
+      "sha256": "d233ffd997dbcc93aa4ccf299a36d05914ea01d7a67cc8006a911ff797607763",
+      "bytes": 307332,
+      "pixel_size": [
+        2640,
+        1200
+      ],
+      "kind": "contact_sheet_or_interaction_crop"
+    },
+    {
+      "path": "interaction-light.png",
+      "sha256": "cd6a6dcfd8a532f26c33f332367fba5378e40bf9768a6847c4533a0ebebe4ca4",
+      "bytes": 37192,
+      "pixel_size": [
+        1050,
+        570
+      ],
+      "kind": "contact_sheet_or_interaction_crop"
+    },
+    {
+      "path": "interaction-dark.png",
+      "sha256": "748b4d37a9ee9004f287bd92b4c47bb1f27199bfa0b74a73b5265c688f17ee9f",
+      "bytes": 31111,
+      "pixel_size": [
+        1050,
+        570
+      ],
+      "kind": "contact_sheet_or_interaction_crop"
+    }
+  ],
+  "recapture_reason": "Aligned Agent patch evidence with the final split-review capture binary after rebuilding the debug binary with --features capture."
+}

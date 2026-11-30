@@ -1,9 +1,6 @@
-//! Copy rows between two open connections as CSV or JSON.
-//!
-//! The first selected column is the conflict key. With no column list the
-//! source is read with `SELECT *` and that result's first column is the key.
+//! Copy typed rows between two open connections and render a CSV or JSON preview.
 
-use crate::domain::query::{CellValue, QueryParam, QueryResult};
+use crate::domain::query::{CellValue, QueryParam, QueryResult, Row};
 use crate::domain::transfer::TransferConflictPolicy;
 use crate::ports::ParameterizedTransactionStatement;
 
@@ -30,8 +27,10 @@ pub struct TableCopyRequest {
     pub tables: Vec<String>,
     pub format: CopyFormat,
     pub conflict: TransferConflictPolicy,
-    /// Empty means `SELECT *`. The first column is the conflict key.
+    /// Empty means `SELECT *`.
     pub columns: Vec<String>,
+    /// Explicit unique key columns used to detect and resolve conflicts.
+    pub key_columns: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,19 +52,47 @@ pub struct TableCopyOutput {
 pub trait TableCopyConnector: Send + Sync {
     fn quote(&self, connection_id: &str, identifier: &str) -> Result<String, String>;
     fn placeholder(&self, connection_id: &str, index: usize) -> Result<String, String>;
-    fn query(&self, connection_id: &str, sql: &str) -> Result<QueryResult, String>;
+    fn query(&self, connection_id: &str, sql: &str, params: &[QueryParam]) -> Result<QueryResult, String>;
+    fn validate_atomic_write_target(&self, _connection_id: &str, _table: &str) -> Result<(), String> {
+        Ok(())
+    }
     fn execute_transaction(
         &self,
         connection_id: &str,
         statements: Vec<ParameterizedTransactionStatement>,
     ) -> Result<(), String>;
+
+    /// Execute the write set while the provider validates every target on the
+    /// same connection and holds any required metadata locks until completion.
+    fn execute_transaction_with_atomic_targets(
+        &self,
+        connection_id: &str,
+        targets: Vec<String>,
+        statements: Vec<ParameterizedTransactionStatement>,
+    ) -> Result<(), String> {
+        let _ = targets;
+        self.execute_transaction(connection_id, statements)
+    }
 }
 
 struct TablePlan {
     columns: Vec<String>,
     written: Vec<Vec<String>>,
     skipped: u64,
-    statements: Vec<(String, Vec<QueryParam>)>,
+    statements: Vec<ParameterizedTransactionStatement>,
+}
+
+struct PlannedWrite {
+    row: Row,
+    replace_existing: bool,
+}
+
+struct ConflictContext<'a> {
+    connector: &'a dyn TableCopyConnector,
+    source_id: &'a str,
+    target_id: &'a str,
+    table: &'a str,
+    key_columns: &'a [String],
 }
 
 pub fn copy_tables(connector: &dyn TableCopyConnector, request: &TableCopyRequest) -> Result<TableCopyOutput, String> {
@@ -83,6 +110,16 @@ pub fn copy_tables(connector: &dyn TableCopyConnector, request: &TableCopyReques
     if tables.is_empty() {
         return Err("choose at least one table".into());
     }
+    let requested_columns: Vec<String> = request
+        .columns
+        .iter()
+        .map(|column| column.trim().to_owned())
+        .filter(|column| !column.is_empty())
+        .collect();
+    let key_columns = normalize_key_columns(&request.key_columns)?;
+    for table in &tables {
+        connector.validate_atomic_write_target(target_id, table)?;
+    }
 
     let mut plans = Vec::new();
     for table in &tables {
@@ -91,7 +128,8 @@ pub fn copy_tables(connector: &dyn TableCopyConnector, request: &TableCopyReques
             source_id,
             target_id,
             table,
-            &request.columns,
+            &requested_columns,
+            &key_columns,
             request.conflict,
         )?);
     }
@@ -100,18 +138,8 @@ pub fn copy_tables(connector: &dyn TableCopyConnector, request: &TableCopyReques
         statements.append(&mut plan.statements);
     }
     if !statements.is_empty() {
-        connector.execute_transaction(
-            target_id,
-            statements
-                .into_iter()
-                .map(|(sql, params)| ParameterizedTransactionStatement {
-                    sql,
-                    params,
-                    expect_affected_rows: true,
-                    max_affected_rows: None,
-                })
-                .collect(),
-        )?;
+        let targets = tables.iter().map(|table| (*table).to_owned()).collect();
+        connector.execute_transaction_with_atomic_targets(target_id, targets, statements)?;
     }
 
     let body = plans
@@ -135,16 +163,35 @@ pub fn copy_tables(connector: &dyn TableCopyConnector, request: &TableCopyReques
     })
 }
 
+fn normalize_key_columns(columns: &[String]) -> Result<Vec<String>, String> {
+    if columns.iter().all(|column| column.trim().is_empty()) {
+        return Err("choose at least one conflict key column".into());
+    }
+    let mut normalized = Vec::new();
+    for column in columns {
+        let column = column.trim();
+        if column.is_empty() {
+            return Err("conflict key columns cannot contain empty names".into());
+        }
+        if normalized.iter().any(|existing| existing == column) {
+            return Err(format!("duplicate conflict key column {column}"));
+        }
+        normalized.push(column.to_owned());
+    }
+    Ok(normalized)
+}
+
 fn plan_table(
     connector: &dyn TableCopyConnector,
     source_id: &str,
     target_id: &str,
     table: &str,
     requested_columns: &[String],
+    key_columns: &[String],
     conflict: TransferConflictPolicy,
 ) -> Result<TablePlan, String> {
     let source_sql = select_sql(connector, source_id, table, requested_columns)?;
-    let source = connector.query(source_id, &source_sql)?;
+    let source = connector.query(source_id, &source_sql, &[])?;
     source
         .validate()
         .map_err(|error| format!("source read failed: {error}"))?;
@@ -157,42 +204,21 @@ fn plan_table(
     } else {
         requested_columns.to_vec()
     };
-    if columns.is_empty() {
-        let target_sql = select_sql(connector, target_id, table, &[])?;
-        let target = connector.query(target_id, &target_sql)?;
-        target
-            .validate()
-            .map_err(|error| format!("target read failed: {error}"))?;
-        return Ok(TablePlan {
-            columns,
-            written: Vec::new(),
-            skipped: 0,
-            statements: Vec::new(),
-        });
-    }
-    let source_rows = string_rows(&source);
+    let key_indices = resolve_key_indices(&columns, key_columns)?;
 
-    let key_column = columns[0].clone();
-    let target_sql = select_sql(connector, target_id, table, &[key_column])?;
-    let target = connector.query(target_id, &target_sql)?;
-    target
-        .validate()
-        .map_err(|error| format!("target read failed: {error}"))?;
-    let target_keys: Vec<String> = string_rows(&target)
-        .into_iter()
-        .map(|row| row.first().cloned().unwrap_or_default())
-        .collect();
-    let (written, skipped) = apply_conflict(&source_rows, &target_keys, conflict)?;
-    let qualified = qualified_name(connector, target_id, table)?;
-    let statements = write_statements(
+    let context = ConflictContext {
         connector,
+        source_id,
         target_id,
-        &qualified,
-        &columns,
-        &written,
-        &target_keys,
-        conflict,
-    )?;
+        table,
+        key_columns,
+    };
+    let (written_rows, skipped) = apply_conflict(source.rows, &key_indices, conflict, &context)?;
+    let statements = write_statements(connector, target_id, table, &columns, &key_indices, &written_rows)?;
+    let written = written_rows
+        .iter()
+        .map(|write| write.row.0.iter().map(cell_text).collect())
+        .collect();
     Ok(TablePlan {
         columns,
         written,
@@ -201,68 +227,146 @@ fn plan_table(
     })
 }
 
+fn resolve_key_indices(columns: &[String], key_columns: &[String]) -> Result<Vec<usize>, String> {
+    key_columns
+        .iter()
+        .map(|key| {
+            columns
+                .iter()
+                .position(|column| column == key)
+                .ok_or_else(|| format!("conflict key column {key} is not selected for copy"))
+        })
+        .collect()
+}
+
 fn apply_conflict(
-    rows: &[Vec<String>],
-    target_keys: &[String],
+    rows: Vec<Row>,
+    key_indices: &[usize],
     conflict: TransferConflictPolicy,
-) -> Result<(Vec<Vec<String>>, u64), String> {
+    context: &ConflictContext<'_>,
+) -> Result<(Vec<PlannedWrite>, u64), String> {
     let mut written = Vec::new();
     let mut skipped = 0u64;
-    for row in rows {
-        let key = row.first().map(String::as_str).unwrap_or("");
-        if target_keys.iter().any(|existing| existing == key) {
+    for (index, row) in rows.into_iter().enumerate() {
+        let key =
+            row_key(&row, key_indices).map_err(|error| format!("source row {index} conflict key failed: {error}"))?;
+        if key.iter().any(|value| matches!(value, CellValue::Null)) {
+            return Err(format!("source row {index} has NULL in its conflict key"));
+        }
+        let source_matches = count_key_matches(context, context.source_id, &key)
+            .map_err(|error| format!("source row {index} conflict key lookup failed: {error}"))?;
+        if source_matches > 1 {
+            return Err(format!("duplicate source conflict key {}", format_key(&key)));
+        }
+        let target_matches = count_key_matches(context, context.target_id, &key)
+            .map_err(|error| format!("source row {index} target conflict lookup failed: {error}"))?;
+        if target_matches > 1 {
+            return Err(format!(
+                "target conflict key {} matches {target_matches} rows; expected at most one",
+                format_key(&key)
+            ));
+        }
+        let replace_existing = target_matches == 1;
+        if replace_existing {
             match conflict {
-                TransferConflictPolicy::Abort => return Err(format!("conflict on key {key}")),
+                TransferConflictPolicy::Abort => {
+                    return Err(format!("conflict on key {}", format_key(&key)));
+                }
                 TransferConflictPolicy::Skip => {
                     skipped += 1;
                     continue;
                 }
-                TransferConflictPolicy::Replace => written.push(row.clone()),
+                TransferConflictPolicy::Replace => {}
             }
-        } else {
-            written.push(row.clone());
         }
+        written.push(PlannedWrite { row, replace_existing });
     }
     Ok((written, skipped))
+}
+
+fn count_key_matches(context: &ConflictContext<'_>, connection_id: &str, key: &[CellValue]) -> Result<u64, String> {
+    let qualified_table = qualified_name(context.connector, connection_id, context.table)?;
+    let predicates = context
+        .key_columns
+        .iter()
+        .enumerate()
+        .map(|(index, column)| {
+            let placeholder = context.connector.placeholder(connection_id, index + 1)?;
+            Ok(format!(
+                "{} = {placeholder}",
+                context.connector.quote(connection_id, column)?
+            ))
+        })
+        .collect::<Result<Vec<_>, String>>()?
+        .join(" AND ");
+    let params = key.iter().map(cell_to_param).collect::<Vec<_>>();
+    let result = context.connector.query(
+        connection_id,
+        &format!("SELECT COUNT(*) FROM {qualified_table} WHERE {predicates}"),
+        &params,
+    )?;
+    result
+        .validate()
+        .map_err(|error| format!("conflict lookup failed: {error}"))?;
+    match result.rows.first().and_then(|row| row.0.first()) {
+        Some(CellValue::Int64(count)) if *count >= 0 => Ok(*count as u64),
+        Some(CellValue::Decimal(count)) => count
+            .parse::<u64>()
+            .map_err(|_| format!("invalid conflict lookup count: {count}")),
+        _ => Err("conflict lookup did not return a non-negative count".into()),
+    }
 }
 
 fn write_statements(
     connector: &dyn TableCopyConnector,
     target_id: &str,
-    qualified_table: &str,
+    table: &str,
     columns: &[String],
-    written: &[Vec<String>],
-    target_keys: &[String],
-    conflict: TransferConflictPolicy,
-) -> Result<Vec<(String, Vec<QueryParam>)>, String> {
+    key_indices: &[usize],
+    written: &[PlannedWrite],
+) -> Result<Vec<ParameterizedTransactionStatement>, String> {
+    let qualified_table = qualified_name(connector, target_id, table)?;
     let mut statements = Vec::new();
     let column_sql = columns
         .iter()
         .map(|column| connector.quote(target_id, column))
         .collect::<Result<Vec<_>, _>>()?
         .join(", ");
-    let key_sql = connector.quote(target_id, &columns[0])?;
-    for row in written {
-        let mut values = row.to_vec();
-        values.resize(columns.len(), String::new());
-        values.truncate(columns.len());
-        let key = values.first().cloned().unwrap_or_default();
-        if conflict == TransferConflictPolicy::Replace && target_keys.iter().any(|existing| existing == &key) {
-            let placeholder = connector.placeholder(target_id, 1)?;
-            statements.push((
-                format!("DELETE FROM {qualified_table} WHERE {key_sql} = {placeholder}"),
-                vec![QueryParam::Text(key)],
-            ));
+    let insert_placeholders = (1..=columns.len())
+        .map(|index| connector.placeholder(target_id, index))
+        .collect::<Result<Vec<_>, _>>()?
+        .join(", ");
+    let delete_placeholders = (1..=key_indices.len())
+        .map(|index| connector.placeholder(target_id, index))
+        .collect::<Result<Vec<_>, _>>()?;
+    let delete_predicate = key_indices
+        .iter()
+        .zip(delete_placeholders.iter())
+        .map(|(column_index, placeholder)| {
+            Ok(format!(
+                "{} = {placeholder}",
+                connector.quote(target_id, &columns[*column_index])?
+            ))
+        })
+        .collect::<Result<Vec<_>, String>>()?
+        .join(" AND ");
+
+    for write in written {
+        let key = row_key(&write.row, key_indices)?;
+        if write.replace_existing {
+            statements.push(ParameterizedTransactionStatement {
+                sql: format!("DELETE FROM {qualified_table} WHERE {delete_predicate}"),
+                params: key.iter().map(cell_to_param).collect(),
+                expect_affected_rows: true,
+                max_affected_rows: Some(1),
+            });
         }
-        let placeholders = (1..=columns.len())
-            .map(|index| connector.placeholder(target_id, index))
-            .collect::<Result<Vec<_>, _>>()?
-            .join(", ");
-        let params = values.into_iter().map(QueryParam::Text).collect();
-        statements.push((
-            format!("INSERT INTO {qualified_table} ({column_sql}) VALUES ({placeholders})"),
-            params,
-        ));
+        statements.push(ParameterizedTransactionStatement {
+            sql: format!("INSERT INTO {qualified_table} ({column_sql}) VALUES ({insert_placeholders})"),
+            params: write.row.0.iter().map(cell_to_param).collect(),
+            expect_affected_rows: true,
+            max_affected_rows: None,
+        });
     }
     Ok(statements)
 }
@@ -301,12 +405,40 @@ fn qualified_name(connector: &dyn TableCopyConnector, connection_id: &str, table
         .map(|quoted| quoted.join("."))
 }
 
-fn string_rows(result: &QueryResult) -> Vec<Vec<String>> {
-    result
-        .rows
+fn row_key(row: &Row, indices: &[usize]) -> Result<Vec<CellValue>, String> {
+    indices
         .iter()
-        .map(|row| row.0.iter().map(cell_text).collect())
+        .map(|index| {
+            row.0
+                .get(*index)
+                .cloned()
+                .ok_or_else(|| "row is missing a conflict key value".to_owned())
+        })
         .collect()
+}
+
+fn format_key(key: &[CellValue]) -> String {
+    key.iter().map(cell_text).collect::<Vec<_>>().join(" | ")
+}
+
+fn cell_to_param(cell: &CellValue) -> QueryParam {
+    match cell {
+        CellValue::Null => QueryParam::Null,
+        CellValue::Bool(value) => QueryParam::Bool(*value),
+        CellValue::Int64(value) => QueryParam::Int64(*value),
+        CellValue::Float64(value) => QueryParam::Float64(*value),
+        CellValue::Decimal(value) => QueryParam::Decimal(value.clone()),
+        CellValue::Text(value) => QueryParam::Text(value.clone()),
+        CellValue::Bytes(value) => QueryParam::Bytes(value.clone()),
+        CellValue::Uuid(value) => QueryParam::Uuid(value.clone()),
+        CellValue::DateTime(value) => QueryParam::DateTime(value.clone()),
+        CellValue::Timestamp(value) | CellValue::TimestampTz(value) => QueryParam::DateTime(value.clone()),
+        CellValue::TimeTz(value) | CellValue::Time(value) => QueryParam::Time(value.clone()),
+        CellValue::Date(value) => QueryParam::DateTime(value.clone()),
+        CellValue::Interval(value) => QueryParam::Interval(value.clone()),
+        CellValue::Inet(value) => QueryParam::Inet(value.clone()),
+        CellValue::Json(value) => QueryParam::Json(value.clone()),
+    }
 }
 
 fn cell_text(cell: &CellValue) -> String {

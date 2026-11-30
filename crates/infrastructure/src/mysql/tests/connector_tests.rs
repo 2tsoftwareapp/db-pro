@@ -3,6 +3,57 @@ use super::*;
 
 use db_pro_core::ports::{TransactionFailureOutcome, TransactionFailurePhase};
 
+#[test]
+fn atomic_write_target_rejects_nontransactional_or_unknown_mysql_engines() {
+    for engine in ["MyISAM", "MEMORY", "ARCHIVE", "CSV", "BLACKHOLE", ""] {
+        let error = validate_mysql_engine("orders", engine).expect_err("engine must be transactional");
+        assert!(error.to_string().contains("transactional"), "{error}");
+    }
+    for engine in ["InnoDB", "NDB"] {
+        validate_mysql_engine("orders", engine).expect("transactional engine");
+    }
+}
+
+#[test]
+fn atomic_targets_are_locked_and_validated_on_the_transaction_connection() {
+    let source = include_str!("../connector.rs");
+    let start = source
+        .find("async fn execute_parameterized_transaction_with_atomic_targets(")
+        .expect("target-aware parameterized transaction");
+    let rest = &source[start..];
+    let end = rest
+        .find("\n    async fn validate_atomic_write_target(")
+        .expect("preflight follows");
+    let body = &rest[..end];
+    let begin = body
+        .find("mysql_text_execute(&mut conn, \"BEGIN\")")
+        .expect("standalone transaction begins on a discardable pooled connection");
+    let validate = body
+        .find("validate_mysql_atomic_targets(&mut conn, targets)")
+        .expect("standalone path validates on its transaction connection");
+    let statements = body
+        .find("for (index, statement) in statements.iter().enumerate()")
+        .expect("writes follow validation");
+    assert!(begin < validate && validate < statements);
+
+    let joined_start = source
+        .find("async fn execute_parameterized_transaction_joined(")
+        .expect("joined parameterized transaction");
+    let joined_rest = &source[joined_start..];
+    let joined_end = joined_rest
+        .find("\n    fn untrack_connection(")
+        .expect("untrack follows");
+    let joined = &joined_rest[..joined_end];
+    let savepoint = joined.find("SAVEPOINT {savepoint}").expect("savepoint is established");
+    let joined_validate = joined
+        .find("validate_mysql_atomic_targets(&mut *conn, targets)")
+        .expect("joined path validates on the leased connection");
+    let joined_statements = joined
+        .find("for (index, statement) in statements.iter().enumerate()")
+        .expect("joined writes follow validation");
+    assert!(savepoint < joined_validate && joined_validate < joined_statements);
+}
+
 #[tokio::test]
 async fn execute_transaction_reports_validation_failure_on_mismatched_read_statements_length() {
     let connector = MySqlConnector::new();
@@ -90,7 +141,9 @@ fn execute_parameterized_transaction_dispatches_joined_lease_before_pool_begin()
     let joined = body
         .find("execute_parameterized_transaction_joined")
         .expect("joined savepoint path");
-    let begin = body.find("pool.begin()").expect("standalone begin remains");
+    let begin = body
+        .find("mysql_text_execute(&mut conn, \"BEGIN\")")
+        .expect("standalone begin remains");
     assert!(checkout < joined && joined < begin);
 }
 

@@ -40,3 +40,22 @@ pub const DIFF_HEADER_STATS_TEXT_Y_OFFSET: f32 = 6.5;
 pub const DIFF_HEADER_TITLE_TEXT_Y_OFFSET: f32 = 7.0;
 /// Top inset for line numbers, markers, and content within each diff row, in egui points.
 pub const DIFF_ROW_TEXT_TOP_OFFSET: f32 = 2.0;
+
+/// Maximum visible height of the synchronized split diff rows, in egui points.
+pub const SPLIT_DIFF_MAX_HEIGHT: f32 = 360.0;
+/// Minimum width of either split pane, in egui points.
+pub const SPLIT_DIFF_MIN_PANE_WIDTH: f32 = 220.0;
+/// Horizontal gap and divider width between split panes, in egui points.
+pub const SPLIT_DIFF_PANE_GAP: f32 = 8.0;
+/// Height of the fixed Before/After labels above the shared scroll area, in egui points.
+pub const SPLIT_DIFF_PANE_LABEL_HEIGHT: f32 = 22.0;
+/// Width of each previous/next hunk button, in egui points.
+pub const SPLIT_DIFF_NAV_BUTTON_WIDTH: f32 = 28.0;
+/// Reserved width of the current/total hunk label, in egui points.
+pub const SPLIT_DIFF_NAV_LABEL_WIDTH: f32 = 44.0;
+/// Gap between hunk navigation controls, in egui points.
+pub const SPLIT_DIFF_NAV_GAP: f32 = 4.0;
+/// Right inset of hunk navigation controls in the header, in egui points.
+pub const SPLIT_DIFF_NAV_RIGHT_INSET: f32 = 8.0;
+/// Minimum height of empty and stale split diff states, in egui points.
+pub const SPLIT_DIFF_STATUS_HEIGHT: f32 = 88.0;

@@ -139,53 +139,77 @@ pub fn csvlog_path_from_tags(tags: &[String]) -> Option<PathBuf> {
 
 /// Redact obvious credential material from free-form log text.
 /// Deterministic, dependency-free heuristics (not a full secret scanner).
-// cc-scan:allow COMPLEXITY,DEEP_NESTING — classifier/dispatch ladder — one case per branch
 pub fn redact_secrets(input: &str) -> (String, bool) {
     let mut out = input.to_string();
     let mut changed = false;
-    for key in ["password=", "pwd=", "passphrase=", "PASSWORD=", "PWD="] {
-        if let Some(idx) = find_ci(&out, key) {
-            let start = idx + key.len();
-            let end = out[start..]
-                .find(|c: char| c.is_whitespace() || c == ',' || c == ';')
-                .map(|i| start + i)
-                .unwrap_or(out.len());
-            if end > start {
-                out.replace_range(start..end, "***");
-                changed = true;
+    redact_key_value_credentials(&mut out, &mut changed);
+    redact_bearer_tokens(&mut out, &mut changed);
+    redact_url_credentials(&mut out, &mut changed);
+    redact_sql_credential_literals(&mut out, &mut changed);
+    (out, changed)
+}
+
+fn redact_key_value_credentials(out: &mut String, changed: &mut bool) {
+    for key in ["password", "pwd", "passphrase"] {
+        let mut from = 0;
+        while let Some(relative) = find_ci(&out[from..], key) {
+            let key_end = from + relative + key.len();
+            let equals = skip_inline_whitespace(out.as_bytes(), key_end);
+            if out.as_bytes().get(equals) != Some(&b'=') {
+                from = key_end;
+                continue;
+            }
+            let start = skip_inline_whitespace(out.as_bytes(), equals + 1);
+            let (content, end) = connection_credential_range(out, start)
+                .unwrap_or_else(|| (start, bare_credential_end(out.as_bytes(), start)));
+            if end > content {
+                out.replace_range(content..end, "***");
+                *changed = true;
+                from = content + 3;
+            } else {
+                from = start;
             }
         }
     }
-    if let Some(idx) = find_ci(&out, "bearer ") {
-        let start = idx + "bearer ".len();
+}
+
+fn redact_bearer_tokens(out: &mut String, changed: &mut bool) {
+    let mut from = 0;
+    while let Some(relative) = find_ci(&out[from..], "bearer ") {
+        let start = from + relative + "bearer ".len();
         let end = out[start..]
-            .find(char::is_whitespace)
-            .map(|i| start + i)
-            .unwrap_or(out.len());
+            .find(|c: char| c.is_whitespace() || matches!(c, '\'' | '"' | ','))
+            .map_or(out.len(), |offset| start + offset);
         if end > start {
             out.replace_range(start..end, "***");
-            changed = true;
+            *changed = true;
+            from = start + 3;
+        } else {
+            from = start;
         }
     }
-    // postgresql://user:secret@host → postgresql://user:***@host
+}
+
+// postgresql://user:secret@host → postgresql://user:***@host
+fn redact_url_credentials(out: &mut String, changed: &mut bool) {
     for scheme in ["postgresql://", "postgres://", "mysql://"] {
-        if let Some(scheme_at) = find_ci(&out, scheme) {
-            let after = scheme_at + scheme.len();
+        let mut from = 0;
+        while let Some(relative) = find_ci(&out[from..], scheme) {
+            let after = from + relative + scheme.len();
+            from = after;
             if let Some(colon) = out[after..].find(':') {
-                let user_end = after + colon;
-                let secret_start = user_end + 1;
+                let secret_start = after + colon + 1;
                 if let Some(at) = out[secret_start..].find('@') {
                     let secret_end = secret_start + at;
                     if secret_end > secret_start {
                         out.replace_range(secret_start..secret_end, "***");
-                        changed = true;
+                        *changed = true;
+                        from = secret_start + 3;
                     }
                 }
             }
         }
     }
-    redact_sql_credential_literals(&mut out, &mut changed);
-    (out, changed)
 }
 
 /// Redact SQL credential literals — `PASSWORD 'p'`, `IDENTIFIED BY "p"` — the
@@ -196,8 +220,7 @@ fn redact_sql_credential_literals(out: &mut String, changed: &mut bool) {
     // `to_ascii_lowercase` only touches ASCII bytes, so indices stay aligned
     // with `out` and an ASCII quote byte can never occur inside a multi-byte
     // character.
-    let lower = out.to_ascii_lowercase();
-    for (from, to) in credential_literal_ranges(&lower).into_iter().rev() {
+    for (from, to) in credential_literal_ranges(out).into_iter().rev() {
         out.replace_range(from..to, "***");
         *changed = true;
     }
@@ -207,11 +230,12 @@ fn redact_sql_credential_literals(out: &mut String, changed: &mut bool) {
 const CREDENTIAL_KEYWORDS: [&str; 2] = ["password", "identified by"];
 
 /// Byte ranges of every quoted literal that follows a credential keyword.
-fn credential_literal_ranges(lower: &str) -> Vec<(usize, usize)> {
-    let bytes = lower.as_bytes();
+fn credential_literal_ranges(input: &str) -> Vec<(usize, usize)> {
+    let lower = input.to_ascii_lowercase();
+    let bytes = input.as_bytes();
     let mut ranges: Vec<(usize, usize)> = Vec::new();
     let mut consumed_until = 0;
-    for start in credential_keyword_starts(lower) {
+    for start in credential_keyword_starts(&lower) {
         if start < consumed_until {
             continue;
         }
@@ -221,16 +245,14 @@ fn credential_literal_ranges(lower: &str) -> Vec<(usize, usize)> {
         else {
             continue;
         };
-        let quote_at = skip_inline_whitespace(bytes, start + keyword.len());
-        let Some(&quote @ (b'\'' | b'"')) = bytes.get(quote_at) else {
+        let literal_at = skip_inline_whitespace(bytes, start + keyword.len());
+        let Some((content, end)) = credential_content_range(input, literal_at) else {
             continue;
         };
-        let content = quote_at + 1;
-        let end = quoted_literal_end(bytes, content, quote);
         if end > content {
             ranges.push((content, end));
         }
-        consumed_until = end + 1;
+        consumed_until = end;
     }
     ranges
 }
@@ -255,9 +277,95 @@ fn credential_keyword_starts(lower: &str) -> Vec<usize> {
     starts
 }
 
-fn skip_inline_whitespace(bytes: &[u8], mut at: usize) -> usize {
-    while matches!(bytes.get(at), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+/// A connection-string value is normally one quoted or unquoted token. When a
+/// quoted token is immediately concatenated with more bytes, redact the whole
+/// malformed token instead of leaving the unquoted suffix behind.
+fn connection_credential_range(input: &str, start: usize) -> Option<(usize, usize)> {
+    let bytes = input.as_bytes();
+    let (content, end) = credential_content_range(input, start)?;
+    if !matches!(bytes.get(start), Some(b'\'' | b'"')) {
+        return Some((content, end));
+    }
+    let after_quote = end + 1;
+    if bytes.get(after_quote).is_none_or(|byte| byte.is_ascii_whitespace()) {
+        return Some((content, end));
+    }
+    Some((start, bare_credential_end(bytes, after_quote)))
+}
+
+/// Libpq unquoted values end at unescaped whitespace; punctuation belongs to the value.
+fn bare_credential_end(bytes: &[u8], mut at: usize) -> usize {
+    while let Some(byte) = bytes.get(at) {
+        match byte {
+            b'\\' => at = (at + 2).min(bytes.len()),
+            byte if byte.is_ascii_whitespace() => break,
+            _ => at += 1,
+        }
+    }
+    at
+}
+
+/// Find a credential value without normalizing dollar-quote tags: they are case-sensitive.
+fn credential_content_range(input: &str, mut at: usize) -> Option<(usize, usize)> {
+    let bytes = input.as_bytes();
+    if matches!(bytes.get(at), Some(b'e' | b'E')) && bytes.get(at + 1) == Some(&b'\'') {
         at += 1;
+    } else if matches!(bytes.get(at), Some(b'u' | b'U')) && bytes.get(at + 1..at + 3) == Some(b"&'") {
+        at += 2;
+    }
+    match bytes.get(at)? {
+        &quote @ (b'\'' | b'"') => Some((at + 1, quoted_literal_end(bytes, at + 1, quote))),
+        b'$' => {
+            let tag_end = input[at + 1..].find('$')? + at + 1;
+            let tag = &input[at + 1..tag_end];
+            if !tag
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte >= 0x80)
+            {
+                return None;
+            }
+            let delimiter = &input[at..=tag_end];
+            let content = tag_end + 1;
+            let end = input[content..]
+                .find(delimiter)
+                .map_or(input.len(), |offset| content + offset);
+            Some((content, end))
+        }
+        _ => None,
+    }
+}
+
+fn skip_inline_whitespace(bytes: &[u8], mut at: usize) -> usize {
+    loop {
+        while bytes.get(at).is_some_and(u8::is_ascii_whitespace) {
+            at += 1;
+        }
+        if bytes.get(at..at + 2) == Some(b"--") {
+            while bytes.get(at).is_some_and(|byte| *byte != b'\n') {
+                at += 1;
+            }
+        } else if bytes.get(at..at + 2) == Some(b"/*") {
+            at = skip_block_comment(bytes, at + 2);
+        } else {
+            return at;
+        }
+    }
+}
+
+fn skip_block_comment(bytes: &[u8], mut at: usize) -> usize {
+    let mut depth = 1usize;
+    while at < bytes.len() && depth > 0 {
+        match bytes.get(at..at + 2) {
+            Some(b"/*") => {
+                depth += 1;
+                at += 2;
+            }
+            Some(b"*/") => {
+                depth -= 1;
+                at += 2;
+            }
+            _ => at += 1,
+        }
     }
     at
 }
@@ -269,6 +377,7 @@ fn quoted_literal_end(bytes: &[u8], content: usize, quote: u8) -> usize {
     loop {
         match bytes.get(cursor) {
             None => break bytes.len(),
+            Some(b'\\') => cursor = (cursor + 2).min(bytes.len()),
             Some(&b) if b == quote => {
                 if bytes.get(cursor + 1) == Some(&quote) {
                     cursor += 2;

@@ -15,6 +15,7 @@ pub(super) struct TransferState {
     pub(super) copy_format: String,
     pub(super) copy_conflict: String,
     pub(super) copy_columns: String,
+    pub(super) copy_key_columns: String,
     pub(super) last_copy_body: String,
     /// One-shot presentation focus used only by deterministic capture fixtures.
     pub(super) capture_focus_once: bool,

@@ -75,8 +75,16 @@ fn copy_cell_copies_empty_text_and_null_sentinel() {
     let mut app = DbProApp::default();
     let result = UiQueryResult {
         columns: vec![
-            crate::UiColumn { name: "a".to_owned(), data_type: "text".to_owned(), nullable: true },
-            crate::UiColumn { name: "b".to_owned(), data_type: "text".to_owned(), nullable: true },
+            crate::UiColumn {
+                name: "a".to_owned(),
+                data_type: "text".to_owned(),
+                nullable: true,
+            },
+            crate::UiColumn {
+                name: "b".to_owned(),
+                data_type: "text".to_owned(),
+                nullable: true,
+            },
         ],
         rows: vec![vec![UiCell::Text(String::new()), UiCell::Null]],
         row_count: 1,
@@ -100,8 +108,16 @@ fn copied_row_text_distinguishes_null_from_empty_text() {
     let app = DbProApp::default();
     let result = UiQueryResult {
         columns: vec![
-            crate::UiColumn { name: "a".to_owned(), data_type: "text".to_owned(), nullable: true },
-            crate::UiColumn { name: "b".to_owned(), data_type: "text".to_owned(), nullable: true },
+            crate::UiColumn {
+                name: "a".to_owned(),
+                data_type: "text".to_owned(),
+                nullable: true,
+            },
+            crate::UiColumn {
+                name: "b".to_owned(),
+                data_type: "text".to_owned(),
+                nullable: true,
+            },
         ],
         rows: vec![vec![UiCell::Null, UiCell::Text(String::new())]],
         row_count: 1,
@@ -136,4 +152,48 @@ fn copy_selected_rows_follows_displayed_sort_order() {
     let text = copied_text(&mut app, |app, ui| app.copy_selected_rows(ui, &result, &lookup));
 
     assert_eq!(text, "3\n2\n1", "{text}");
+}
+
+#[test]
+fn review_r7_copied_csv_round_trips_headers_and_multiline_values() {
+    use db_pro_core::application::transfer_service::TransferSource;
+    use db_pro_core::application::{DelimitedFileSource, DelimitedFormat};
+    let mut app = DbProApp::default();
+    app.workspace.active_tab = WorkspaceTab::Query;
+    let result = UiQueryResult {
+        columns: vec![
+            crate::UiColumn {
+                name: "id".into(),
+                data_type: "int".into(),
+                nullable: false,
+            },
+            crate::UiColumn {
+                name: "payload,quoted".into(),
+                data_type: "text".into(),
+                nullable: false,
+            },
+        ],
+        rows: vec![vec![UiCell::Number("1".into()), UiCell::Text("a,b\n\"quoted\"".into())]],
+        row_count: 1,
+        duration_ms: 0,
+    };
+    for copy_all in [false, true] {
+        let text = copied_text(&mut app, |app, ui| {
+            if copy_all {
+                app.copy_all_as_csv(ui, &result, &[0]);
+            } else {
+                app.copy_row_as_csv(ui, &result, 0);
+            }
+        });
+        let path = std::env::temp_dir().join(format!("db-pro-csv-review-{}.csv", uuid::Uuid::new_v4()));
+        std::fs::write(&path, text).unwrap();
+        let mut reader = DelimitedFileSource::open(&path, DelimitedFormat::Csv, true).unwrap();
+        assert_eq!(reader.headers(), &["id", "payload,quoted"]);
+        let rows = reader.next_batch(10).unwrap().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].cells, vec!["1", "a,b\n\"quoted\""]);
+        assert!(reader.next_batch(10).unwrap().is_none());
+        drop(reader);
+        std::fs::remove_file(path).unwrap();
+    }
 }

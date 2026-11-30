@@ -55,7 +55,7 @@ classes).
 | `TIMESTAMP` | `Timestamp` | `YYYY-MM-DDTHH:MM:SS.ffffff` — **no marker** | `Text` | writable | #52 (`providers/46`), #56, `providers/40` |
 | `TIMESTAMPTZ` | `TimestampTz` | `YYYY-MM-DDTHH:MM:SS.ffffffZ` | `Text` | writable | #52 (`providers/46`), #56, `providers/40` |
 | `INTERVAL` | `Interval` | `N mons N days HH:MM:SS.ffffff` (microseconds) | `Text` | writable | `format_interval` (`:560`), `providers/40` |
-| `JSON`/`JSONB` | `Json` | structured `serde_json::Value` | `Json(<compact text>)` | writable | #57, `providers/40` |
+| `JSON`/`JSONB` | `Text` | exact UTF-8 server text; JSONB canonicalization is performed by PostgreSQL | `Text(<exact text>)`, column type retains JSON identity | writable via declared column type | #592, 2026-11-26 regression verification |
 | `BYTEA`/BLOB | `Bytes` | byte-exact; display as `\x` hex | `Bytes("\\x…")` | **read-only** (`ColumnWriteBlock::Binary`) | #57, #62 |
 | `INET`/`CIDR` | `Inet` | `address/prefix` (full prefix kept) | `Text` | writable | `decode_inet` (`:489`), `providers/40` |
 | `ENUM` (any) | `Text` | the canonical label | `Text` | writable (validated) | #58, `providers/40` |

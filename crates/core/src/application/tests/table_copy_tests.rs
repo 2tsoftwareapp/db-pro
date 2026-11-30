@@ -8,6 +8,8 @@ struct MemoryCopy {
     queries: Mutex<Vec<(String, String)>>,
     executes: Mutex<Vec<(String, String, Vec<String>)>>,
     transaction_batch_sizes: Mutex<Vec<usize>>,
+    atomic_targets: Mutex<Vec<Vec<String>>>,
+    target_validation_error: Option<String>,
 }
 
 impl MemoryCopy {
@@ -16,6 +18,15 @@ impl MemoryCopy {
             queries: Mutex::new(Vec::new()),
             executes: Mutex::new(Vec::new()),
             transaction_batch_sizes: Mutex::new(Vec::new()),
+            atomic_targets: Mutex::new(Vec::new()),
+            target_validation_error: None,
+        }
+    }
+
+    fn rejecting_target(error: &str) -> Self {
+        Self {
+            target_validation_error: Some(error.to_owned()),
+            ..Self::new()
         }
     }
 }
@@ -29,11 +40,31 @@ impl TableCopyConnector for MemoryCopy {
         Ok(format!("${index}"))
     }
 
-    fn query(&self, connection_id: &str, sql: &str) -> Result<QueryResult, String> {
+    fn validate_atomic_write_target(&self, _connection_id: &str, _table: &str) -> Result<(), String> {
+        self.target_validation_error.clone().map_or(Ok(()), Err)
+    }
+
+    fn query(&self, connection_id: &str, sql: &str, params: &[QueryParam]) -> Result<QueryResult, String> {
         self.queries
             .lock()
             .expect("query log")
             .push((connection_id.to_owned(), sql.to_owned()));
+        if sql.starts_with("SELECT COUNT(*)") {
+            let rows = match connection_id {
+                "prod" => vec![vec![text("1"), text("Alice")], vec![text("2"), text("Bob")]],
+                "stage" => vec![vec![text("1")]],
+                _ => return Err(format!("connection {connection_id} is not open")),
+            };
+            let count = rows
+                .iter()
+                .filter(|row| {
+                    params
+                        .iter()
+                        .all(|param| row.iter().any(|cell| &cell_to_param(cell) == param))
+                })
+                .count();
+            return Ok(result(&[("count", false)], vec![vec![CellValue::Int64(count as i64)]]));
+        }
         if connection_id == "prod" {
             Ok(result(
                 &[("id", false), ("name", true)],
@@ -51,6 +82,16 @@ impl TableCopyConnector for MemoryCopy {
         connection_id: &str,
         statements: Vec<ParameterizedTransactionStatement>,
     ) -> Result<(), String> {
+        self.execute_transaction_with_atomic_targets(connection_id, Vec::new(), statements)
+    }
+
+    fn execute_transaction_with_atomic_targets(
+        &self,
+        connection_id: &str,
+        targets: Vec<String>,
+        statements: Vec<ParameterizedTransactionStatement>,
+    ) -> Result<(), String> {
+        self.atomic_targets.lock().expect("target log").push(targets);
         self.transaction_batch_sizes
             .lock()
             .expect("transaction log")
@@ -69,6 +110,15 @@ impl TableCopyConnector for MemoryCopy {
         }
         Ok(())
     }
+}
+
+fn param_matches_cell(param: &QueryParam, cell: &CellValue, case_insensitive: bool) -> bool {
+    if case_insensitive {
+        if let (QueryParam::Text(expected), CellValue::Text(actual)) = (param, cell) {
+            return expected.eq_ignore_ascii_case(actual);
+        }
+    }
+    &cell_to_param(cell) == param
 }
 
 fn text(value: &str) -> CellValue {
@@ -100,7 +150,282 @@ fn request(format: CopyFormat, conflict: TransferConflictPolicy) -> TableCopyReq
         format,
         conflict,
         columns: Vec::new(),
+        key_columns: vec!["id".into()],
     }
+}
+
+struct FixtureCopy {
+    source: QueryResult,
+    target: QueryResult,
+    executes: Mutex<Vec<ParameterizedTransactionStatement>>,
+    case_insensitive: bool,
+}
+
+impl FixtureCopy {
+    fn new(source: QueryResult, target: QueryResult) -> Self {
+        Self {
+            source,
+            target,
+            executes: Mutex::new(Vec::new()),
+            case_insensitive: false,
+        }
+    }
+
+    fn case_insensitive(source: QueryResult, target: QueryResult) -> Self {
+        Self {
+            source,
+            target,
+            executes: Mutex::new(Vec::new()),
+            case_insensitive: true,
+        }
+    }
+}
+
+impl TableCopyConnector for FixtureCopy {
+    fn quote(&self, _connection_id: &str, identifier: &str) -> Result<String, String> {
+        Ok(format!("\"{}\"", identifier.replace('"', "\"\"")))
+    }
+
+    fn placeholder(&self, _connection_id: &str, index: usize) -> Result<String, String> {
+        Ok(format!("${index}"))
+    }
+
+    fn query(&self, connection_id: &str, sql: &str, params: &[QueryParam]) -> Result<QueryResult, String> {
+        if sql.starts_with("SELECT COUNT(*)") {
+            let rows = match connection_id {
+                "prod" => &self.source.rows,
+                "stage" => &self.target.rows,
+                _ => return Err(format!("connection {connection_id} is not open")),
+            };
+            let count = rows
+                .iter()
+                .filter(|row| {
+                    params.iter().all(|param| {
+                        row.0
+                            .iter()
+                            .any(|cell| param_matches_cell(param, cell, self.case_insensitive))
+                    })
+                })
+                .count();
+            return Ok(result(&[("count", false)], vec![vec![CellValue::Int64(count as i64)]]));
+        }
+        match connection_id {
+            "prod" => Ok(self.source.clone()),
+            "stage" => Ok(self.target.clone()),
+            _ => Err(format!("connection {connection_id} is not open")),
+        }
+    }
+
+    fn execute_transaction(
+        &self,
+        _connection_id: &str,
+        statements: Vec<ParameterizedTransactionStatement>,
+    ) -> Result<(), String> {
+        self.executes.lock().expect("execute log").extend(statements);
+        Ok(())
+    }
+}
+
+#[test]
+fn target_atomicity_is_validated_before_any_read_or_write() {
+    let connector = MemoryCopy::rejecting_target("target table MyISAM is not transactional");
+
+    let error = copy_tables(&connector, &request(CopyFormat::Csv, TransferConflictPolicy::Replace))
+        .expect_err("nontransactional target must be rejected");
+
+    assert!(error.contains("MyISAM"), "{error}");
+    assert!(connector.queries.lock().expect("query log").is_empty());
+    assert!(connector.executes.lock().expect("execute log").is_empty());
+}
+
+#[test]
+fn copy_passes_all_target_tables_to_the_atomic_transaction_boundary() {
+    let connector = MemoryCopy::new();
+    let mut request = request(CopyFormat::Csv, TransferConflictPolicy::Skip);
+    request.tables = vec!["public.orders".into(), "public.customers".into()];
+
+    copy_tables(&connector, &request).expect("copy planned tables");
+
+    assert_eq!(
+        connector.atomic_targets.lock().expect("target log").as_slice(),
+        &[vec!["public.orders".to_owned(), "public.customers".to_owned()]]
+    );
+}
+
+#[test]
+fn typed_values_and_null_binary_are_bound_without_text_coercion() {
+    let source = result(
+        &[
+            ("id", false),
+            ("active", false),
+            ("amount", false),
+            ("payload", true),
+            ("note", true),
+            ("created_at", false),
+        ],
+        vec![vec![
+            CellValue::Int64(7),
+            CellValue::Bool(true),
+            CellValue::Decimal("123.4500".into()),
+            CellValue::Bytes(vec![0, 255, 1]),
+            CellValue::Null,
+            CellValue::TimestampTz("2026-11-30T12:34:56.123456Z".into()),
+        ]],
+    );
+    let target = result(&[("id", false)], Vec::new());
+    let connector = FixtureCopy::new(source, target);
+
+    copy_tables(&connector, &request(CopyFormat::Csv, TransferConflictPolicy::Abort)).expect("typed row copy");
+
+    let executes = connector.executes.lock().expect("execute log");
+    assert_eq!(executes.len(), 1, "{executes:?}");
+    assert_eq!(
+        executes[0].params,
+        vec![
+            QueryParam::Int64(7),
+            QueryParam::Bool(true),
+            QueryParam::Decimal("123.4500".into()),
+            QueryParam::Bytes(vec![0, 255, 1]),
+            QueryParam::Null,
+            QueryParam::DateTime("2026-11-30T12:34:56.123456Z".into()),
+        ]
+    );
+}
+
+#[test]
+fn null_or_duplicate_conflict_keys_are_rejected_before_writing() {
+    let null_key = FixtureCopy::new(
+        result(&[("id", false)], vec![vec![CellValue::Null]]),
+        result(&[("id", false)], Vec::new()),
+    );
+    let error = copy_tables(&null_key, &request(CopyFormat::Csv, TransferConflictPolicy::Abort))
+        .expect_err("NULL cannot identify a conflict key");
+    assert!(error.contains("NULL"), "{error}");
+    assert!(null_key.executes.lock().expect("execute log").is_empty());
+
+    let duplicate_key = FixtureCopy::new(
+        result(
+            &[("id", false)],
+            vec![vec![CellValue::Int64(1)], vec![CellValue::Int64(1)]],
+        ),
+        result(&[("id", false)], Vec::new()),
+    );
+    let error = copy_tables(&duplicate_key, &request(CopyFormat::Csv, TransferConflictPolicy::Abort))
+        .expect_err("duplicate source keys are ambiguous");
+    assert!(error.contains("duplicate"), "{error}");
+    assert!(duplicate_key.executes.lock().expect("execute log").is_empty());
+}
+
+#[test]
+fn composite_key_can_be_non_leading_and_replace_uses_full_predicate() {
+    let source = result(
+        &[("id", false), ("tenant", false), ("name", false)],
+        vec![
+            vec![CellValue::Int64(1), text("a"), text("New A")],
+            vec![CellValue::Int64(1), text("b"), text("New B")],
+        ],
+    );
+    let target = result(
+        &[("tenant", false), ("id", false)],
+        vec![vec![text("b"), CellValue::Int64(1)]],
+    );
+    let connector = FixtureCopy::new(source, target);
+    let mut request = request(CopyFormat::Csv, TransferConflictPolicy::Replace);
+    request.columns = vec!["id".into(), "tenant".into(), "name".into()];
+    request.key_columns = vec!["tenant".into(), "id".into()];
+
+    let output = copy_tables(&connector, &request).expect("composite-key replace");
+
+    assert_eq!(output.rows_written, 2);
+    let executes = connector.executes.lock().expect("execute log");
+    assert_eq!(executes.len(), 3, "{executes:?}");
+    assert_eq!(
+        executes[0].params,
+        vec![
+            QueryParam::Int64(1),
+            QueryParam::Text("a".into()),
+            QueryParam::Text("New A".into())
+        ]
+    );
+    assert_eq!(
+        executes[1].sql,
+        "DELETE FROM \"public\".\"orders\" WHERE \"tenant\" = $1 AND \"id\" = $2"
+    );
+    assert_eq!(
+        executes[1].params,
+        vec![QueryParam::Text("b".into()), QueryParam::Int64(1)]
+    );
+    assert_eq!(executes[1].max_affected_rows, Some(1));
+    assert_eq!(
+        executes[2].params,
+        vec![
+            QueryParam::Int64(1),
+            QueryParam::Text("b".into()),
+            QueryParam::Text("New B".into())
+        ]
+    );
+}
+
+#[test]
+fn replace_detects_target_conflicts_with_database_collation() {
+    let source = result(
+        &[("id", false), ("name", true)],
+        vec![vec![text("a"), text("Replacement")]],
+    );
+    let target = result(&[("id", false)], vec![vec![text("A")]]);
+    let connector = FixtureCopy::case_insensitive(source, target);
+
+    copy_tables(&connector, &request(CopyFormat::Csv, TransferConflictPolicy::Replace))
+        .expect("case-insensitive target conflict must be replaced");
+
+    let executes = connector.executes.lock().expect("execute log");
+    assert_eq!(executes.len(), 2, "{executes:?}");
+    assert!(executes[0].sql.starts_with("DELETE FROM"), "{executes:?}");
+    assert_eq!(executes[0].params, vec![QueryParam::Text("a".into())]);
+    assert!(executes[1].sql.starts_with("INSERT INTO"), "{executes:?}");
+}
+
+#[test]
+fn duplicate_source_keys_are_rejected_with_database_collation() {
+    let source = result(&[("id", false)], vec![vec![text("A")], vec![text("a")]]);
+    let target = result(&[("id", false)], Vec::new());
+    let connector = FixtureCopy::case_insensitive(source, target);
+
+    let error = copy_tables(&connector, &request(CopyFormat::Csv, TransferConflictPolicy::Abort))
+        .expect_err("case-insensitive duplicate source keys are ambiguous");
+
+    assert!(error.contains("duplicate"), "{error}");
+    assert!(connector.executes.lock().expect("execute log").is_empty());
+}
+
+#[test]
+fn empty_missing_or_duplicate_key_columns_are_rejected_before_writing() {
+    let source = result(
+        &[("id", false), ("name", true)],
+        vec![vec![CellValue::Int64(1), text("A")]],
+    );
+    let target = result(&[("id", false)], Vec::new());
+
+    let empty = FixtureCopy::new(source.clone(), target.clone());
+    let mut empty_request = request(CopyFormat::Csv, TransferConflictPolicy::Abort);
+    empty_request.key_columns.clear();
+    let error = copy_tables(&empty, &empty_request).expect_err("empty key list");
+    assert!(error.contains("at least one conflict key"), "{error}");
+    assert!(empty.executes.lock().expect("execute log").is_empty());
+
+    let missing = FixtureCopy::new(source.clone(), target.clone());
+    let mut missing_request = request(CopyFormat::Csv, TransferConflictPolicy::Abort);
+    missing_request.columns = vec!["name".into()];
+    let error = copy_tables(&missing, &missing_request).expect_err("missing selected key");
+    assert!(error.contains("not selected for copy"), "{error}");
+    assert!(missing.executes.lock().expect("execute log").is_empty());
+
+    let duplicate = FixtureCopy::new(source, target);
+    let mut duplicate_request = request(CopyFormat::Csv, TransferConflictPolicy::Abort);
+    duplicate_request.key_columns = vec!["id".into(), "id".into()];
+    let error = copy_tables(&duplicate, &duplicate_request).expect_err("duplicate key column");
+    assert!(error.contains("duplicate conflict key column"), "{error}");
+    assert!(duplicate.executes.lock().expect("execute log").is_empty());
 }
 
 #[test]
@@ -125,7 +450,7 @@ fn copy_reads_source_and_target_and_applies_conflict() {
     assert!(
         queries
             .iter()
-            .any(|(id, sql)| id == "stage" && sql.contains("SELECT \"id\" FROM \"public\".\"orders\"")),
+            .any(|(id, sql)| id == "stage" && sql.contains("SELECT COUNT(*) FROM \"public\".\"orders\"")),
         "{queries:?}"
     );
     drop(queries);
@@ -191,7 +516,24 @@ impl TableCopyConnector for ReplaceFailureCopy {
         Ok(format!("${index}"))
     }
 
-    fn query(&self, connection_id: &str, _sql: &str) -> Result<QueryResult, String> {
+    fn query(&self, connection_id: &str, sql: &str, params: &[QueryParam]) -> Result<QueryResult, String> {
+        if sql.starts_with("SELECT COUNT(*)") {
+            let key = params.first().and_then(|param| match param {
+                QueryParam::Text(value) => Some(value.as_str()),
+                _ => None,
+            });
+            let count = if connection_id == "prod" {
+                i64::from(key == Some("1"))
+            } else {
+                self.target
+                    .lock()
+                    .expect("target rows")
+                    .iter()
+                    .filter(|(id, _)| Some(id.as_str()) == key)
+                    .count() as i64
+            };
+            return Ok(result(&[("count", false)], vec![vec![CellValue::Int64(count)]]));
+        }
         if connection_id == "prod" {
             return Ok(result(
                 &[("id", false), ("name", true)],

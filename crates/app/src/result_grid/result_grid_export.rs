@@ -69,18 +69,8 @@ pub(super) fn escape_delimited_field(value: &str, delimiter: char) -> String {
 }
 
 /// [`escape_delimited_field`] with an explicit safety mode (#593).
-pub(super) fn escape_delimited_field_with(
-    value: &str,
-    delimiter: char,
-    safety: DelimitedSafety,
-) -> String {
+pub(super) fn escape_delimited_field_with(value: &str, delimiter: char, safety: DelimitedSafety) -> String {
     let value = db_pro_core::application::guard_csv_field_with(value, safety);
-    if safety == DelimitedSafety::Raw {
-        // #593: the clipboard path must round-trip byte for byte. RFC-4180
-        // quoting would double every `"` in a JSON/HTML-looking value, so a
-        // paste into an editor, chat or `psql` no longer matches the cell.
-        return value.into_owned();
-    }
     if value.contains(delimiter) || value.contains('"') || value.contains('\n') || value.contains('\r') {
         format!("\"{}\"", value.replace('"', "\"\""))
     } else {
@@ -100,11 +90,7 @@ pub(super) fn format_cell_delimited(cell: &UiCell, delimiter: char) -> String {
 }
 
 /// [`format_cell_delimited`] with an explicit safety mode (#593).
-pub(super) fn format_cell_delimited_with(
-    cell: &UiCell,
-    delimiter: char,
-    safety: DelimitedSafety,
-) -> String {
+pub(super) fn format_cell_delimited_with(cell: &UiCell, delimiter: char, safety: DelimitedSafety) -> String {
     format_cell_delimited_with_null(cell, delimiter, safety, NULL_SENTINEL)
 }
 
@@ -135,7 +121,6 @@ pub(super) fn format_cell_delimited_with_null(
 pub(super) fn format_cell_csv(cell: &UiCell) -> String {
     format_cell_delimited_with(cell, ',', DelimitedSafety::Raw)
 }
-
 
 /// Workbook of the visible grid. Integers outside the 53-bit exact range stay text.
 pub(super) fn format_result_excel(result: &UiQueryResult) -> Result<Vec<u8>, String> {
@@ -216,11 +201,7 @@ pub(super) fn format_result_delimited(result: &UiQueryResult, delimiter: &str) -
 }
 
 /// [`format_result_delimited`] with an explicit NULL spelling (#612).
-pub(super) fn format_result_delimited_with_null(
-    result: &UiQueryResult,
-    delimiter: &str,
-    null_text: &str,
-) -> String {
+pub(super) fn format_result_delimited_with_null(result: &UiQueryResult, delimiter: &str, null_text: &str) -> String {
     let separator = delimiter.chars().next().unwrap_or(',');
     let mut output = result
         .columns
@@ -343,7 +324,11 @@ pub(super) fn unique_json_keys(columns: &[crate::UiColumn]) -> Vec<String> {
         .map(|column| {
             let count = seen.entry(column.name.as_str()).or_insert(0);
             *count += 1;
-            if *count == 1 { column.name.clone() } else { format!("{}_{}", column.name, count) }
+            if *count == 1 {
+                column.name.clone()
+            } else {
+                format!("{}_{}", column.name, count)
+            }
         })
         .collect()
 }
@@ -428,4 +413,3 @@ pub(super) fn cell_to_json_value(cell: &UiCell) -> serde_json::Value {
 #[cfg(test)]
 #[path = "tests/result_grid_export_tests.rs"]
 mod tests;
-

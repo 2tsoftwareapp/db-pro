@@ -37,3 +37,23 @@ fn diff_viewer_renders_in_egui_context() {
         });
     });
 }
+
+#[test]
+fn syntax_spans_preserve_diff_text_and_monospace_geometry() {
+    let theme = DbProTheme::dark();
+    for (language, source) in [
+        (ReviewLanguage::Sql, "SELECT id FROM users WHERE active = true;"),
+        (ReviewLanguage::Rust, "fn main() { let value = 42; }"),
+        (ReviewLanguage::Json, r#"{"active":true,"count":42}"#),
+        (ReviewLanguage::Yaml, "active: true\ncount: 42\n"),
+    ] {
+        let job = diff_content_job(source, Some(language), theme.text_primary, &theme);
+        assert_eq!(job.text, source);
+        assert!(job.sections.len() > 1, "{language:?}: {source:?}");
+        assert!(job
+            .sections
+            .iter()
+            .all(|section| section.format.font_id == FontId::monospace(DIFF_CONTENT_FONT_SIZE)));
+        assert_eq!(job.wrap.max_width, f32::INFINITY);
+    }
+}

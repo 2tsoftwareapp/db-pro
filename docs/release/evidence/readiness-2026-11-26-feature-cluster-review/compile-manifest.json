@@ -1,0 +1,11 @@
+{
+  "reviewed_sha": "fcc8f3605e4d0cf173d660bc79707ef683fae0ca",
+  "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
+  "dependency_dir": "/Users/truongdev/Documents/projects/products/db-pro/target-build/debug/deps",
+  "externs": {
+    "db_pro_core": "/Users/truongdev/Documents/projects/products/db-pro/target-build/debug/deps/libdb_pro_core-b8c3e646fd869e7f.rlib",
+    "db_pro_infrastructure": "/Users/truongdev/Documents/projects/products/db-pro/target-build/debug/deps/libdb_pro_infrastructure-a31262ff08fbb0a4.rlib",
+    "db_pro_ui": "/Users/truongdev/Documents/projects/products/db-pro/target-build/debug/deps/libdb_pro_ui-f6280b9a4d422f3b.rlib",
+    "tokio": "/Users/truongdev/Documents/projects/products/db-pro/target-build/debug/deps/libtokio-eeb412aea7dbb1bf.rlib"
+  }
+}

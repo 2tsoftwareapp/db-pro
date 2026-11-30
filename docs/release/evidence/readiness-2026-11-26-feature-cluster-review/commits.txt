@@ -1,0 +1,26 @@
+789d8e4c1292c6887201c50a1dc7fe8022581c75 test(#606): prove Escape keeps the caret in the editor
+3b32e630aca0f605726048203862ad232c5b9fa5 fix(#621): regenerate an app-generated export path on every open
+5484d05cb91883f4550bc2d383b802dd6d7f8700 test(#604,#609,#610): cover the UAT items that need no GUI, and fix two bugs it found
+51f0454e5f24f70be022c1456f2aa4e591f597c6 feat(#612): let the user choose how NULL is spelled in CSV/TSV exports
+03e04146f7a98f4e1e26f2dec1e0f875a9a0dcfd fix(#612): CSV export gets a UTF-8 BOM and the dialog opens with a usable path
+7836a232d65854d9023618b8ad7d806d516eda42 test(#616): prove the export dialog reaches the accessibility tree
+81078c2cc971ca3c08d3b9a01afb7aace90c99fc fix(#615): stop starving the grid result while drawing the table surface
+1bed5dffd8cebd9e8b92c94f644745d3fc901aaf fix(build): make the #567-#612 audit batches compile, and green the gates
+541ba57ed255a0eee1b29cc8c7c5a524abfbfefb fix(#602-#612): UAT backlog pass — connection dialog, editor zoom/gutter, table apply
+33e327f1d3270b9baff74e9b8f3420efcdec1025 fix(tests): repair two unbalanced braces in added tests
+0a5bdb53fe0ab37ddee4dee1f5e999ddc273b292 test(#600): cover history status columns and idempotent v3/v4 migration
+67c8b593ef173bba742a253ebfb37f56e0ae90e4 fix(#567-#601): address audit backlog across i18n, layout, perf, security
+b55556f2c414f225323dd3ae3f32dd025cc0aa33 test: isolate SQLite timeout recovery deadline
+b0a36d5c6c7fddf3ed72378d134a357a1c949b8e fix(release): make historical evidence paths Windows-portable
+e3072dcc0f871496755001c3c9bbc0042910ff6d fix(release): exclude historical run subtree from Windows checkout
+03f7abed21ee715003b8b6032e24a24531d4764a style: format MySQL interrupted-transaction regressions
+4cdcd99d2b17ed536af7cf3c045c0783cba61e3d fix(mysql): discard abandoned joined mutations and bound cleanup
+3251d66f25e2fbba600ba95bf77941225dca8b72 fix: exclude Windows-invalid release evidence from sparse checkout
+93ed84f11723372e1ef91a04757fbf7ab70c2bf9 fix(mysql): join parameterized tx via text-protocol savepoints
+e5e982450d0ee0fcea6f07c237fcd6bdc00696ae docs(release): record 1.95.0 closeout gates
+285ccc685f4d15442621b58a339d425a3d3ed972 fix(macos): enable eframe persistence and forward capture save
+c404a16440d3542f02c1c7179281d2c423c385c8 fix(macos): terminate via NSApp on window close (R-01 M2)
+6e382ff67caf3c60259f05e002fc5f9b2d0d7b6d ci: compile db-pro-native on macos-14 with rustc 1.95.0
+1f5aa0cacb35a923ffd67a3e0be921e0222a8bb1 docs(release): correct LIM-002 mysql capability
+87a5632bfa2abe35384188114dcf7a2fc9002f9f docs(release): record v0.1.0 closeout owner defaults
+edcc13c5d012ae85ac9d9a0798a2e1835d598e4c docs(plans): add v0.1.0 release closeout plan

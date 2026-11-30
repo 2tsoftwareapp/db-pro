@@ -1,0 +1,5 @@
+CSV field "a,b" => "a,b"; row="id,payload\n1,a,b"
+CSV field "a\nb" => "a\nb"; row="id,payload\n1,a\nb"
+CSV field "a\"b" => "a\"b"; row="id,payload\n1,a\"b"
+FORMAT token="orders" changed=true buffer_version=1 analysis_version=0 caret=35 stale_sql="select 1                                                  from users;" text="SELECT 1\nFROM users;\nSELECT 2\nFROM orders;"
+FORMAT refreshed_sql="SELECT 2\nFROM orders;"

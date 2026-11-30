@@ -1,4 +1,4 @@
-use db_pro_core::domain::backup::{BackupOptions, BackupResult, RestoreOptions};
+use db_pro_core::domain::backup::{BackupOptions, BackupResult, RestoreOptions, DEFAULT_MAX_RESTORE_INPUT_BYTES};
 use db_pro_core::domain::connection::ConnectionConfig;
 use db_pro_core::domain::error::DbError;
 use db_pro_core::ports::BackupEngine;
@@ -199,6 +199,20 @@ impl BackupEngine for SqliteBackupEngine {
             return Err(DbError::Validation(
                 "SQLite restore input must differ from the database path".into(),
             ));
+        }
+
+        let max_input_bytes = options.max_input_bytes.unwrap_or(DEFAULT_MAX_RESTORE_INPUT_BYTES);
+        let input_size = tokio::fs::metadata(src)
+            .await
+            .map_err(|error| {
+                DbError::Validation(format!("failed to inspect SQLite restore {}: {error}", src.display()))
+            })?
+            .len();
+        if input_size > max_input_bytes {
+            return Err(DbError::Validation(format!(
+                "SQLite restore {} exceeds the restore input limit of {max_input_bytes} bytes",
+                src.display()
+            )));
         }
 
         let source = src.to_path_buf();

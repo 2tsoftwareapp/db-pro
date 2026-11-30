@@ -75,7 +75,7 @@ fn pg_config() -> Option<ConnectionConfig> {
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
-})
+    })
 }
 
 /// The password half of `DATABASE_URL`, for the connect calls that `pg_config()` does not carry.
@@ -598,10 +598,10 @@ async fn pg_query_decodes_structured_and_binary_value_classes() {
         "UUID must keep canonical text, got {:?}",
         rows[0].0[0]
     );
-    // JSONB: structured, keyed access works.
+    // JSONB keeps canonical server text without a serde_json precision round-trip.
     assert!(
-        matches!(&rows[0].0[1], CellValue::Json(value) if value["brand"] == "TechCo" && value["weight_kg"] == 1.8),
-        "JSONB must stay structured, got {:?}",
+        matches!(&rows[0].0[1], CellValue::Text(value) if value == r#"{"brand": "TechCo", "weight_kg": 1.8}"#),
+        "JSONB must preserve server text, got {:?}",
         rows[0].0[1]
     );
 
@@ -640,13 +640,13 @@ async fn pg_query_decodes_structured_and_binary_value_classes() {
 
     let cells = &classes.rows[0].0;
     assert!(
-        matches!(&cells[0], CellValue::Json(value) if value["a"] == 1 && value["b"][0] == true),
-        "JSON must decode to a structured value, got {:?}",
+        matches!(&cells[0], CellValue::Text(value) if value == r#"{"a":1,"b":[true,null]}"#),
+        "JSON must preserve exact server text, got {:?}",
         cells[0]
     );
     assert!(
-        matches!(&cells[1], CellValue::Json(value) if value["b"][1].is_null()),
-        "JSONB must decode to a structured value, got {:?}",
+        matches!(&cells[1], CellValue::Text(value) if value == r#"{"a": 1, "b": [true, null]}"#),
+        "JSONB must preserve exact server text, got {:?}",
         cells[1]
     );
     assert!(
@@ -660,7 +660,7 @@ async fn pg_query_decodes_structured_and_binary_value_classes() {
         cells[3]
     );
     assert!(
-        matches!(&cells[4], CellValue::Json(value) if value.is_null()),
+        matches!(&cells[4], CellValue::Text(value) if value == "null"),
         "a JSON literal null is a JSON value, not a SQL NULL, got {:?}",
         cells[4]
     );
@@ -1562,11 +1562,11 @@ async fn pg_decoder_matrix_covers_every_value_class() {
         ),
         (
             "doc json",
-            matches!(&row[14], CellValue::Json(value) if value["a"] == 1),
+            matches!(&row[14], CellValue::Text(value) if value == r#"{"a": 1, "b": [true, null]}"#),
         ),
         (
             "payload jsonb",
-            matches!(&row[15], CellValue::Json(value) if value["brand"] == "TechCo"),
+            matches!(&row[15], CellValue::Text(value) if value == r#"{"brand": "TechCo", "weight_kg": 1.8}"#),
         ),
         (
             "blob bytea",

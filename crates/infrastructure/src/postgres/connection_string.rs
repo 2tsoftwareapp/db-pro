@@ -36,12 +36,9 @@ pub fn build_options(config: &ConnectionConfig, password: &str) -> Result<PgConn
         options = options.ssl_client_cert(path);
     }
     if config.readonly {
-        // The classifier only sees the statement text, so `SELECT
-        // pg_terminate_backend(…)`, `SELECT setval(…)` or `SELECT my_writer()`
-        // passed as a read while still mutating the server (#588). The server
-        // enforces it instead: every transaction this session opens is read-only,
-        // and `SET default_transaction_read_only = off` cannot lift it because
-        // the session default is re-applied per transaction start.
+        // Defense in depth for connector operations outside query(). Query reads
+        // additionally establish their own READ ONLY transaction: this mutable
+        // session default alone cannot enforce the policy against set_config().
         options = options.options(std::iter::once(("default_transaction_read_only", "on")));
     }
 

@@ -1,7 +1,10 @@
 // cc-scan:allow-file HUGE_FUNCTION,LONG_FUNCTION,HARD_COMPLEXITY,COMPLEXITY,DEEP_NESTING
 // cc-scan:allow-file HARD_PARAMS,TOO_MANY_PARAMS,DUPLICATE_BLOCK
 // egui painter/view file: fns are linear layout code; branches are per-state paint variants.
-use egui::{Color32, CornerRadius, FontId, Pos2, Response, RichText, Sense, Stroke, Ui, Vec2, WidgetInfo, WidgetType};
+use egui::{
+    text::{LayoutJob, TextFormat},
+    Color32, CornerRadius, FontId, Pos2, Response, RichText, Sense, Stroke, Ui, Vec2, WidgetInfo, WidgetType,
+};
 
 use super::{
     config::{
@@ -14,18 +17,34 @@ use super::{
         count_diff_changes, diff_content_width, diff_geometry, diff_line_visual, diff_stats_left_offset,
         format_diff_stats, format_line_num_col, DiffLine,
     },
+    review_language_for_label, tokenize_review_source, ReviewLanguage,
 };
-use crate::{tokens::STROKE_THIN, DbProTheme};
+use crate::{
+    editor::syntax::{SqlDialect, SqlHighlighter},
+    tokens::STROKE_THIN,
+    DbProTheme,
+};
 
 pub struct DiffViewer<'a> {
     title: &'a str,
     lines: &'a [DiffLine],
     theme: DbProTheme,
+    language: Option<ReviewLanguage>,
 }
 
 impl<'a> DiffViewer<'a> {
     pub fn new(title: &'a str, lines: &'a [DiffLine], theme: DbProTheme) -> Self {
-        Self { title, lines, theme }
+        Self {
+            title,
+            lines,
+            theme,
+            language: review_language_for_label(title),
+        }
+    }
+
+    pub fn with_language(mut self, language: ReviewLanguage) -> Self {
+        self.language = Some(language);
+        self
     }
 
     pub fn show(self, ui: &mut Ui) -> Response {
@@ -102,11 +121,12 @@ impl<'a> DiffViewer<'a> {
                     .iter()
                     .map(|line| {
                         let visual = diff_line_visual(line.line_type, &self.theme);
-                        let galley = ui.painter().layout_no_wrap(
-                            line.content.clone(),
-                            FontId::monospace(DIFF_CONTENT_FONT_SIZE),
+                        let galley = ui.painter().layout_job(diff_content_job(
+                            &line.content,
+                            self.language,
                             visual.content_color,
-                        );
+                            &self.theme,
+                        ));
                         (galley, visual)
                     })
                     .collect();
@@ -212,6 +232,43 @@ impl<'a> DiffViewer<'a> {
         response.widget_info(|| WidgetInfo::labeled(WidgetType::Other, true, self.title));
         response
     }
+}
+
+pub(super) fn diff_content_job(
+    content: &str,
+    language: Option<ReviewLanguage>,
+    fallback_color: Color32,
+    theme: &DbProTheme,
+) -> LayoutJob {
+    let font_id = FontId::monospace(DIFF_CONTENT_FONT_SIZE);
+    let mut job = LayoutJob::default();
+    job.wrap.max_width = f32::INFINITY;
+    let Some(language) = language else {
+        job.append(
+            content,
+            DIFF_CONTENT_FONT_SIZE,
+            TextFormat {
+                font_id,
+                color: fallback_color,
+                ..Default::default()
+            },
+        );
+        return job;
+    };
+
+    let highlighter = SqlHighlighter::new(SqlDialect::Postgres);
+    for token in tokenize_review_source(language, content) {
+        job.append(
+            &content[token.range.0..token.range.1],
+            DIFF_CONTENT_FONT_SIZE,
+            TextFormat {
+                font_id: font_id.clone(),
+                color: highlighter.token_color(token.kind, theme),
+                ..Default::default()
+            },
+        );
+    }
+    job
 }
 
 #[cfg(test)]

@@ -109,6 +109,31 @@ const QUICK_OPEN_EMPTY_ENV: &str = "DB_PRO_CAPTURE_QUICK_OPEN_EMPTY";
 /// frame so the window cannot maximize itself away from the requested size.
 const SIZE_ENV: &str = "DB_PRO_WINDOW_SIZE";
 
+const POINTER_ENV: &str = "DB_PRO_CAPTURE_POINTER";
+const POINTER_DOWN_ENV: &str = "DB_PRO_CAPTURE_POINTER_DOWN";
+
+fn parse_capture_pointer(value: Option<&str>, pressed: bool) -> Option<(egui::Pos2, bool)> {
+    let (x, y) = value?.split_once(',')?;
+    let x = x.trim().parse::<f32>().ok()?;
+    let y = y.trim().parse::<f32>().ok()?;
+    if !x.is_finite() || !y.is_finite() || x < 0.0 || y < 0.0 {
+        return None;
+    }
+    Some((egui::Pos2::new(x, y), pressed))
+}
+
+fn apply_capture_pointer(input: &mut egui::RawInput, pos: egui::Pos2, pressed: bool) {
+    input.events.push(egui::Event::PointerMoved(pos));
+    if pressed {
+        input.events.push(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::default(),
+        });
+    }
+}
+
 /// Parses [`SIZE_ENV`] into a viewport size, or `None` when unset/malformed.
 fn capture_size_from_env() -> Option<egui::Vec2> {
     let raw = std::env::var(SIZE_ENV).ok()?;
@@ -306,6 +331,17 @@ fn take_screenshot(ctx: &egui::Context) -> Option<std::sync::Arc<egui::ColorImag
 }
 
 impl eframe::App for CaptureApp {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        eframe::App::raw_input_hook(&mut self.inner, ctx, raw_input);
+        if !self.opened_dialog {
+            return;
+        }
+        let pressed = std::env::var_os(POINTER_DOWN_ENV).is_some();
+        if let Some((pos, pressed)) = parse_capture_pointer(std::env::var(POINTER_ENV).ok().as_deref(), pressed) {
+            apply_capture_pointer(raw_input, pos, pressed);
+        }
+    }
+
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         self.inner.save(storage);
     }
@@ -627,6 +663,10 @@ impl CaptureApp {
         ctx.request_repaint();
     }
 }
+
+#[cfg(test)]
+#[path = "tests/capture_pointer_tests.rs"]
+mod capture_pointer_tests;
 
 #[cfg(all(test, not(target_os = "macos")))]
 mod capture_save_tests {

@@ -251,9 +251,6 @@ impl TransferActivityContext<'_> {
     fn draw_masking_card(&mut self, ui: &mut egui::Ui, action: &mut Option<TransferActivityAction>) {
         Card::new(self.theme).frame().show(ui, |ui| {
             section_label(ui, "MASKING / SAFE SAMPLE", self.theme);
-            if std::mem::take(&mut self.management.transfer.capture_focus_once) {
-                ui.scroll_to_cursor(Some(egui::Align::Min));
-            }
             // ui_rules: child clip = parent ∩ max_rect, so a galley that wraps
             // flush to available_width has its last glyph tips clipped by the
             // card's own edge. Allocate a sub-ui 6pt narrower for the text.
@@ -388,8 +385,11 @@ impl TransferActivityContext<'_> {
     }
 
     fn draw_copy_choices(&mut self, ui: &mut egui::Ui) {
+        if std::mem::take(&mut self.management.transfer.capture_focus_once) {
+            ui.scroll_to_cursor(Some(egui::Align::Min));
+        }
         ui.label(
-            RichText::new("Source, target, tables, csv or json, abort / skip / replace")
+            RichText::new("Source, target, tables, copied columns, conflict keys, csv or json")
                 .small()
                 .color(self.theme.text_muted),
         );
@@ -413,6 +413,18 @@ impl TransferActivityContext<'_> {
                     "Tables",
                     &mut self.management.transfer.copy_tables,
                     "schema.table…",
+                    160.0_f32,
+                ),
+                (
+                    "Columns",
+                    &mut self.management.transfer.copy_columns,
+                    "empty = *",
+                    160.0_f32,
+                ),
+                (
+                    "Key columns",
+                    &mut self.management.transfer.copy_key_columns,
+                    "required",
                     160.0_f32,
                 ),
                 (

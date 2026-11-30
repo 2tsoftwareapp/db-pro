@@ -1,0 +1,5 @@
+JSON_BIND "SELECT $1::jsonb": Err(QueryFailed("unsupported jsonb version number 123\nCONTEXT: unnamed portal parameter $1"))
+JSON_BIND "SELECT $1::json": Err(QueryFailed("unsupported jsonb version number 123\nCONTEXT: unnamed portal parameter $1"))
+REDACTOR input="ALTER ROLE demo PASSWORD E'fake_escape_secret'": ("ALTER ROLE demo PASSWORD E'fake_escape_secret'", false)
+REDACTOR input="ALTER ROLE demo PASSWORD $$fake_dollar_secret$$": ("ALTER ROLE demo PASSWORD $$fake_dollar_secret$$", false)
+REDACTOR input="SELECT dblink_connect('password=first password=second password=third')": ("SELECT dblink_connect('password=*** password=second password=third')", true)

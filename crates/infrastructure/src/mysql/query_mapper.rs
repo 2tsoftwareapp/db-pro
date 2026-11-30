@@ -1,7 +1,7 @@
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use db_pro_core::domain::error::DbError;
 use db_pro_core::domain::query::{CellValue, ColumnMeta, QueryParam, QueryResult, Row};
-use sqlx::mysql::types::MySqlTime;
+use sqlx::mysql::types::{MySqlTime, MySqlTimeSign};
 use sqlx::mysql::{MySqlArguments, MySqlRow};
 use sqlx::{Arguments, Column, Row as SqlxRow, TypeInfo, ValueRef};
 
@@ -31,13 +31,7 @@ pub fn bind_params(params: &[QueryParam], args: &mut MySqlArguments) -> Result<(
                 args.add(v.as_str())
             }
             QueryParam::DateTime(v) => bind_mysql_datetime(args, v),
-            QueryParam::Time(v) => {
-                let time = chrono::NaiveTime::parse_from_str(v, "%H:%M:%S%.f")
-                    .or_else(|_| chrono::NaiveTime::parse_from_str(v, "%H:%M:%S"))
-                    .or_else(|_| chrono::NaiveTime::parse_from_str(v, "%H:%M"))
-                    .map_err(|_| DbError::QueryFailed(format!("invalid time parameter: {v}")))?;
-                args.add(time)
-            }
+            QueryParam::Time(v) => args.add(parse_mysql_time(v)?),
             QueryParam::Interval(v) => {
                 return Err(DbError::Unsupported(format!(
                     "MySQL does not bind INTERVAL parameters (got {v})"
@@ -53,6 +47,42 @@ pub fn bind_params(params: &[QueryParam], args: &mut MySqlArguments) -> Result<(
         result.map_err(|e| DbError::QueryFailed(format!("failed to bind MySQL parameter: {e}")))?;
     }
     Ok(())
+}
+
+fn parse_mysql_time(value: &str) -> Result<MySqlTime, DbError> {
+    let invalid = || DbError::QueryFailed(format!("invalid time parameter: {value}"));
+    let (negative, magnitude) = match value.strip_prefix('-') {
+        Some(magnitude) => (true, magnitude),
+        None => (false, value),
+    };
+    let (hours, rest) = magnitude.split_once(':').ok_or_else(invalid)?;
+    let (minutes, seconds) = rest.split_once(':').unwrap_or((rest, "0"));
+    let (seconds, fraction) = seconds.split_once('.').unwrap_or((seconds, ""));
+    if fraction.len() > 6 || !fraction.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(invalid());
+    }
+    let microseconds = if fraction.is_empty() {
+        0
+    } else {
+        fraction.parse::<u32>().map_err(|_| invalid())? * 10_u32.pow(6 - fraction.len() as u32)
+    };
+    let time = MySqlTime::new(
+        if negative {
+            MySqlTimeSign::Negative
+        } else {
+            MySqlTimeSign::Positive
+        },
+        hours.parse().map_err(|_| invalid())?,
+        minutes.parse().map_err(|_| invalid())?,
+        seconds.parse().map_err(|_| invalid())?,
+        microseconds,
+    )
+    .map_err(|_| invalid())?;
+    Ok(if negative && time.is_zero() {
+        MySqlTime::ZERO
+    } else {
+        time
+    })
 }
 
 fn bind_mysql_datetime(args: &mut MySqlArguments, value: &str) -> Result<(), sqlx::error::BoxDynError> {

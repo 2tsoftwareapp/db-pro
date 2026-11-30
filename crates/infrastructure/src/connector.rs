@@ -411,6 +411,35 @@ impl DbConnector for CompositeConnector {
         connector.execute_parameterized_transaction(&inner, statements).await
     }
 
+    async fn execute_parameterized_transaction_with_atomic_targets(
+        &self,
+        handle: &db_pro_core::domain::connection::ConnectionHandle,
+        targets: &[String],
+        statements: &[db_pro_core::ports::ParameterizedTransactionStatement],
+    ) -> Result<Vec<db_pro_core::ports::TransactionStatementResult>, db_pro_core::ports::TransactionFailure> {
+        let (connector, inner) =
+            self.clone_connection(handle)
+                .map_err(|error| db_pro_core::ports::TransactionFailure {
+                    phase: db_pro_core::ports::TransactionFailurePhase::Validation,
+                    statement_index: 0,
+                    outcome: db_pro_core::ports::TransactionFailureOutcome::NotStarted,
+                    results: Vec::new(),
+                    error,
+                })?;
+        connector
+            .execute_parameterized_transaction_with_atomic_targets(&inner, targets, statements)
+            .await
+    }
+
+    async fn validate_atomic_write_target(
+        &self,
+        handle: &db_pro_core::domain::connection::ConnectionHandle,
+        table: &str,
+    ) -> Result<(), DbError> {
+        let (connector, inner) = self.clone_connection(handle)?;
+        connector.validate_atomic_write_target(&inner, table).await
+    }
+
     async fn introspect(
         &self,
         handle: &db_pro_core::domain::connection::ConnectionHandle,

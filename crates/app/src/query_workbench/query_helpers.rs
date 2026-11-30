@@ -62,9 +62,7 @@ pub(crate) fn friendly_connection_error(message: &str) -> String {
         match head.rfind(PREFIX) {
             Some(start) if is_uuid_like(&head[start + PREFIX.len()..]) => {
                 out.push_str(&rest[..start]);
-                out.push_str(
-                    "the connection was closed — reconnect it from the Connections list and run again",
-                );
+                out.push_str("the connection was closed — reconnect it from the Connections list and run again");
                 rest = &rest[end + NEEDLE.len()..];
             }
             _ => {
@@ -219,29 +217,44 @@ pub(crate) fn format_query_document(doc: &mut QueryDocument, dialect: SqlDialect
 
 /// No selection: format the entire buffer and carry the caret to the same
 /// line/column it had before (clamped), instead of silently doing nothing (#605).
-/// The identifier or keyword the caret sits in (or immediately before).
-fn word_at(text: &str, offset: usize) -> Option<String> {
-    let rest = text.get(offset..)?;
-    let start = rest.find(|ch: char| ch.is_alphanumeric() || ch == '_')?;
-    let word: String = rest[start..]
-        .chars()
-        .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
-        .collect();
-    (!word.is_empty()).then_some(word)
-}
-
-/// First ASCII-case-insensitive occurrence of `token` in `haystack`.
-fn find_token_ci(haystack: &str, token: &str) -> Option<usize> {
-    if token.is_empty() || haystack.len() < token.len() {
+/// Byte offset and text of the identifier/keyword the caret sits in, or the next
+/// one when the caret is outside a word.
+fn word_at(text: &str, offset: usize) -> Option<(usize, String)> {
+    if offset > text.len() || !text.is_char_boundary(offset) {
         return None;
     }
+    let word_char = |ch: char| ch.is_alphanumeric() || ch == '_';
+    let mut start = offset;
+    if text[..offset].chars().next_back().is_some_and(&word_char) {
+        while let Some((previous, ch)) = text[..start].char_indices().next_back() {
+            if !word_char(ch) {
+                break;
+            }
+            start = previous;
+        }
+    } else {
+        start += text[offset..].find(|ch: char| word_char(ch))?;
+    }
+    let end = text[start..]
+        .find(|ch: char| !word_char(ch))
+        .map_or(text.len(), |width| start + width);
+    (end > start).then(|| (start, text[start..end].to_owned()))
+}
+
+/// Matching offsets preserve the caret's occurrence when a keyword repeats in a script.
+fn token_offsets<'a>(haystack: &'a str, token: &'a str) -> impl Iterator<Item = usize> + 'a {
     haystack
         .char_indices()
         .map(|(offset, _)| offset)
-        .find(|&offset| {
-            haystack
-                .get(offset..offset + token.len())
-                .is_some_and(|slice| slice.eq_ignore_ascii_case(token))
+        .filter(move |&offset| {
+            let end = offset + token.len();
+            let word_char = |ch: char| ch.is_alphanumeric() || ch == '_';
+            !token.is_empty()
+                && haystack
+                    .get(offset..end)
+                    .is_some_and(|slice| slice.eq_ignore_ascii_case(token))
+                && !haystack[..offset].chars().next_back().is_some_and(word_char)
+                && !haystack[end..].chars().next().is_some_and(word_char)
         })
 }
 
@@ -257,25 +270,12 @@ fn format_whole_document(doc: &mut QueryDocument, dialect: SqlDialect) -> bool {
     // index no longer identifies anything (#605). Anchor the caret on the word
     // it was in, and fall back to the old line/column mapping when the word has
     // no counterpart in the formatted text.
-    if let Some(token) = word_at(&original_text, doc.cursor.offset) {
-        if let Some(offset) = find_token_ci(&formatted_text, &token) {
-            doc.buffer.replace_with_snapshot(
-                0,
-                doc.buffer.len_bytes(),
-                &formatted_text,
-                EditorSnapshot {
-                    cursor_offset: doc.cursor.offset,
-                    anchor_offset: doc.selection.anchor,
-                },
-                EditorSnapshot {
-                    cursor_offset: offset,
-                    anchor_offset: offset,
-                },
-            );
-            doc.cursor.set_offset(&doc.buffer, offset);
-            doc.selection = SelectionRange::new(offset, offset);
-            close_completion(doc);
-            doc.invalidate_prediction();
+    if let Some((token_start, token)) = word_at(&original_text, doc.cursor.offset) {
+        let occurrence = token_offsets(&original_text, &token)
+            .take_while(|offset| *offset < token_start)
+            .count();
+        if let Some(offset) = token_offsets(&formatted_text, &token).nth(occurrence) {
+            finish_format_whole_document(doc, &formatted_text, offset, dialect);
             return true;
         }
     }
@@ -295,10 +295,20 @@ fn format_whole_document(doc: &mut QueryDocument, dialect: SqlDialect) -> bool {
         byte_acc += text_line.len() + 1;
     }
 
+    finish_format_whole_document(doc, &formatted_text, cursor_after, dialect);
+    true
+}
+
+fn finish_format_whole_document(
+    doc: &mut QueryDocument,
+    formatted_text: &str,
+    cursor_after: usize,
+    dialect: SqlDialect,
+) {
     doc.buffer.replace_with_snapshot(
         0,
         doc.buffer.len_bytes(),
-        &formatted_text,
+        formatted_text,
         EditorSnapshot {
             cursor_offset: doc.cursor.offset,
             anchor_offset: doc.selection.anchor,
@@ -315,7 +325,6 @@ fn format_whole_document(doc: &mut QueryDocument, dialect: SqlDialect) -> bool {
     doc.reanalyze(dialect);
     doc.search.update_matches(doc.buffer.text());
     doc.dirty = true;
-    true
 }
 
 /// Toggles `-- ` line comments on the caret line, or on every line the selection touches.
@@ -411,4 +420,3 @@ pub(crate) fn prediction_replacement_range(
 #[cfg(test)]
 #[path = "tests/query_helpers_tests.rs"]
 mod tests;
-

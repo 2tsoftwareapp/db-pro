@@ -18,11 +18,15 @@ pub struct BackupOptions {
     pub tables: Vec<String>,
 }
 
+pub const DEFAULT_MAX_RESTORE_INPUT_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RestoreOptions {
     pub connection_id: String,
     pub input_path: String,
     pub format: BackupFormat,
+    #[serde(default)]
+    pub max_input_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
