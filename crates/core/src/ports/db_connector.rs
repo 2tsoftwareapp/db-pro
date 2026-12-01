@@ -1,3 +1,5 @@
+#[cfg(debug_assertions)]
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -62,6 +64,8 @@ pub struct TransactionFailure {
 #[derive(Debug, Clone, Default)]
 pub struct ExecutionRevocation {
     revoked: Arc<AtomicBool>,
+    #[cfg(debug_assertions)]
+    validations: Arc<AtomicUsize>,
 }
 
 impl ExecutionRevocation {
@@ -74,10 +78,17 @@ impl ExecutionRevocation {
     }
 
     pub fn validate(&self) -> Result<(), DbError> {
+        #[cfg(debug_assertions)]
+        self.validations.fetch_add(1, Ordering::SeqCst);
         if self.is_revoked() {
             return Err(DbError::QueryCancelled);
         }
         Ok(())
+    }
+
+    #[cfg(debug_assertions)]
+    pub fn validation_count(&self) -> usize {
+        self.validations.load(Ordering::SeqCst)
     }
 
     fn transaction_failure(&self) -> TransactionFailure {

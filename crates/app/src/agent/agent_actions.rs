@@ -358,11 +358,12 @@ impl DbProApp {
             return;
         };
         let request_id = self.next_request_id();
-        // Optimistic teardown: the user pressed Stop, so the session leaves its
-        // in-flight state even if the command never reaches the worker (#360).
-        self.agent.mark_run_cancelled(&document_id);
+        // Stop is not terminal until the runtime confirms cancellation. Backend
+        // cancellation can fail or finish with an unknown database outcome, and
+        // those events must be allowed to replace the in-flight state truthfully.
         if !self.dispatch_command(UiCommand::CancelAgentRun { request_id, run_id }) {
-            self.feedback.runtime_message = "Agent run stopped locally; runtime could not be notified".to_owned();
+            self.feedback.runtime_message =
+                "Agent stop request could not reach the runtime; the run may still be active".to_owned();
         }
     }
 }

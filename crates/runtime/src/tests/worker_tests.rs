@@ -71,7 +71,6 @@ fn older_agent_task_cleanup_cannot_remove_newer_continuation_cancellation() {
 fn connection_invalidation_cancels_active_agent_task_token() {
     let agent_runs: AgentRunMap = Arc::new(Mutex::new(HashMap::new()));
     let cancellations: AgentCancellationMap = Arc::new(Mutex::new(HashMap::new()));
-    let generations: AgentTargetGenerationMap = Arc::new(Mutex::new(HashMap::new()));
     let run_id = AgentRunId::new();
     let token = CancellationToken::new();
     cancellations
@@ -88,7 +87,7 @@ fn connection_invalidation_cancels_active_agent_task_token() {
             },
         );
 
-    let events = invalidate_agent_runs_for_connection(&agent_runs, &cancellations, &generations, "conn-a");
+    let events = invalidate_agent_runs_for_connection(&agent_runs, &cancellations, "conn-a", None);
 
     assert!(token.is_cancelled());
     assert_eq!(events.len(), 1, "{events:?}");
@@ -802,7 +801,8 @@ async fn connection_invalidation_removes_pending_runs_and_returns_terminal_event
                 },
             ),
         ]);
-    let events = invalidate_agent_runs_for_connection(&agent_runs, &cancellations, &generations, "conn-a");
+    revoke_agent_target_generations_for_connection(&generations, "conn-a");
+    let events = invalidate_agent_runs_for_connection(&agent_runs, &cancellations, "conn-a", None);
 
     assert_eq!(events.len(), 1, "{events:?}");
     assert!(matches!(
@@ -852,8 +852,39 @@ fn stop_signals_connection_backend_before_cancelling_agent_task() {
 }
 
 #[test]
+fn connection_invalidation_reports_backend_cancel_failure_as_unknown_outcome() {
+    let agent_runs: AgentRunMap = Arc::new(Mutex::new(HashMap::new()));
+    let cancellations: AgentCancellationMap = Arc::new(Mutex::new(HashMap::new()));
+    let run_id = AgentRunId::new();
+    cancellations
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(
+            run_id,
+            AgentCancellation {
+                task_id: uuid::Uuid::new_v4(),
+                token: CancellationToken::new(),
+                session_id: db_pro_core::domain::agent::AgentSessionId::new(),
+                document_id: "query-1".to_owned(),
+                connection_id: Some("conn-a".to_owned()),
+            },
+        );
+
+    let events = invalidate_agent_runs_for_connection(&agent_runs, &cancellations, "conn-a", Some("permission denied"));
+
+    assert!(matches!(
+        events.first(),
+        Some(AgentWorkflowEvent::Failed { message, .. })
+            if message.contains("outcome is unknown") && message.contains("permission denied")
+    ));
+}
+
+#[test]
 fn connection_invalidation_signals_backend_before_removing_agent_tasks() {
-    let source = include_str!("../worker.rs");
+    let source = include_str!("../worker.rs")
+        .chars()
+        .filter(|character| !character.is_whitespace())
+        .collect::<String>();
     let mut offset = 0;
     for command in [
         "RuntimeCommand::UpdateConnection",
@@ -864,6 +895,10 @@ fn connection_invalidation_signals_backend_before_removing_agent_tasks() {
             .find(command)
             .map(|index| offset + index)
             .unwrap_or_else(|| panic!("{command} handler"));
+        let revoke = source[start..]
+            .find("revoke_agent_target_generations_for_connection(")
+            .map(|index| start + index)
+            .unwrap_or_else(|| panic!("{command} revokes agent generations"));
         let backend_cancel = source[start..]
             .find("runtime.query_api().cancel(&connection_id).await")
             .map(|index| start + index)
@@ -873,8 +908,8 @@ fn connection_invalidation_signals_backend_before_removing_agent_tasks() {
             .map(|index| start + index)
             .unwrap_or_else(|| panic!("{command} invalidates agent runs"));
         assert!(
-            backend_cancel < invalidate,
-            "{command} must signal the backend before dropping in-flight agent futures"
+            revoke < backend_cancel && backend_cancel < invalidate,
+            "{command} must revoke before backend cancellation and drop in-flight futures last"
         );
         offset = invalidate;
     }

@@ -723,12 +723,19 @@ fn agent_target_invalidated_event(
     run_id: AgentRunId,
     session_id: db_pro_core::domain::agent::AgentSessionId,
     document_id: String,
+    backend_cancel_error: Option<&str>,
 ) -> AgentWorkflowEvent {
+    let message = match backend_cancel_error {
+        Some(error) => format!(
+            "Agent confirmation was invalidated because the target connection changed or disconnected; database cancellation could not be confirmed and the execution outcome is unknown: {error}"
+        ),
+        None => "Agent confirmation was invalidated because the target connection changed or disconnected.".to_owned(),
+    };
     AgentWorkflowEvent::Failed {
         run_id,
         session_id,
         document_id,
-        message: "Agent confirmation was invalidated because the target connection changed or disconnected.".to_owned(),
+        message,
     }
 }
 
@@ -740,12 +747,7 @@ fn connection_has_active_agent_cancellation(agent_cancellations: &AgentCancellat
         .any(|cancellation| cancellation.connection_id.as_deref() == Some(connection_id))
 }
 
-fn invalidate_agent_runs_for_connection(
-    agent_runs: &AgentRunMap,
-    agent_cancellations: &AgentCancellationMap,
-    target_generations: &AgentTargetGenerationMap,
-    connection_id: &str,
-) -> Vec<AgentWorkflowEvent> {
+fn revoke_agent_target_generations_for_connection(target_generations: &AgentTargetGenerationMap, connection_id: &str) {
     target_generations
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -756,6 +758,14 @@ fn invalidate_agent_runs_for_connection(
             entry.generation.revoke();
             false
         });
+}
+
+fn invalidate_agent_runs_for_connection(
+    agent_runs: &AgentRunMap,
+    agent_cancellations: &AgentCancellationMap,
+    connection_id: &str,
+    backend_cancel_error: Option<&str>,
+) -> Vec<AgentWorkflowEvent> {
     let mut invalidated = Vec::new();
     agent_cancellations
         .lock()
@@ -769,6 +779,7 @@ fn invalidate_agent_runs_for_connection(
                 *run_id,
                 cancellation.session_id,
                 cancellation.document_id.clone(),
+                backend_cancel_error,
             ));
             false
         });
@@ -784,6 +795,7 @@ fn invalidate_agent_runs_for_connection(
                 *run_id,
                 session.id,
                 session.document_id.clone(),
+                None,
             ));
             false
         });
@@ -892,7 +904,7 @@ async fn park_completed_agent_run(context: &AgentRunParkingContext, completed: C
             None
         } else {
             generations.remove(&run_id);
-            Some(agent_target_invalidated_event(run_id, session_id, document_id))
+            Some(agent_target_invalidated_event(run_id, session_id, document_id, None))
         }
     } else {
         context
@@ -1802,16 +1814,25 @@ pub fn spawn_worker(
                     config,
                     password,
                 } => {
-                    if connection_has_active_agent_cancellation(&agent_cancellations, &connection_id) {
-                        // Invalidate only after the backend cancellation signal has been sent;
-                        // otherwise dropping the task future can erase the backend pid first.
-                        let _ = runtime.query_api().cancel(&connection_id).await;
-                    }
+                    revoke_agent_target_generations_for_connection(&agent_target_generations, &connection_id);
+                    let backend_cancel_error =
+                        if connection_has_active_agent_cancellation(&agent_cancellations, &connection_id) {
+                            // Revoke first so no newly published backend can start executing, then
+                            // signal the backend before dropping the task future erases its pid.
+                            runtime
+                                .query_api()
+                                .cancel(&connection_id)
+                                .await
+                                .err()
+                                .map(|error| error.message)
+                        } else {
+                            None
+                        };
                     for event in invalidate_agent_runs_for_connection(
                         &agent_runs,
                         &agent_cancellations,
-                        &agent_target_generations,
                         &connection_id,
+                        backend_cancel_error.as_deref(),
                     ) {
                         let _ = event_tx.send(RuntimeEvent::AgentWorkflow { request_id, event }).await;
                     }
@@ -1835,16 +1856,25 @@ pub fn spawn_worker(
                     request_id,
                     connection_id,
                 } => {
-                    if connection_has_active_agent_cancellation(&agent_cancellations, &connection_id) {
-                        // Invalidate only after the backend cancellation signal has been sent;
-                        // otherwise dropping the task future can erase the backend pid first.
-                        let _ = runtime.query_api().cancel(&connection_id).await;
-                    }
+                    revoke_agent_target_generations_for_connection(&agent_target_generations, &connection_id);
+                    let backend_cancel_error =
+                        if connection_has_active_agent_cancellation(&agent_cancellations, &connection_id) {
+                            // Revoke first so no newly published backend can start executing, then
+                            // signal the backend before dropping the task future erases its pid.
+                            runtime
+                                .query_api()
+                                .cancel(&connection_id)
+                                .await
+                                .err()
+                                .map(|error| error.message)
+                        } else {
+                            None
+                        };
                     for event in invalidate_agent_runs_for_connection(
                         &agent_runs,
                         &agent_cancellations,
-                        &agent_target_generations,
                         &connection_id,
+                        backend_cancel_error.as_deref(),
                     ) {
                         let _ = event_tx.send(RuntimeEvent::AgentWorkflow { request_id, event }).await;
                     }
@@ -1954,16 +1984,25 @@ pub fn spawn_worker(
                     request_id,
                     connection_id,
                 } => {
-                    if connection_has_active_agent_cancellation(&agent_cancellations, &connection_id) {
-                        // Invalidate only after the backend cancellation signal has been sent;
-                        // otherwise dropping the task future can erase the backend pid first.
-                        let _ = runtime.query_api().cancel(&connection_id).await;
-                    }
+                    revoke_agent_target_generations_for_connection(&agent_target_generations, &connection_id);
+                    let backend_cancel_error =
+                        if connection_has_active_agent_cancellation(&agent_cancellations, &connection_id) {
+                            // Revoke first so no newly published backend can start executing, then
+                            // signal the backend before dropping the task future erases its pid.
+                            runtime
+                                .query_api()
+                                .cancel(&connection_id)
+                                .await
+                                .err()
+                                .map(|error| error.message)
+                        } else {
+                            None
+                        };
                     for event in invalidate_agent_runs_for_connection(
                         &agent_runs,
                         &agent_cancellations,
-                        &agent_target_generations,
                         &connection_id,
+                        backend_cancel_error.as_deref(),
                     ) {
                         let _ = event_tx.send(RuntimeEvent::AgentWorkflow { request_id, event }).await;
                     }

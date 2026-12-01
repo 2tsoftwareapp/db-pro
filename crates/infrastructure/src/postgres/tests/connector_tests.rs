@@ -3,7 +3,7 @@ use super::{with_query_timeout, PostgresConnector, PostgresDialect};
 use db_pro_core::application::sql_builder::{build_select, SortClause, SortDir};
 use db_pro_core::domain::connection::{ConnectionConfig, ConnectionHandle, DriverType, SslMode};
 use db_pro_core::domain::error::DbError;
-use db_pro_core::ports::DbConnector;
+use db_pro_core::ports::{DbConnector, ExecutionRevocation};
 use std::time::Duration;
 
 #[test]
@@ -89,7 +89,7 @@ async fn recorded_batch_backend_is_what_cancel_targets() {
         .await
         .expect("an idle batch has nothing to cancel");
 
-    let guard = connector.track_backend(handle_id, 4242);
+    let guard = connector.track_backend(handle_id, 4242, false).await;
     assert!(guard.is_some(), "the batch must publish its backend");
     let error = connector
         .cancel(&handle)
@@ -214,9 +214,15 @@ fn owned_cancel_reads_pg_cancel_backend_result() {
     let rest = &source[start..];
     let end = rest.find("\n    async fn ").expect("next trait fn follows");
     let body = &rest[..end];
-    let scalar = body
-        .find("query_scalar(\"SELECT pg_cancel_backend($1)\")")
-        .expect("fetches the bool");
+    assert!(
+        body.contains("SELECT pg_cancel_backend($1)"),
+        "normal cancellation fetches the bool"
+    );
+    assert!(
+        body.contains("SELECT pg_terminate_backend($1)"),
+        "revocable agent cancellation terminates an idle backend before it can start"
+    );
+    let scalar = body.find("query_scalar(statement)").expect("fetches the selected bool");
     let fetch = body.find("fetch_one(&pool)").expect("reads the row");
     let refused = body.find("cancel_failures(refused)").expect("aggregation is wired in");
     assert!(scalar < fetch && fetch < refused);
@@ -297,8 +303,16 @@ async fn postgres_lock_wait_repro(cancel_before_drop: bool) -> bool {
 
     let executing = std::sync::Arc::clone(&connector);
     let drop_sql = format!("DROP TABLE {table}");
+    let revocation = ExecutionRevocation::default();
+    let task_revocation = revocation.clone();
     let drop_task = tokio::spawn(async move {
-        let _ = executing.execute(&handle, &drop_sql, &[]).await;
+        if cancel_before_drop {
+            let _ = executing
+                .execute_with_revocation(&handle, &drop_sql, &[], Some(task_revocation))
+                .await;
+        } else {
+            let _ = executing.execute(&handle, &drop_sql, &[]).await;
+        }
     });
 
     let mut waiting = false;
@@ -321,6 +335,7 @@ async fn postgres_lock_wait_repro(cancel_before_drop: bool) -> bool {
     );
 
     if cancel_before_drop {
+        revocation.revoke();
         connector
             .cancel(&handle)
             .await
@@ -372,4 +387,165 @@ async fn postgres_cancel_before_drop_prevents_locked_drop_commit_live() {
         postgres_lock_wait_repro(true).await,
         "backend cancellation before dropping the client future must prevent the locked DROP"
     );
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL fixture configured with DB_PRO_TEST_PG_*"]
+async fn postgres_revocation_after_pool_wait_prevents_new_drop_execution_live() {
+    let Some((config, password)) = postgres_live_fixture() else {
+        eprintln!("skipping PostgreSQL pool-wait revocation proof: DB_PRO_TEST_PG_* fixture is not configured");
+        return;
+    };
+    let connector = std::sync::Arc::new(PostgresConnector::new());
+    let handle = connector
+        .connect(&config, &password)
+        .await
+        .expect("postgres fixture connects");
+    let pool = connector.get_pool(&handle).await.expect("fixture pool");
+    let table = format!("cancel_pool_wait_{}", uuid::Uuid::new_v4().simple());
+    sqlx::query(&format!("CREATE TABLE {table} (id INTEGER)"))
+        .execute(&pool)
+        .await
+        .expect("victim table");
+
+    // Occupy the whole small desktop pool so the revocable DROP is still waiting
+    // for a connection when Stop revokes it. This is the exact snapshot race from
+    // the security review: cancellation sees no backend pid yet.
+    let mut held = Vec::new();
+    for _ in 0..5 {
+        held.push(pool.acquire().await.expect("held pool connection"));
+    }
+    let revocation = ExecutionRevocation::default();
+    let task_revocation = revocation.clone();
+    let executing = std::sync::Arc::clone(&connector);
+    let drop_handle = handle;
+    let drop_sql = format!("DROP TABLE {table}");
+    let drop_task = tokio::spawn(async move {
+        executing
+            .execute_with_revocation(&drop_handle, &drop_sql, &[], Some(task_revocation))
+            .await
+    });
+    for _ in 0..100 {
+        if revocation.validation_count() > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    assert!(
+        revocation.validation_count() > 0,
+        "the task must pass initial validation before Stop revokes it"
+    );
+
+    revocation.revoke();
+    connector
+        .cancel(&handle)
+        .await
+        .expect("cancellation with no published backend is vacuously successful");
+    drop(held.drain(..).next().expect("release one pool connection"));
+
+    let outcome = drop_task.await.expect("revocable drop task joins");
+    assert!(
+        matches!(outcome, Err(DbError::QueryCancelled)),
+        "revocation after pool acquisition must stop the DROP before dispatch: {outcome:?}"
+    );
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1)",
+    )
+    .bind(&table)
+    .fetch_one(&pool)
+    .await
+    .expect("victim existence probe");
+    assert!(
+        exists,
+        "revoked DROP must not execute after acquiring a pooled connection"
+    );
+    sqlx::query(&format!("DROP TABLE IF EXISTS {table}"))
+        .execute(&pool)
+        .await
+        .expect("victim cleanup");
+    drop(held);
+    connector.disconnect(&handle).await.expect("fixture disconnect");
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL fixture configured with DB_PRO_TEST_PG_*"]
+async fn postgres_revocation_after_pool_wait_prevents_transactional_drop_commit_live() {
+    let Some((config, password)) = postgres_live_fixture() else {
+        eprintln!("skipping PostgreSQL transactional pool-wait proof: DB_PRO_TEST_PG_* fixture is not configured");
+        return;
+    };
+    let connector = std::sync::Arc::new(PostgresConnector::new());
+    let handle = connector
+        .connect(&config, &password)
+        .await
+        .expect("postgres fixture connects");
+    let pool = connector.get_pool(&handle).await.expect("fixture pool");
+    let suffix = uuid::Uuid::new_v4().simple();
+    let table_a = format!("cancel_tx_a_{suffix}");
+    let table_b = format!("cancel_tx_b_{suffix}");
+    for table in [&table_a, &table_b] {
+        sqlx::query(&format!("CREATE TABLE {table} (id INTEGER)"))
+            .execute(&pool)
+            .await
+            .expect("victim table");
+    }
+
+    let mut held = Vec::new();
+    for _ in 0..5 {
+        held.push(pool.acquire().await.expect("held pool connection"));
+    }
+    let revocation = ExecutionRevocation::default();
+    let task_revocation = revocation.clone();
+    let executing = std::sync::Arc::clone(&connector);
+    let drop_handle = handle;
+    let statements = vec![format!("DROP TABLE {table_a}"), format!("DROP TABLE {table_b}")];
+    let read_statements = vec![false, false];
+    let drop_task = tokio::spawn(async move {
+        executing
+            .execute_transaction_with_revocation(&drop_handle, &statements, &read_statements, Some(task_revocation))
+            .await
+    });
+    for _ in 0..100 {
+        if revocation.validation_count() > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    assert!(
+        revocation.validation_count() > 0,
+        "the task must pass initial validation before Stop revokes it"
+    );
+
+    revocation.revoke();
+    connector
+        .cancel(&handle)
+        .await
+        .expect("cancellation with no published backend is vacuously successful");
+    drop(held.drain(..).next().expect("release one pool connection"));
+
+    let outcome = drop_task.await.expect("revocable transaction task joins");
+    let failure = outcome.expect_err("revoked transaction must not execute");
+    assert!(matches!(failure.error, DbError::QueryCancelled));
+    assert_eq!(
+        failure.outcome,
+        db_pro_core::ports::TransactionFailureOutcome::RolledBack
+    );
+    for table in [&table_a, &table_b] {
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1)",
+        )
+        .bind(table)
+        .fetch_one(&pool)
+        .await
+        .expect("victim existence probe");
+        assert!(exists, "revoked transactional DROP must not execute for {table}");
+    }
+    for table in [&table_a, &table_b] {
+        sqlx::query(&format!("DROP TABLE IF EXISTS {table}"))
+            .execute(&pool)
+            .await
+            .expect("victim cleanup");
+    }
+    drop(held);
+    connector.disconnect(&handle).await.expect("fixture disconnect");
 }

@@ -6500,6 +6500,40 @@ fn test_agent_db_cancellation_and_terminal_cleanup() {
 }
 
 #[test]
+fn agent_cancellation_failure_event_reaches_running_session_after_stop() {
+    let (bridge, command_rx, _event_tx) = TaskBridge::with_channels();
+    let mut app = DbProApp::with_task_bridge(bridge);
+    let doc_id = app.query.session.documents[0].id.clone();
+    let run_id = db_pro_core::domain::agent::AgentRunId::new();
+    let mut session = super::agent_workflow_state::AgentUiSession::for_document(&doc_id, None, None);
+    let session_id = session.session.as_ref().unwrap().id;
+    session.active_run_id = Some(run_id);
+    session.state = db_pro_core::domain::agent::AgentSessionState::Running;
+    app.agent.sessions.insert(doc_id.clone(), session);
+
+    app.cancel_active_agent_run();
+    assert!(matches!(command_rx.try_recv(), Ok(UiCommand::CancelAgentRun { .. })));
+    assert_eq!(
+        app.agent.sessions[&doc_id].state,
+        db_pro_core::domain::agent::AgentSessionState::Running
+    );
+
+    app.on_agent_workflow_event(db_pro_core::domain::agent_workflow::AgentWorkflowEvent::Failed {
+        session_id,
+        run_id,
+        document_id: doc_id.clone(),
+        message: "Database cancellation could not be confirmed; execution outcome is unknown".to_owned(),
+    });
+
+    let session = &app.agent.sessions[&doc_id];
+    assert_eq!(session.state, db_pro_core::domain::agent::AgentSessionState::Failed);
+    assert!(session
+        .messages
+        .last()
+        .is_some_and(|message| message.content.contains("outcome is unknown")));
+}
+
+#[test]
 fn test_agent_retry_isolation_and_session_routing() {
     let mut app = DbProApp::default();
     let doc_id = app.query.session.documents[0].id.clone();
@@ -8026,10 +8060,11 @@ fn agent_patch_approval_reverts_document_when_continue_dispatch_fails() {
     assert!(app.feedback.runtime_message.contains("restored"));
 }
 
-/// #360: pressing Stop clears the in-flight run state optimistically so the UI
-/// exits "generating" even if the cancel command cannot be queued.
+/// Stop is not terminal locally: the runtime may still report backend
+/// cancellation failure or an unknown execution outcome, so a dispatch failure
+/// must not masquerade as a cancelled database statement.
 #[test]
-fn cancel_agent_run_clears_in_flight_state_when_dispatch_fails() {
+fn cancel_agent_run_keeps_in_flight_state_when_dispatch_fails() {
     let (bridge, command_rx, _event_tx) = TaskBridge::with_channels();
     let mut app = DbProApp::with_task_bridge(bridge);
     let document_id = app.query.session.documents[0].id.clone();
@@ -8043,7 +8078,8 @@ fn cancel_agent_run_clears_in_flight_state_when_dispatch_fails() {
     app.cancel_active_agent_run();
 
     let session = &app.agent.sessions[&document_id];
-    assert_eq!(session.active_run_id, None);
-    assert_eq!(session.request_id, None);
-    assert_eq!(session.state, db_pro_core::domain::agent::AgentSessionState::Cancelled);
+    assert!(session.active_run_id.is_some());
+    assert_eq!(session.request_id, Some(crate::RequestId(7)));
+    assert_eq!(session.state, db_pro_core::domain::agent::AgentSessionState::Running);
+    assert!(app.feedback.runtime_message.contains("could not reach the runtime"));
 }
