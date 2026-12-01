@@ -11,17 +11,17 @@ use super::{
         DIALOG_VERTICAL_MARGIN, DIALOG_WIDTH,
     },
     frame::DialogFrame,
-    handler::{dialog_centering_height, modal_dismissal, pinned_body_height, ModalDismissal},
-    layout::{overlay_widget_id, paint_dim, screen_rect_fallback, OverlayPaint},
+    handler::{ModalDismissal, dialog_centering_height, modal_dismissal, pinned_body_height},
+    layout::{OverlayPaint, overlay_widget_id, paint_dim, screen_rect_fallback},
 };
 use crate::{
+    DbProTheme,
     components::{
         animation::{fade_alpha, overlay_t, small_translate},
         button::{Button, ButtonSize, ButtonVariant},
         common::dialog_body_cap,
     },
-    tokens::{font_caption, font_subheading, SPACE_XXS, STROKE_THIN},
-    DbProTheme,
+    tokens::{SPACE_XXS, STROKE_THIN, font_caption, font_subheading},
 };
 
 pub struct Dialog<'a> {
@@ -194,6 +194,7 @@ impl<'a> Dialog<'a> {
                     },
                 );
                 let resp = dim_ui.allocate_response(screen.size(), egui::Sense::click());
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Dismiss dialog"));
                 if resp.clicked() {
                     backdrop_clicked = true;
                 }

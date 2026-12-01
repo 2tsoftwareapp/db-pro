@@ -73,6 +73,10 @@ pub(crate) struct AgentUiSession {
     /// Local user acknowledgement for destructive confirmations. This is UX
     /// friction only; the runtime request hash remains the security boundary.
     pub(super) destructive_confirmation_acknowledged: bool,
+    /// Typed confirmation draft for high-risk destructive approvals. The exact
+    /// request hash remains the security boundary; this field only controls
+    /// whether the destructive button can be enabled in the UI.
+    pub(super) destructive_confirmation_typed: String,
     pub(super) streaming_text: String,
     pub(super) tool_results: HashMap<String, AgentUiToolResult>,
     pub(super) audit_trail: Vec<AgentAuditEntry>,
@@ -91,6 +95,7 @@ impl Default for AgentUiSession {
             activities: Vec::new(),
             pending_confirmation: None,
             destructive_confirmation_acknowledged: false,
+            destructive_confirmation_typed: String::new(),
             streaming_text: String::new(),
             tool_results: HashMap::new(),
             audit_trail: Vec::new(),

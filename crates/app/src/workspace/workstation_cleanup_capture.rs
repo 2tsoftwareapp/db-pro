@@ -9,6 +9,7 @@ impl DbProApp {
                 | "query-agent"
                 | "query-agent-running"
                 | "query-agent-destructive-confirmation"
+                | "query-agent-destructive-confirmation-cross-tab"
                 | "settings-general"
                 | "settings-appearance"
                 | "settings-advanced"
@@ -18,9 +19,10 @@ impl DbProApp {
         self.open_welcome_workspace_for_capture(light);
         match surface {
             "welcome-agent" => {}
-            "query-agent" | "query-agent-running" | "query-agent-destructive-confirmation" => {
-                self.open_query_workspace_for_capture()
-            }
+            "query-agent"
+            | "query-agent-running"
+            | "query-agent-destructive-confirmation"
+            | "query-agent-destructive-confirmation-cross-tab" => self.open_query_workspace_for_capture(),
             "settings-general" | "settings-appearance" | "settings-advanced" => {
                 self.open_settings_workspace_for_capture();
                 self.preferences.section = match surface {
@@ -40,13 +42,23 @@ impl DbProApp {
         self.agent.provider_detail = "Visual fixture · no provider request is sent".to_owned();
         self.agent.auto_run_read_only = true;
         self.configure_capture_target_metadata(surface);
+        self.seed_transient_capture_state(surface);
+        true
+    }
+
+    fn seed_transient_capture_state(&mut self, surface: &str) {
         if surface == "query-agent-running" {
             self.seed_query_running_for_capture();
         }
-        if surface == "query-agent-destructive-confirmation" {
+        if matches!(
+            surface,
+            "query-agent-destructive-confirmation" | "query-agent-destructive-confirmation-cross-tab"
+        ) {
             self.seed_agent_destructive_confirmation_for_capture();
         }
-        true
+        if surface == "query-agent-destructive-confirmation-cross-tab" {
+            self.new_query_document();
+        }
     }
 
     fn configure_capture_target_metadata(&mut self, surface: &str) {

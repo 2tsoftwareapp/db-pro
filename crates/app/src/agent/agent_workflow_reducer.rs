@@ -79,6 +79,7 @@ pub(super) fn apply_event(
         } => {
             set_activity_status(session, &call_id, AgentUiActivityStatus::AwaitingConfirmation);
             session.destructive_confirmation_acknowledged = false;
+            session.destructive_confirmation_typed.clear();
             session.pending_confirmation = Some(AgentUiConfirmation {
                 run_id,
                 call_id,

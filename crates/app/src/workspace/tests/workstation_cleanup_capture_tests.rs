@@ -18,10 +18,12 @@ fn destructive_agent_capture_fixture_binds_exact_target_sql_and_hash_without_pro
         pending.kind,
         db_pro_core::domain::agent_workflow::AgentConfirmationKind::RunDestructive
     );
-    assert!(pending
-        .sql
-        .as_deref()
-        .is_some_and(|sql| sql.contains("DROP TABLE IF EXISTS")));
+    assert!(
+        pending
+            .sql
+            .as_deref()
+            .is_some_and(|sql| sql.contains("DROP TABLE IF EXISTS"))
+    );
     assert!(pending.connection_id.is_some());
     assert_eq!(
         pending.schema.as_deref(),
@@ -52,4 +54,27 @@ fn query_capture_fixture_replaces_restored_tab_session_before_seeding() {
     let document = &app.query.session.documents[app.query.session.active_document_index];
     assert_eq!(document.title, "Query 1");
     assert!(app.agent.sessions.contains_key(&document.id));
+}
+
+#[test]
+fn destructive_cross_tab_capture_fixture_selects_a_non_target_tab() {
+    let mut app = app();
+    assert!(app.open_workstation_cleanup_for_capture("query-agent-destructive-confirmation-cross-tab", true));
+
+    let pending_document_id = app
+        .agent
+        .sessions
+        .values()
+        .find_map(|session| session.pending_confirmation.as_ref())
+        .map(|pending| pending.document_id.clone())
+        .expect("destructive confirmation fixture");
+    let active_document = app.query.session.active_document().expect("active query document");
+    assert_ne!(active_document.id, pending_document_id);
+    assert!(
+        app.query
+            .session
+            .documents
+            .iter()
+            .any(|document| document.id == pending_document_id)
+    );
 }

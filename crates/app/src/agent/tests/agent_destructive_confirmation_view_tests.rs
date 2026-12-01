@@ -50,6 +50,7 @@ fn destructive_modal_renders_friendly_target_exact_sql_and_safe_actions() {
         "Analytics warehouse",
         "customer_analytics_reporting_and_operations",
         "I understand this action cannot be undone",
+        "Type DROP to enable execution",
         "Cancel",
         "Execute Destructive Query",
         "Copy SQL",
@@ -114,10 +115,29 @@ fn destructive_modal_explains_cross_tab_target_before_execute() {
 }
 
 #[test]
-fn destructive_execute_requires_acknowledgement_and_active_target() {
-    assert!(!destructive_execute_enabled(false, true));
-    assert!(!destructive_execute_enabled(true, false));
-    assert!(destructive_execute_enabled(true, true));
+fn destructive_execute_requires_acknowledgement_target_and_typed_confirmation() {
+    assert!(!destructive_execute_enabled(false, true, false, ""));
+    assert!(!destructive_execute_enabled(true, false, false, ""));
+    assert!(destructive_execute_enabled(true, true, false, ""));
+    assert!(!destructive_execute_enabled(true, true, true, ""));
+    assert!(!destructive_execute_enabled(true, true, true, "delete"));
+    assert!(destructive_execute_enabled(true, true, true, "DROP"));
+    assert!(destructive_execute_enabled(true, true, true, " drop "));
+}
+
+#[test]
+fn typed_confirmation_is_required_for_multi_statement_or_non_development_targets() {
+    use db_pro_core::domain::connection::ConnectionEnvironment;
+
+    assert!(!typed_confirmation_required(
+        Some(ConnectionEnvironment::Development),
+        1
+    ));
+    assert!(typed_confirmation_required(Some(ConnectionEnvironment::Development), 2));
+    assert!(typed_confirmation_required(Some(ConnectionEnvironment::Staging), 1));
+    assert!(typed_confirmation_required(Some(ConnectionEnvironment::Production), 1));
+    assert!(typed_confirmation_required(Some(ConnectionEnvironment::Custom), 1));
+    assert!(typed_confirmation_required(None, 1));
 }
 
 #[test]
@@ -135,25 +155,136 @@ fn statement_overview_collapses_whitespace_and_skips_leading_comments() {
 }
 
 #[test]
-fn destructive_resolution_queues_a_visible_keyboard_focus_target() {
+fn destructive_sql_preview_uses_syntax_colors_without_changing_exact_sql() {
+    let sql = "DROP TABLE users; -- irreversible\nDROP TABLE audit_log CASCADE;";
+    let theme = DbProTheme::dark();
+    let job = highlighted_sql_job(sql, SqlDialect::Postgres, theme, egui::FontId::monospace(12.0), 320.0);
+
+    assert_eq!(job.text, sql);
+    assert!(job.wrap.break_anywhere);
+    assert_eq!(job.wrap.max_width, 320.0);
+    let section_text =
+        |section: &egui::text::LayoutSection| &job.text[section.byte_range.start.0..section.byte_range.end.0];
+    let keyword = job
+        .sections
+        .iter()
+        .find(|section| section_text(section) == "DROP")
+        .expect("DROP keyword section");
+    assert_eq!(keyword.format.color, theme.code_keyword);
+    let comment = job
+        .sections
+        .iter()
+        .find(|section| section_text(section) == "-- irreversible")
+        .expect("comment section");
+    assert_eq!(comment.format.color, theme.code_comment);
+}
+
+#[test]
+fn destructive_sql_dialect_tracks_connection_driver() {
+    assert_eq!(sql_dialect_for_driver(Some("postgresql")), SqlDialect::Postgres);
+    assert_eq!(sql_dialect_for_driver(Some("sqlite")), SqlDialect::SQLite);
+    assert_eq!(sql_dialect_for_driver(Some("mysql")), SqlDialect::Generic);
+    assert_eq!(sql_dialect_for_driver(None), SqlDialect::Generic);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn destructive_modal_exposes_dialog_and_safe_actions_to_accesskit() {
+    use db_pro_ui::dev_tools::semantic::{AccessKitCapture, SemanticSnapshot};
+
     let ctx = egui::Context::default();
+    DbProTheme::install_fonts(&ctx);
+    AccessKitCapture::ensure_installed(&ctx);
+    let mut app = fixture_app();
+    for _ in 0..5 {
+        let _ = crate::test_frame::frame(&ctx, Default::default(), |ctx| {
+            app.draw_agent_destructive_confirmation_dialog(ctx);
+        });
+    }
 
-    let mut approved_app = fixture_app();
-    queue_focus_after_resolution(&mut approved_app, &ctx, true);
-    assert!(approved_app.query.editor.query_focus_editor_on_open);
-
-    let mut rejected_app = fixture_app();
-    queue_focus_after_resolution(&mut rejected_app, &ctx, false);
-    assert_eq!(
-        ctx.memory(|memory| memory.focused()),
-        Some(egui::Id::new("agent-composer-prompt"))
+    let update = AccessKitCapture::latest(&ctx).expect("accesskit capture receives a tree update");
+    let semantic = SemanticSnapshot::from_update(&update).expect("tree update carries semantic nodes");
+    assert!(
+        semantic.nodes.values().any(|node| {
+            node.role == egui::accesskit::Role::Window
+                && node
+                    .name
+                    .as_deref()
+                    .is_some_and(|name| name.contains("Execute destructive query dialog"))
+        }),
+        "missing labeled destructive dialog window in {:?}",
+        semantic
+            .nodes
+            .values()
+            .map(|node| (node.role, node.name.clone()))
+            .collect::<Vec<_>>()
+    );
+    for expected in ["Cancel", "Execute Destructive Query", "Copy SQL"] {
+        assert!(
+            semantic
+                .nodes
+                .values()
+                .any(|node| { node.role == egui::accesskit::Role::Button && node.name.as_deref() == Some(expected) }),
+            "missing button {expected:?} in accesskit tree"
+        );
+    }
+    assert!(
+        semantic.nodes.values().any(|node| {
+            node.role == egui::accesskit::Role::TextInput
+                && node.name.as_deref().is_some_and(|name| name.contains("Type DROP"))
+        }),
+        "missing typed confirmation input in accesskit tree"
     );
 }
 
 #[test]
-fn destructive_acknowledgement_is_reset_for_each_new_confirmation() {
+fn destructive_resolution_queues_a_visible_keyboard_focus_target() {
+    let ctx = egui::Context::default();
+
+    let mut approved_app = fixture_app();
+    queue_focus_after_resolution(&mut approved_app, &ctx, true, None);
+    assert!(approved_app.query.editor.query_focus_editor_on_open);
+
+    let mut rejected_app = fixture_app();
+    queue_focus_after_resolution(&mut rejected_app, &ctx, false, None);
+    assert_eq!(
+        ctx.memory(|memory| memory.focused()),
+        Some(egui::Id::new("agent-composer-prompt"))
+    );
+
+    let original_focus = egui::Id::new("original-query-editor");
+    let mut restored_app = fixture_app();
+    restored_app.query.editor.query_focus_editor_on_open = false;
+    queue_focus_after_resolution(&mut restored_app, &ctx, true, Some(original_focus));
+    assert_eq!(ctx.memory(|memory| memory.focused()), Some(original_focus));
+    assert!(!restored_app.query.editor.query_focus_editor_on_open);
+}
+
+#[test]
+fn destructive_modal_captures_the_pre_modal_focus_only_once() {
+    let ctx = egui::Context::default();
+    let app = fixture_app();
+    let pending = app
+        .agent
+        .sessions
+        .values()
+        .find_map(|session| session.pending_confirmation.clone())
+        .expect("fixture seeds a destructive confirmation");
+    let original_focus = egui::Id::new("original-query-editor");
+    ctx.memory_mut(|memory| memory.request_focus(original_focus));
+
+    assert_eq!(capture_focus_before_modal(&ctx, &pending), Some(original_focus));
+
+    let modal_focus = egui::Id::new("modal-cancel-button");
+    ctx.memory_mut(|memory| memory.request_focus(modal_focus));
+    assert_eq!(capture_focus_before_modal(&ctx, &pending), Some(original_focus));
+}
+
+#[test]
+fn destructive_confirmation_friction_is_reset_for_each_new_confirmation() {
     let mut session = AgentUiSession {
         destructive_confirmation_acknowledged: true,
+        destructive_confirmation_typed: "DROP".to_owned(),
         ..Default::default()
     };
     let run_id = db_pro_core::domain::agent::AgentRunId::new();
@@ -176,4 +307,5 @@ fn destructive_acknowledgement_is_reset_for_each_new_confirmation() {
         run_id,
     );
     assert!(!session.destructive_confirmation_acknowledged);
+    assert!(session.destructive_confirmation_typed.is_empty());
 }

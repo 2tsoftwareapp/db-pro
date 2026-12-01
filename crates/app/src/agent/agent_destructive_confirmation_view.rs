@@ -6,7 +6,11 @@
 
 use super::*;
 use crate::components::button::{Button, ButtonSize, ButtonVariant};
+use crate::components::input::Input;
 use db_pro_core::domain::agent_workflow::AgentConfirmationKind;
+use db_pro_core::domain::connection::ConnectionEnvironment;
+use db_pro_ui::editor::syntax::{SqlDialect, SqlHighlighter};
+use egui::text::TextFormat;
 
 use super::agent_workflow_state::AgentUiConfirmation;
 
@@ -20,11 +24,15 @@ struct AgentDestructiveConfirmationView {
     connection_detail: String,
     schema: String,
     sql: String,
+    sql_dialect: SqlDialect,
     statements: Vec<String>,
+    requires_typed_confirmation: bool,
     acknowledged: bool,
+    typed_confirmation: String,
     confirm: bool,
     reject: bool,
     open_target: bool,
+    focus_before_modal: Option<egui::Id>,
 }
 
 impl AgentDestructiveConfirmationView {
@@ -45,12 +53,8 @@ impl AgentDestructiveConfirmationView {
             .and_then(|connection_id| app.connection.catalog.find(connection_id));
         let connection_name = connection_display_name(connection, pending.connection_id.as_deref());
         let sql = pending.sql.clone().unwrap_or_default();
-        let acknowledged = app
-            .agent
-            .sessions
-            .get(&session_document_id)
-            .map(|session| session.destructive_confirmation_acknowledged)
-            .unwrap_or(false);
+        let statements = db_pro_core::domain::safety::split_statements(&sql);
+        let (acknowledged, typed_confirmation) = confirmation_friction(app, &session_document_id);
 
         Some(Self {
             session_document_id,
@@ -60,13 +64,20 @@ impl AgentDestructiveConfirmationView {
             connection_name,
             connection_detail: connection_detail(connection),
             schema: pending.schema.clone().unwrap_or_else(|| "default schema".to_owned()),
-            statements: db_pro_core::domain::safety::split_statements(&sql),
+            requires_typed_confirmation: typed_confirmation_required(
+                connection.map(|connection| connection.environment),
+                statements.len(),
+            ),
+            sql_dialect: sql_dialect_for_driver(connection.map(|connection| connection.driver.as_str())),
+            statements,
             sql,
             pending,
             acknowledged,
+            typed_confirmation,
             confirm: false,
             reject: false,
             open_target: false,
+            focus_before_modal: None,
         })
     }
 
@@ -78,12 +89,21 @@ impl AgentDestructiveConfirmationView {
             self.pending.request_hash.clone(),
         ));
         let access_label = format!(
-            "Execute destructive query dialog. Target query {} on {}. {} destructive statement{} in this script. Review the exact SQL. This action cannot be undone.",
+            concat!(
+                "Execute destructive query dialog. Target query {} on {}. ",
+                "{} destructive statement{} in this script. Review the exact SQL. This action cannot be undone."
+            ),
             self.target_title,
             self.connection_name,
             self.statements.len(),
             if self.statements.len() == 1 { "" } else { "s" }
         );
+        let access_label = if self.requires_typed_confirmation {
+            format!("{access_label} Type DROP to enable execution.")
+        } else {
+            access_label
+        };
+        self.focus_before_modal = capture_focus_before_modal(ctx, &self.pending);
         Dialog::new(&mut open, "Execute destructive query?", theme)
             .description("The agent is waiting for your approval. Review the exact target and SQL before continuing.")
             .access_label(access_label)
@@ -109,18 +129,24 @@ impl AgentDestructiveConfirmationView {
                 .color(theme.danger),
         );
         ui.add_space(SPACE_XS);
+        if self.requires_typed_confirmation {
+            Input::new(&mut self.typed_confirmation, "DROP", theme)
+                .label("Type DROP to enable execution")
+                .access_label("Type DROP to enable destructive query execution")
+                .id_salt((
+                    "agent-destructive-typed-confirmation",
+                    self.pending.request_hash.clone(),
+                ))
+                .width(240.0)
+                .show(ui);
+            ui.add_space(SPACE_SM);
+        }
         Checkbox::new(
             &mut self.acknowledged,
             "I understand this action cannot be undone",
             theme,
         )
         .show(ui);
-        ui.add_space(SPACE_XS);
-        ui.label(
-            RichText::new("Keyboard: Esc cancels · Tab moves focus · Space or Enter activates the focused control.")
-                .small()
-                .color(theme.text_muted),
-        );
     }
 
     fn draw_target_section(&mut self, ui: &mut egui::Ui, theme: DbProTheme) {
@@ -215,19 +241,32 @@ impl AgentDestructiveConfirmationView {
                 .max_height(220.0)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
-                    ui.label(RichText::new(&self.sql).monospace().color(theme.text_primary));
+                    let font_id = ui.style().text_styles[&egui::TextStyle::Monospace].clone();
+                    let job = highlighted_sql_job(&self.sql, self.sql_dialect, theme, font_id, ui.available_width());
+                    ui.label(job);
                 });
         });
     }
 
     fn draw_footer(&mut self, ui: &mut egui::Ui, theme: DbProTheme, focus_key: egui::Id) {
+        ui.label(
+            RichText::new("Keyboard: Esc cancels · Tab moves focus · Space or Enter activates the focused control.")
+                .small()
+                .color(theme.text_muted),
+        );
+        ui.add_space(SPACE_XS);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if Button::new(theme)
                 .icon(Icon::Check)
                 .text("Execute Destructive Query")
                 .variant(ButtonVariant::Destructive)
                 .size(ButtonSize::Sm)
-                .enabled(destructive_execute_enabled(self.acknowledged, self.target_active))
+                .enabled(destructive_execute_enabled(
+                    self.acknowledged,
+                    self.target_active,
+                    self.requires_typed_confirmation,
+                    &self.typed_confirmation,
+                ))
                 .show(ui)
                 .clicked()
             {
@@ -261,6 +300,7 @@ impl DbProApp {
 
         if let Some(session) = self.agent.sessions.get_mut(&view.session_document_id) {
             session.destructive_confirmation_acknowledged = view.acknowledged;
+            session.destructive_confirmation_typed = view.typed_confirmation;
         }
         if view.open_target {
             if let Some(index) = view.target_index {
@@ -270,21 +310,77 @@ impl DbProApp {
             }
         }
         if view.confirm {
-            queue_focus_after_resolution(self, ctx, true);
+            clear_focus_capture(ctx, &view.pending);
+            queue_focus_after_resolution(self, ctx, true, view.focus_before_modal);
             self.agent_confirmation_action_for_document(&view.session_document_id, true);
         } else if view.reject || !open {
-            queue_focus_after_resolution(self, ctx, false);
+            clear_focus_capture(ctx, &view.pending);
+            queue_focus_after_resolution(self, ctx, false, view.focus_before_modal);
             self.agent_confirmation_action_for_document(&view.session_document_id, false);
         }
     }
 }
 
-fn queue_focus_after_resolution(app: &mut DbProApp, ctx: &egui::Context, approved: bool) {
-    if approved {
+fn focus_memory_keys(pending: &AgentUiConfirmation) -> (egui::Id, egui::Id) {
+    let seed = (
+        "agent-destructive-focus-before-modal",
+        pending.call_id.clone(),
+        pending.request_hash.clone(),
+    );
+    (
+        egui::Id::new(("captured", seed.clone())),
+        egui::Id::new(("widget", seed)),
+    )
+}
+
+fn capture_focus_before_modal(ctx: &egui::Context, pending: &AgentUiConfirmation) -> Option<egui::Id> {
+    let (captured_key, widget_key) = focus_memory_keys(pending);
+    let already_captured = ctx.data_mut(|data| data.get_persisted::<bool>(captured_key).unwrap_or(false));
+    if !already_captured {
+        let focused = ctx.memory(|memory| memory.focused());
+        ctx.data_mut(|data| {
+            data.insert_persisted(widget_key, focused);
+            data.insert_persisted(captured_key, true);
+        });
+        return focused;
+    }
+    ctx.data_mut(|data| data.get_persisted::<Option<egui::Id>>(widget_key).unwrap_or(None))
+}
+
+fn clear_focus_capture(ctx: &egui::Context, pending: &AgentUiConfirmation) {
+    let (captured_key, widget_key) = focus_memory_keys(pending);
+    ctx.data_mut(|data| {
+        data.remove::<bool>(captured_key);
+        data.remove::<Option<egui::Id>>(widget_key);
+    });
+}
+
+fn queue_focus_after_resolution(
+    app: &mut DbProApp,
+    ctx: &egui::Context,
+    approved: bool,
+    focus_before_modal: Option<egui::Id>,
+) {
+    if let Some(focus_id) = focus_before_modal {
+        ctx.memory_mut(|memory| memory.request_focus(focus_id));
+    } else if approved {
         app.query.editor.query_focus_editor_on_open = true;
     } else {
         ctx.memory_mut(|memory| memory.request_focus(egui::Id::new("agent-composer-prompt")));
     }
+}
+
+fn confirmation_friction(app: &DbProApp, session_document_id: &str) -> (bool, String) {
+    app.agent
+        .sessions
+        .get(session_document_id)
+        .map(|session| {
+            (
+                session.destructive_confirmation_acknowledged,
+                session.destructive_confirmation_typed.clone(),
+            )
+        })
+        .unwrap_or_default()
 }
 
 fn destructive_sessions(app: &DbProApp) -> Vec<(String, AgentUiConfirmation)> {
@@ -426,8 +522,57 @@ fn truncate_overview(collapsed: String) -> String {
     }
 }
 
-fn destructive_execute_enabled(acknowledged: bool, target_active: bool) -> bool {
-    acknowledged && target_active
+fn sql_dialect_for_driver(driver: Option<&str>) -> SqlDialect {
+    match driver.map(|driver| driver.to_ascii_lowercase()) {
+        Some(driver) if driver.contains("sqlite") => SqlDialect::SQLite,
+        Some(driver) if driver.contains("postgres") => SqlDialect::Postgres,
+        _ => SqlDialect::Generic,
+    }
+}
+
+fn highlighted_sql_job(
+    sql: &str,
+    dialect: SqlDialect,
+    theme: DbProTheme,
+    font_id: egui::FontId,
+    wrap_width: f32,
+) -> egui::text::LayoutJob {
+    let highlighter = SqlHighlighter::new(dialect);
+    let mut job = egui::text::LayoutJob::default();
+    job.wrap.max_width = wrap_width.max(1.0);
+    job.wrap.break_anywhere = true;
+    for token in highlighter.tokenize(sql) {
+        let Some(slice) = sql.get(token.range.0..token.range.1) else {
+            continue;
+        };
+        job.append(
+            slice,
+            0.0,
+            TextFormat {
+                font_id: font_id.clone(),
+                color: highlighter.token_color(token.kind, &theme),
+                ..Default::default()
+            },
+        );
+    }
+    job
+}
+
+fn typed_confirmation_required(environment: Option<ConnectionEnvironment>, statement_count: usize) -> bool {
+    statement_count > 1 || !matches!(environment, Some(ConnectionEnvironment::Development))
+}
+
+fn typed_confirmation_matches(typed: &str) -> bool {
+    typed.trim().eq_ignore_ascii_case("drop")
+}
+
+fn destructive_execute_enabled(
+    acknowledged: bool,
+    target_active: bool,
+    requires_typed_confirmation: bool,
+    typed_confirmation: &str,
+) -> bool {
+    acknowledged && target_active && (!requires_typed_confirmation || typed_confirmation_matches(typed_confirmation))
 }
 
 fn draw_target_row(ui: &mut egui::Ui, theme: DbProTheme, label: &str, value: &str) {
