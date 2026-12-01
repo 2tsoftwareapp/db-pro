@@ -139,6 +139,19 @@ fn unpinned_target_generation_still_allows_non_database_confirmation() {
 }
 
 #[test]
+fn revoked_target_generation_fails_closed_even_before_pinning() {
+    let generation = AgentConnectionTargetGeneration::default();
+    generation.revoke();
+
+    assert!(!generation.is_current_for_execution(None));
+    assert!(!generation.is_current_for_execution(Some(7)));
+    assert_eq!(
+        generation.pin_or_validate(7),
+        Err(AgentToolError::ConnectionTargetChanged)
+    );
+}
+
+#[test]
 fn pinned_target_generation_rejects_changed_or_missing_handle() {
     let generation = AgentConnectionTargetGeneration::default();
     generation.pin_or_validate(7).expect("initial handle pins");

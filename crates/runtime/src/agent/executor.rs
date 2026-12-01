@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use db_pro_core::application::{MultiQueryResult, StatementResultKind};
@@ -21,10 +22,14 @@ use db_pro_core::domain::schema::{Column, ForeignKey, IntrospectResult, TableInf
 #[derive(Clone, Default)]
 pub struct AgentConnectionTargetGeneration {
     inner: Arc<Mutex<Option<u64>>>,
+    revoked: Arc<AtomicBool>,
 }
 
 impl AgentConnectionTargetGeneration {
     pub(crate) fn pin_or_validate(&self, current: u64) -> Result<(), AgentToolError> {
+        if self.is_revoked() {
+            return Err(AgentToolError::ConnectionTargetChanged);
+        }
         let mut expected = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         match *expected {
             None => {
@@ -37,10 +42,24 @@ impl AgentConnectionTargetGeneration {
     }
 
     pub(crate) fn expected_handle(&self) -> Option<u64> {
+        if self.is_revoked() {
+            return None;
+        }
         *self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    pub(crate) fn revoke(&self) {
+        self.revoked.store(true, Ordering::SeqCst);
+    }
+
+    fn is_revoked(&self) -> bool {
+        self.revoked.load(Ordering::SeqCst)
+    }
+
     pub fn is_current_for_execution(&self, current: Option<u64>) -> bool {
+        if self.is_revoked() {
+            return false;
+        }
         let expected = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         match (*expected, current) {
             (None, _) => true,

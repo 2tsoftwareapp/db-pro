@@ -28,6 +28,74 @@ async fn cancelling_connection_test_drops_the_active_future() {
     assert_eq!(task.await.expect("cancellation task should finish"), None);
     assert!(dropped.load(Ordering::SeqCst));
 }
+
+#[test]
+fn older_agent_task_cleanup_cannot_remove_newer_continuation_cancellation() {
+    let cancellations: AgentCancellationMap = Arc::new(Mutex::new(HashMap::new()));
+    let run_id = AgentRunId::new();
+    let session_id = db_pro_core::domain::agent::AgentSessionId::new();
+    let (older_task_id, _) = register_agent_cancellation(
+        &cancellations,
+        run_id,
+        session_id,
+        "query-1".to_owned(),
+        Some("connection-1".to_owned()),
+    );
+    let (newer_task_id, _) = register_agent_cancellation(
+        &cancellations,
+        run_id,
+        session_id,
+        "query-1".to_owned(),
+        Some("connection-1".to_owned()),
+    );
+
+    remove_agent_cancellation_if_current(&cancellations, run_id, older_task_id);
+
+    let entries = cancellations.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    assert!(
+        entries.get(&run_id).is_some_and(|entry| entry.task_id == newer_task_id),
+        "stale task cleanup must not clobber the active continuation cancellation entry"
+    );
+    drop(entries);
+
+    remove_agent_cancellation_if_current(&cancellations, run_id, newer_task_id);
+    assert!(cancellations
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .is_empty());
+}
+
+#[test]
+fn connection_invalidation_cancels_active_agent_task_token() {
+    let agent_runs: AgentRunMap = Arc::new(Mutex::new(HashMap::new()));
+    let cancellations: AgentCancellationMap = Arc::new(Mutex::new(HashMap::new()));
+    let generations: AgentTargetGenerationMap = Arc::new(Mutex::new(HashMap::new()));
+    let run_id = AgentRunId::new();
+    let token = CancellationToken::new();
+    cancellations
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(
+            run_id,
+            AgentCancellation {
+                task_id: uuid::Uuid::new_v4(),
+                token: token.clone(),
+                session_id: db_pro_core::domain::agent::AgentSessionId::new(),
+                document_id: "query-1".to_owned(),
+                connection_id: Some("conn-a".to_owned()),
+            },
+        );
+
+    let events = invalidate_agent_runs_for_connection(&agent_runs, &cancellations, &generations, "conn-a");
+
+    assert!(token.is_cancelled());
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert!(cancellations
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .is_empty());
+}
+
 #[tokio::test]
 async fn cancel_test_connection_command_closes_the_pending_provider_socket() {
     use std::time::Duration;
@@ -501,6 +569,8 @@ async fn connection_invalidation_removes_pending_runs_and_returns_terminal_event
 
     let cancellations: AgentCancellationMap = Arc::new(Mutex::new(HashMap::new()));
     let generations: AgentTargetGenerationMap = Arc::new(Mutex::new(HashMap::new()));
+    let matching_generation = AgentConnectionTargetGeneration::default();
+    let other_generation = AgentConnectionTargetGeneration::default();
     generations
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -509,14 +579,14 @@ async fn connection_invalidation_removes_pending_runs_and_returns_terminal_event
                 matching_run_id,
                 AgentTargetGenerationEntry {
                     connection_id: Some("conn-a".to_owned()),
-                    generation: AgentConnectionTargetGeneration::default(),
+                    generation: matching_generation.clone(),
                 },
             ),
             (
                 other_run_id,
                 AgentTargetGenerationEntry {
                     connection_id: Some("conn-b".to_owned()),
-                    generation: AgentConnectionTargetGeneration::default(),
+                    generation: other_generation.clone(),
                 },
             ),
         ]);
@@ -534,4 +604,10 @@ async fn connection_invalidation_removes_pending_runs_and_returns_terminal_event
     let generations = generations.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     assert!(!generations.contains_key(&matching_run_id));
     assert!(generations.contains_key(&other_run_id));
+    drop(generations);
+    assert!(
+        !matching_generation.is_current_for_execution(None),
+        "invalidation must revoke the shared generation object, not only remove its map entry"
+    );
+    assert!(other_generation.is_current_for_execution(None));
 }

@@ -10,6 +10,7 @@ use db_pro_core::domain::agent_workflow::{AgentExecutionContext, AgentWorkflow};
 use db_pro_core::domain::backup::{BackupOptions, RestoreOptions};
 use db_pro_core::domain::query::{CellValue, QueryResult};
 use tokio::sync::{mpsc, oneshot};
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     agent_executor::AgentConnectionTargetGeneration, AgentRunOrchestrator, AgentToolExecutor, AgentWorkflowEvent,
@@ -701,7 +702,8 @@ struct AgentTargetGenerationEntry {
 type AgentTargetGenerationMap = Arc<Mutex<HashMap<AgentRunId, AgentTargetGenerationEntry>>>;
 
 struct AgentCancellation {
-    handle: tokio::task::AbortHandle,
+    task_id: uuid::Uuid,
+    token: CancellationToken,
     session_id: db_pro_core::domain::agent::AgentSessionId,
     document_id: String,
     connection_id: Option<String>,
@@ -731,7 +733,13 @@ fn invalidate_agent_runs_for_connection(
     target_generations
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .retain(|_, entry| entry.connection_id.as_deref() != Some(connection_id));
+        .retain(|_, entry| {
+            if entry.connection_id.as_deref() != Some(connection_id) {
+                return true;
+            }
+            entry.generation.revoke();
+            false
+        });
     let mut invalidated = Vec::new();
     agent_cancellations
         .lock()
@@ -740,7 +748,7 @@ fn invalidate_agent_runs_for_connection(
             if cancellation.connection_id.as_deref() != Some(connection_id) {
                 return true;
             }
-            cancellation.handle.abort();
+            cancellation.token.cancel();
             invalidated.push(agent_target_invalidated_event(
                 *run_id,
                 cancellation.session_id,
@@ -769,6 +777,38 @@ fn invalidate_agent_runs_for_connection(
 fn current_connection_handle(runtime: &Arc<DbProRuntime>, connection_id: Option<&str>) -> Option<u64> {
     let parsed = db_pro_core::domain::connection::ConnectionId::parse(connection_id?).ok()?;
     runtime.registry().get(&parsed).map(|handle| handle.0)
+}
+
+fn register_agent_cancellation(
+    cancellations: &AgentCancellationMap,
+    run_id: AgentRunId,
+    session_id: db_pro_core::domain::agent::AgentSessionId,
+    document_id: String,
+    connection_id: Option<String>,
+) -> (uuid::Uuid, CancellationToken) {
+    let task_id = uuid::Uuid::new_v4();
+    let token = CancellationToken::new();
+    cancellations
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(
+            run_id,
+            AgentCancellation {
+                task_id,
+                token: token.clone(),
+                session_id,
+                document_id,
+                connection_id,
+            },
+        );
+    (task_id, token)
+}
+
+fn remove_agent_cancellation_if_current(cancellations: &AgentCancellationMap, run_id: AgentRunId, task_id: uuid::Uuid) {
+    let mut entries = cancellations.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if entries.get(&run_id).is_some_and(|entry| entry.task_id == task_id) {
+        entries.remove(&run_id);
+    }
 }
 
 fn target_generation_is_current(
@@ -1387,6 +1427,7 @@ pub fn spawn_worker(
                                 generation: target_generation,
                             },
                         );
+                    // cc-scan:allow DUPLICATE_BLOCK — lifecycle setup is intentionally shared
                     let event_tx = event_tx.clone();
                     let agent_cancellations = Arc::clone(&agent_cancellations);
                     let task_cancellations = Arc::clone(&agent_cancellations);
@@ -1398,39 +1439,36 @@ pub fn spawn_worker(
                     };
                     let task_connection_id = connection_id.clone();
                     let task_document_id = document_id.clone();
-                    let task = tokio::spawn(async move {
-                        let events = orchestrator.run().await;
-                        send_agent_workflow_events(&event_tx, request_id, events).await;
-                        park_completed_agent_run(
-                            &parking,
-                            CompletedAgentRun {
-                                orchestrator,
-                                run_id,
-                                session_id,
-                                document_id: task_document_id,
-                                connection_id: task_connection_id,
-                                request_id,
-                            },
-                        )
-                        .await;
-                        // cc-scan:allow DUPLICATE_BLOCK — coincidental boilerplate, not a real clone
-                        task_cancellations
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner())
-                            .remove(&run_id);
+                    let (cancellation_task_id, cancellation_token) = register_agent_cancellation(
+                        &agent_cancellations,
+                        run_id,
+                        session_id,
+                        document_id,
+                        connection_id,
+                    );
+                    tokio::spawn(async move {
+                        let outcome = tokio::select! {
+                            biased;
+                            _ = cancellation_token.cancelled() => None,
+                            events = orchestrator.run() => Some(events),
+                        };
+                        remove_agent_cancellation_if_current(&task_cancellations, run_id, cancellation_task_id);
+                        if let Some(events) = outcome {
+                            send_agent_workflow_events(&event_tx, request_id, events).await;
+                            park_completed_agent_run(
+                                &parking,
+                                CompletedAgentRun {
+                                    orchestrator,
+                                    run_id,
+                                    session_id,
+                                    document_id: task_document_id,
+                                    connection_id: task_connection_id,
+                                    request_id,
+                                },
+                            )
+                            .await;
+                        }
                     });
-                    agent_cancellations
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner())
-                        .insert(
-                            run_id,
-                            AgentCancellation {
-                                handle: task.abort_handle(),
-                                session_id,
-                                document_id: document_id.clone(),
-                                connection_id,
-                            },
-                        );
                 }
                 RuntimeCommand::ContinueAgentWorkflow {
                     request_id,
@@ -1467,69 +1505,73 @@ pub fn spawn_worker(
                     };
                     let task_connection_id = connection_id.clone();
                     let task_document_id = document_id.clone();
-                    let task = tokio::spawn(async move {
-                        match orchestrator
-                            .resume_confirmation(approved, current_document, applied_patch, &confirmation_request_hash)
-                            .await
-                        {
-                            Ok(events) => {
-                                send_agent_workflow_events(&event_tx, request_id, events).await;
-                                park_completed_agent_run(
-                                    &parking,
-                                    CompletedAgentRun {
-                                        orchestrator,
-                                        run_id,
-                                        session_id,
-                                        document_id: task_document_id,
-                                        connection_id: task_connection_id,
-                                        request_id,
-                                    },
-                                )
-                                .await;
-                            }
-                            Err(error) => {
-                                let _ = event_tx
-                                    .send(RuntimeEvent::AgentFailed {
-                                        request_id,
-                                        message: error.to_string(),
-                                    })
+                    let (cancellation_task_id, cancellation_token) = register_agent_cancellation(
+                        &agent_cancellations,
+                        run_id,
+                        session_id,
+                        document_id,
+                        connection_id,
+                    );
+                    tokio::spawn(async move {
+                        let outcome = tokio::select! {
+                            biased;
+                            _ = cancellation_token.cancelled() => None,
+                            result = orchestrator.resume_confirmation(
+                                approved,
+                                current_document,
+                                applied_patch,
+                                &confirmation_request_hash,
+                            ) => Some(result),
+                        };
+                        remove_agent_cancellation_if_current(&task_cancellations, run_id, cancellation_task_id);
+                        if let Some(result) = outcome {
+                            match result {
+                                Ok(events) => {
+                                    send_agent_workflow_events(&event_tx, request_id, events).await;
+                                    park_completed_agent_run(
+                                        &parking,
+                                        CompletedAgentRun {
+                                            orchestrator,
+                                            run_id,
+                                            session_id,
+                                            document_id: task_document_id,
+                                            connection_id: task_connection_id,
+                                            request_id,
+                                        },
+                                    )
                                     .await;
-                                parking
-                                    .target_generations
-                                    .lock()
-                                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                                    .remove(&run_id);
+                                }
+                                Err(error) => {
+                                    let _ = event_tx
+                                        .send(RuntimeEvent::AgentFailed {
+                                            request_id,
+                                            message: error.to_string(),
+                                        })
+                                        .await;
+                                    parking
+                                        .target_generations
+                                        .lock()
+                                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                        .remove(&run_id);
+                                }
                             }
                         }
-                        task_cancellations
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner())
-                            .remove(&run_id);
                     });
-                    agent_cancellations
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner())
-                        .insert(
-                            run_id,
-                            AgentCancellation {
-                                handle: task.abort_handle(),
-                                session_id,
-                                document_id: document_id.clone(),
-                                connection_id,
-                            },
-                        );
                 }
                 RuntimeCommand::CancelAgentWorkflow { request_id, run_id } => {
-                    agent_target_generations
+                    if let Some(entry) = agent_target_generations
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner())
-                        .remove(&run_id);
+                        .remove(&run_id)
+                    {
+                        entry.generation.revoke();
+                    }
                     let cancellation = agent_cancellations
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner())
                         .remove(&run_id);
                     if let Some(cancellation) = cancellation {
-                        cancellation.handle.abort();
+                        cancellation.token.cancel();
                         if let Some(connection_id) = cancellation.connection_id {
                             let runtime_cancel = Arc::clone(&runtime);
                             tokio::spawn(async move {
