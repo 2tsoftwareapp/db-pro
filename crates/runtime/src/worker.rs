@@ -701,6 +701,28 @@ struct AgentCancellation {
 
 type AgentCancellationMap = Arc<Mutex<HashMap<AgentRunId, AgentCancellation>>>;
 
+fn invalidate_agent_runs_for_connection(agent_runs: &AgentRunMap, connection_id: &str) -> Vec<AgentWorkflowEvent> {
+    let mut invalidated = Vec::new();
+    agent_runs
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .retain(|run_id, orchestrator| {
+            let session = orchestrator.workflow().session();
+            if session.connection_id.as_deref() != Some(connection_id) {
+                return true;
+            }
+            invalidated.push(AgentWorkflowEvent::Failed {
+                run_id: *run_id,
+                session_id: session.id,
+                document_id: session.document_id.clone(),
+                message: "Agent confirmation was invalidated because the target connection changed or disconnected."
+                    .to_owned(),
+            });
+            false
+        });
+    invalidated
+}
+
 /// Spawn the async worker that translates native UI commands into application
 /// service calls. The UI receives only typed events and never sees credentials
 /// or infrastructure handles.
@@ -1500,6 +1522,9 @@ pub fn spawn_worker(
                     config,
                     password,
                 } => {
+                    for event in invalidate_agent_runs_for_connection(&agent_runs, &connection_id) {
+                        let _ = event_tx.send(RuntimeEvent::AgentWorkflow { request_id, event }).await;
+                    }
                     let event = match runtime
                         .connection_api()
                         .update(&connection_id, config, password.as_deref())
@@ -1520,6 +1545,9 @@ pub fn spawn_worker(
                     request_id,
                     connection_id,
                 } => {
+                    for event in invalidate_agent_runs_for_connection(&agent_runs, &connection_id) {
+                        let _ = event_tx.send(RuntimeEvent::AgentWorkflow { request_id, event }).await;
+                    }
                     let event = match runtime.connection_api().delete(&connection_id).await {
                         Ok(()) => RuntimeEvent::OperationCompleted {
                             request_id,
@@ -1626,6 +1654,9 @@ pub fn spawn_worker(
                     request_id,
                     connection_id,
                 } => {
+                    for event in invalidate_agent_runs_for_connection(&agent_runs, &connection_id) {
+                        let _ = event_tx.send(RuntimeEvent::AgentWorkflow { request_id, event }).await;
+                    }
                     // Awaited so a following Connect cannot reuse the handle this call closes.
                     let event = match runtime.connection_api().disconnect(&connection_id).await {
                         Ok(()) => RuntimeEvent::OperationCompleted {

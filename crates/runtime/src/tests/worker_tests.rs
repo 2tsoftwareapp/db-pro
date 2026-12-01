@@ -73,7 +73,7 @@ async fn cancel_test_connection_command_closes_the_pending_provider_socket() {
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
-};
+    };
     command_tx
         .send(RuntimeCommand::TestConnection {
             request_id,
@@ -183,7 +183,7 @@ async fn disconnect_closes_sqlite_memory_and_reconnect_opens_a_new_database() {
                 environment: Default::default(),
                 readonly: false,
                 create_if_missing: false,
-},
+            },
             "",
         )
         .await
@@ -346,7 +346,7 @@ async fn execute_query_returns_a_row_from_a_sqlite_file() {
                 environment: Default::default(),
                 readonly: false,
                 create_if_missing: true, // the test owns a fresh scratch file (#597)
-},
+            },
             "",
         )
         .await
@@ -418,4 +418,96 @@ async fn execute_query_returns_a_row_from_a_sqlite_file() {
     }
     drop(command_tx);
     std::fs::remove_dir_all(&data_dir).expect("temporary runtime data should be removed");
+}
+
+struct InvalidationTestProvider;
+
+#[async_trait::async_trait]
+impl crate::agent::AgentProvider for InvalidationTestProvider {
+    async fn complete(
+        &self,
+        _request: crate::agent::AgentProviderRequest,
+    ) -> Result<Vec<crate::agent::AgentProviderEvent>, CodexProviderError> {
+        Ok(vec![crate::agent::AgentProviderEvent::Completed])
+    }
+}
+
+struct InvalidationTestToolRunner;
+
+#[async_trait::async_trait]
+impl crate::AgentToolRunner for InvalidationTestToolRunner {
+    async fn execute(
+        &self,
+        request: &db_pro_core::domain::agent::AgentToolRequest,
+        _context: &AgentExecutionContext,
+    ) -> Result<db_pro_core::domain::agent::AgentToolResult, db_pro_core::domain::agent_workflow::AgentToolError> {
+        Ok(db_pro_core::domain::agent::AgentToolResult {
+            tool: request.tool,
+            output: AgentToolOutput::Explain {
+                plan: "test".to_owned(),
+            },
+        })
+    }
+}
+
+fn invalidation_test_orchestrator(connection_id: &str) -> AgentRunOrchestrator {
+    let session = AgentSession::new("doc-a", Some(connection_id.to_owned()), None);
+    let document = AgentDocumentSnapshot {
+        document_id: "doc-a".to_owned(),
+        document_version: 1,
+        sql: "SELECT 1".to_owned(),
+        cursor_offset: 8,
+        selection: None,
+        current_statement: Some("SELECT 1".to_owned()),
+    };
+    AgentRunOrchestrator::new(
+        Box::new(InvalidationTestProvider),
+        Box::new(InvalidationTestToolRunner),
+        AgentWorkflow::new(session.clone(), AgentMode::Agent, false),
+        AgentExecutionContext::new(session, document, AgentMode::Agent),
+        "test".to_owned(),
+        StructuredAgentContext {
+            document_id: "doc-a".to_owned(),
+            document_version: 1,
+            connection_id: Some(connection_id.to_owned()),
+            schema: None,
+            current_sql: "SELECT 1".to_owned(),
+            user_request: "test".to_owned(),
+            selected_range: None,
+            referenced_tables: Vec::new(),
+            foreign_keys: Vec::new(),
+            diagnostics: Vec::new(),
+            result_summary: None,
+        },
+    )
+    .expect("invalidation test orchestrator should start")
+}
+
+#[tokio::test]
+async fn connection_invalidation_removes_pending_runs_and_returns_terminal_events() {
+    let agent_runs: AgentRunMap = Arc::new(Mutex::new(HashMap::new()));
+    let matching = invalidation_test_orchestrator("conn-a");
+    let matching_run_id = matching.run_id().expect("matching run id");
+    let other = invalidation_test_orchestrator("conn-b");
+    let other_run_id = other.run_id().expect("other run id");
+    agent_runs
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(matching_run_id, matching);
+    agent_runs
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(other_run_id, other);
+
+    let events = invalidate_agent_runs_for_connection(&agent_runs, "conn-a");
+
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert!(matches!(
+        events.first(),
+        Some(AgentWorkflowEvent::Failed { run_id, message, .. })
+            if *run_id == matching_run_id && message.contains("target connection changed")
+    ));
+    let runs = agent_runs.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    assert!(!runs.contains_key(&matching_run_id));
+    assert!(runs.contains_key(&other_run_id));
 }

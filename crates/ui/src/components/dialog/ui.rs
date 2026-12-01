@@ -11,17 +11,17 @@ use super::{
         DIALOG_VERTICAL_MARGIN, DIALOG_WIDTH,
     },
     frame::DialogFrame,
-    handler::{ModalDismissal, dialog_centering_height, modal_dismissal, pinned_body_height},
-    layout::{OverlayPaint, overlay_widget_id, paint_dim, screen_rect_fallback},
+    handler::{dialog_centering_height, modal_dismissal, pinned_body_height, ModalDismissal},
+    layout::{overlay_widget_id, paint_dim, screen_rect_fallback, OverlayPaint},
 };
 use crate::{
-    DbProTheme,
     components::{
         animation::{fade_alpha, overlay_t, small_translate},
         button::{Button, ButtonSize, ButtonVariant},
         common::dialog_body_cap,
     },
-    tokens::{SPACE_XXS, STROKE_THIN, font_caption, font_subheading},
+    tokens::{font_caption, font_subheading, SPACE_XXS, STROKE_THIN},
+    DbProTheme,
 };
 
 pub struct Dialog<'a> {
@@ -178,6 +178,7 @@ impl<'a> Dialog<'a> {
 
         // 1. Dim backdrop layer (Foreground)
         let mut backdrop_clicked = false;
+        let mut accessible_dismiss_clicked = false;
         let dim_layer = egui::LayerId::new(Order::Foreground, id.with("dim"));
         Area::new(id.with("dim"))
             .order(Order::Foreground)
@@ -196,7 +197,14 @@ impl<'a> Dialog<'a> {
                 let resp = dim_ui.allocate_response(screen.size(), egui::Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Dismiss dialog"));
                 if resp.clicked() {
-                    backdrop_clicked = true;
+                    let accesskit_click = dim_ui
+                        .ctx()
+                        .input(|input| input.has_accesskit_action_request(resp.id, egui::accesskit::Action::Click));
+                    if accesskit_click {
+                        accessible_dismiss_clicked = true;
+                    } else {
+                        backdrop_clicked = true;
+                    }
                 }
             });
 
@@ -242,8 +250,9 @@ impl<'a> Dialog<'a> {
         });
 
         let pointer_position = ctx.input(|input| input.pointer.interact_pos());
-        if modal_dismissal(is_topmost, false, backdrop_clicked, pointer_position, card_rect)
-            == Some(ModalDismissal::Backdrop)
+        if (accessible_dismiss_clicked && is_topmost)
+            || modal_dismissal(is_topmost, false, backdrop_clicked, pointer_position, card_rect)
+                == Some(ModalDismissal::Backdrop)
         {
             *open = false;
         }

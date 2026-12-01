@@ -309,15 +309,29 @@ impl DbProApp {
                 self.workspace.activity = Activity::Queries;
             }
         }
-        if view.confirm {
-            clear_focus_capture(ctx, &view.pending);
-            queue_focus_after_resolution(self, ctx, true, view.focus_before_modal);
-            self.agent_confirmation_action_for_document(&view.session_document_id, true);
-        } else if view.reject || !open {
-            clear_focus_capture(ctx, &view.pending);
-            queue_focus_after_resolution(self, ctx, false, view.focus_before_modal);
-            self.agent_confirmation_action_for_document(&view.session_document_id, false);
+        match destructive_confirmation_resolution(view.confirm, view.reject, open) {
+            Some(true) => {
+                clear_focus_capture(ctx, &view.pending);
+                queue_focus_after_resolution(self, ctx, true, view.focus_before_modal);
+                self.agent_confirmation_action_for_document(&view.session_document_id, true);
+            }
+            Some(false) => {
+                clear_focus_capture(ctx, &view.pending);
+                queue_focus_after_resolution(self, ctx, false, view.focus_before_modal);
+                self.agent_confirmation_action_for_document(&view.session_document_id, false);
+            }
+            None => {}
         }
+    }
+}
+
+fn destructive_confirmation_resolution(confirm: bool, reject: bool, open: bool) -> Option<bool> {
+    if reject || !open {
+        Some(false)
+    } else if confirm {
+        Some(true)
+    } else {
+        None
     }
 }
 
@@ -437,7 +451,7 @@ fn connection_detail(connection: Option<&UiConnectionSummary>) -> String {
             "{} · {} · {}",
             connection.environment.as_label(),
             connection.driver,
-            connection.host
+            connection.database
         )
     } else {
         format!(

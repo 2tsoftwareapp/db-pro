@@ -1058,3 +1058,136 @@ async fn destructive_confirmation_exact_hash_reaches_sqlite_only_after_match() {
     let _ = runtime.connection_api().disconnect(&summary.id).await;
     std::fs::remove_dir_all(&data_dir).expect("sqlite fixture cleanup");
 }
+
+fn postgres_live_fixture() -> Option<(db_pro_core::domain::connection::ConnectionConfig, String)> {
+    let required = |name: &str| std::env::var(name).ok().filter(|value| !value.trim().is_empty());
+    Some((
+        db_pro_core::domain::connection::ConnectionConfig {
+            name: "agent destructive PostgreSQL live fixture".to_owned(),
+            host: required("DB_PRO_TEST_PG_HOST")?,
+            port: required("DB_PRO_TEST_PG_PORT")?.parse().expect("valid PostgreSQL port"),
+            database: required("DB_PRO_TEST_PG_DATABASE")?,
+            username: required("DB_PRO_TEST_PG_USERNAME")?,
+            driver: db_pro_core::domain::connection::DriverType::Postgres,
+            ssl_mode: db_pro_core::domain::connection::SslMode::Disable,
+            ssh_tunnel: None,
+            ssh_profile_id: None,
+            ssl_root_cert_path: None,
+            ssl_client_cert_path: None,
+            ssl_client_key_path: None,
+            query_timeout_ms: 30_000,
+            max_rows: 500,
+            color: None,
+            tags: Vec::new(),
+            group: None,
+            favorite: false,
+            environment: Default::default(),
+            readonly: false,
+            create_if_missing: false,
+        },
+        required("DB_PRO_TEST_PG_PASSWORD")?,
+    ))
+}
+
+async fn postgres_victim_table_count(runtime: &crate::DbProRuntime, connection_id: &str, table: &str) -> u64 {
+    runtime
+        .query_api()
+        .execute_multi(
+            connection_id,
+            &format!(
+                "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = '{table}'"
+            ),
+            None,
+            None,
+        )
+        .await
+        .expect("information_schema query")
+        .results
+        .first()
+        .map(|result| result.row_count)
+        .unwrap_or(0)
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL fixture configured with DB_PRO_TEST_PG_*"]
+async fn destructive_confirmation_exact_hash_reaches_postgres_only_after_match_live() {
+    let data_dir = std::env::temp_dir().join(format!("db-pro-agent-postgres-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&data_dir).expect("postgres runtime fixture dir");
+    let table = format!("agent_victim_{}", uuid::Uuid::new_v4().simple());
+    let runtime = std::sync::Arc::new(
+        crate::DbProRuntime::new(&data_dir)
+            .await
+            .expect("test runtime should initialize"),
+    );
+    let Some((config, password)) = postgres_live_fixture() else {
+        eprintln!("skipping PostgreSQL destructive proof: DB_PRO_TEST_PG_* fixture is not configured");
+        return;
+    };
+    let summary = runtime
+        .connection_api()
+        .create(config, &password)
+        .await
+        .expect("postgres connection should be saved");
+    runtime
+        .connection_api()
+        .connect(&summary.id)
+        .await
+        .expect("postgres connection should open");
+    runtime
+        .query_api()
+        .execute_multi(&summary.id, &format!("CREATE TABLE {table} (id INTEGER)"), None, None)
+        .await
+        .expect("victim table should be created");
+    assert_eq!(postgres_victim_table_count(&runtime, &summary.id, &table).await, 1);
+
+    let sql = format!("DROP TABLE {table};\n-- exact whitespace  ");
+    let session = AgentSession::new("doc-a", Some(summary.id.clone()), None);
+    let execution_context = AgentExecutionContext::new(session.clone(), document(1), AgentMode::Agent);
+    let mut orchestrator = AgentRunOrchestrator::new(
+        Box::new(FakeProvider {
+            responses: Mutex::new(
+                vec![
+                    vec![AgentProviderEvent::ToolCall(AgentToolCall {
+                        call_id: "postgres-drop-1".to_owned(),
+                        tool: AgentTool::RunQuery,
+                        input: AgentToolInput::Query { sql: sql.clone() },
+                    })],
+                    vec![AgentProviderEvent::Completed],
+                ]
+                .into_iter()
+                .collect(),
+            ),
+        }),
+        Box::new(crate::AgentToolExecutor::new(std::sync::Arc::clone(&runtime))),
+        AgentWorkflow::new(session, AgentMode::Agent, false),
+        execution_context,
+        "drop the victim table".to_owned(),
+        context(1),
+    )
+    .expect("orchestrator should start");
+
+    let first = orchestrator.run().await;
+    let request_hash = extract_confirmation_request_hash(&first);
+    let mismatch = orchestrator
+        .resume_confirmation(true, Some(document(1)), None, "not-the-approved-request")
+        .await
+        .expect_err("wrong hash must fail closed before PostgreSQL execution");
+    assert_eq!(mismatch, AgentToolError::ConfirmationMismatch);
+    assert_eq!(postgres_victim_table_count(&runtime, &summary.id, &table).await, 1);
+
+    let approved = orchestrator
+        .resume_confirmation(true, Some(document(1)), None, &request_hash)
+        .await
+        .expect("exact hash should resume");
+    assert!(approved
+        .iter()
+        .any(|event| matches!(event, AgentWorkflowEvent::Completed { .. })));
+    assert_eq!(postgres_victim_table_count(&runtime, &summary.id, &table).await, 0);
+
+    let _ = runtime
+        .query_api()
+        .execute_multi(&summary.id, &format!("DROP TABLE IF EXISTS {table}"), None, None)
+        .await;
+    let _ = runtime.connection_api().disconnect(&summary.id).await;
+    std::fs::remove_dir_all(&data_dir).expect("postgres runtime fixture cleanup");
+}

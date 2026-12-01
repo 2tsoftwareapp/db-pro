@@ -309,3 +309,85 @@ fn destructive_confirmation_friction_is_reset_for_each_new_confirmation() {
     assert!(!session.destructive_confirmation_acknowledged);
     assert!(session.destructive_confirmation_typed.is_empty());
 }
+
+#[test]
+fn destructive_dismissal_takes_precedence_over_same_frame_execute() {
+    assert_eq!(destructive_confirmation_resolution(true, false, false), Some(false));
+    assert_eq!(destructive_confirmation_resolution(true, true, true), Some(false));
+    assert_eq!(destructive_confirmation_resolution(true, false, true), Some(true));
+    assert_eq!(destructive_confirmation_resolution(false, false, true), None);
+}
+
+#[test]
+fn sqlite_destructive_target_detail_shows_the_database_file() {
+    let connection = UiConnectionSummary {
+        id: "sqlite-1".to_owned(),
+        name: "Local SQLite".to_owned(),
+        host: String::new(),
+        port: 0,
+        database: "/tmp/analytics.sqlite".to_owned(),
+        username: String::new(),
+        driver: "SQLite".to_owned(),
+        ssl_mode: crate::UiSslMode::Disable,
+        readonly: false,
+        create_if_missing: false,
+        tags: Vec::new(),
+        group: None,
+        favorite: false,
+        environment: db_pro_core::domain::connection::ConnectionEnvironment::Development,
+    };
+
+    let detail = connection_detail(Some(&connection));
+
+    assert!(detail.contains("/tmp/analytics.sqlite"), "{detail}");
+    assert!(!detail.ends_with(" · "), "{detail}");
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn accesskit_dismiss_activation_closes_the_dialog_even_when_pointer_is_inside() {
+    use db_pro_ui::dev_tools::semantic::{AccessKitCapture, SemanticSnapshot};
+
+    let ctx = egui::Context::default();
+    DbProTheme::install_fonts(&ctx);
+    AccessKitCapture::ensure_installed(&ctx);
+    let mut app = fixture_app();
+    for _ in 0..5 {
+        let _ = crate::test_frame::frame(&ctx, Default::default(), |ctx| {
+            app.draw_agent_destructive_confirmation_dialog(ctx);
+        });
+    }
+    let update = AccessKitCapture::latest(&ctx).expect("accesskit capture receives a tree update");
+    let semantic = SemanticSnapshot::from_update(&update).expect("tree update carries semantic nodes");
+    let dismiss = semantic
+        .nodes
+        .values()
+        .find(|node| node.role == egui::accesskit::Role::Button && node.name.as_deref() == Some("Dismiss dialog"))
+        .expect("backdrop exposes a named dismiss action")
+        .node_id;
+
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 900.0))),
+        events: vec![
+            egui::Event::PointerMoved(egui::pos2(720.0, 450.0)),
+            egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::Click,
+                target_tree: egui::accesskit::TreeId::ROOT,
+                target_node: dismiss,
+                data: None,
+            }),
+        ],
+        ..Default::default()
+    };
+    let _ = crate::test_frame::frame(&ctx, input, |ctx| {
+        app.draw_agent_destructive_confirmation_dialog(ctx);
+    });
+
+    assert!(
+        app.agent
+            .sessions
+            .values()
+            .all(|session| session.pending_confirmation.is_none()),
+        "accessible dismissal should resolve the pending confirmation as rejection"
+    );
+}
