@@ -28,6 +28,7 @@ pub struct Dialog<'a> {
     open: &'a mut bool,
     title: Option<Cow<'a, str>>,
     description: Option<Cow<'a, str>>,
+    access_label: Option<Cow<'a, str>>,
     width: f32,
     body_height: Option<f32>,
     id_salt: Option<Id>,
@@ -41,6 +42,7 @@ impl<'a> Dialog<'a> {
             open,
             title: Some(title.into()),
             description: None,
+            access_label: None,
             width: DIALOG_WIDTH,
             body_height: None,
             id_salt: None,
@@ -61,6 +63,13 @@ impl<'a> Dialog<'a> {
 
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
+        self
+    }
+
+    /// Overrides the accessible name exposed by the dialog focus anchor.
+    /// Interactive controls inside the dialog keep their own labels.
+    pub fn access_label(mut self, label: impl Into<Cow<'a, str>>) -> Self {
+        self.access_label = Some(label.into());
         self
     }
 
@@ -145,6 +154,7 @@ impl<'a> Dialog<'a> {
         let theme = self.theme;
         let title = self.title;
         let description = self.description;
+        let access_label = self.access_label;
         let open = self.open;
         let body_scroll_salt = self.body_scroll_salt;
 
@@ -205,6 +215,7 @@ impl<'a> Dialog<'a> {
                         open,
                         title: title.as_deref(),
                         description: description.as_deref(),
+                        access_label: access_label.as_deref(),
                         width: layout.width,
                         max_body_height: layout.max_body_height,
                         body_height: pinned_body,
@@ -244,6 +255,7 @@ struct DialogCardPaint<'a> {
     open: &'a mut bool,
     title: Option<&'a str>,
     description: Option<&'a str>,
+    access_label: Option<&'a str>,
     width: f32,
     max_body_height: f32,
     body_height: Option<f32>,
@@ -261,6 +273,7 @@ fn paint_dialog_card<R>(
         open,
         title,
         description,
+        access_label,
         width,
         max_body_height,
         body_height,
@@ -283,11 +296,18 @@ fn paint_dialog_card<R>(
         // Hidden focus anchor: the first focusable widget in the dialog's own layer,
         // so `modal_guard::trap_focus` always has an in-dialog target to fall back to
         // when keyboard focus tries to escape to the window behind the dialog.
-        ui.interact(
-            egui::Rect::from_min_size(ui.cursor().min, egui::Vec2::ZERO),
+        let anchor_response = ui.interact(
+            egui::Rect::from_min_size(ui.cursor().min, egui::Vec2::splat(1.0)),
             anchor_id,
             egui::Sense::focusable_noninteractive(),
         );
+        anchor_response.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::WidgetType::Window,
+                true,
+                dialog_access_label(title, description, access_label),
+            )
+        });
 
         let inner_w = (width - DIALOG_TOTAL_HORIZONTAL_PADDING).max(DIALOG_CONTENT_MIN_SIZE);
         ui.set_width(inner_w);
@@ -312,6 +332,22 @@ fn paint_dialog_card<R>(
         add_frame(&mut frame)
     })
     .inner
+}
+
+pub(super) fn dialog_access_label(
+    title: Option<&str>,
+    description: Option<&str>,
+    override_label: Option<&str>,
+) -> String {
+    if let Some(label) = override_label {
+        return label.to_owned();
+    }
+    match (title, description) {
+        (Some(title), Some(description)) => format!("{title}. {description}"),
+        (Some(title), None) => title.to_owned(),
+        (None, Some(description)) => description.to_owned(),
+        (None, None) => "Dialog".to_owned(),
+    }
 }
 
 fn draw_dialog_header(

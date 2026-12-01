@@ -41,6 +41,12 @@ pub(crate) struct AgentUiConfirmation {
     pub(super) kind: AgentConfirmationKind,
     pub(super) preview: Option<AgentToolOutput>,
     pub(super) document_id: String,
+    pub(super) document_version: u64,
+    pub(super) connection_id: Option<String>,
+    pub(super) schema: Option<String>,
+    pub(super) sql: Option<String>,
+    pub(super) input_fingerprint: String,
+    pub(super) request_hash: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +70,9 @@ pub(crate) struct AgentUiSession {
     pub(super) visible_message_limit: usize,
     pub(super) activities: Vec<AgentUiActivity>,
     pub(super) pending_confirmation: Option<AgentUiConfirmation>,
+    /// Local user acknowledgement for destructive confirmations. This is UX
+    /// friction only; the runtime request hash remains the security boundary.
+    pub(super) destructive_confirmation_acknowledged: bool,
     pub(super) streaming_text: String,
     pub(super) tool_results: HashMap<String, AgentUiToolResult>,
     pub(super) audit_trail: Vec<AgentAuditEntry>,
@@ -81,6 +90,7 @@ impl Default for AgentUiSession {
             visible_message_limit: 100,
             activities: Vec::new(),
             pending_confirmation: None,
+            destructive_confirmation_acknowledged: false,
             streaming_text: String::new(),
             tool_results: HashMap::new(),
             audit_trail: Vec::new(),

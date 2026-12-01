@@ -5,7 +5,8 @@ use db_pro_core::domain::agent::{
 };
 use db_pro_core::domain::agent_context::AgentContext;
 use db_pro_core::domain::agent_workflow::{
-    AgentConfirmationKind, AgentExecutionContext, AgentToolDisposition, AgentToolError, AgentWorkflow,
+    agent_confirmation_request_hash, AgentConfirmationKind, AgentExecutionContext, AgentToolDisposition,
+    AgentToolError, AgentWorkflow,
 };
 
 pub use db_pro_core::domain::agent_workflow::AgentWorkflowEvent;
@@ -122,7 +123,18 @@ impl AgentRunOrchestrator {
         approved: bool,
         current_document: Option<db_pro_core::domain::agent::AgentDocumentSnapshot>,
         applied_patch: Option<AgentToolOutput>,
+        confirmation_request_hash: &str,
     ) -> Result<Vec<AgentWorkflowEvent>, AgentToolError> {
+        {
+            let pending = self.pending_tool.as_ref().ok_or(AgentToolError::RunNotActive)?;
+            let immutable_hash =
+                agent_confirmation_request_hash(self.workflow.session(), &pending.confirmation.request)?;
+            if confirmation_request_hash != pending.confirmation.request_hash
+                || immutable_hash != pending.confirmation.request_hash
+            {
+                return Err(AgentToolError::ConfirmationMismatch);
+            }
+        }
         let pending = self.pending_tool.take().ok_or(AgentToolError::RunNotActive)?;
         let pending_call_id = pending.call_id.clone();
         let pending_tool = pending.confirmation.tool;
@@ -432,14 +444,8 @@ impl AgentRunOrchestrator {
             },
             _ => None,
         };
-        Ok(Some(AgentWorkflowEvent::ConfirmationRequired {
-            run_id: self.run_id()?,
-            session_id: self.workflow.session().id,
-            document_id: self.workflow.session().document_id.clone(),
-            call_id: call.call_id.clone(),
-            kind: pending.confirmation.kind,
-            preview,
-        }))
+        self.confirmation_required_event(call.call_id.clone(), &pending.confirmation, preview)
+            .map(Some)
     }
 
     /// A call_id already present in `completed_tool_calls` replays its cached
@@ -563,12 +569,28 @@ impl AgentRunOrchestrator {
             call_id: call.call_id.clone(),
             confirmation: confirmation.clone(),
         });
+        self.confirmation_required_event(call.call_id.clone(), &confirmation, preview)
+    }
+
+    fn confirmation_required_event(
+        &self,
+        call_id: String,
+        confirmation: &db_pro_core::domain::agent_workflow::PendingAgentConfirmation,
+        preview: Option<AgentToolOutput>,
+    ) -> Result<AgentWorkflowEvent, AgentToolError> {
+        let session = self.workflow.session();
         Ok(AgentWorkflowEvent::ConfirmationRequired {
             run_id: self.run_id()?,
-            session_id: self.workflow.session().id,
-            document_id: self.workflow.session().document_id.clone(),
-            call_id: call.call_id.clone(),
+            session_id: session.id,
+            document_id: session.document_id.clone(),
+            call_id,
             kind: confirmation.kind,
+            request_hash: confirmation.request_hash.clone(),
+            input_fingerprint: confirmation.input_fingerprint.clone(),
+            sql: confirmation.sql.clone(),
+            document_version: confirmation.document_version,
+            connection_id: session.connection_id.clone(),
+            schema: session.schema.clone(),
             preview,
         })
     }

@@ -1,6 +1,6 @@
 # Findings — DBX parity và sáu differentiator
 
-Ngày cập nhật: 2026-11-30  
+Ngày cập nhật: 2026-12-01
 Baseline DB Pro: `fcc8f3605e4d0cf173d660bc79707ef683fae0ca`  
 DBX audit: `2ee4168b4f1928f3e9db34a3c524d1a6d4ed41e8`  
 Phạm vi: source/capability audit, P1 table-copy/provider correctness và threat-model shared gates. Chưa phải independent approval.
@@ -65,6 +65,16 @@ Plain restore dùng lexical validation như early screen, copy nguyên byte sang
 
 **Chưa đóng SEC-01.** Đây là provisional dirty-tree evidence, chưa có candidate commit SHA theo hợp đồng; verdict ACCEPT WITH P2 chưa phải canonical approval. Còn thiếu real custom-archive runtime, runtime exploit reproduction trên vulnerable 17.10, real 18.6 và Windows proof. P2 kế thừa vẫn phải xử lý hoặc track rõ: crash-safe spool cleanup, crash-safe pgpass cleanup và unbounded plain-input spooling. Lexer không phải SQL parser và restricted mode không sandbox arbitrary SQL; SQL `COPY ... TO PROGRAM` vẫn là hành vi server-side bên ngoài phạm vi SEC-01. Trusted executable/PATH resolution là một giả định vận hành phải được ghi nhận.
 
-## 5. Review verdict
+## 5. SEC-02 working-tree checkpoint — 2026-12-01
 
-**BLOCK** cho completion/merge readiness: SEC-02…SEC-07 và SEC-09…SEC-10 là P1 chưa đóng. SEC-01/SEC-11 đã mitigate P0 trong working tree và có independent ACCEPT WITH P2, nhưng chưa được đóng canonical vì thiếu candidate SHA và một số runtime/cleanup gate. Self-review này không thay thế independent approval. Slice table-copy/source-review được phép tiếp tục verification nhưng không được dùng để che hay rải rác các finding bảo mật này.
+Candidate tree đã thêm immutable SHA-256 request hash cho agent confirmation. Payload hash gồm protocol version, session/run/document identity, connection/schema target, document version, tool và toàn bộ serialized tool input; SQL được giữ nguyên byte/whitespace thay vì dùng fingerprint đã trim. `ConfirmationRequired` mang hash, input fingerprint, SQL, document version, connection/schema; UI hiển thị target query, target database/schema/version và exact SQL trước khi Execute/Reject. `ContinueAgentRun` phải trả đúng hash đang pending; runtime đồng thời recompute hash từ immutable pending request và fail closed bằng `ConfirmationMismatch` trước khi execute.
+
+Regression hiện có ở core (hash đổi khi whitespace SQL, connection, schema hoặc document version đổi), runtime orchestrator (wrong hash không execute; exact hash execute đúng một lần), real SQLite executor path (wrong hash giữ nguyên bảng, exact hash mới `DROP TABLE`), app reducer/action (hash và preview đi vào `ContinueAgentRun`), native translation (hash không bị drop ở UI→runtime boundary) và deterministic native visual fixture Light/Dark × 3 viewport. Không có separate parameter channel trong `AgentToolInput::Query` hiện tại; toàn bộ executable input được serialize vào hash.
+
+Sau layout/UX audit, destructive decision surface đã được nâng từ inline sidebar card thành centered modal 680px. Modal hiển thị friendly query/connection/environment/schema/version target, destructive-operation overview, exact SQL với Copy SQL, irreversible warning và acknowledgement checkbox; Execute chỉ enabled sau acknowledgement và khi target query đang active. Cross-tab confirmation có warning + `Open target query`; composer input/Enter submit bị chặn trong lúc run/approval active; trạng thái chờ là `Waiting for your approval…` thay vì `Thinking…`. Inline thread chỉ còn compact waiting marker, không còn Execute/Reject trong sidebar. Capture fixture cũng reset query session đã restore trước khi seed, nên deterministic visual evidence không bị workspace local/cap 50 tab làm nhiễu. P2 accessibility pass bổ sung keyboard hint, labeled dialog anchor cho assistive technology và focus handoff sau resolution. Đây là UX hardening cho cùng provisional SEC-02 tree, không phải canonical closure.
+
+**Chưa đóng SEC-02 canonical.** Evidence là provisional dirty tree với `candidate_sha = null`; cần candidate commit SHA và independent security review. Slice này có real SQLite executor evidence nhưng chưa có PostgreSQL destructive execution proof và không thay thế host-capability-broker ở SEC/W1-13.
+
+## 6. Review verdict
+
+**BLOCK** cho completion/merge readiness: SEC-02 đã có provisional mitigation nhưng chưa canonical close; SEC-03…SEC-07 và SEC-09…SEC-10 là P1 chưa đóng. SEC-01/SEC-11 đã mitigate P0 trong working tree và có independent ACCEPT WITH P2, nhưng chưa được đóng canonical vì thiếu candidate SHA và một số runtime/cleanup gate. Self-review này không thay thế independent approval. Slice table-copy/source-review được phép tiếp tục verification nhưng không được dùng để che hay rải rác các finding bảo mật này.

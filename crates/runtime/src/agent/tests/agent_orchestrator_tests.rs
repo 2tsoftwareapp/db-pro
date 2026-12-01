@@ -100,6 +100,16 @@ fn orchestrator(responses: Vec<Vec<AgentProviderEvent>>) -> AgentRunOrchestrator
     orchestrator_with_mode(responses, AgentMode::Ask)
 }
 
+fn extract_confirmation_request_hash(events: &[AgentWorkflowEvent]) -> String {
+    events
+        .iter()
+        .find_map(|event| match event {
+            AgentWorkflowEvent::ConfirmationRequired { request_hash, .. } => Some(request_hash.clone()),
+            _ => None,
+        })
+        .expect("confirmation event carries request hash")
+}
+
 #[tokio::test]
 async fn routes_typed_tool_result_into_provider_continuation() {
     let mut orchestrator = orchestrator(vec![
@@ -172,6 +182,7 @@ async fn patch_confirmation_updates_run_version_before_continuation() {
                 new_version: 2,
                 range: (0, 8),
             }),
+            &extract_confirmation_request_hash(&first),
         )
         .await
         .expect("patch confirmation should continue");
@@ -341,7 +352,12 @@ async fn rejected_replays_retain_the_budget_across_confirmation_continuation() {
     ));
 
     let events = orchestrator
-        .resume_confirmation(false, Some(document(1)), None)
+        .resume_confirmation(
+            false,
+            Some(document(1)),
+            None,
+            &extract_confirmation_request_hash(&first),
+        )
         .await
         .unwrap();
 
@@ -522,7 +538,12 @@ async fn mutation_run_query_executes_once_and_repeats_replay_without_database_re
     )));
 
     let second = orchestrator
-        .resume_confirmation(true, Some(document(1)), None)
+        .resume_confirmation(
+            true,
+            Some(document(1)),
+            None,
+            &extract_confirmation_request_hash(&first),
+        )
         .await
         .expect("confirmation approved");
     assert!(second.iter().any(|e| matches!(e, AgentWorkflowEvent::Completed { .. })));
@@ -594,7 +615,12 @@ async fn rejected_confirmation_is_cached_and_replayed_on_repeated_call_id() {
 
     // User rejects confirmation
     let second = orchestrator
-        .resume_confirmation(false, Some(document(1)), None)
+        .resume_confirmation(
+            false,
+            Some(document(1)),
+            None,
+            &extract_confirmation_request_hash(&first),
+        )
         .await
         .expect("confirmation rejected handled");
     assert!(second.iter().any(|e| matches!(e, AgentWorkflowEvent::Completed { .. })));
@@ -661,7 +687,12 @@ async fn safety_escalation_requires_destructive_confirmation_for_dangerous_mutat
 
     // Reject confirmation and verify database count remains 0
     let finish_events = orchestrator
-        .resume_confirmation(false, Some(document(1)), None)
+        .resume_confirmation(
+            false,
+            Some(document(1)),
+            None,
+            &extract_confirmation_request_hash(&events),
+        )
         .await
         .expect("resume rejected");
     assert!(finish_events
@@ -824,4 +855,206 @@ async fn multi_result_inspection_routes_results_by_index_and_reports_tool_failur
             ..
         } if call_id == "inspect-res-1"
     )));
+}
+
+#[tokio::test]
+// cc-scan:allow LONG_FUNCTION — linear arrange-act-assert security regression
+async fn destructive_confirmation_requires_exact_request_hash_and_exposes_exact_preview() {
+    let runner = std::sync::Arc::new(CountingToolRunner {
+        count: std::sync::atomic::AtomicUsize::new(0),
+    });
+    struct ArcRunner(std::sync::Arc<CountingToolRunner>);
+    #[async_trait::async_trait]
+    impl AgentToolRunner for ArcRunner {
+        async fn execute(
+            &self,
+            request: &AgentToolRequest,
+            context: &AgentExecutionContext,
+        ) -> Result<AgentToolResult, AgentToolError> {
+            self.0.execute(request, context).await
+        }
+    }
+
+    let sql = "DROP TABLE users CASCADE;\n-- exact whitespace  ";
+    let session = AgentSession::new("doc-a", Some("conn-1".to_owned()), Some("public".to_owned()));
+    let execution_context = AgentExecutionContext::new(session.clone(), document(1), AgentMode::Agent);
+    let mut orchestrator = AgentRunOrchestrator::new(
+        Box::new(FakeProvider {
+            responses: Mutex::new(
+                vec![
+                    vec![AgentProviderEvent::ToolCall(AgentToolCall {
+                        call_id: "drop-bound-1".to_owned(),
+                        tool: AgentTool::RunQuery,
+                        input: AgentToolInput::Query { sql: sql.to_owned() },
+                    })],
+                    vec![AgentProviderEvent::Completed],
+                ]
+                .into_iter()
+                .collect(),
+            ),
+        }),
+        Box::new(ArcRunner(runner.clone())),
+        AgentWorkflow::new(session, AgentMode::Agent, false),
+        execution_context,
+        "drop table".to_owned(),
+        context(1),
+    )
+    .expect("orchestrator should start");
+
+    let first = orchestrator.run().await;
+    let request_hash = first
+        .iter()
+        .find_map(|event| match event {
+            AgentWorkflowEvent::ConfirmationRequired {
+                kind: AgentConfirmationKind::RunDestructive,
+                request_hash,
+                sql: preview_sql,
+                connection_id,
+                schema,
+                document_version,
+                ..
+            } => {
+                assert_eq!(preview_sql.as_deref(), Some(sql));
+                assert_eq!(connection_id.as_deref(), Some("conn-1"));
+                assert_eq!(schema.as_deref(), Some("public"));
+                assert_eq!(*document_version, 1);
+                Some(request_hash.clone())
+            }
+            _ => None,
+        })
+        .expect("destructive confirmation must carry exact preview and request hash");
+
+    let mismatch = orchestrator
+        .resume_confirmation(true, Some(document(1)), None, "not-the-approved-request")
+        .await
+        .expect_err("a mismatched approval hash must fail closed");
+    assert_eq!(mismatch, AgentToolError::ConfirmationMismatch);
+    assert_eq!(runner.count.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+    let approved = orchestrator
+        .resume_confirmation(true, Some(document(1)), None, &request_hash)
+        .await
+        .expect("exact approval hash resumes");
+    assert!(approved
+        .iter()
+        .any(|event| matches!(event, AgentWorkflowEvent::Completed { .. })));
+    assert_eq!(runner.count.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+fn sqlite_connection_config(database: &std::path::Path) -> db_pro_core::domain::connection::ConnectionConfig {
+    db_pro_core::domain::connection::ConnectionConfig {
+        name: "agent destructive fixture".to_owned(),
+        host: String::new(),
+        port: 0,
+        database: database.display().to_string(),
+        username: String::new(),
+        driver: db_pro_core::domain::connection::DriverType::SQLite,
+        ssl_mode: db_pro_core::domain::connection::SslMode::Disable,
+        ssh_tunnel: None,
+        ssh_profile_id: None,
+        ssl_root_cert_path: None,
+        ssl_client_cert_path: None,
+        ssl_client_key_path: None,
+        query_timeout_ms: 30_000,
+        max_rows: 500,
+        color: None,
+        tags: Vec::new(),
+        group: None,
+        favorite: false,
+        environment: Default::default(),
+        readonly: false,
+        create_if_missing: true,
+    }
+}
+
+async fn sqlite_victim_table_count(runtime: &crate::DbProRuntime, connection_id: &str) -> u64 {
+    runtime
+        .query_api()
+        .execute_multi(
+            connection_id,
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'agent_victim'",
+            None,
+            None,
+        )
+        .await
+        .expect("sqlite_master query")
+        .results
+        .first()
+        .map(|result| result.row_count)
+        .unwrap_or(0)
+}
+
+#[tokio::test]
+async fn destructive_confirmation_exact_hash_reaches_sqlite_only_after_match() {
+    let data_dir = std::env::temp_dir().join(format!("db-pro-agent-sqlite-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&data_dir).expect("sqlite fixture dir");
+    let database = data_dir.join("agent.sqlite");
+    let runtime = std::sync::Arc::new(
+        crate::DbProRuntime::new(&data_dir)
+            .await
+            .expect("test runtime should initialize"),
+    );
+    let summary = runtime
+        .connection_api()
+        .create(sqlite_connection_config(&database), "")
+        .await
+        .expect("sqlite connection should be saved");
+    runtime
+        .connection_api()
+        .connect(&summary.id)
+        .await
+        .expect("sqlite connection should open");
+    runtime
+        .query_api()
+        .execute_multi(&summary.id, "CREATE TABLE agent_victim (id INTEGER)", None, None)
+        .await
+        .expect("victim table should be created");
+    assert_eq!(sqlite_victim_table_count(&runtime, &summary.id).await, 1);
+
+    let sql = "DROP TABLE agent_victim;\n-- exact whitespace  ";
+    let session = AgentSession::new("doc-a", Some(summary.id.clone()), None);
+    let execution_context = AgentExecutionContext::new(session.clone(), document(1), AgentMode::Agent);
+    let mut orchestrator = AgentRunOrchestrator::new(
+        Box::new(FakeProvider {
+            responses: Mutex::new(
+                vec![
+                    vec![AgentProviderEvent::ToolCall(AgentToolCall {
+                        call_id: "sqlite-drop-1".to_owned(),
+                        tool: AgentTool::RunQuery,
+                        input: AgentToolInput::Query { sql: sql.to_owned() },
+                    })],
+                    vec![AgentProviderEvent::Completed],
+                ]
+                .into_iter()
+                .collect(),
+            ),
+        }),
+        Box::new(crate::AgentToolExecutor::new(std::sync::Arc::clone(&runtime))),
+        AgentWorkflow::new(session, AgentMode::Agent, false),
+        execution_context,
+        "drop the victim table".to_owned(),
+        context(1),
+    )
+    .expect("orchestrator should start");
+
+    let first = orchestrator.run().await;
+    let request_hash = extract_confirmation_request_hash(&first);
+    let mismatch = orchestrator
+        .resume_confirmation(true, Some(document(1)), None, "not-the-approved-request")
+        .await
+        .expect_err("wrong hash must fail closed before SQLite execution");
+    assert_eq!(mismatch, AgentToolError::ConfirmationMismatch);
+    assert_eq!(sqlite_victim_table_count(&runtime, &summary.id).await, 1);
+
+    let approved = orchestrator
+        .resume_confirmation(true, Some(document(1)), None, &request_hash)
+        .await
+        .expect("exact hash should resume");
+    assert!(approved
+        .iter()
+        .any(|event| matches!(event, AgentWorkflowEvent::Completed { .. })));
+    assert_eq!(sqlite_victim_table_count(&runtime, &summary.id).await, 0);
+
+    let _ = runtime.connection_api().disconnect(&summary.id).await;
+    std::fs::remove_dir_all(&data_dir).expect("sqlite fixture cleanup");
 }

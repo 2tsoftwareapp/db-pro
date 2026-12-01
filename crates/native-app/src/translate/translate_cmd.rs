@@ -407,10 +407,7 @@ pub(crate) fn translate_table_command(command: UiCommand) -> Option<RuntimeComma
 ///
 /// Older/partial callers send an empty or short `data_types` slice; those cells
 /// keep the historical content-based inference rather than failing the mutation.
-fn map_typed_cells(
-    values: Vec<UiCell>,
-    data_types: &[String],
-) -> Option<Vec<db_pro_core::domain::query::CellValue>> {
+fn map_typed_cells(values: Vec<UiCell>, data_types: &[String]) -> Option<Vec<db_pro_core::domain::query::CellValue>> {
     if data_types.len() != values.len() {
         return values.into_iter().map(ui_cell_to_domain).collect();
     }
@@ -493,12 +490,14 @@ pub(crate) fn translate_agent_command(command: UiCommand) -> Option<RuntimeComma
             approved,
             current_document,
             applied_patch,
+            confirmation_request_hash,
         } => Some(RuntimeCommand::ContinueAgentWorkflow {
             request_id: runtime_request_id(request_id),
             run_id,
             approved,
             current_document,
             applied_patch,
+            confirmation_request_hash,
         }),
         UiCommand::CancelAgentRun { request_id, run_id } => Some(RuntimeCommand::CancelAgentWorkflow {
             request_id: runtime_request_id(request_id),

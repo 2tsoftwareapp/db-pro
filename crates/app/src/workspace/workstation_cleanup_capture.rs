@@ -8,6 +8,7 @@ impl DbProApp {
             "welcome-agent"
                 | "query-agent"
                 | "query-agent-running"
+                | "query-agent-destructive-confirmation"
                 | "settings-general"
                 | "settings-appearance"
                 | "settings-advanced"
@@ -17,7 +18,9 @@ impl DbProApp {
         self.open_welcome_workspace_for_capture(light);
         match surface {
             "welcome-agent" => {}
-            "query-agent" | "query-agent-running" => self.open_query_workspace_for_capture(),
+            "query-agent" | "query-agent-running" | "query-agent-destructive-confirmation" => {
+                self.open_query_workspace_for_capture()
+            }
             "settings-general" | "settings-appearance" | "settings-advanced" => {
                 self.open_settings_workspace_for_capture();
                 self.preferences.section = match surface {
@@ -36,6 +39,17 @@ impl DbProApp {
         self.agent.provider_label = "Offline draft".to_owned();
         self.agent.provider_detail = "Visual fixture · no provider request is sent".to_owned();
         self.agent.auto_run_read_only = true;
+        self.configure_capture_target_metadata(surface);
+        if surface == "query-agent-running" {
+            self.seed_query_running_for_capture();
+        }
+        if surface == "query-agent-destructive-confirmation" {
+            self.seed_agent_destructive_confirmation_for_capture();
+        }
+        true
+    }
+
+    fn configure_capture_target_metadata(&mut self, surface: &str) {
         if let Some(mut connection) = self.connection.catalog.get(0).cloned() {
             connection.name = "Analytics warehouse · regional customer reporting and operations".to_owned();
             let id = connection.id.clone();
@@ -56,17 +70,62 @@ impl DbProApp {
         }
         self.schema.explorer.selected_schema = Some("customer_analytics_reporting_and_operations".to_owned());
         self.schema.explorer.selected_table = Some("monthly_customer_retention_and_revenue_summary".to_owned());
-        if surface == "query-agent-running" {
-            if let Some(document) = self
-                .query
-                .session
-                .documents
-                .get_mut(self.query.session.active_document_index)
-            {
-                document.execution_state = QueryExecutionState::Running(RequestId(9_000_001));
-                document.execution_started_at = Some(std::time::Instant::now());
-            }
+    }
+
+    fn seed_query_running_for_capture(&mut self) {
+        if let Some(document) = self
+            .query
+            .session
+            .documents
+            .get_mut(self.query.session.active_document_index)
+        {
+            document.execution_state = QueryExecutionState::Running(RequestId(9_000_001));
+            document.execution_started_at = Some(std::time::Instant::now());
         }
-        true
+    }
+
+    fn seed_agent_destructive_confirmation_for_capture(&mut self) {
+        let Some(document) = self
+            .query
+            .session
+            .documents
+            .get(self.query.session.active_document_index)
+        else {
+            return;
+        };
+        let document_id = document.id.clone();
+        let document_version = document.buffer.version();
+        let connection_id = document.connection_id.clone();
+        let schema = document.schema.clone();
+        let sql = concat!(
+            "DROP TABLE IF EXISTS customer_analytics_reporting_and_operations.",
+            "monthly_customer_retention_and_revenue_summary CASCADE;",
+            "\n-- irreversible destructive action\n",
+            "DROP TABLE IF EXISTS customer_analytics_reporting_and_operations.",
+            "legacy_customer_import CASCADE;",
+        );
+        let run_id = db_pro_core::domain::agent::AgentRunId::new();
+        let mut session =
+            agent_workflow_state::AgentUiSession::for_document(&document_id, connection_id.clone(), schema.clone());
+        session.state = db_pro_core::domain::agent::AgentSessionState::AwaitingConfirmation;
+        session.active_run_id = Some(run_id);
+        session.pending_confirmation = Some(agent_workflow_state::AgentUiConfirmation {
+            run_id,
+            call_id: "capture-drop-1".to_owned(),
+            kind: db_pro_core::domain::agent_workflow::AgentConfirmationKind::RunDestructive,
+            preview: None,
+            document_id: document_id.clone(),
+            document_version,
+            connection_id,
+            schema,
+            sql: Some(sql.to_owned()),
+            input_fingerprint: format!("query:{}", sql.trim()),
+            request_hash: "9f2c7a64d18b43e0a95c61f27d38e4b19f2c7a64d18b43e0a95c61f27d38e4b1".to_owned(),
+        });
+        self.agent.sessions.insert(document_id, session);
     }
 }
+
+#[cfg(test)]
+#[path = "tests/workstation_cleanup_capture_tests.rs"]
+mod tests;

@@ -370,6 +370,7 @@ impl DbProApp {
         if self.query.execution.pending_destructive_run().is_some() {
             self.draw_destructive_run_dialog(ctx);
         }
+        self.draw_agent_destructive_confirmation_dialog(ctx);
         if self.query.session.pending_bulk_close.is_some() {
             self.draw_bulk_dirty_close_dialog(ctx);
         }

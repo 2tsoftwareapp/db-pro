@@ -101,6 +101,36 @@ fn prediction_command_keeps_document_routing_metadata() {
 }
 
 #[test]
+fn continue_agent_run_preserves_confirmation_request_hash() {
+    let run_id = db_pro_core::domain::agent::AgentRunId::new();
+    let translated = translate_command(UiCommand::ContinueAgentRun {
+        request_id: RequestId(15),
+        run_id,
+        approved: true,
+        current_document: None,
+        applied_patch: None,
+        confirmation_request_hash: "approved-request-hash".to_owned(),
+    })
+    .expect("agent continuation must reach runtime");
+
+    match translated {
+        RuntimeCommand::ContinueAgentWorkflow {
+            request_id,
+            run_id: translated_run_id,
+            approved,
+            confirmation_request_hash,
+            ..
+        } => {
+            assert_eq!(request_id, RuntimeRequestId(15));
+            assert_eq!(translated_run_id, run_id);
+            assert!(approved);
+            assert_eq!(confirmation_request_hash, "approved-request-hash");
+        }
+        _ => panic!("unexpected runtime command"),
+    }
+}
+
+#[test]
 fn agent_key_commands_route_through_runtime_secret_lifecycle() {
     let save = translate_command(UiCommand::SaveAgentApiKey {
         request_id: RequestId(12),

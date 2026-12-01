@@ -1,0 +1,269 @@
+{
+  "schema": "db-pro.transfer-visual-evidence.v1",
+  "baseline_sha": "3ef50aa4c1d7b9191552ee0e53f002d746f0deb9",
+  "candidate_sha": null,
+  "capture_binary": {
+    "path": "target/debug/db-pro-native",
+    "sha256": "65ef15d57b34ab266e3c7012c89dbba4f94353a184106418cb30b6fdcaeefa24",
+    "build_command": "cargo build -p db-pro-native --features capture --locked"
+  },
+  "capture_command_template": "DB_PRO_CAPTURE_TO=<out.png> DB_PRO_WINDOW_SIZE=<WxH> DB_PRO_CAPTURE_FEATURE=<transfers|transfers-running|transfers-error|transfers-success> [DB_PRO_CAPTURE_FEATURE_LIGHT=1] ./target/debug/db-pro-native",
+  "states": [
+    "form",
+    "running",
+    "error",
+    "success"
+  ],
+  "themes": [
+    "light",
+    "dark"
+  ],
+  "viewports": [
+    "1280x800",
+    "1440x900",
+    "1920x1080"
+  ],
+  "visual_inspection": "Spot-checked Light/Dark form, running, error, and success PNGs at 1280x800 plus representative 1440x900/1920x1080 artifacts with the image reader. The transfer form retains source/target/table/column/key/format/conflict values while each job state renders in the transfer job card; no provider operation is executed by the fixture.",
+  "artifacts": [
+    {
+      "file": "transfers-dark-1280x800.png",
+      "surface": "transfers",
+      "theme": "dark",
+      "requested_viewport": "1280x800",
+      "width_px": 1280,
+      "height_px": 800,
+      "bytes": 294532,
+      "sha256": "524a07bd5ed725848107783906749fb31f0473100f074a7e4208203cc51d32d8"
+    },
+    {
+      "file": "transfers-dark-1440x900.png",
+      "surface": "transfers",
+      "theme": "dark",
+      "requested_viewport": "1440x900",
+      "width_px": 1440,
+      "height_px": 900,
+      "bytes": 357822,
+      "sha256": "b2b7017271fe1c0e328ab811ce92cd26449f81d34cc5a2cac04e38c02de7c8ca"
+    },
+    {
+      "file": "transfers-dark-1920x1080.png",
+      "surface": "transfers",
+      "theme": "dark",
+      "requested_viewport": "1920x1080",
+      "width_px": 1920,
+      "height_px": 1080,
+      "bytes": 500736,
+      "sha256": "5082997422e054a0897b9f6ff611fbe4ffac55c686b8a88251d109fdb27e1cf4"
+    },
+    {
+      "file": "transfers-error-dark-1280x800.png",
+      "surface": "transfers-error",
+      "theme": "dark",
+      "requested_viewport": "1280x800",
+      "width_px": 1280,
+      "height_px": 800,
+      "bytes": 304475,
+      "sha256": "e3ae13393c9db213f7373ecc880952f7992991db05150a199141b7683d9db235"
+    },
+    {
+      "file": "transfers-error-dark-1440x900.png",
+      "surface": "transfers-error",
+      "theme": "dark",
+      "requested_viewport": "1440x900",
+      "width_px": 1440,
+      "height_px": 900,
+      "bytes": 365859,
+      "sha256": "a98244ee7405965f00f1a2f056d02218a92e09697770e93dbf7896baddfb569f"
+    },
+    {
+      "file": "transfers-error-dark-1920x1080.png",
+      "surface": "transfers-error",
+      "theme": "dark",
+      "requested_viewport": "1920x1080",
+      "width_px": 1920,
+      "height_px": 1080,
+      "bytes": 508410,
+      "sha256": "84095f195fc6f8bfb38f0ef9e13aad68f36bd165ea66eba033ea50d381cd0403"
+    },
+    {
+      "file": "transfers-error-light-1280x800.png",
+      "surface": "transfers-error",
+      "theme": "light",
+      "requested_viewport": "1280x800",
+      "width_px": 1280,
+      "height_px": 800,
+      "bytes": 289780,
+      "sha256": "620917f68f70882772c2179bb2626c564547df5229f2e3058104fa1bb6bbaac6"
+    },
+    {
+      "file": "transfers-error-light-1440x900.png",
+      "surface": "transfers-error",
+      "theme": "light",
+      "requested_viewport": "1440x900",
+      "width_px": 1440,
+      "height_px": 900,
+      "bytes": 346928,
+      "sha256": "a6d878eb218e3807ae0438c5f00a9b740b0e9e177af28b3ca36e91c8a8e2fc9c"
+    },
+    {
+      "file": "transfers-error-light-1920x1080.png",
+      "surface": "transfers-error",
+      "theme": "light",
+      "requested_viewport": "1920x1080",
+      "width_px": 1920,
+      "height_px": 1080,
+      "bytes": 472153,
+      "sha256": "ee9625ea9dee99c8ea2d77f0f4a183ac76b6fda711bd4a9ab49986cc07bfdfa1"
+    },
+    {
+      "file": "transfers-light-1280x800.png",
+      "surface": "transfers",
+      "theme": "light",
+      "requested_viewport": "1280x800",
+      "width_px": 1280,
+      "height_px": 800,
+      "bytes": 279034,
+      "sha256": "ae28c4f8184c66d65fca3b49cf73161003d5de9484f5b881ba1b556dcdbb4ad9"
+    },
+    {
+      "file": "transfers-light-1440x900.png",
+      "surface": "transfers",
+      "theme": "light",
+      "requested_viewport": "1440x900",
+      "width_px": 1440,
+      "height_px": 900,
+      "bytes": 339076,
+      "sha256": "d4ce74c3a4d0afe4801b861c10a7bc8001c6ac018c4869d921236452bdd1c7cf"
+    },
+    {
+      "file": "transfers-light-1920x1080.png",
+      "surface": "transfers",
+      "theme": "light",
+      "requested_viewport": "1920x1080",
+      "width_px": 1920,
+      "height_px": 1080,
+      "bytes": 465094,
+      "sha256": "e12df06cd9012cadd27469ae60c2119497da25389382392b490a72adc4863985"
+    },
+    {
+      "file": "transfers-running-dark-1280x800.png",
+      "surface": "transfers-running",
+      "theme": "dark",
+      "requested_viewport": "1280x800",
+      "width_px": 1280,
+      "height_px": 800,
+      "bytes": 300800,
+      "sha256": "c27c6ca5e48148cadb0d1a84a61aace02d6ebbb82c35f0b39a1283ddabadc862"
+    },
+    {
+      "file": "transfers-running-dark-1440x900.png",
+      "surface": "transfers-running",
+      "theme": "dark",
+      "requested_viewport": "1440x900",
+      "width_px": 1440,
+      "height_px": 900,
+      "bytes": 363823,
+      "sha256": "5308d0c1d6478c76f630bf6b0e078b86e493de8464409b551975ad4f9c97f917"
+    },
+    {
+      "file": "transfers-running-dark-1920x1080.png",
+      "surface": "transfers-running",
+      "theme": "dark",
+      "requested_viewport": "1920x1080",
+      "width_px": 1920,
+      "height_px": 1080,
+      "bytes": 503390,
+      "sha256": "597b8823eb153863570fa6dd013d8797754f695b0901f8d4e4777d906de546e5"
+    },
+    {
+      "file": "transfers-running-light-1280x800.png",
+      "surface": "transfers-running",
+      "theme": "light",
+      "requested_viewport": "1280x800",
+      "width_px": 1280,
+      "height_px": 800,
+      "bytes": 285805,
+      "sha256": "215a63e9e32e2283feb86d64255e93d74baa54d67f44fdd64b546558f675eb8f"
+    },
+    {
+      "file": "transfers-running-light-1440x900.png",
+      "surface": "transfers-running",
+      "theme": "light",
+      "requested_viewport": "1440x900",
+      "width_px": 1440,
+      "height_px": 900,
+      "bytes": 345665,
+      "sha256": "b70b03763e3d7b4560dac5684e33f0daa29de92bea4e3ca69976f8046ccc0ad1"
+    },
+    {
+      "file": "transfers-running-light-1920x1080.png",
+      "surface": "transfers-running",
+      "theme": "light",
+      "requested_viewport": "1920x1080",
+      "width_px": 1920,
+      "height_px": 1080,
+      "bytes": 467810,
+      "sha256": "bc202a430e97db0955a4675b81633defeaf4b176dc9ff5c6d580eeec598098a3"
+    },
+    {
+      "file": "transfers-success-dark-1280x800.png",
+      "surface": "transfers-success",
+      "theme": "dark",
+      "requested_viewport": "1280x800",
+      "width_px": 1280,
+      "height_px": 800,
+      "bytes": 300668,
+      "sha256": "bce6bdc81f1ce0f41e66aed59e1b0f6567404de3e6a7bea5ac4c46768a046175"
+    },
+    {
+      "file": "transfers-success-dark-1440x900.png",
+      "surface": "transfers-success",
+      "theme": "dark",
+      "requested_viewport": "1440x900",
+      "width_px": 1440,
+      "height_px": 900,
+      "bytes": 363715,
+      "sha256": "2ff082f774046021b3e00a1a703dfceba6852fad2fe82edf05b057ee1693cf2b"
+    },
+    {
+      "file": "transfers-success-dark-1920x1080.png",
+      "surface": "transfers-success",
+      "theme": "dark",
+      "requested_viewport": "1920x1080",
+      "width_px": 1920,
+      "height_px": 1080,
+      "bytes": 503311,
+      "sha256": "1fbfa2c641a9066a0c9ab3420fbcdbbe7c416860933e045804c74a0c98de7c1f"
+    },
+    {
+      "file": "transfers-success-light-1280x800.png",
+      "surface": "transfers-success",
+      "theme": "light",
+      "requested_viewport": "1280x800",
+      "width_px": 1280,
+      "height_px": 800,
+      "bytes": 285690,
+      "sha256": "43885244ff493638d66e064fbdd7737e66b2538ef08b017b5f32fd864abc7a0d"
+    },
+    {
+      "file": "transfers-success-light-1440x900.png",
+      "surface": "transfers-success",
+      "theme": "light",
+      "requested_viewport": "1440x900",
+      "width_px": 1440,
+      "height_px": 900,
+      "bytes": 345504,
+      "sha256": "072c7347d4005b17c1c9b71280b9ff181903adfb794713bf28e5eb609713b50d"
+    },
+    {
+      "file": "transfers-success-light-1920x1080.png",
+      "surface": "transfers-success",
+      "theme": "light",
+      "requested_viewport": "1920x1080",
+      "width_px": 1920,
+      "height_px": 1080,
+      "bytes": 467645,
+      "sha256": "5cd24553de94c5e04e2de08d374d4aab299903fecdb7fd07dc3bcbda0a60f9f0"
+    }
+  ]
+}

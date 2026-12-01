@@ -1,8 +1,8 @@
 # Verification — DBX parity và sáu differentiator
 
-Ngày cập nhật: 2026-11-30  
+Ngày cập nhật: 2026-12-01
 Baseline DB Pro: `fcc8f3605e4d0cf173d660bc79707ef683fae0ca`  
-Phạm vi hiện tại: các slice `table-copy-integrity`, `source-review` diff/syntax/unified/split viewer + Agent patch confirmation và `plain/custom-restore` security; toàn bộ Wave 0–3 vẫn đang mở.
+Phạm vi hiện tại: các slice `table-copy-integrity`, `source-review` diff/syntax/unified/split viewer + Agent patch confirmation, `plain/custom-restore` security và SEC-02 destructive agent confirmation binding; toàn bộ Wave 0–3 vẫn đang mở.
 
 ## 1. RED — tái hiện P1 trước khi sửa
 
@@ -134,9 +134,29 @@ Evidence: [`evidence/agent-patch-confirmation/manifest.json`](evidence/agent-pat
 
 Metrics chỉ đo ROI của Apply button; transient status text ngoài ROI không được tính. Mọi away/hover và away/active delta đều khác không. Capture dùng `DB_PRO_CAPTURE_REASSERT_SURFACE=1` để async event không chuyển khỏi fixture.
 
-### 4.3 Native transfer form — PENDING
+### 4.3 Native transfer form — PASS visual evidence
 
-Chưa có capture Light/Dark ở 1280×800, 1440×900, 1920×1080 cho normal/error/success state. App unit tests không thay thế runtime visual evidence.
+Evidence: [`evidence/transfers/manifest.json`](evidence/transfers/manifest.json).
+
+- 24 PNG đúng kích thước: form/running/error/success × Light/Dark × 1280×800/1440×900/1920×1080.
+- Matrix được chụp từ binary capture SHA-256 `65ef15d57b34ab266e3c7012c89dbba4f94353a184106418cb30b6fdcaeefa24`, sau `cargo build -p db-pro-native --features capture --locked` exit `0`.
+- `candidate_sha = null` trong manifest vì implementation vẫn là uncommitted working tree; baseline SHA là `3ef50aa4c1d7b9191552ee0e53f002d746f0deb9`, không phải canonical commit evidence.
+- Fixture không gọi provider; nó seed transfer form và job state deterministic. `transfers-running` được thêm để phủ đủ running thay vì suy ra từ error/success.
+- Focused regression: `cargo test -p db-pro-app transfer_capture_fixtures_cover_normal_running_error_and_success_without_provider_calls -- --nocapture` → **1 passed / 0 failed**, exit `0`.
+- Image inspection spot-check Light/Dark ở 1280×800 và representative 1440×900/1920×1080: source/target/table/columns/key/format/conflict vẫn hiển thị cùng job card; running hiển thị `Copying public.customers`, error hiển thị duplicate-key message, success hiển thị `Copied public.customers`. Job card nằm trong sidebar scrollable nên phần dưới có thể nằm ngoài viewport ở 1280/1440; đây là evidence của trạng thái, không phải interactive UAT.
+
+### 4.4 Agent destructive confirmation — PASS provisional visual evidence
+
+Evidence: [`evidence/agent-destructive-confirmation/manifest.json`](evidence/agent-destructive-confirmation/manifest.json).
+
+- 6 PNG đúng kích thước: destructive confirmation × Light/Dark × 1280×800/1440×900/1920×1080.
+- Matrix được chụp lại từ binary capture SHA-256 `1a797bbe817f04002a744463ff7c11260472f824b9b945de77932a0d460d619f`, sau `cargo build -p db-pro-native --features capture --offline --locked` exit `0`.
+- `candidate_sha = null` trong manifest vì implementation vẫn là uncommitted working tree; baseline SHA là `3ef50aa4c1d7b9191552ee0e53f002d746f0deb9`, không phải canonical commit evidence.
+- Fixture không gọi provider và không execute database operation; nó seed pending destructive confirmation deterministic. Fixture reset query session đã restore trước khi mở document capture, nên evidence không phụ thuộc workspace local hay bị cap 50 tab làm sai surface.
+- Image inspection final Light 1280×800 và Dark 1440×900 sau P2 accessibility pass: destructive decision hiện là centered modal thay vì inline card trong sidebar; modal có friendly query/connection/environment/schema/version target rows, destructive-operation overview, exact SQL monospace preview với Copy SQL, irreversible warning, acknowledgement checkbox và Cancel/Execute actions. Execute disabled cho tới khi user acknowledge và target query đang active.
+- P2 accessibility hardening thêm keyboard hint rõ (`Esc`, `Tab`, `Space/Enter`), accessible dialog name qua labeled focus anchor, và focus handoff sau resolution: approve đưa focus về query editor còn reject/cancel đưa focus về composer. Thread chỉ còn compact waiting marker; trạng thái là `Waiting for your approval…` thay vì `Thinking…`. Composer input bị disable trong lúc run/approval active và hint nói rõ phải hoàn tất run/approval trước khi gửi prompt khác.
+- Cross-tab behavior có unit-level egui evidence: warning yêu cầu mở target tab và action `Open target query`; helper contract giữ Execute disabled khi target chưa active.
+- Manifest validation cuối: `manifest_ok artifacts=6 dimensions=exact candidate_sha=null`, exit `0`.
 
 ## 5. Static / workspace gates
 
@@ -145,12 +165,12 @@ Chưa có capture Light/Dark ở 1280×800, 1440×900, 1920×1080 cho normal/err
 | `rustfmt +nightly` trên các file Rust thuộc slice | PASS | Full fmt check không báo diff trong bất kỳ file Rust nào của slice |
 | `git diff --check` | PASS | Không có whitespace error |
 | `cargo +nightly fmt --all -- --check` | **FAILED — inherited** | 76 diff ở file ngoài slice; không có diff trong file Rust của slice |
-| `cargo check --workspace --locked` | PASS tại tree hiện tại | Exit `0` sau refactor target-aware và fixture |
-| `cargo clippy --workspace --all-targets --locked -- -D warnings` | PASS tại tree hiện tại | Exit `0` sau refactor target-aware và fixture |
-| `cargo test --workspace --locked` | PASS tại tree hiện tại | **2568 passed / 0 failed / 87 ignored** across test binaries; doc tests 0/0 |
-| `cargo build --release --locked -p db-pro-native` | PASS tại tree hiện tại | Exit `0` |
+| `cargo check --workspace --offline --locked` | PASS tại tree hiện tại | Exit `0` |
+| `cargo clippy --workspace --all-targets --offline --locked -- -D warnings` | PASS tại tree hiện tại | Exit `0` |
+| `cargo test --workspace --offline --locked` | PASS tại tree hiện tại | **2588 passed / 0 failed / 88 ignored** across 31 test-result suites; doc tests 0/0 |
+| `cargo build --release --offline --locked -p db-pro-native` | PASS tại tree hiện tại | Exit `0` |
 | `bash scripts/check-ui-architecture.sh` | PASS | `UI architecture boundary: PASS` |
-| `bash .skills/clean-code/scripts/clean-code-scan.sh rust --diff --ratchet --ci` | PASS | 11 pass / 0 fail / 5 warning; warning là nợ kích thước/cast/parameter-count trong ratchet |
+| `bash .skills/clean-code/scripts/clean-code-scan.sh rust --diff --ratchet --ci` | PASS | 10 pass / 0 fail / 6 warning; warning là nợ kích thước/cast/parameter-count/clone-count trong ratchet |
 | `python3 tools/cc-scan.py . --fail-on error` | **FAILED — inherited** | 4 errors: `query_dialogs_view.rs`, `safety.rs`, `brackets.rs`; không có error mới trong slice |
 
 Không được chuyển bất kỳ dòng RUNNING/PENDING thành PASS nếu chưa có output và exit code. Kết quả ở tree trước refactor không được dùng làm bằng chứng cho tree hiện tại.
@@ -258,7 +278,58 @@ Plain spool được thử unlink ngay sau khi mở trên mọi nền tảng; Un
 
 `translate_cmd.rs` vẫn có một formatting diff kế thừa ở `map_typed_cells`; thay đổi trong slice này chỉ thêm một field nên không reformat ngoài phạm vi. Crash-safe pgpass cleanup và trusted executable/PATH policy vẫn còn mở.
 
-## 8. Giới hạn đã biết
+## 8. SEC-02 destructive agent confirmation binding và P1 UX hardening
+
+**Provisional dirty-tree evidence (2026-12-01):** chưa có candidate commit SHA vì owner chưa yêu cầu commit. Các kết quả dưới đây không phải canonical SHA evidence và chưa đủ để đóng SEC-02.
+
+Implementation thêm `PendingAgentConfirmation.request_hash` là SHA-256 hex của canonical serialized payload gồm protocol version, session/run/document identity, connection/schema target, document version, tool và toàn bộ `AgentToolInput`. SQL nằm trong input không bị trim, nên whitespace/thứ tự statement là một phần của approval binding. `ConfirmationRequired` mang `request_hash`, `input_fingerprint`, `sql`, `document_version`, `connection_id` và `schema`; app reducer giữ các field đó trong `AgentUiConfirmation`; action confirm gửi hash qua `UiCommand::ContinueAgentRun`; native translation giữ hash vào `RuntimeCommand::ContinueAgentWorkflow`; orchestrator recompute hash từ immutable pending request và reject bằng `ConfirmationMismatch` trước khi execute khi hash không khớp.
+
+`AgentToolInput::Query` hiện không có separate parameter channel; executable input là SQL string. Vì hash serialize toàn bộ input enum, mọi field executable hiện có — không chỉ preview text — đều nằm trong binding. Document version cũng tiếp tục được enforce bằng stale-document guard khi confirm.
+
+Sau audit layout/UX, destructive confirmation không còn là một card hẹp trong Agent sidebar. Decision surface chính là centered modal width 680px. Inline thread chỉ giữ waiting marker. Modal hiển thị target identity theo thứ tự user cần ra quyết định — query title, connection display name, environment/driver/host-or-file/schema và query version — rồi destructive-operation overview, exact SQL, cảnh báo irreversible và acknowledgement checkbox. Execute chỉ enabled khi user đã acknowledge và target query đang active. Nếu target là tab khác, modal hiển thị warning và action `Open target query`; chưa mở đúng target thì Execute vẫn disabled. Cancel/Escape/backdrop đều fail closed thành reject, không bao giờ approve. Composer input bị disable khi run/approval active, Enter không submit trong trạng thái đó, và hint text giải thích phải hoàn tất run/approval hiện tại.
+
+| Lệnh/gate cuối trên tree hiện tại | Kết quả | Trạng thái |
+|---|---|---|
+| scoped `rustfmt +nightly --edition 2021 --config skip_children=true --check` trên 28 file Rust đã đổi/untracked | exit `0` | PASS |
+| `git diff --check` | exit `0` | PASS |
+| `cargo test -p db-pro-core destructive_confirmation_hash_binds_exact_sql_target_version_and_input --offline --locked` | **1 passed / 0 failed / 580 filtered out** | PASS |
+| `cargo test -p db-pro-runtime agent_orchestrator --offline --locked` | **20 passed / 0 failed / 25 filtered out** | PASS |
+| `cargo test -p db-pro-runtime destructive_confirmation_exact_hash_reaches_sqlite_only_after_match --offline --locked` | **1 passed / 0 failed / 44 filtered out** | PASS real SQLite executor path |
+| `cargo test -p db-pro-app confirmation --offline --locked` | **27 passed / 0 failed / 763 filtered out** | PASS |
+| `cargo test -p db-pro-app destructive_ --offline --locked` | **17 passed / 0 failed / 773 filtered out** | PASS destructive/security/UI regression filter |
+| `cargo test -p db-pro-ui agent_composer --offline --locked` | **6 passed / 0 failed / 807 filtered out** | PASS composer regression filter |
+| `cargo test -p db-pro-native continue_agent_run_preserves_confirmation_request_hash --offline --locked` | **1 passed / 0 failed / 46 filtered out** trong binary unit suite; integration filter 0 test | PASS |
+| `cargo test --workspace --offline --locked` | **2588 passed / 0 failed / 88 ignored** across 31 test-result suites; doc tests 0/0 | PASS |
+| `cargo check --workspace --offline --locked` | exit `0` | PASS |
+| `cargo clippy --workspace --all-targets --offline --locked -- -D warnings` | exit `0` | PASS |
+| `cargo build -p db-pro-native --features capture --offline --locked` | exit `0` | PASS |
+| `cargo build --release --offline --locked -p db-pro-native` | exit `0` | PASS |
+| `bash scripts/check-ui-architecture.sh` | `UI architecture boundary: PASS` | PASS |
+| `python3 tools/cc-scan.py <28 changed/untracked rust files> --fail-on error` | exit `0`; score 94/100, `error=0`, `warning=6` | PASS với warning |
+| destructive manifest validation | `manifest_ok artifacts=6 dimensions=exact candidate_sha=null` | PASS |
+| `bash .skills/clean-code/scripts/clean-code-scan.sh rust --diff --ratchet --ci` | 10 pass / 0 fail / 6 warning | PASS với ratchet warnings |
+| `cargo +nightly fmt --all -- --check` | **FAILED — inherited/outside diff** | FAIL đã ghi nhận |
+
+Sáu cc-scan warning là `LONG_FUNCTION` hiện có trong `app_lifecycle.rs`, nợ cũ trong `data_cleanup_capture.rs` và một `LINE_TOO_LONG` kế thừa trong `workspace_actions.rs` ngoài hai dòng reset fixture mới; file destructive confirmation mới đạt 100/100 không warning sau khi tách thành gather/body/target/overview/sql/footer helpers. Sáu clean-code warning là ratchet/heuristic nợ hiện có (`large_enum_variant` allow cũ, numeric casts trong painter component, function/file length và clone-count heuristics). Full workspace fmt fail với các file ngoài slice; scoped final check trên các file đã đổi PASS.
+
+Regression bảo vệ các hành vi chính:
+
+- hash đổi khi whitespace SQL, connection target, schema target hoặc document version đổi;
+- wrong approval hash fail closed trước execution (`ConfirmationMismatch`, runner count vẫn 0), còn exact hash resume và execute đúng một lần;
+- real SQLite runtime/executor path giữ nguyên bảng `agent_victim` sau wrong hash và chỉ drop bảng sau exact hash;
+- event confirmation expose exact SQL/connection/schema/document version;
+- app reducer và command continuation giữ nguyên hash và preview binding;
+- native translation không drop hash ở UI→runtime boundary;
+- acknowledgement reset cho từng confirmation mới;
+- destructive Execute yêu cầu cả acknowledgement và active target;
+- cross-tab modal hiển thị warning + `Open target query`;
+- inline destructive thread không còn render Execute/Reject hoặc raw SQL như decision card;
+- waiting state không còn dùng label `Thinking…`;
+- deterministic capture fixture không dispatch provider/database operation.
+
+Giới hạn SEC-02/UX: chưa có independent security review; chưa có candidate SHA; real database proof mới phủ SQLite destructive execution, chưa phủ PostgreSQL; worker vẫn fail closed bằng `AgentFailed` khi mismatch và orchestrator không được tiếp tục sau mismatch. Visual matrix phủ normal active-target state; cross-tab behavior có unit-level egui evidence nhưng chưa có PNG matrix riêng. Slice này không đóng host-capability-broker hay các SEC rows khác.
+
+## 9. Giới hạn đã biết
 
 - Copy hiện materialize toàn bộ source/target result; conflict lookup là `SELECT COUNT(*)` parameterized cho từng source key (N+1); chưa có streaming/batch proof.
 - UI yêu cầu người dùng nhập conflict key; chưa tự suy ra unique key từ introspection.

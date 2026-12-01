@@ -67,7 +67,7 @@ impl<'a> AgentComposer<'a> {
             let composer_id = egui::Id::new("agent-composer-prompt");
             let composer_focused = ui.memory(|memory| memory.has_focus(composer_id));
             let mut submit = false;
-            if composer_focused {
+            if composer_focused && !self.is_generating {
                 ui.ctx().input_mut(|input| {
                     if input.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter)
                         || input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
@@ -79,13 +79,18 @@ impl<'a> AgentComposer<'a> {
                     }
                 });
             }
+            let hint = if self.is_generating {
+                "Wait for the current run or approval before sending another prompt..."
+            } else {
+                "Ask AI to generate, optimize, or investigate SQL queries..."
+            };
             let text_edit = egui::TextEdit::multiline(self.prompt)
                 .id(composer_id)
                 .desired_rows(2)
                 .desired_width(ui.available_width())
                 .frame(egui::Frame::NONE)
-                .hint_text("Ask AI to generate, optimize, or investigate SQL queries...");
-            let edit_resp = ui.add(text_edit);
+                .hint_text(hint);
+            let edit_resp = ui.add_enabled_ui(!self.is_generating, |ui| ui.add(text_edit)).inner;
             edit_resp.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, true, "Prompt"));
             if let Some(action) = handler::keyboard_action(submit, self.prompt) {
                 triggered = Some(action);

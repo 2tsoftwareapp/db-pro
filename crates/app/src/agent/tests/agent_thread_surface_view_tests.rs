@@ -14,7 +14,7 @@ fn patch_preview(original: &str, proposed: &str) -> db_pro_core::domain::agent::
     }
 }
 
-fn rendered_patch_confirmation(original: &str, proposed: &str, theme: DbProTheme) -> Vec<String> {
+fn rendered_confirmation(confirmation: AgentUiConfirmation, theme: DbProTheme) -> Vec<String> {
     fn collect(shape: &egui::Shape, texts: &mut Vec<String>) {
         match shape {
             egui::Shape::Text(text) => texts.push(text.galley.text().to_owned()),
@@ -28,13 +28,7 @@ fn rendered_patch_confirmation(original: &str, proposed: &str, theme: DbProTheme
     }
 
     let session = AgentUiSession {
-        pending_confirmation: Some(AgentUiConfirmation {
-            run_id: db_pro_core::domain::agent::AgentRunId::new(),
-            call_id: "patch-1".to_owned(),
-            kind: db_pro_core::domain::agent_workflow::AgentConfirmationKind::ApplyPatch,
-            preview: Some(patch_preview(original, proposed)),
-            document_id: "query-1".to_owned(),
-        }),
+        pending_confirmation: Some(confirmation),
         ..Default::default()
     };
     let ctx = egui::Context::default();
@@ -56,6 +50,25 @@ fn rendered_patch_confirmation(original: &str, proposed: &str, theme: DbProTheme
         collect(&clipped.shape, &mut texts);
     }
     texts
+}
+
+fn rendered_patch_confirmation(original: &str, proposed: &str, theme: DbProTheme) -> Vec<String> {
+    rendered_confirmation(
+        AgentUiConfirmation {
+            run_id: db_pro_core::domain::agent::AgentRunId::new(),
+            call_id: "patch-1".to_owned(),
+            kind: db_pro_core::domain::agent_workflow::AgentConfirmationKind::ApplyPatch,
+            preview: Some(patch_preview(original, proposed)),
+            document_id: "query-1".to_owned(),
+            document_version: 1,
+            connection_id: None,
+            schema: None,
+            sql: None,
+            input_fingerprint: "test-input-fingerprint".to_owned(),
+            request_hash: "test-request-hash".to_owned(),
+        },
+        theme,
+    )
 }
 
 #[test]
@@ -107,4 +120,48 @@ fn unchanged_patch_preview_renders_empty_review_state() {
     assert!(texts.iter().any(|text| text == "No changes to display."), "{texts:?}");
     assert!(texts.iter().any(|text| text.contains("Apply Change")), "{texts:?}");
     assert!(texts.iter().any(|text| text.contains("Reject")), "{texts:?}");
+}
+
+#[test]
+fn destructive_confirmation_inline_thread_is_only_a_waiting_marker() {
+    let sql = "DROP TABLE users CASCADE;\n-- exact whitespace  ";
+    for theme in [DbProTheme::light(), DbProTheme::dark()] {
+        let texts = rendered_confirmation(
+            AgentUiConfirmation {
+                run_id: db_pro_core::domain::agent::AgentRunId::new(),
+                call_id: "drop-1".to_owned(),
+                kind: db_pro_core::domain::agent_workflow::AgentConfirmationKind::RunDestructive,
+                preview: None,
+                document_id: "query-1".to_owned(),
+                document_version: 7,
+                connection_id: Some("conn-destructive".to_owned()),
+                schema: Some("public".to_owned()),
+                sql: Some(sql.to_owned()),
+                input_fingerprint: "query:DROP TABLE users CASCADE;".to_owned(),
+                request_hash: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".to_owned(),
+            },
+            theme,
+        );
+
+        assert!(
+            texts
+                .iter()
+                .any(|text| text.contains("Waiting for destructive-query approval")),
+            "missing waiting marker in {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|text| text.contains("confirmation dialog")),
+            "missing dialog direction in {texts:?}"
+        );
+        assert!(
+            !texts.iter().any(|text| text.contains("Thinking")),
+            "waiting-for-approval state must not be labelled as thinking: {texts:?}"
+        );
+        for removed in ["Execute Destructive Query", "Reject", "DROP TABLE users CASCADE"] {
+            assert!(
+                !texts.iter().any(|text| text.contains(removed)),
+                "destructive details/actions should live in the modal, got {removed:?} in {texts:?}"
+            );
+        }
+    }
 }

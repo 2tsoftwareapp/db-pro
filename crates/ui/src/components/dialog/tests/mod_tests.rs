@@ -41,6 +41,20 @@ fn public_dialog_and_sheet_compatibility_paths_remain_available() {
         super::dialog_actions;
 }
 
+#[test]
+fn dialog_access_label_prefers_override_then_title_and_description() {
+    assert_eq!(
+        super::ui::dialog_access_label(Some("Title"), Some("Description"), Some("Custom dialog label")),
+        "Custom dialog label"
+    );
+    assert_eq!(
+        super::ui::dialog_access_label(Some("Title"), Some("Description"), None),
+        "Title. Description"
+    );
+    assert_eq!(super::ui::dialog_access_label(Some("Title"), None, None), "Title");
+    assert_eq!(super::ui::dialog_access_label(None, None, None), "Dialog");
+}
+
 fn run_sheet_frame(ctx: &egui::Context, input: egui::RawInput, open: &mut bool, theme: crate::DbProTheme) {
     let _ = crate::test_frame::frame(ctx, input, |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {

@@ -437,6 +437,8 @@ impl DbProApp {
     pub fn open_query_workspace_for_capture(&mut self) {
         self.preferences.dark_mode = true;
         self.theme = DbProTheme::dark();
+        self.query.session.documents.clear();
+        self.query.session.active_document_index = 0;
         self.new_query_document();
         if let Some(doc) = self
             .query

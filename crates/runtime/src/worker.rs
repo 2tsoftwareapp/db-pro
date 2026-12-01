@@ -145,6 +145,7 @@ pub enum RuntimeCommand {
         approved: bool,
         current_document: Option<AgentDocumentSnapshot>,
         applied_patch: Option<AgentToolOutput>,
+        confirmation_request_hash: String,
     },
     CancelAgentWorkflow {
         request_id: RuntimeRequestId,
@@ -1266,6 +1267,7 @@ pub fn spawn_worker(
                     approved,
                     current_document,
                     applied_patch,
+                    confirmation_request_hash,
                 } => {
                     let Some(mut orchestrator) = agent_runs
                         .lock()
@@ -1289,7 +1291,7 @@ pub fn spawn_worker(
                     let task_cancellations = Arc::clone(&agent_cancellations);
                     let task = tokio::spawn(async move {
                         match orchestrator
-                            .resume_confirmation(approved, current_document, applied_patch)
+                            .resume_confirmation(approved, current_document, applied_patch, &confirmation_request_hash)
                             .await
                         {
                             Ok(events) => {

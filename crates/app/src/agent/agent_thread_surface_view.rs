@@ -59,7 +59,9 @@ impl AgentThreadSurfaceContext<'_> {
                 if self.session.state == db_pro_core::domain::agent::AgentSessionState::Failed && self.draw_retry(ui) {
                     actions.push(AgentThreadAction::Retry);
                 }
-                if self.session.request_id.is_some() || self.session.active_run_id.is_some() {
+                if self.session.pending_confirmation.is_some() {
+                    self.draw_waiting_for_approval(ui);
+                } else if self.session.request_id.is_some() || self.session.active_run_id.is_some() {
                     self.draw_thinking(ui);
                 }
             });
@@ -241,6 +243,24 @@ impl AgentThreadSurfaceContext<'_> {
 
     fn draw_confirmation(&self, ui: &mut egui::Ui, pending: &AgentUiConfirmation) -> Option<AgentThreadAction> {
         ui.add_space(SPACE_SM);
+        if matches!(
+            pending.kind,
+            db_pro_core::domain::agent_workflow::AgentConfirmationKind::RunDestructive
+        ) {
+            editor_frame(self.theme).show(ui, |ui| {
+                ui.label(
+                    RichText::new("Waiting for destructive-query approval")
+                        .strong()
+                        .color(self.theme.danger),
+                );
+                ui.label(
+                    RichText::new("Review the exact target and SQL in the confirmation dialog.")
+                        .small()
+                        .color(self.theme.text_secondary),
+                );
+            });
+            return None;
+        }
         let mut action = None;
         editor_frame(self.theme).show(ui, |ui| {
             ui.label(
@@ -248,20 +268,71 @@ impl AgentThreadSurfaceContext<'_> {
                     .strong()
                     .color(self.theme.text_primary),
             );
+            ui.label(
+                RichText::new(format!("Target query: {}", pending.document_id))
+                    .small()
+                    .color(self.theme.accent),
+            );
             if pending.document_id != self.document_id {
                 ui.label(
-                    RichText::new(format!("Target query: {}", pending.document_id))
+                    RichText::new("This action targets a different query tab.")
                         .small()
-                        .color(self.theme.accent),
+                        .color(self.theme.warning),
                 );
             }
+            self.draw_confirmation_target(ui, pending);
             self.draw_patch_preview(ui, pending.preview.as_ref());
+            self.draw_query_confirmation_preview(ui, pending);
             if pending.preview.is_none() {
                 self.draw_confirmation_notice(ui, pending.kind);
             }
             action = self.draw_confirmation_actions(ui, pending.kind);
         });
         action
+    }
+
+    fn draw_confirmation_target(&self, ui: &mut egui::Ui, pending: &AgentUiConfirmation) {
+        let connection = pending.connection_id.as_deref().unwrap_or("current connection");
+        let schema = pending.schema.as_deref().unwrap_or("default schema");
+        ui.label(
+            RichText::new(format!(
+                "Target database: {connection} · {schema} · document version {}",
+                pending.document_version
+            ))
+            .small()
+            .color(self.theme.text_secondary),
+        );
+    }
+
+    fn draw_query_confirmation_preview(&self, ui: &mut egui::Ui, pending: &AgentUiConfirmation) {
+        let is_query_confirmation = matches!(
+            pending.kind,
+            db_pro_core::domain::agent_workflow::AgentConfirmationKind::RunReadOnly
+                | db_pro_core::domain::agent_workflow::AgentConfirmationKind::RunMutation
+                | db_pro_core::domain::agent_workflow::AgentConfirmationKind::RunDestructive
+                | db_pro_core::domain::agent_workflow::AgentConfirmationKind::RunUnknown
+        );
+        let Some(sql) = pending
+            .sql
+            .as_deref()
+            .filter(|sql| is_query_confirmation && !sql.trim().is_empty())
+        else {
+            return;
+        };
+        ui.add_space(SPACE_XS);
+        ui.label(
+            RichText::new("Exact SQL to execute")
+                .small()
+                .strong()
+                .color(self.theme.text_secondary),
+        );
+        ScrollArea::new(self.theme)
+            .id_salt(("agent-confirmation-sql", pending.request_hash.clone()))
+            .max_height(148.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.label(RichText::new(sql).monospace().color(self.theme.text_primary));
+            });
     }
 
     fn draw_patch_preview(&self, ui: &mut egui::Ui, preview: Option<&db_pro_core::domain::agent::AgentToolOutput>) {
@@ -362,6 +433,25 @@ impl AgentThreadSurfaceContext<'_> {
                 .clicked()
         })
         .inner
+    }
+
+    fn draw_waiting_for_approval(&self, ui: &mut egui::Ui) {
+        ui.add_space(SPACE_SM);
+        editor_frame(self.theme).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(char::from(Icon::LoaderCircle).to_string())
+                        .font(font_icon(ICON_XS))
+                        .color(self.theme.accent),
+                );
+                ui.label(
+                    RichText::new("Waiting for your approval…")
+                        .small()
+                        .strong()
+                        .color(self.theme.accent),
+                );
+            });
+        });
     }
 
     fn draw_thinking(&self, ui: &mut egui::Ui) {

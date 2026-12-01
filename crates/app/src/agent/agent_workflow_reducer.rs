@@ -65,20 +65,32 @@ pub(super) fn apply_event(
             session.state = db_pro_core::domain::agent::AgentSessionState::Running;
         }
         AgentWorkflowEvent::ConfirmationRequired {
-            call_id, kind, preview, ..
+            call_id,
+            kind,
+            preview,
+            document_id,
+            document_version,
+            connection_id,
+            schema,
+            sql,
+            input_fingerprint,
+            request_hash,
+            ..
         } => {
             set_activity_status(session, &call_id, AgentUiActivityStatus::AwaitingConfirmation);
-            let document_id = session
-                .session
-                .as_ref()
-                .map(|value| value.document_id.clone())
-                .unwrap_or_default();
+            session.destructive_confirmation_acknowledged = false;
             session.pending_confirmation = Some(AgentUiConfirmation {
                 run_id,
                 call_id,
                 kind,
                 preview,
                 document_id,
+                document_version,
+                connection_id,
+                schema,
+                sql,
+                input_fingerprint,
+                request_hash,
             });
             session.state = db_pro_core::domain::agent::AgentSessionState::AwaitingConfirmation;
         }

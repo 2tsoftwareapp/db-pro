@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use super::agent::{
@@ -41,6 +42,7 @@ pub struct PendingAgentConfirmation {
     pub document_version: u64,
     pub tool: AgentTool,
     pub input_fingerprint: String,
+    pub request_hash: String,
     pub sql: Option<String>,
     pub safety: Option<AgentSqlSafety>,
     pub kind: AgentConfirmationKind,
@@ -92,6 +94,12 @@ pub enum AgentWorkflowEvent {
         document_id: String,
         call_id: String,
         kind: AgentConfirmationKind,
+        request_hash: String,
+        input_fingerprint: String,
+        sql: Option<String>,
+        document_version: u64,
+        connection_id: Option<String>,
+        schema: Option<String>,
         preview: Option<AgentToolOutput>,
     },
     Completed {
@@ -158,6 +166,10 @@ pub enum AgentToolError {
     ConfirmationRequired { kind: AgentConfirmationKind },
     #[error("agent confirmation was rejected: {kind:?}")]
     ConfirmationRejected { kind: AgentConfirmationKind },
+    #[error("agent confirmation does not match the pending request")]
+    ConfirmationMismatch,
+    #[error("agent confirmation request could not be canonicalized")]
+    ConfirmationHashUnavailable,
     #[error("agent query failed: {code}: {message}")]
     QueryFailed {
         code: String,
@@ -208,6 +220,12 @@ impl AgentToolError {
             AgentToolError::ConnectionUnavailable => "No active database connection.".to_owned(),
             AgentToolError::ResultUnavailable => "No query result is available to inspect.".to_owned(),
             AgentToolError::Cancelled => "Agent run was stopped.".to_owned(),
+            AgentToolError::ConfirmationMismatch => {
+                "Confirmation no longer matches the requested action. Please review it again.".to_owned()
+            }
+            AgentToolError::ConfirmationHashUnavailable => {
+                "The confirmation could not be prepared safely. Please retry.".to_owned()
+            }
             AgentToolError::InvalidPatch(err) => format!("Could not apply SQL patch: {err}"),
             AgentToolError::ProviderProtocolError(msg) => format!("AI Provider error: {msg}"),
         }
@@ -512,6 +530,7 @@ impl AgentWorkflow {
             return Err(AgentToolError::RunNotActive);
         };
         let input_fingerprint = request.input.fingerprint();
+        let request_hash = agent_confirmation_request_hash(&self.session, &request)?;
         let sql = match &request.input {
             AgentToolInput::Query { sql } => Some(sql.clone()),
             AgentToolInput::Patch { patch } => Some(patch.replacement.clone()),
@@ -524,6 +543,7 @@ impl AgentWorkflow {
             document_version: request.document_version,
             tool: request.tool,
             input_fingerprint,
+            request_hash,
             sql,
             safety,
             kind,
@@ -536,6 +556,43 @@ impl AgentWorkflow {
         self.pending_confirmation = None;
         self.session.finish_run(run_id, state).map_err(map_session_error)
     }
+}
+
+/// Hash the exact confirmation request and target that the user is asked to approve.
+///
+/// The payload deliberately uses the untrimmed serialized tool input: whitespace
+/// in SQL is executable input, not presentation detail. Connection and schema are
+/// included so approval cannot be replayed against another database target.
+pub fn agent_confirmation_request_hash(
+    session: &AgentSession,
+    request: &AgentToolRequest,
+) -> Result<String, AgentToolError> {
+    #[derive(Serialize)]
+    struct ConfirmationHashPayload<'a> {
+        version: u8,
+        session_id: AgentSessionId,
+        connection_id: Option<&'a str>,
+        schema: Option<&'a str>,
+        run_id: AgentRunId,
+        document_id: &'a str,
+        document_version: u64,
+        tool: AgentTool,
+        input: &'a AgentToolInput,
+    }
+
+    let payload = ConfirmationHashPayload {
+        version: 1,
+        session_id: session.id,
+        connection_id: session.connection_id.as_deref(),
+        schema: session.schema.as_deref(),
+        run_id: request.run_id,
+        document_id: request.document_id.as_str(),
+        document_version: request.document_version,
+        tool: request.tool,
+        input: &request.input,
+    };
+    let encoded = serde_json::to_vec(&payload).map_err(|_| AgentToolError::ConfirmationHashUnavailable)?;
+    Ok(hex::encode(Sha256::digest(encoded)))
 }
 
 pub fn is_tool_allowed(mode: AgentMode, tool: AgentTool) -> bool {

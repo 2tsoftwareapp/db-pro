@@ -13,6 +13,7 @@ impl DbProApp {
                 | "postgres-settings"
                 | "transfers"
                 | "transfers-error"
+                | "transfers-running"
                 | "transfers-success"
                 | "security"
                 | "diagram-design"
@@ -85,53 +86,8 @@ impl DbProApp {
                 self.schema.diagram.foreign_key_from = "public.customer_notes.customer_id".into();
                 self.schema.diagram.foreign_key_to = "public.customers.id".into();
             }
-            "transfers" | "transfers-error" | "transfers-success" => {
-                self.workspace.activity = Activity::Transfers;
-                self.management.transfer.transfer_jobs.clear();
-                self.management.masking.masking_columns_csv = "email,phone".into();
-                self.management.transfer.source_connection_id = "sample-store-dev".into();
-                self.management.transfer.target_connection_id = "sample-store-test".into();
-                self.management.transfer.copy_tables = "public.customers".into();
-                self.management.transfer.copy_columns = "id,name,email".into();
-                self.management.transfer.copy_key_columns = "id".into();
-                self.management.transfer.copy_format = "csv".into();
-                self.management.transfer.copy_conflict = "abort".into();
-                self.management.transfer.capture_focus_once = true;
-                if matches!(surface, "transfers-error" | "transfers-success") {
-                    let mut job = db_pro_core::domain::transfer::TransferJob::new_db_table_copy(
-                        format!("capture-{surface}"),
-                        db_pro_core::domain::transfer::DbTableEndpoint {
-                            connection_id: "sample-store-dev".into(),
-                            schema: "public".into(),
-                            table: "customers".into(),
-                        },
-                        db_pro_core::domain::transfer::DbTableEndpoint {
-                            connection_id: "sample-store-test".into(),
-                            schema: "public".into(),
-                            table: "customers".into(),
-                        },
-                        1000,
-                        db_pro_core::domain::transfer::DbTransferOptions::default(),
-                    );
-                    job.progress = db_pro_core::domain::transfer::TransferProgress {
-                        rows_read: 12_480,
-                        rows_written: if surface == "transfers-success" { 12_480 } else { 0 },
-                        committed_batches: if surface == "transfers-success" { 13 } else { 0 },
-                        message: if surface == "transfers-success" {
-                            "Copied public.customers".into()
-                        } else {
-                            "Stopped on the first conflicting key".into()
-                        },
-                        ..Default::default()
-                    };
-                    if surface == "transfers-success" {
-                        job.status = db_pro_core::domain::transfer::TransferStatus::Succeeded;
-                    } else {
-                        job.status = db_pro_core::domain::transfer::TransferStatus::Failed;
-                        job.error = Some("duplicate key value violates unique constraint customers_pkey".into());
-                    }
-                    self.management.transfer.transfer_jobs.push(job);
-                }
+            "transfers" | "transfers-error" | "transfers-running" | "transfers-success" => {
+                self.apply_transfer_capture_fixture(surface);
             }
             "security" => {
                 self.workspace.activity = Activity::Security;
@@ -216,11 +172,96 @@ impl DbProApp {
         self.theme = if light { DbProTheme::light() } else { DbProTheme::dark() };
         true
     }
+
+    fn apply_transfer_capture_fixture(&mut self, surface: &str) {
+        self.workspace.activity = Activity::Transfers;
+        self.management.transfer.transfer_jobs.clear();
+        self.management.masking.masking_columns_csv = "email,phone".into();
+        self.management.transfer.source_connection_id = "sample-store-dev".into();
+        self.management.transfer.target_connection_id = "sample-store-test".into();
+        self.management.transfer.copy_tables = "public.customers".into();
+        self.management.transfer.copy_columns = "id,name,email".into();
+        self.management.transfer.copy_key_columns = "id".into();
+        self.management.transfer.copy_format = "csv".into();
+        self.management.transfer.copy_conflict = "abort".into();
+        self.management.transfer.capture_focus_once = true;
+        let Some(state) = transfer_capture_job_state(surface) else {
+            return;
+        };
+
+        let mut job = db_pro_core::domain::transfer::TransferJob::new_db_table_copy(
+            format!("capture-{surface}"),
+            db_pro_core::domain::transfer::DbTableEndpoint {
+                connection_id: "sample-store-dev".into(),
+                schema: "public".into(),
+                table: "customers".into(),
+            },
+            db_pro_core::domain::transfer::DbTableEndpoint {
+                connection_id: "sample-store-test".into(),
+                schema: "public".into(),
+                table: "customers".into(),
+            },
+            1000,
+            db_pro_core::domain::transfer::DbTransferOptions::default(),
+        );
+        job.status = state.status;
+        job.error = state.error.map(str::to_owned);
+        job.progress = db_pro_core::domain::transfer::TransferProgress {
+            rows_read: state.rows_read,
+            rows_written: state.rows_written,
+            committed_batches: state.committed_batches,
+            message: state.message.into(),
+            ..Default::default()
+        };
+        self.management.transfer.transfer_jobs.push(job);
+    }
 }
 
 #[cfg(test)]
 #[path = "tests/data_cleanup_capture_tests.rs"]
 mod tests;
+
+struct TransferCaptureJobState {
+    status: db_pro_core::domain::transfer::TransferStatus,
+    rows_read: u64,
+    rows_written: u64,
+    committed_batches: u64,
+    message: &'static str,
+    error: Option<&'static str>,
+}
+
+fn transfer_capture_job_state(surface: &str) -> Option<TransferCaptureJobState> {
+    use db_pro_core::domain::transfer::TransferStatus;
+
+    let state = match surface {
+        "transfers-running" => TransferCaptureJobState {
+            status: TransferStatus::Running,
+            rows_read: 6_240,
+            rows_written: 5_000,
+            committed_batches: 5,
+            message: "Copying public.customers",
+            error: None,
+        },
+        "transfers-error" => TransferCaptureJobState {
+            status: TransferStatus::Failed,
+            rows_read: 12_480,
+            rows_written: 0,
+            committed_batches: 0,
+            message: "Stopped on the first conflicting key",
+            error: Some("duplicate key value violates unique constraint customers_pkey"),
+        },
+        "transfers-success" => TransferCaptureJobState {
+            status: TransferStatus::Succeeded,
+            rows_read: 12_480,
+            rows_written: 12_480,
+            committed_batches: 13,
+            message: "Copied public.customers",
+            error: None,
+        },
+        _ => return None,
+    };
+    Some(state)
+}
 
 fn capture_setting(
     name: &str,

@@ -61,6 +61,12 @@ impl DbProApp {
                     proposed: proposed.to_owned(),
                 }),
                 document_id: "gallery-query".to_owned(),
+                document_version: 1,
+                connection_id: None,
+                schema: None,
+                sql: None,
+                input_fingerprint: "test-input-fingerprint".to_owned(),
+                request_hash: "test-request-hash".to_owned(),
             }),
             ..Default::default()
         };

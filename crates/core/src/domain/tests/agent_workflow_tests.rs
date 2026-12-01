@@ -211,3 +211,65 @@ fn read_only_batch_still_auto_runs_when_enabled() {
         "a read-only batch stays auto-runnable: {disposition:?}"
     );
 }
+
+#[test]
+fn destructive_confirmation_hash_binds_exact_sql_target_version_and_input() {
+    let mut workflow = workflow(AgentMode::Agent, false);
+    workflow.start_run(7).expect("run starts");
+    let sql = "DROP TABLE users CASCADE;\n-- keep exact whitespace  ";
+    let disposition = workflow
+        .request_tool(
+            request(
+                &workflow,
+                AgentTool::RunQuery,
+                AgentToolInput::Query { sql: sql.to_owned() },
+            ),
+            7,
+            None,
+        )
+        .expect("destructive confirmation required");
+    let AgentToolDisposition::ConfirmationRequired(confirmation) = disposition else {
+        panic!("destructive SQL must require confirmation");
+    };
+
+    assert_eq!(confirmation.sql.as_deref(), Some(sql));
+    assert_eq!(confirmation.request_hash.len(), 64);
+    assert!(confirmation.request_hash.chars().all(|ch| ch.is_ascii_hexdigit()));
+    assert_eq!(
+        confirmation.request_hash,
+        agent_confirmation_request_hash(workflow.session(), &confirmation.request).expect("hash"),
+        "stored approval hash must be immutable and reproducible from the exact request"
+    );
+
+    let mut whitespace_tampered = confirmation.request.clone();
+    whitespace_tampered.input = AgentToolInput::Query { sql: format!("{sql} ") };
+    assert_ne!(
+        confirmation.request_hash,
+        agent_confirmation_request_hash(workflow.session(), &whitespace_tampered).expect("hash"),
+        "hash must not normalize away exact SQL bytes"
+    );
+
+    let mut target_tampered_session = workflow.session().clone();
+    target_tampered_session.connection_id = Some("conn-b".to_owned());
+    assert_ne!(
+        confirmation.request_hash,
+        agent_confirmation_request_hash(&target_tampered_session, &confirmation.request).expect("hash"),
+        "hash must bind the connection target"
+    );
+
+    let mut schema_tampered_session = workflow.session().clone();
+    schema_tampered_session.schema = Some("other_schema".to_owned());
+    assert_ne!(
+        confirmation.request_hash,
+        agent_confirmation_request_hash(&schema_tampered_session, &confirmation.request).expect("hash"),
+        "hash must bind the schema target"
+    );
+
+    let mut version_tampered = confirmation.request.clone();
+    version_tampered.document_version += 1;
+    assert_ne!(
+        confirmation.request_hash,
+        agent_confirmation_request_hash(workflow.session(), &version_tampered).expect("hash"),
+        "hash must bind the document version"
+    );
+}

@@ -70,6 +70,7 @@ pub(super) struct PreparedAgentContinuation {
     pub(super) approved: bool,
     pub(super) current_document: Option<db_pro_core::domain::agent::AgentDocumentSnapshot>,
     pub(super) applied_patch: Option<db_pro_core::domain::agent::AgentToolOutput>,
+    pub(super) confirmation_request_hash: String,
 }
 
 impl AgentState {
@@ -222,6 +223,7 @@ impl AgentState {
             approved,
             current_document,
             applied_patch,
+            confirmation_request_hash: pending.request_hash.clone(),
         }
     }
 }
@@ -229,4 +231,3 @@ impl AgentState {
 #[cfg(test)]
 #[path = "tests/agent_state_tests.rs"]
 mod tests;
-

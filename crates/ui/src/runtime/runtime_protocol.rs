@@ -132,6 +132,7 @@ pub enum UiCommand {
         approved: bool,
         current_document: Option<db_pro_core::domain::agent::AgentDocumentSnapshot>,
         applied_patch: Option<db_pro_core::domain::agent::AgentToolOutput>,
+        confirmation_request_hash: String,
     },
     CancelAgentRun {
         request_id: RequestId,

@@ -3314,6 +3314,12 @@ fn typed_agent_patch_confirmation_applies_one_document_edit_and_continues() {
             document_id: document_id.clone(),
             call_id: "patch-1".to_owned(),
             kind: db_pro_core::domain::agent_workflow::AgentConfirmationKind::ApplyPatch,
+            request_hash: "patch-request-hash".to_owned(),
+            input_fingerprint: "patch-input-fingerprint".to_owned(),
+            sql: Some("users".to_owned()),
+            document_version: app.query.session.documents[0].buffer.version(),
+            connection_id: None,
+            schema: None,
             preview: Some(db_pro_core::domain::agent::AgentToolOutput::PatchPreview {
                 patch,
                 original: "old".to_owned(),
@@ -3330,11 +3336,74 @@ fn typed_agent_patch_confirmation_applies_one_document_edit_and_continues() {
         Ok(UiCommand::ContinueAgentRun {
             approved: true,
             applied_patch: Some(db_pro_core::domain::agent::AgentToolOutput::PatchApplied { .. }),
+            confirmation_request_hash,
             ..
-        })
+        }) if confirmation_request_hash == "patch-request-hash"
     ));
     app.query.session.documents[0].buffer.undo();
     assert_eq!(app.query.session.documents[0].text(), "SELECT old");
+}
+
+#[test]
+fn destructive_agent_confirmation_preserves_exact_binding_in_ui_state_and_command() {
+    let (bridge, command_rx, _event_tx) = TaskBridge::with_channels();
+    let mut app = DbProApp::with_task_bridge(bridge);
+    let document_id = app.query.session.documents[0].id.clone();
+    let document_version = app.query.session.documents[0].buffer.version();
+    let mut session = super::agent_workflow_state::AgentUiSession::for_document(
+        &document_id,
+        Some("conn-destructive".to_owned()),
+        Some("public".to_owned()),
+    );
+    let session_id = session.session.as_ref().expect("session").id;
+    let run_id = db_pro_core::domain::agent::AgentRunId::new();
+    session.active_run_id = Some(run_id);
+    session.state = db_pro_core::domain::agent::AgentSessionState::Running;
+    app.agent.sessions.insert(document_id.clone(), session);
+    let sql = "DROP TABLE users CASCADE;\n-- exact whitespace  ";
+    let request_hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    app.apply_runtime_event(UiEvent::AgentWorkflow {
+        request_id: crate::RequestId(18),
+        event: db_pro_core::domain::agent_workflow::AgentWorkflowEvent::ConfirmationRequired {
+            run_id,
+            session_id,
+            document_id: document_id.clone(),
+            call_id: "drop-1".to_owned(),
+            kind: db_pro_core::domain::agent_workflow::AgentConfirmationKind::RunDestructive,
+            request_hash: request_hash.to_owned(),
+            input_fingerprint: format!("query:{}", sql.trim()),
+            sql: Some(sql.to_owned()),
+            document_version,
+            connection_id: Some("conn-destructive".to_owned()),
+            schema: Some("public".to_owned()),
+            preview: None,
+        },
+    });
+
+    let pending = app.agent.sessions[&document_id]
+        .pending_confirmation
+        .as_ref()
+        .expect("confirmation pending");
+    assert_eq!(pending.sql.as_deref(), Some(sql));
+    assert_eq!(pending.connection_id.as_deref(), Some("conn-destructive"));
+    assert_eq!(pending.schema.as_deref(), Some("public"));
+    assert_eq!(pending.document_version, document_version);
+    assert_eq!(pending.request_hash, request_hash);
+
+    app.agent_confirmation_action(true);
+
+    match command_rx.try_recv() {
+        Ok(UiCommand::ContinueAgentRun {
+            approved,
+            confirmation_request_hash,
+            ..
+        }) => {
+            assert!(approved);
+            assert_eq!(confirmation_request_hash, request_hash);
+        }
+        other => panic!("expected bound ContinueAgentRun command, got {other:?}"),
+    }
 }
 
 #[test]
@@ -3362,6 +3431,12 @@ fn typed_agent_failure_clears_stale_confirmation_and_marks_activity_failed() {
         kind: db_pro_core::domain::agent_workflow::AgentConfirmationKind::ApplyPatch,
         preview: None,
         document_id: document_id.clone(),
+        document_version: 1,
+        connection_id: None,
+        schema: None,
+        sql: None,
+        input_fingerprint: "test-input-fingerprint".to_owned(),
+        request_hash: "test-request-hash".to_owned(),
     });
 
     app.apply_runtime_event(UiEvent::AgentFailed {
@@ -6208,6 +6283,12 @@ fn test_agent_vietnamese_ime_input_and_patch_version_safety() {
             proposed: "SELECT 1".to_owned(),
         }),
         document_id: doc_id.clone(),
+        document_version: 1,
+        connection_id: None,
+        schema: None,
+        sql: None,
+        input_fingerprint: "test-input-fingerprint".to_owned(),
+        request_hash: "test-request-hash".to_owned(),
     });
     app.agent.sessions.insert(doc_id.clone(), session);
 
@@ -6257,6 +6338,12 @@ fn test_agent_vietnamese_valid_patch_application_and_undo() {
             proposed: "ho_ten".to_owned(),
         }),
         document_id: doc_id.clone(),
+        document_version: 1,
+        connection_id: None,
+        schema: None,
+        sql: None,
+        input_fingerprint: "test-input-fingerprint".to_owned(),
+        request_hash: "test-request-hash".to_owned(),
     });
     app.agent.sessions.insert(doc_id.clone(), session);
 
@@ -7918,6 +8005,12 @@ fn agent_patch_approval_reverts_document_when_continue_dispatch_fails() {
             proposed: "users".to_owned(),
         }),
         document_id: document_id.clone(),
+        document_version: 1,
+        connection_id: None,
+        schema: None,
+        sql: None,
+        input_fingerprint: "test-input-fingerprint".to_owned(),
+        request_hash: "test-request-hash".to_owned(),
     });
     app.agent.sessions.insert(document_id.clone(), session);
     // Closing the command channel makes every send fail.

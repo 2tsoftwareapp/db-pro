@@ -6,6 +6,8 @@ mod agent_confirmation;
 mod agent_context;
 #[path = "../agent/agent_context_actions_view.rs"]
 mod agent_context_actions_view;
+#[path = "../agent/agent_destructive_confirmation_view.rs"]
+mod agent_destructive_confirmation_view;
 #[path = "../agent/agent_events.rs"]
 mod agent_events;
 #[path = "../agent/agent_header_view.rs"]
@@ -583,9 +585,6 @@ mod shortcut_catalog_tests;
 #[cfg(test)]
 #[path = "../table/tests/table_data_export_tests.rs"]
 mod table_data_export_tests;
-#[cfg(test)]
-#[path = "../table/tests/table_layout_tests.rs"]
-mod table_layout_tests;
 #[path = "../table/table_ddl_surface_view.rs"]
 mod table_ddl_surface_view;
 #[path = "../table/table_ddl_view.rs"]
@@ -603,6 +602,9 @@ mod table_fk_lookup_tests;
 mod table_insert_row_surface_view;
 #[path = "../table/table_insert_row_view.rs"]
 mod table_insert_row_view;
+#[cfg(test)]
+#[path = "../table/tests/table_layout_tests.rs"]
+mod table_layout_tests;
 #[path = "../table/table_metadata_surface_view.rs"]
 mod table_metadata_surface_view;
 #[path = "../table/table_metadata_view.rs"]

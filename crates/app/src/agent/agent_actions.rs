@@ -118,7 +118,11 @@ impl DbProApp {
         }
     }
 
-    fn prepare_agent_run(&mut self, prompt: String, is_retry: bool) -> Result<PreparedAgentRun, AgentPromptPreparationError> {
+    fn prepare_agent_run(
+        &mut self,
+        prompt: String,
+        is_retry: bool,
+    ) -> Result<PreparedAgentRun, AgentPromptPreparationError> {
         let inputs = self.build_agent_run_inputs(&prompt)?;
         let request_id = self.next_request_id();
         let mode = self
@@ -197,10 +201,14 @@ impl DbProApp {
         else {
             return;
         };
+        self.agent_confirmation_action_for_document(&document_id, approved);
+    }
+
+    pub(super) fn agent_confirmation_action_for_document(&mut self, document_id: &str, approved: bool) {
         let Some(pending) = self
             .agent
             .sessions
-            .get(&document_id)
+            .get(document_id)
             .and_then(|session| session.pending_confirmation.clone())
         else {
             return;
@@ -229,14 +237,14 @@ impl DbProApp {
             approved: continuation.approved,
             current_document: continuation.current_document,
             applied_patch: continuation.applied_patch,
+            confirmation_request_hash: continuation.confirmation_request_hash,
         }) {
             self.agent.mark_run_failed(&pending.document_id);
             // The patch mutated the buffer optimistically; a command that never
             // reached the worker must not leave the document changed (#409).
             if let Some(revert) = prepared.revert {
                 revert.revert(&mut self.query.session.documents);
-                self.feedback.runtime_message =
-                    "Agent run could not be continued — your query was restored".to_owned();
+                self.feedback.runtime_message = "Agent run could not be continued — your query was restored".to_owned();
             }
             self.feedback.show_error_toast("Agent continuation failed to dispatch");
         }

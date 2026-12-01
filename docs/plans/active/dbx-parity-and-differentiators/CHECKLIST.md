@@ -29,7 +29,7 @@ Quy ước: mỗi task có acceptance, verification, dependency và phạm vi fi
 - Dependencies: W0-01, W0-02.
 - Files: `docs/architecture/*`, `FINDINGS.md`.
 - Scope: M.
-- Status: [ ] partial — threat model và SEC-01…SEC-11 đã ghi evidence. SEC-01 có strict plain/custom tool gates, real psql 17.12 evidence, real custom-archive round-trip PostgreSQL/`pg_restore` 17.12, default 8 GiB restore-input limit, immediate cross-platform plain-spool unlink, private custom-restore spool chống source-path TOCTOU và independent ACCEPT WITH P2; regression preflight-order đã PASS. Canonical SHA evidence, crash-safe pgpass/custom-spool cleanup, Windows spool runtime proof, runtime 18.7/19 và crafted-archive exploit proof còn mở.
+- Status: [ ] partial — threat model và SEC-01…SEC-11 đã ghi evidence. SEC-01 có strict plain/custom tool gates, real psql 17.12 evidence, real custom-archive round-trip PostgreSQL/`pg_restore` 17.12, default 8 GiB restore-input limit, immediate cross-platform plain-spool unlink, private custom-restore spool chống source-path TOCTOU và independent ACCEPT WITH P2; regression preflight-order đã PASS. SEC-02 có provisional dirty-tree implementation: exact request hash binding + runtime `ConfirmationMismatch` fail-closed, real SQLite executor proof, và P1 UX hardening với centered destructive approval modal (friendly target, exact SQL, acknowledgement, cross-tab guard, waiting/composer state) cùng 6 deterministic visual captures; chưa canonical vì thiếu candidate SHA và independent review. Canonical SHA evidence, crash-safe pgpass/custom-spool cleanup, Windows spool runtime proof, runtime 18.7/19, crafted-archive exploit proof và các SEC rows còn lại vẫn mở.
 
 ### W0-04 Source-review contract
 - Acceptance: diff model, token span, hunk/stale-base contract và component API được chốt.
@@ -88,14 +88,14 @@ Quy ước: mỗi task có acceptance, verification, dependency và phạm vi fi
 - Acceptance:
   - [x] UI có conflict-key input, validate key nằm trong columns và không suy diễn cột đầu tiên.
   - [x] Request truyền key columns; empty key không chạy copy.
-  - [ ] Error/running/success states không làm mất form state (unit evidence có; native interaction evidence còn mở).
+  - [x] Error/running/success states không làm mất form state (unit evidence + deterministic native visual evidence; không claim interactive UAT).
 - Verify:
   - [x] `cargo test -p db-pro-app chosen_copy`
-  - [ ] Native capture Light/Dark 1280×800 cho form + error/success.
+  - [x] Native capture Light/Dark 1280×800 cho form + running/error/success; bổ sung 1440×900 và 1920×1080 theo UI evidence gate.
 - Dependencies: W1-01.
 - Files: `crates/app/src/tools/transfer_state.rs`, `transfer_activity_surface_view.rs`, `transfer_harness_view.rs`, `tests/transfer_harness_view_tests.rs`, capture fixture nếu cần.
 - Scope: M.
-- Status: [ ] partial — form/request unit tests PASS; native visual/interaction gate đang mở.
+- Status: [x] hoàn tất theo verification row — form/request unit tests PASS; 24 deterministic native captures (4 states × Light/Dark × 3 viewport) đã lưu trong `evidence/transfers/manifest.json`. Interactive UAT thật không được claim.
 
 ### W1-03 `table-copy-integrity`: provider evidence
 - Acceptance:
