@@ -499,7 +499,28 @@ async fn connection_invalidation_removes_pending_runs_and_returns_terminal_event
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .insert(other_run_id, other);
 
-    let events = invalidate_agent_runs_for_connection(&agent_runs, "conn-a");
+    let cancellations: AgentCancellationMap = Arc::new(Mutex::new(HashMap::new()));
+    let generations: AgentTargetGenerationMap = Arc::new(Mutex::new(HashMap::new()));
+    generations
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .extend([
+            (
+                matching_run_id,
+                AgentTargetGenerationEntry {
+                    connection_id: Some("conn-a".to_owned()),
+                    generation: AgentConnectionTargetGeneration::default(),
+                },
+            ),
+            (
+                other_run_id,
+                AgentTargetGenerationEntry {
+                    connection_id: Some("conn-b".to_owned()),
+                    generation: AgentConnectionTargetGeneration::default(),
+                },
+            ),
+        ]);
+    let events = invalidate_agent_runs_for_connection(&agent_runs, &cancellations, &generations, "conn-a");
 
     assert_eq!(events.len(), 1, "{events:?}");
     assert!(matches!(
@@ -510,4 +531,7 @@ async fn connection_invalidation_removes_pending_runs_and_returns_terminal_event
     let runs = agent_runs.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     assert!(!runs.contains_key(&matching_run_id));
     assert!(runs.contains_key(&other_run_id));
+    let generations = generations.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    assert!(!generations.contains_key(&matching_run_id));
+    assert!(generations.contains_key(&other_run_id));
 }

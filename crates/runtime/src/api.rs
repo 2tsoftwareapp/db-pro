@@ -338,6 +338,27 @@ impl QueryApi {
             .map_err(Into::into)
     }
 
+    pub async fn execute_multi_with_expected_handle(
+        &self,
+        connection_id: &str,
+        sql: &str,
+        database: Option<&str>,
+        schema: Option<&str>,
+        expected_handle: u64,
+    ) -> Result<db_pro_core::application::MultiQueryResult, DbErrorDto> {
+        let connection_id = parse_connection_id(connection_id)?;
+        self.service
+            .execute_multi_with_expected_handle(
+                &connection_id,
+                sql,
+                database,
+                schema,
+                Some(db_pro_core::domain::connection::ConnectionHandle::new(expected_handle)),
+            )
+            .await
+            .map_err(Into::into)
+    }
+
     pub async fn explain(
         &self,
         connection_id: &str,
@@ -349,6 +370,29 @@ impl QueryApi {
         let connection_id = parse_connection_id(connection_id)?;
         self.service
             .explain(&connection_id, sql, params, analyze, schema)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn explain_with_expected_handle(
+        &self,
+        connection_id: &str,
+        sql: &str,
+        params: &[db_pro_core::domain::query::QueryParam],
+        analyze: bool,
+        schema: Option<&str>,
+        expected_handle: u64,
+    ) -> Result<serde_json::Value, DbErrorDto> {
+        let connection_id = parse_connection_id(connection_id)?;
+        self.service
+            .explain_with_expected_handle(
+                &connection_id,
+                sql,
+                params,
+                analyze,
+                schema,
+                Some(db_pro_core::domain::connection::ConnectionHandle::new(expected_handle)),
+            )
             .await
             .map_err(Into::into)
     }

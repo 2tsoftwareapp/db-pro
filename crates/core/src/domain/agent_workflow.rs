@@ -158,6 +158,8 @@ pub enum AgentToolError {
     InvalidInput { tool: AgentTool },
     #[error("the requested database connection is unavailable")]
     ConnectionUnavailable,
+    #[error("the database connection target changed while the agent run was active")]
+    ConnectionTargetChanged,
     #[error("schema object was not found: {name}")]
     SchemaObjectNotFound { name: String },
     #[error("agent query result is not available")]
@@ -218,6 +220,9 @@ impl AgentToolError {
             AgentToolError::RunMismatch => "Agent run mismatch.".to_owned(),
             AgentToolError::InvalidInput { .. } => "Agent received invalid input parameters.".to_owned(),
             AgentToolError::ConnectionUnavailable => "No active database connection.".to_owned(),
+            AgentToolError::ConnectionTargetChanged => {
+                "The database connection target changed. Review the agent request again.".to_owned()
+            }
             AgentToolError::ResultUnavailable => "No query result is available to inspect.".to_owned(),
             AgentToolError::Cancelled => "Agent run was stopped.".to_owned(),
             AgentToolError::ConfirmationMismatch => {

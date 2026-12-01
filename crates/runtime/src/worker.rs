@@ -12,8 +12,8 @@ use db_pro_core::domain::query::{CellValue, QueryResult};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::{
-    AgentRunOrchestrator, AgentToolExecutor, AgentWorkflowEvent, CodexProvider, CodexProviderError, ConnectionSummary,
-    DbProRuntime, QueryApi, SqlPredictionContext,
+    agent_executor::AgentConnectionTargetGeneration, AgentRunOrchestrator, AgentToolExecutor, AgentWorkflowEvent,
+    CodexProvider, CodexProviderError, ConnectionSummary, DbProRuntime, QueryApi, SqlPredictionContext,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -692,6 +692,14 @@ type PredictionCancelMap = Arc<Mutex<HashMap<RuntimeRequestId, oneshot::Sender<(
 type PredictionCooldown = Arc<Mutex<Option<std::time::Instant>>>;
 type AgentRunMap = Arc<Mutex<HashMap<AgentRunId, AgentRunOrchestrator>>>;
 
+#[derive(Clone)]
+struct AgentTargetGenerationEntry {
+    connection_id: Option<String>,
+    generation: AgentConnectionTargetGeneration,
+}
+
+type AgentTargetGenerationMap = Arc<Mutex<HashMap<AgentRunId, AgentTargetGenerationEntry>>>;
+
 struct AgentCancellation {
     handle: tokio::task::AbortHandle,
     session_id: db_pro_core::domain::agent::AgentSessionId,
@@ -701,8 +709,45 @@ struct AgentCancellation {
 
 type AgentCancellationMap = Arc<Mutex<HashMap<AgentRunId, AgentCancellation>>>;
 
-fn invalidate_agent_runs_for_connection(agent_runs: &AgentRunMap, connection_id: &str) -> Vec<AgentWorkflowEvent> {
+fn agent_target_invalidated_event(
+    run_id: AgentRunId,
+    session_id: db_pro_core::domain::agent::AgentSessionId,
+    document_id: String,
+) -> AgentWorkflowEvent {
+    AgentWorkflowEvent::Failed {
+        run_id,
+        session_id,
+        document_id,
+        message: "Agent confirmation was invalidated because the target connection changed or disconnected.".to_owned(),
+    }
+}
+
+fn invalidate_agent_runs_for_connection(
+    agent_runs: &AgentRunMap,
+    agent_cancellations: &AgentCancellationMap,
+    target_generations: &AgentTargetGenerationMap,
+    connection_id: &str,
+) -> Vec<AgentWorkflowEvent> {
+    target_generations
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .retain(|_, entry| entry.connection_id.as_deref() != Some(connection_id));
     let mut invalidated = Vec::new();
+    agent_cancellations
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .retain(|run_id, cancellation| {
+            if cancellation.connection_id.as_deref() != Some(connection_id) {
+                return true;
+            }
+            cancellation.handle.abort();
+            invalidated.push(agent_target_invalidated_event(
+                *run_id,
+                cancellation.session_id,
+                cancellation.document_id.clone(),
+            ));
+            false
+        });
     agent_runs
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -711,16 +756,88 @@ fn invalidate_agent_runs_for_connection(agent_runs: &AgentRunMap, connection_id:
             if session.connection_id.as_deref() != Some(connection_id) {
                 return true;
             }
-            invalidated.push(AgentWorkflowEvent::Failed {
-                run_id: *run_id,
-                session_id: session.id,
-                document_id: session.document_id.clone(),
-                message: "Agent confirmation was invalidated because the target connection changed or disconnected."
-                    .to_owned(),
-            });
+            invalidated.push(agent_target_invalidated_event(
+                *run_id,
+                session.id,
+                session.document_id.clone(),
+            ));
             false
         });
     invalidated
+}
+
+fn current_connection_handle(runtime: &Arc<DbProRuntime>, connection_id: Option<&str>) -> Option<u64> {
+    let parsed = db_pro_core::domain::connection::ConnectionId::parse(connection_id?).ok()?;
+    runtime.registry().get(&parsed).map(|handle| handle.0)
+}
+
+fn target_generation_is_current(
+    runtime: &Arc<DbProRuntime>,
+    generation: Option<AgentConnectionTargetGeneration>,
+    connection_id: Option<&str>,
+) -> bool {
+    let Some(generation) = generation else {
+        return false;
+    };
+    generation.is_current_for_execution(current_connection_handle(runtime, connection_id))
+}
+
+struct AgentRunParkingContext {
+    runtime: Arc<DbProRuntime>,
+    event_tx: mpsc::Sender<RuntimeEvent>,
+    agent_runs: AgentRunMap,
+    target_generations: AgentTargetGenerationMap,
+}
+
+struct CompletedAgentRun {
+    orchestrator: AgentRunOrchestrator,
+    run_id: AgentRunId,
+    session_id: db_pro_core::domain::agent::AgentSessionId,
+    document_id: String,
+    connection_id: Option<String>,
+    request_id: RuntimeRequestId,
+}
+
+async fn park_completed_agent_run(context: &AgentRunParkingContext, completed: CompletedAgentRun) {
+    let CompletedAgentRun {
+        orchestrator,
+        run_id,
+        session_id,
+        document_id,
+        connection_id,
+        request_id,
+    } = completed;
+    let invalidated_event = if orchestrator.has_pending_confirmation() {
+        let mut generations = context
+            .target_generations
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let generation = generations.get(&run_id).map(|entry| entry.generation.clone());
+        if target_generation_is_current(&context.runtime, generation, connection_id.as_deref()) {
+            context
+                .agent_runs
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .insert(run_id, orchestrator);
+            None
+        } else {
+            generations.remove(&run_id);
+            Some(agent_target_invalidated_event(run_id, session_id, document_id))
+        }
+    } else {
+        context
+            .target_generations
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&run_id);
+        None
+    };
+    if let Some(event) = invalidated_event {
+        let _ = context
+            .event_tx
+            .send(RuntimeEvent::AgentWorkflow { request_id, event })
+            .await;
+    }
 }
 
 /// Spawn the async worker that translates native UI commands into application
@@ -738,6 +855,7 @@ pub fn spawn_worker(
     let prediction_cooldown: PredictionCooldown = Arc::new(Mutex::new(None));
     let agent_runs: AgentRunMap = Arc::new(Mutex::new(HashMap::new()));
     let agent_cancellations: AgentCancellationMap = Arc::new(Mutex::new(HashMap::new()));
+    let agent_target_generations: AgentTargetGenerationMap = Arc::new(Mutex::new(HashMap::new()));
     let connection_test_cancellations: ConnectionTestCancelMap = Arc::new(Mutex::new(HashMap::new()));
     // Shared mutable cell: allows Agent key commands to hot-swap the provider
     // while the worker is running (no restart required).
@@ -1217,10 +1335,18 @@ pub fn spawn_worker(
                         continue;
                     };
                     let workflow = AgentWorkflow::new(session.clone(), mode, allow_read_only_auto_run);
+                    let initial_connection_id = session.connection_id.clone();
                     let execution_context = AgentExecutionContext::new(session, document, mode);
+                    let target_generation = AgentConnectionTargetGeneration::default();
+                    if let Some(handle) = current_connection_handle(&runtime, initial_connection_id.as_deref()) {
+                        let _ = target_generation.pin_or_validate(handle);
+                    }
                     let orchestrator = AgentRunOrchestrator::new(
                         Box::new(provider),
-                        Box::new(AgentToolExecutor::new(Arc::clone(&runtime))),
+                        Box::new(AgentToolExecutor::new_with_target_generation(
+                            Arc::clone(&runtime),
+                            target_generation.clone(),
+                        )),
                         workflow,
                         execution_context,
                         prompt,
@@ -1251,19 +1377,42 @@ pub fn spawn_worker(
                     let session_id = orchestrator.workflow().session().id;
                     let document_id = orchestrator.workflow().session().document_id.clone();
                     let connection_id = orchestrator.workflow().session().connection_id.clone();
+                    agent_target_generations
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .insert(
+                            run_id,
+                            AgentTargetGenerationEntry {
+                                connection_id: connection_id.clone(),
+                                generation: target_generation,
+                            },
+                        );
                     let event_tx = event_tx.clone();
-                    let agent_runs = Arc::clone(&agent_runs);
                     let agent_cancellations = Arc::clone(&agent_cancellations);
                     let task_cancellations = Arc::clone(&agent_cancellations);
+                    let parking = AgentRunParkingContext {
+                        runtime: Arc::clone(&runtime),
+                        event_tx: event_tx.clone(),
+                        agent_runs: Arc::clone(&agent_runs),
+                        target_generations: Arc::clone(&agent_target_generations),
+                    };
+                    let task_connection_id = connection_id.clone();
+                    let task_document_id = document_id.clone();
                     let task = tokio::spawn(async move {
                         let events = orchestrator.run().await;
                         send_agent_workflow_events(&event_tx, request_id, events).await;
-                        if orchestrator.has_pending_confirmation() {
-                            agent_runs
-                                .lock()
-                                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                                .insert(run_id, orchestrator);
-                        }
+                        park_completed_agent_run(
+                            &parking,
+                            CompletedAgentRun {
+                                orchestrator,
+                                run_id,
+                                session_id,
+                                document_id: task_document_id,
+                                connection_id: task_connection_id,
+                                request_id,
+                            },
+                        )
+                        .await;
                         // cc-scan:allow DUPLICATE_BLOCK — coincidental boilerplate, not a real clone
                         task_cancellations
                             .lock()
@@ -1278,7 +1427,7 @@ pub fn spawn_worker(
                             AgentCancellation {
                                 handle: task.abort_handle(),
                                 session_id,
-                                document_id,
+                                document_id: document_id.clone(),
                                 connection_id,
                             },
                         );
@@ -1308,9 +1457,16 @@ pub fn spawn_worker(
                     let document_id = orchestrator.workflow().session().document_id.clone();
                     let connection_id = orchestrator.workflow().session().connection_id.clone();
                     let event_tx = event_tx.clone();
-                    let agent_runs = Arc::clone(&agent_runs);
                     let agent_cancellations = Arc::clone(&agent_cancellations);
                     let task_cancellations = Arc::clone(&agent_cancellations);
+                    let parking = AgentRunParkingContext {
+                        runtime: Arc::clone(&runtime),
+                        event_tx: event_tx.clone(),
+                        agent_runs: Arc::clone(&agent_runs),
+                        target_generations: Arc::clone(&agent_target_generations),
+                    };
+                    let task_connection_id = connection_id.clone();
+                    let task_document_id = document_id.clone();
                     let task = tokio::spawn(async move {
                         match orchestrator
                             .resume_confirmation(approved, current_document, applied_patch, &confirmation_request_hash)
@@ -1318,12 +1474,18 @@ pub fn spawn_worker(
                         {
                             Ok(events) => {
                                 send_agent_workflow_events(&event_tx, request_id, events).await;
-                                if orchestrator.has_pending_confirmation() {
-                                    agent_runs
-                                        .lock()
-                                        .unwrap_or_else(|poisoned| poisoned.into_inner())
-                                        .insert(run_id, orchestrator);
-                                }
+                                park_completed_agent_run(
+                                    &parking,
+                                    CompletedAgentRun {
+                                        orchestrator,
+                                        run_id,
+                                        session_id,
+                                        document_id: task_document_id,
+                                        connection_id: task_connection_id,
+                                        request_id,
+                                    },
+                                )
+                                .await;
                             }
                             Err(error) => {
                                 let _ = event_tx
@@ -1332,6 +1494,11 @@ pub fn spawn_worker(
                                         message: error.to_string(),
                                     })
                                     .await;
+                                parking
+                                    .target_generations
+                                    .lock()
+                                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                    .remove(&run_id);
                             }
                         }
                         task_cancellations
@@ -1347,12 +1514,16 @@ pub fn spawn_worker(
                             AgentCancellation {
                                 handle: task.abort_handle(),
                                 session_id,
-                                document_id,
+                                document_id: document_id.clone(),
                                 connection_id,
                             },
                         );
                 }
                 RuntimeCommand::CancelAgentWorkflow { request_id, run_id } => {
+                    agent_target_generations
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .remove(&run_id);
                     let cancellation = agent_cancellations
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -1522,7 +1693,12 @@ pub fn spawn_worker(
                     config,
                     password,
                 } => {
-                    for event in invalidate_agent_runs_for_connection(&agent_runs, &connection_id) {
+                    for event in invalidate_agent_runs_for_connection(
+                        &agent_runs,
+                        &agent_cancellations,
+                        &agent_target_generations,
+                        &connection_id,
+                    ) {
                         let _ = event_tx.send(RuntimeEvent::AgentWorkflow { request_id, event }).await;
                     }
                     let event = match runtime
@@ -1545,7 +1721,12 @@ pub fn spawn_worker(
                     request_id,
                     connection_id,
                 } => {
-                    for event in invalidate_agent_runs_for_connection(&agent_runs, &connection_id) {
+                    for event in invalidate_agent_runs_for_connection(
+                        &agent_runs,
+                        &agent_cancellations,
+                        &agent_target_generations,
+                        &connection_id,
+                    ) {
                         let _ = event_tx.send(RuntimeEvent::AgentWorkflow { request_id, event }).await;
                     }
                     let event = match runtime.connection_api().delete(&connection_id).await {
@@ -1654,7 +1835,12 @@ pub fn spawn_worker(
                     request_id,
                     connection_id,
                 } => {
-                    for event in invalidate_agent_runs_for_connection(&agent_runs, &connection_id) {
+                    for event in invalidate_agent_runs_for_connection(
+                        &agent_runs,
+                        &agent_cancellations,
+                        &agent_target_generations,
+                        &connection_id,
+                    ) {
                         let _ = event_tx.send(RuntimeEvent::AgentWorkflow { request_id, event }).await;
                     }
                     // Awaited so a following Connect cannot reuse the handle this call closes.

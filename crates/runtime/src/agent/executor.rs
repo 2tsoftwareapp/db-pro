@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use db_pro_core::application::{MultiQueryResult, StatementResultKind};
 use db_pro_core::domain::agent::{
@@ -9,6 +9,7 @@ use db_pro_core::domain::agent::{
 use db_pro_core::domain::agent_context::{
     AgentColumnContext, AgentForeignKeyContext, AgentResultSummary, AgentTableContext,
 };
+use db_pro_core::domain::connection::ConnectionId;
 
 use crate::{DbErrorDto, DbProRuntime};
 use async_trait::async_trait;
@@ -17,9 +18,42 @@ use db_pro_core::domain::agent_workflow::{
 };
 use db_pro_core::domain::schema::{Column, ForeignKey, IntrospectResult, TableInfo};
 
+#[derive(Clone, Default)]
+pub struct AgentConnectionTargetGeneration {
+    inner: Arc<Mutex<Option<u64>>>,
+}
+
+impl AgentConnectionTargetGeneration {
+    pub(crate) fn pin_or_validate(&self, current: u64) -> Result<(), AgentToolError> {
+        let mut expected = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        match *expected {
+            None => {
+                *expected = Some(current);
+                Ok(())
+            }
+            Some(expected) if expected == current => Ok(()),
+            Some(_) => Err(AgentToolError::ConnectionTargetChanged),
+        }
+    }
+
+    pub(crate) fn expected_handle(&self) -> Option<u64> {
+        *self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub fn is_current_for_execution(&self, current: Option<u64>) -> bool {
+        let expected = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        match (*expected, current) {
+            (None, _) => true,
+            (Some(expected), Some(current)) => expected == current,
+            (Some(_), None) => false,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct AgentToolExecutor {
     runtime: Arc<DbProRuntime>,
+    target_generation: AgentConnectionTargetGeneration,
 }
 
 #[async_trait]
@@ -33,7 +67,17 @@ pub trait AgentToolRunner: Send + Sync {
 
 impl AgentToolExecutor {
     pub fn new(runtime: Arc<DbProRuntime>) -> Self {
-        Self { runtime }
+        Self::new_with_target_generation(runtime, AgentConnectionTargetGeneration::default())
+    }
+
+    pub fn new_with_target_generation(
+        runtime: Arc<DbProRuntime>,
+        target_generation: AgentConnectionTargetGeneration,
+    ) -> Self {
+        Self {
+            runtime,
+            target_generation,
+        }
     }
 
     pub async fn execute(
@@ -47,6 +91,10 @@ impl AgentToolExecutor {
                 tool: request.tool,
                 mode: context.mode,
             });
+        }
+
+        if tool_requires_connection(request.tool) {
+            let _ = self.ensure_connection_target_stable(context)?;
         }
 
         let output = match request.tool {
@@ -67,6 +115,20 @@ impl AgentToolExecutor {
             tool: request.tool,
             output,
         })
+    }
+
+    fn ensure_connection_target_stable(&self, context: &AgentExecutionContext) -> Result<u64, AgentToolError> {
+        let connection_id = connection_id(context)?;
+        let parsed = ConnectionId::parse(connection_id).map_err(|_| AgentToolError::ConnectionUnavailable)?;
+        let current = self
+            .runtime
+            .registry()
+            .get(&parsed)
+            .ok_or(AgentToolError::ConnectionUnavailable)?;
+        self.target_generation.pin_or_validate(current.0)?;
+        self.target_generation
+            .expected_handle()
+            .ok_or(AgentToolError::ConnectionUnavailable)
     }
 
     async fn inspect_schema(
@@ -203,10 +265,17 @@ impl AgentToolExecutor {
         };
         ensure_execution_confirmation(context, sql)?;
         let connection_id = connection_id(context)?;
+        let expected_handle = self.ensure_connection_target_stable(context)?;
         let output = self
             .runtime
             .query_api()
-            .execute_multi(connection_id, sql, None, context.session.schema.as_deref())
+            .execute_multi_with_expected_handle(
+                connection_id,
+                sql,
+                None,
+                context.session.schema.as_deref(),
+                expected_handle,
+            )
             .await
             .map_err(query_error)?;
         map_multi_query_output(output)
@@ -222,10 +291,11 @@ impl AgentToolExecutor {
         };
         ensure_execution_confirmation(context, sql)?;
         let connection_id = connection_id(context)?;
+        let expected_handle = self.ensure_connection_target_stable(context)?;
         let plan = self
             .runtime
             .query_api()
-            .explain(connection_id, sql, &[], false, None)
+            .explain_with_expected_handle(connection_id, sql, &[], false, None, expected_handle)
             .await
             .map_err(query_error)?;
         let plan = serde_json::to_string_pretty(&plan).map_err(|error| AgentToolError::QueryFailed {
@@ -433,6 +503,13 @@ fn result_summary(
         result_count: context.result_count,
         summary: bounded,
     })
+}
+
+fn tool_requires_connection(tool: AgentTool) -> bool {
+    !matches!(
+        tool,
+        AgentTool::GetCurrentQuery | AgentTool::PatchQuery | AgentTool::InspectQueryResult
+    )
 }
 
 fn table_input(request: &AgentToolRequest) -> Result<&AgentObjectRef, AgentToolError> {

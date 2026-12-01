@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::domain::connection::{ConnectionId, DriverType};
+use crate::domain::connection::{ConnectionHandle, ConnectionId, DriverType};
 use crate::domain::error::DbError;
 use crate::domain::history::{QueryHistory, SavedQuery, SavedQueryFolder};
 use crate::domain::query::{QueryParam, QueryResult};
@@ -214,10 +214,27 @@ impl QueryService {
         database: Option<&str>,
         schema: Option<&str>,
     ) -> Result<MultiQueryResult, DbError> {
+        self.execute_multi_with_expected_handle(connection_id, sql, database, schema, None)
+            .await
+    }
+
+    pub async fn execute_multi_with_expected_handle(
+        &self,
+        connection_id: &ConnectionId,
+        sql: &str,
+        database: Option<&str>,
+        schema: Option<&str>,
+        expected_handle: Option<ConnectionHandle>,
+    ) -> Result<MultiQueryResult, DbError> {
         let handle = self
             .registry
             .get(connection_id)
             .ok_or_else(|| DbError::ConnectionFailed(format!("connection {connection_id} is not active")))?;
+        if expected_handle.is_some_and(|expected| expected != handle) {
+            return Err(DbError::ConnectionFailed(format!(
+                "connection {connection_id} target changed before execution"
+            )));
+        }
         let driver = self.driver_for(connection_id).await?;
         let policy = self.safety_policy_for(connection_id).await?;
         let statements = split_statements_for_driver(sql, driver);
@@ -309,6 +326,19 @@ impl QueryService {
         analyze: bool,
         schema: Option<&str>,
     ) -> Result<serde_json::Value, DbError> {
+        self.explain_with_expected_handle(connection_id, sql, params, analyze, schema, None)
+            .await
+    }
+
+    pub async fn explain_with_expected_handle(
+        &self,
+        connection_id: &ConnectionId,
+        sql: &str,
+        params: &[QueryParam],
+        analyze: bool,
+        schema: Option<&str>,
+        expected_handle: Option<ConnectionHandle>,
+    ) -> Result<serde_json::Value, DbError> {
         let driver = self.driver_for(connection_id).await?;
         reject_multi_statement(sql, driver)?;
 
@@ -316,6 +346,11 @@ impl QueryService {
             .registry
             .get(connection_id)
             .ok_or_else(|| DbError::ConnectionFailed(format!("connection {connection_id} is not active")))?;
+        if expected_handle.is_some_and(|expected| expected != handle) {
+            return Err(DbError::ConnectionFailed(format!(
+                "connection {connection_id} target changed before execution"
+            )));
+        }
 
         let policy = self.safety_policy_for(connection_id).await?;
         // EXPLAIN ANALYZE executes the statement — classify through the wrapped form.

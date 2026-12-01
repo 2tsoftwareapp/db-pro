@@ -1059,6 +1059,109 @@ async fn destructive_confirmation_exact_hash_reaches_sqlite_only_after_match() {
     std::fs::remove_dir_all(&data_dir).expect("sqlite fixture cleanup");
 }
 
+#[tokio::test]
+async fn destructive_confirmation_fails_closed_after_connection_handle_changes() {
+    let data_dir = std::env::temp_dir().join(format!("db-pro-agent-sqlite-generation-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&data_dir).expect("sqlite fixture dir");
+    let database = data_dir.join("agent.sqlite");
+    let runtime = std::sync::Arc::new(
+        crate::DbProRuntime::new(&data_dir)
+            .await
+            .expect("test runtime should initialize"),
+    );
+    let summary = runtime
+        .connection_api()
+        .create(sqlite_connection_config(&database), "")
+        .await
+        .expect("sqlite connection should be saved");
+    runtime
+        .connection_api()
+        .connect(&summary.id)
+        .await
+        .expect("sqlite connection should open");
+    runtime
+        .query_api()
+        .execute_multi(&summary.id, "CREATE TABLE agent_victim (id INTEGER)", None, None)
+        .await
+        .expect("victim table should be created");
+
+    let sql = "DROP TABLE agent_victim";
+    let session = AgentSession::new("doc-a", Some(summary.id.clone()), None);
+    let execution_context = AgentExecutionContext::new(session.clone(), document(1), AgentMode::Agent);
+    let target_generation = crate::agent_executor::AgentConnectionTargetGeneration::default();
+    let initial_handle = runtime
+        .registry()
+        .get(&db_pro_core::domain::connection::ConnectionId::parse(&summary.id).expect("connection id"))
+        .expect("initial sqlite handle")
+        .0;
+    target_generation
+        .pin_or_validate(initial_handle)
+        .expect("initial target generation should pin");
+    let mut orchestrator = AgentRunOrchestrator::new(
+        Box::new(FakeProvider {
+            responses: Mutex::new(
+                vec![
+                    vec![AgentProviderEvent::ToolCall(AgentToolCall {
+                        call_id: "sqlite-generation-drop".to_owned(),
+                        tool: AgentTool::RunQuery,
+                        input: AgentToolInput::Query { sql: sql.to_owned() },
+                    })],
+                    vec![AgentProviderEvent::Completed],
+                ]
+                .into_iter()
+                .collect(),
+            ),
+        }),
+        Box::new(crate::AgentToolExecutor::new_with_target_generation(
+            std::sync::Arc::clone(&runtime),
+            target_generation,
+        )),
+        AgentWorkflow::new(session, AgentMode::Agent, false),
+        execution_context,
+        "drop the victim table".to_owned(),
+        context(1),
+    )
+    .expect("orchestrator should start");
+    let first = orchestrator.run().await;
+    let request_hash = extract_confirmation_request_hash(&first);
+
+    runtime
+        .connection_api()
+        .disconnect(&summary.id)
+        .await
+        .expect("original handle should disconnect");
+    runtime
+        .connection_api()
+        .connect(&summary.id)
+        .await
+        .expect("replacement handle should connect");
+    let stale_boundary_result = runtime
+        .query_api()
+        .execute_multi_with_expected_handle(&summary.id, sql, None, None, initial_handle)
+        .await;
+    assert!(
+        stale_boundary_result.is_err(),
+        "stale handle must fail before touching SQLite"
+    );
+    assert_eq!(sqlite_victim_table_count(&runtime, &summary.id).await, 1);
+
+    let events = orchestrator
+        .resume_confirmation(true, Some(document(1)), None, &request_hash)
+        .await
+        .expect("continuation should surface the target change as a tool failure");
+    assert!(events.iter().any(|event| matches!(
+        event,
+        AgentWorkflowEvent::ToolFailed {
+            error: AgentToolError::ConnectionTargetChanged,
+            ..
+        }
+    )));
+    assert_eq!(sqlite_victim_table_count(&runtime, &summary.id).await, 1);
+
+    let _ = runtime.connection_api().disconnect(&summary.id).await;
+    std::fs::remove_dir_all(&data_dir).expect("sqlite fixture cleanup");
+}
+
 fn postgres_live_fixture() -> Option<(db_pro_core::domain::connection::ConnectionConfig, String)> {
     let required = |name: &str| std::env::var(name).ok().filter(|value| !value.trim().is_empty());
     Some((

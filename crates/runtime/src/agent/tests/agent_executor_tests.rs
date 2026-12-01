@@ -130,3 +130,19 @@ fn mixed_batch_is_never_auto_run_before_execute_multi() {
         Ok(())
     );
 }
+
+#[test]
+fn unpinned_target_generation_still_allows_non_database_confirmation() {
+    let generation = AgentConnectionTargetGeneration::default();
+    assert!(generation.is_current_for_execution(None));
+    assert!(generation.is_current_for_execution(Some(7)));
+}
+
+#[test]
+fn pinned_target_generation_rejects_changed_or_missing_handle() {
+    let generation = AgentConnectionTargetGeneration::default();
+    generation.pin_or_validate(7).expect("initial handle pins");
+    assert!(generation.is_current_for_execution(Some(7)));
+    assert!(!generation.is_current_for_execution(Some(8)));
+    assert!(!generation.is_current_for_execution(None));
+}
