@@ -824,6 +824,139 @@ impl PostgresConnector {
     }
 }
 
+impl PostgresConnector {
+    async fn query_inner(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<QueryResult, DbError> {
+        if let Some(revocation) = revocation.as_ref() {
+            revocation.validate()?;
+        }
+        let pools = self.pools.read().await;
+        let entry = pools
+            .get(&handle.0)
+            .ok_or_else(|| DbError::ConnectionFailed("handle not found".into()))?;
+        let timeout = entry.query_timeout;
+        let max_rows = entry.max_rows;
+        let readonly = entry.readonly;
+        let pool = entry.pool.clone();
+        let session = entry.open_session.clone();
+        drop(pools);
+
+        let control = db_pro_core::domain::transaction_control::transaction_control(sql);
+        let revocable = revocation.is_some();
+        let future = async {
+            let mut pg_args = sqlx::postgres::PgArguments::default();
+            let param_types = super::query_mapper::bind_params_with_types(params, &mut pg_args)?;
+
+            // One connection for typed prepare + describe + fetch so cancel targets this backend.
+            // An open transaction reuses the connection `BEGIN` checked out.
+            let mut lease = crate::transaction_session::checkout(
+                session,
+                || async { pool.acquire().await.map_err(crate::error::from_sqlx) },
+                control,
+            )
+            .await?;
+            let in_transaction = lease.was_held();
+            let (previous, _active) = self
+                .begin_scoped_run(handle.0, &mut lease, in_transaction, revocable)
+                .await?;
+            if let Some(revocation) = revocation.as_ref() {
+                revocation.validate()?;
+            }
+            let queried = {
+                let conn = std::ops::DerefMut::deref_mut(lease.conn());
+                if readonly && in_transaction {
+                    // Preserve the caller's transaction while enforcing the
+                    // read boundary on the already-held connection.
+                    sqlx::query("SET TRANSACTION READ ONLY")
+                        .execute(&mut *conn)
+                        .await
+                        .map_err(crate::error::from_sqlx)?;
+                    fetch_typed_query(conn, sql, pg_args, &param_types, max_rows).await
+                } else if readonly {
+                    // Each read owns a READ ONLY transaction. Rolling it back also
+                    // removes session defaults changed by SELECT set_config(...).
+                    let mut tx = sqlx::Connection::begin_with(conn, "BEGIN READ ONLY")
+                        .await
+                        .map_err(crate::error::from_sqlx)?;
+                    let result = fetch_typed_query(&mut tx, sql, pg_args, &param_types, max_rows).await;
+                    let rolled_back = tx.rollback().await.map_err(crate::error::from_sqlx);
+                    super::search_path::combine(result, rolled_back)
+                } else {
+                    fetch_typed_query(conn, sql, pg_args, &param_types, max_rows).await
+                }
+            };
+            Self::finish_scoped_run(&mut lease, previous, in_transaction, queried).await
+        };
+
+        with_query_timeout(timeout, future).await
+    }
+
+    async fn explain_inner(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        analyze: bool,
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<serde_json::Value, DbError> {
+        if let Some(revocation) = revocation.as_ref() {
+            revocation.validate()?;
+        }
+        let pools = self.pools.read().await;
+        let entry = pools
+            .get(&handle.0)
+            .ok_or_else(|| DbError::ConnectionFailed("handle not found".into()))?;
+        let timeout = entry.query_timeout;
+        let pool = entry.pool.clone();
+        let session = entry.open_session.clone();
+        drop(pools);
+
+        // Quote- and dollar-quote-aware. A `;` inside a literal is not a second statement.
+        if db_pro_core::domain::safety::split_statements(sql).len() > 1 {
+            return Err(DbError::QueryFailed("multi-statement execution is disabled".into()));
+        }
+
+        let explain_sql = if analyze {
+            format!("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {sql}")
+        } else {
+            format!("EXPLAIN (FORMAT JSON) {sql}")
+        };
+        let revocable = revocation.is_some();
+        with_query_timeout(timeout, async {
+            let mut lease = crate::transaction_session::checkout(
+                session,
+                || async { pool.acquire().await.map_err(crate::error::from_sqlx) },
+                None,
+            )
+            .await?;
+            let in_transaction = lease.was_held();
+            let mut pg_args = sqlx::postgres::PgArguments::default();
+            super::query_mapper::bind_params(params, &mut pg_args)?;
+            let (previous, _active) = self
+                .begin_scoped_run(handle.0, &mut lease, in_transaction, revocable)
+                .await?;
+            if let Some(revocation) = revocation.as_ref() {
+                revocation.validate()?;
+            }
+            let explained = {
+                let conn = std::ops::DerefMut::deref_mut(lease.conn());
+                sqlx::query_as_with(&explain_sql, pg_args)
+                    .fetch_one(&mut *conn)
+                    .await
+                    .map(|(row,): (serde_json::Value,)| row)
+                    .map_err(crate::error::from_sqlx)
+            };
+            Self::finish_scoped_run(&mut lease, previous, in_transaction, explained).await
+        })
+        .await
+    }
+}
+
 #[async_trait]
 impl DbConnector for PostgresConnector {
     async fn connect(&self, config: &ConnectionConfig, password: &str) -> Result<ConnectionHandle, DbError> {
@@ -885,61 +1018,17 @@ impl DbConnector for PostgresConnector {
     }
 
     async fn query(&self, handle: &ConnectionHandle, sql: &str, params: &[QueryParam]) -> Result<QueryResult, DbError> {
-        let pools = self.pools.read().await;
-        let entry = pools
-            .get(&handle.0)
-            .ok_or_else(|| DbError::ConnectionFailed("handle not found".into()))?;
-        let timeout = entry.query_timeout;
-        let max_rows = entry.max_rows;
-        let readonly = entry.readonly;
-        let pool = entry.pool.clone();
-        let session = entry.open_session.clone();
-        drop(pools);
+        self.query_inner(handle, sql, params, None).await
+    }
 
-        let control = db_pro_core::domain::transaction_control::transaction_control(sql);
-        let future = async {
-            let mut pg_args = sqlx::postgres::PgArguments::default();
-            let param_types = super::query_mapper::bind_params_with_types(params, &mut pg_args)?;
-
-            // One connection for typed prepare + describe + fetch so cancel targets this backend.
-            // An open transaction reuses the connection `BEGIN` checked out.
-            let mut lease = crate::transaction_session::checkout(
-                session,
-                || async { pool.acquire().await.map_err(crate::error::from_sqlx) },
-                control,
-            )
-            .await?;
-            let in_transaction = lease.was_held();
-            let (previous, _active) = self
-                .begin_scoped_run(handle.0, &mut lease, in_transaction, false)
-                .await?;
-            let queried = {
-                let conn = std::ops::DerefMut::deref_mut(lease.conn());
-                if readonly && in_transaction {
-                    // Preserve the caller's transaction while enforcing the
-                    // read boundary on the already-held connection.
-                    sqlx::query("SET TRANSACTION READ ONLY")
-                        .execute(&mut *conn)
-                        .await
-                        .map_err(crate::error::from_sqlx)?;
-                    fetch_typed_query(conn, sql, pg_args, &param_types, max_rows).await
-                } else if readonly {
-                    // Each read owns a READ ONLY transaction. Rolling it back also
-                    // removes session defaults changed by SELECT set_config(...).
-                    let mut tx = sqlx::Connection::begin_with(conn, "BEGIN READ ONLY")
-                        .await
-                        .map_err(crate::error::from_sqlx)?;
-                    let result = fetch_typed_query(&mut tx, sql, pg_args, &param_types, max_rows).await;
-                    let rolled_back = tx.rollback().await.map_err(crate::error::from_sqlx);
-                    super::search_path::combine(result, rolled_back)
-                } else {
-                    fetch_typed_query(conn, sql, pg_args, &param_types, max_rows).await
-                }
-            };
-            Self::finish_scoped_run(&mut lease, previous, in_transaction, queried).await
-        };
-
-        with_query_timeout(timeout, future).await
+    async fn query_with_revocation(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<QueryResult, DbError> {
+        self.query_inner(handle, sql, params, revocation).await
     }
 
     async fn execute(&self, handle: &ConnectionHandle, sql: &str, params: &[QueryParam]) -> Result<u64, DbError> {
@@ -1295,64 +1384,18 @@ impl DbConnector for PostgresConnector {
         params: &[QueryParam],
         analyze: bool,
     ) -> Result<serde_json::Value, DbError> {
-        let pools = self.pools.read().await;
-        let entry = pools
-            .get(&handle.0)
-            .ok_or_else(|| DbError::ConnectionFailed("handle not found".into()))?;
-        let timeout = entry.query_timeout;
-        let pool = entry.pool.clone();
-        let session = entry.open_session.clone();
-        drop(pools);
+        self.explain_inner(handle, sql, params, analyze, None).await
+    }
 
-        // Quote- and dollar-quote-aware. A `;` inside a literal is not a second statement.
-        if db_pro_core::domain::safety::split_statements(sql).len() > 1 {
-            return Err(DbError::QueryFailed("multi-statement execution is disabled".into()));
-        }
-
-        let explain_sql = if analyze {
-            format!("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {sql}")
-        } else {
-            format!("EXPLAIN (FORMAT JSON) {sql}")
-        };
-        with_query_timeout(timeout, async {
-            let mut lease = crate::transaction_session::checkout(
-                session,
-                || async { pool.acquire().await.map_err(crate::error::from_sqlx) },
-                None,
-            )
-            .await?;
-            let in_transaction = lease.was_held();
-            let mut pg_args = sqlx::postgres::PgArguments::default();
-            super::query_mapper::bind_params(params, &mut pg_args)?;
-            let previous = {
-                let conn = std::ops::DerefMut::deref_mut(lease.conn());
-                super::search_path::push_session_search_path(conn, in_transaction).await?
-            };
-            // An autocommit run installs a session-wide path. A dropped future
-            // must close this connection instead of pooling the leftover path.
-            if previous.is_some() && !in_transaction {
-                lease.discard_if_abandoned();
-            }
-            let (explained, restored) = {
-                let conn = std::ops::DerefMut::deref_mut(lease.conn());
-                let explained = sqlx::query_as_with(&explain_sql, pg_args)
-                    .fetch_one(&mut *conn)
-                    .await
-                    .map(|(row,): (serde_json::Value,)| row)
-                    .map_err(crate::error::from_sqlx);
-                let restored = super::search_path::pop_session_search_path(conn, previous, in_transaction).await;
-                (explained, restored)
-            };
-            if restored.is_ok() {
-                lease.allow_reuse();
-            }
-            let result = super::search_path::combine(explained, restored);
-            if result.is_ok() {
-                lease.succeed();
-            }
-            result
-        })
-        .await
+    async fn explain_with_revocation(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        analyze: bool,
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<serde_json::Value, DbError> {
+        self.explain_inner(handle, sql, params, analyze, revocation).await
     }
 
     fn dialect(&self, _handle: &ConnectionHandle) -> Result<Box<dyn SqlDialect>, DbError> {
@@ -1471,7 +1514,6 @@ fn revocation_transaction_failure(
         error: DbError::QueryCancelled,
     }
 }
-
 /// Backend PIDs whose `pg_cancel_backend` call returned false, folded into one error so Stop
 /// names every statement it could not interrupt (#481). An empty list stays `Ok`.
 fn cancel_failures(refused: Vec<i32>) -> Result<(), DbError> {

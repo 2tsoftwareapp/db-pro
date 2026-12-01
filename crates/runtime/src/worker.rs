@@ -1630,13 +1630,16 @@ pub fn spawn_worker(
                     });
                 }
                 RuntimeCommand::CancelAgentWorkflow { request_id, run_id } => {
-                    if let Some(entry) = agent_target_generations
+                    let mutation_dispatched = if let Some(entry) = agent_target_generations
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner())
                         .remove(&run_id)
                     {
                         entry.generation.revoke();
-                    }
+                        entry.generation.mutation_dispatched()
+                    } else {
+                        false
+                    };
                     let cancellation = agent_cancellations
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -1664,6 +1667,16 @@ pub fn spawn_worker(
                             let _ = event_tx.send(RuntimeEvent::AgentWorkflow { request_id, event }).await;
                             continue;
                         }
+                        if mutation_dispatched {
+                            let event = AgentWorkflowEvent::Failed {
+                                run_id,
+                                session_id: cancellation.session_id,
+                                document_id: cancellation.document_id,
+                                message: "Stop was requested after database mutation execution was dispatched; execution outcome is unknown and the mutation may have committed.".to_owned(),
+                            };
+                            let _ = event_tx.send(RuntimeEvent::AgentWorkflow { request_id, event }).await;
+                            continue;
+                        }
                         let event = AgentWorkflowEvent::Cancelled {
                             run_id,
                             session_id: cancellation.session_id,
@@ -1685,8 +1698,20 @@ pub fn spawn_worker(
                             .await;
                         continue;
                     };
+                    let session_id = orchestrator.workflow().session().id;
+                    let document_id = orchestrator.workflow().session().document_id.clone();
                     match orchestrator.cancel() {
                         Ok(event) => {
+                            let event = if mutation_dispatched {
+                                AgentWorkflowEvent::Failed {
+                                    run_id,
+                                    session_id,
+                                    document_id,
+                                    message: "Stop was requested after database mutation execution was dispatched; execution outcome is unknown and the mutation may have committed.".to_owned(),
+                                }
+                            } else {
+                                event
+                            };
                             let _ = event_tx.send(RuntimeEvent::AgentWorkflow { request_id, event }).await;
                         }
                         Err(error) => {

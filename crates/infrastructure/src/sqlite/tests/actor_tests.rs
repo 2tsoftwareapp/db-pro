@@ -313,6 +313,52 @@ async fn revoked_execution_owner_prevents_queued_sqlite_explain_dispatch() {
 }
 
 #[test]
+fn revoked_transaction_stops_between_statements_and_rolls_back() {
+    let actor = memory_actor();
+    actor
+        .handle_execute_batch(&[
+            "CREATE TABLE victim(x)".to_owned(),
+            "CREATE TABLE log_rows(x)".to_owned(),
+        ])
+        .expect("transaction victim tables should be created");
+    let revocation = ExecutionRevocation::default();
+    let revoker = {
+        let revocation = revocation.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            revocation.revoke();
+        })
+    };
+    let statements = vec![
+        "WITH RECURSIVE cnt(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM cnt WHERE x < 200000) INSERT INTO log_rows SELECT x FROM cnt".to_owned(),
+        "DROP TABLE victim".to_owned(),
+    ];
+    let failure = actor
+        .handle_execute_transaction(&statements, &[false, false], 1000, Some(revocation))
+        .expect_err("revocation during the first statement must stop the next statement");
+    revoker.join().expect("revoker thread should finish");
+    assert_eq!(failure.phase, TransactionFailurePhase::Statement);
+    assert_eq!(failure.statement_index, 1);
+    assert_eq!(failure.outcome, TransactionFailureOutcome::RolledBack);
+    assert!(matches!(failure.error, DbError::QueryCancelled));
+
+    let victim_exists: i64 = actor
+        .conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'victim'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("victim lookup should succeed");
+    let log_rows: i64 = actor
+        .conn
+        .query_row("SELECT COUNT(*) FROM log_rows", [], |row| row.get(0))
+        .expect("log count should succeed");
+    assert_eq!(victim_exists, 1, "the second destructive statement must not execute");
+    assert_eq!(log_rows, 0, "the first statement must be rolled back");
+}
+
+#[test]
 fn trigger_body_is_one_unit_for_the_batch_splitter() {
     // #586: the body's inner `;` are not statement boundaries. Splitting them out
     // used to hand a bare `END` to the engine, which the transaction-control

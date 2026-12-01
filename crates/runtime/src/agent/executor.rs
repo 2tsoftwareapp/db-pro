@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use db_pro_core::application::{MultiQueryResult, StatementResultKind};
@@ -23,6 +24,7 @@ use db_pro_core::ports::ExecutionRevocation;
 pub struct AgentConnectionTargetGeneration {
     inner: Arc<Mutex<Option<u64>>>,
     revoked: ExecutionRevocation,
+    mutation_dispatched: Arc<AtomicBool>,
 }
 
 impl AgentConnectionTargetGeneration {
@@ -50,6 +52,14 @@ impl AgentConnectionTargetGeneration {
 
     pub(crate) fn revoke(&self) {
         self.revoked.revoke();
+    }
+
+    pub(crate) fn mark_mutation_dispatched(&self) {
+        self.mutation_dispatched.store(true, Ordering::SeqCst);
+    }
+
+    pub(crate) fn mutation_dispatched(&self) -> bool {
+        self.mutation_dispatched.load(Ordering::SeqCst)
     }
 
     pub(crate) fn revocation(&self) -> ExecutionRevocation {
@@ -287,6 +297,12 @@ impl AgentToolExecutor {
             return Err(AgentToolError::InvalidInput { tool: request.tool });
         };
         ensure_execution_confirmation(context, sql)?;
+        if !matches!(
+            db_pro_core::domain::agent::AgentSqlSafety::classify(sql),
+            db_pro_core::domain::agent::AgentSqlSafety::ReadOnly
+        ) {
+            self.target_generation.mark_mutation_dispatched();
+        }
         let connection_id = connection_id(context)?;
         let expected_handle = self.ensure_connection_target_stable(context)?;
         let output = self

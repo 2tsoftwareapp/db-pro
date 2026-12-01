@@ -469,6 +469,81 @@ async fn postgres_revocation_after_pool_wait_prevents_new_drop_execution_live() 
 
 #[tokio::test]
 #[ignore = "requires a disposable PostgreSQL fixture configured with DB_PRO_TEST_PG_*"]
+async fn postgres_revocation_after_pool_wait_prevents_returning_mutation_live() {
+    let Some((config, password)) = postgres_live_fixture() else {
+        eprintln!(
+            "skipping PostgreSQL returning-mutation revocation proof: DB_PRO_TEST_PG_* fixture is not configured"
+        );
+        return;
+    };
+    let connector = std::sync::Arc::new(PostgresConnector::new());
+    let handle = connector
+        .connect(&config, &password)
+        .await
+        .expect("postgres fixture connects");
+    let pool = connector.get_pool(&handle).await.expect("fixture pool");
+    let table = format!("cancel_returning_{}", uuid::Uuid::new_v4().simple());
+    sqlx::query(&format!("CREATE TABLE {table} (id INTEGER)"))
+        .execute(&pool)
+        .await
+        .expect("victim table");
+    sqlx::query(&format!("INSERT INTO {table} VALUES (1)"))
+        .execute(&pool)
+        .await
+        .expect("victim row");
+
+    let mut held = Vec::new();
+    for _ in 0..5 {
+        held.push(pool.acquire().await.expect("held pool connection"));
+    }
+    let revocation = ExecutionRevocation::default();
+    let task_revocation = revocation.clone();
+    let executing = std::sync::Arc::clone(&connector);
+    let query_handle = handle;
+    let sql = format!("DELETE FROM {table} WHERE id = 1 RETURNING id");
+    let query_task = tokio::spawn(async move {
+        executing
+            .query_with_revocation(&query_handle, &sql, &[], Some(task_revocation))
+            .await
+    });
+    for _ in 0..100 {
+        if revocation.validation_count() > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    assert!(
+        revocation.validation_count() > 0,
+        "the returning mutation must pass initial validation before Stop revokes it"
+    );
+
+    revocation.revoke();
+    connector
+        .cancel(&handle)
+        .await
+        .expect("cancellation with no published backend is vacuously successful");
+    drop(held.drain(..).next().expect("release one pool connection"));
+
+    let outcome = query_task.await.expect("revocable returning mutation joins");
+    assert!(
+        matches!(outcome, Err(DbError::QueryCancelled)),
+        "revocation after pool acquisition must stop DELETE RETURNING before dispatch: {outcome:?}"
+    );
+    let remaining: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
+        .fetch_one(&pool)
+        .await
+        .expect("victim row count");
+    assert_eq!(remaining, 1, "revoked DELETE RETURNING must not execute");
+    sqlx::query(&format!("DROP TABLE IF EXISTS {table}"))
+        .execute(&pool)
+        .await
+        .expect("victim cleanup");
+    drop(held);
+    connector.disconnect(&handle).await.expect("fixture disconnect");
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL fixture configured with DB_PRO_TEST_PG_*"]
 async fn postgres_revocation_after_pool_wait_prevents_transactional_drop_commit_live() {
     let Some((config, password)) = postgres_live_fixture() else {
         eprintln!("skipping PostgreSQL transactional pool-wait proof: DB_PRO_TEST_PG_* fixture is not configured");

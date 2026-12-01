@@ -1014,6 +1014,7 @@ async fn destructive_confirmation_exact_hash_reaches_sqlite_only_after_match() {
     let sql = "DROP TABLE agent_victim;\n-- exact whitespace  ";
     let session = AgentSession::new("doc-a", Some(summary.id.clone()), None);
     let execution_context = AgentExecutionContext::new(session.clone(), document(1), AgentMode::Agent);
+    let target_generation = crate::agent_executor::AgentConnectionTargetGeneration::default();
     let mut orchestrator = AgentRunOrchestrator::new(
         Box::new(FakeProvider {
             responses: Mutex::new(
@@ -1029,7 +1030,10 @@ async fn destructive_confirmation_exact_hash_reaches_sqlite_only_after_match() {
                 .collect(),
             ),
         }),
-        Box::new(crate::AgentToolExecutor::new(std::sync::Arc::clone(&runtime))),
+        Box::new(crate::AgentToolExecutor::new_with_target_generation(
+            std::sync::Arc::clone(&runtime),
+            target_generation.clone(),
+        )),
         AgentWorkflow::new(session, AgentMode::Agent, false),
         execution_context,
         "drop the victim table".to_owned(),
@@ -1045,6 +1049,10 @@ async fn destructive_confirmation_exact_hash_reaches_sqlite_only_after_match() {
         .expect_err("wrong hash must fail closed before SQLite execution");
     assert_eq!(mismatch, AgentToolError::ConfirmationMismatch);
     assert_eq!(sqlite_victim_table_count(&runtime, &summary.id).await, 1);
+    assert!(
+        !target_generation.mutation_dispatched(),
+        "a rejected hash must not mark mutation execution as dispatched"
+    );
 
     let approved = orchestrator
         .resume_confirmation(true, Some(document(1)), None, &request_hash)
@@ -1054,6 +1062,10 @@ async fn destructive_confirmation_exact_hash_reaches_sqlite_only_after_match() {
         .iter()
         .any(|event| matches!(event, AgentWorkflowEvent::Completed { .. })));
     assert_eq!(sqlite_victim_table_count(&runtime, &summary.id).await, 0);
+    assert!(
+        target_generation.mutation_dispatched(),
+        "approved mutation execution must be marked before cancellation can claim a clean cancellation"
+    );
 
     let _ = runtime.connection_api().disconnect(&summary.id).await;
     std::fs::remove_dir_all(&data_dir).expect("sqlite fixture cleanup");

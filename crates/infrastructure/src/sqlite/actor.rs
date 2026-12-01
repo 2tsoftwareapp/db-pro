@@ -688,7 +688,7 @@ impl SqliteActor {
                 command.respond_cancelled();
                 continue;
             }
-            if !self.dispatch_command(command) {
+            if !self.dispatch_command(command, revocation) {
                 break;
             }
         }
@@ -696,7 +696,7 @@ impl SqliteActor {
     }
 
     /// Dispatch one validated work item. Returns false only for shutdown.
-    fn dispatch_command(&self, command: SqliteCommand) -> bool {
+    fn dispatch_command(&self, command: SqliteCommand, revocation: Option<ExecutionRevocation>) -> bool {
         match command {
             SqliteCommand::Interrupt { responder } => {
                 let _ = responder.send(Ok(()));
@@ -709,7 +709,7 @@ impl SqliteActor {
                 responder,
             } => {
                 let _ = responder.send(dispatch_transaction_guarded(self, statements.len(), |actor| {
-                    actor.handle_execute_transaction(&statements, &read_statements, max_rows)
+                    actor.handle_execute_transaction(&statements, &read_statements, max_rows, revocation)
                 }));
                 true
             }
@@ -898,6 +898,7 @@ impl SqliteActor {
         statements: &[String],
         read_statements: &[bool],
         max_rows: u64,
+        revocation: Option<ExecutionRevocation>,
     ) -> Result<Vec<TransactionStatementResult>, TransactionFailure> {
         if statements.len() != read_statements.len() {
             return Err(TransactionFailure {
@@ -909,8 +910,18 @@ impl SqliteActor {
             });
         }
 
+        if revocation.as_ref().is_some_and(ExecutionRevocation::is_revoked) {
+            return Err(TransactionFailure {
+                phase: TransactionFailurePhase::Validation,
+                statement_index: 0,
+                outcome: TransactionFailureOutcome::NotStarted,
+                results: Vec::new(),
+                error: DbError::QueryCancelled,
+            });
+        }
+
         if !self.conn.is_autocommit() {
-            return self.execute_on_open_sqlite_transaction(statements, read_statements, max_rows);
+            return self.execute_on_open_sqlite_transaction(statements, read_statements, max_rows, revocation);
         }
 
         let tx = self.conn.unchecked_transaction().map_err(|error| TransactionFailure {
@@ -923,6 +934,22 @@ impl SqliteActor {
         let mut results = Vec::with_capacity(statements.len());
 
         for (index, (statement, is_read)) in statements.iter().zip(read_statements).enumerate() {
+            if revocation.as_ref().is_some_and(ExecutionRevocation::is_revoked) {
+                let (error, outcome) = match tx.rollback().err().map(crate::error::from_rusqlite) {
+                    Some(rollback_error) => (
+                        DbError::Internal(format!("execution revoked; rollback failed: {rollback_error}")),
+                        TransactionFailureOutcome::Unknown,
+                    ),
+                    None => (DbError::QueryCancelled, TransactionFailureOutcome::RolledBack),
+                };
+                return Err(TransactionFailure {
+                    phase: TransactionFailurePhase::Statement,
+                    statement_index: index,
+                    outcome,
+                    results,
+                    error,
+                });
+            }
             let started = Instant::now();
             let result = if *is_read {
                 query_transaction(&tx, statement, max_rows, started)
@@ -956,6 +983,25 @@ impl SqliteActor {
             }
         }
 
+        if revocation.as_ref().is_some_and(ExecutionRevocation::is_revoked) {
+            let (error, outcome) = match tx.rollback().err().map(crate::error::from_rusqlite) {
+                Some(rollback_error) => (
+                    DbError::Internal(format!(
+                        "execution revoked before commit; rollback failed: {rollback_error}"
+                    )),
+                    TransactionFailureOutcome::Unknown,
+                ),
+                None => (DbError::QueryCancelled, TransactionFailureOutcome::RolledBack),
+            };
+            return Err(TransactionFailure {
+                phase: TransactionFailurePhase::Commit,
+                statement_index: statements.len(),
+                outcome,
+                results,
+                error,
+            });
+        }
+
         if let Err(error) = tx.commit() {
             return Err(TransactionFailure {
                 phase: TransactionFailurePhase::Commit,
@@ -974,9 +1020,19 @@ impl SqliteActor {
         statements: &[String],
         read_statements: &[bool],
         max_rows: u64,
+        revocation: Option<ExecutionRevocation>,
     ) -> Result<Vec<TransactionStatementResult>, TransactionFailure> {
         let mut results = Vec::with_capacity(statements.len());
         for (index, (statement, is_read)) in statements.iter().zip(read_statements).enumerate() {
+            if revocation.as_ref().is_some_and(ExecutionRevocation::is_revoked) {
+                return Err(TransactionFailure {
+                    phase: TransactionFailurePhase::Statement,
+                    statement_index: index,
+                    outcome: TransactionFailureOutcome::Unknown,
+                    results,
+                    error: DbError::QueryCancelled,
+                });
+            }
             let started = Instant::now();
             let result = if *is_read {
                 query_transaction(&self.conn, statement, max_rows, started)
