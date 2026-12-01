@@ -303,3 +303,15 @@ n/a — implementation/evidence lane.
 ## 6. Tổng kết (Vietnamese summary)
 
 Đã commit baseline ở `e36957bf` và hoàn tất các P2 lớn trong `ca43eaa0`: typed `DROP` confirmation theo rủi ro, syntax-highlighted exact SQL, cross-tab PNG matrix, restore focus trước modal, accessible backdrop/dialog/actions và keyboard hint không bị clip. Evidence cuối gồm 12 PNG exact-size, manifest có candidate SHA, AccessKit regression test và headless audit sạch 0 issue. Workspace test cuối đạt 2594 passed / 0 failed / 88 ignored; check, clippy, release/capture build, UI architecture, scoped rustfmt, cc-scan và clean-code ratchet đều pass. SEC-02 vẫn chưa đóng canonical vì cần independent security review và PostgreSQL destructive runtime proof; chưa có VoiceOver/Narrator interactive UAT.
+
+## SEC-02 final security closure evidence — b0da879d
+
+- Implementation commits: `e36957bf98f85921cf9fb89b112a07e1e15e52b3`, `ca43eaa0278ed3da28cddf0d5c5ab010f25d9c23`, `27222b502dbb6e7ccf77d8f6cef5d1b9626c80cb`, `b0da879d9543fdc1c28d93e43afe2505a0907220`.
+- Independent external-agent security review of `e36957bf^..b0da879d`: **ACCEPT WITH P2**, P0=0 / P1=0 / P2=7. Reviewer confirmed all three original P1s and all three second-round P1s are closed in source for PostgreSQL and SQLite.
+- Final gates at implementation HEAD: workspace test **2621 passed / 0 failed / 94 ignored** across 31 suites; `cargo check` and clippy workspace/all-targets exit 0; capture build exit 0.
+- PostgreSQL 18.6 live proof passed for wrong/exact hash execution, lock-wait negative/positive controls, pool-wait DROP, transactional DROP, and DELETE RETURNING revocation (`postgres-live-proof.log`).
+- Visual/accessibility evidence: 12 exact-size PNGs, AccessKit regression, headless audit 0 errors/0 issues/253 widgets. Manifest candidate `b0da879d9543fdc1c28d93e43afe2505a0907220`; manifest SHA-256 `6086d0e8efbf07210fb616175127591facc2cc1cec8e1f0e4fd0561ca4238d8d`; capture binary SHA-256 `6bba73f57218437dac747e50430aeb086d8be6c3af1935abed8a91bf95654970`.
+- Remaining P2 disposition: documented residual limitations, not completion blockers — imprecise sticky mutation-outcome flag, inherited connection-wide PG cancel, MySQL/SQL Server revocation revalidation gaps outside PG/SQLite scope, thin release-mode/live-test automation, small SQLite interrupt window, and inherited UI feedback gaps. VoiceOver/Narrator interactive UAT remains unavailable due macOS SIP/TCC automation limits.
+
+### Tổng kết bằng tiếng Việt
+SEC-02 đã có independent review **ACCEPT WITH P2** trên exact range tới `b0da879d`; không còn P0/P1. PostgreSQL/SQLite cancellation ordering, DELETE RETURNING revocation, SQLite between-statement/pre-commit checks và truthful cancellation đã được đóng. Còn lại là các giới hạn P2 đã ghi nhận, không phải blocker.

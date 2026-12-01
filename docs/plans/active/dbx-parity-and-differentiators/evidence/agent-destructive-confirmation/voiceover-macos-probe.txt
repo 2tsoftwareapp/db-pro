@@ -1,0 +1,61 @@
+VoiceOver macOS automation probe — 2026-12-02 local host
+=========================================================
+
+Intent: determine whether real VoiceOver interactive UAT can be automated on this
+host without manual system-configuration changes.
+
+Observed environment:
+- macOS 26.5.2 (BuildVersion 25F84)
+- System Integrity Protection status: enabled
+- `/System/Library/CoreServices/VoiceOver.app/Contents/MacOS/VoiceOverStarter` exists.
+
+Commands and exact results:
+
+1. Start probe:
+   `/System/Library/CoreServices/VoiceOver.app/Contents/MacOS/VoiceOverStarter --help`
+
+   Output included:
+   `VoiceOverDebug: _ScreenReaderStartWithTarget with option 0`
+   `******** Launching VoiceOver from starter application ********`
+
+   `pgrep -fl VoiceOver` then showed:
+   `/System/Library/CoreServices/VoiceOver.app/Contents/MacOS/VoiceOver launchd -s`
+
+2. AppleScript control probe:
+   ```applescript
+   tell application "VoiceOver"
+     output "automation probe"
+     delay 0.2
+     return content of last phrase
+   end tell
+   ```
+
+   Exact error:
+   `execution error: VoiceOver got an error: "automation probe" doesn't understand the "output" message. (-1708)`
+
+   Cursor probe:
+   `tell application "VoiceOver" to return text under cursor of vo cursor`
+
+   Exact error:
+   `execution error: VoiceOver got an error: Can't get text under cursor of vo cursor. (-1728)`
+
+3. Configuration probe:
+   `~/Library/Group Containers/group.com.apple.VoiceOver/Library/Preferences/com.apple.VoiceOver4/default.plist`
+   exists, but reading/copying it failed with:
+   `Operation not permitted` / `you don't have permission to view it`.
+
+   `/private/var/db/Accessibility/.VoiceOverAppleScriptEnabled` does not exist.
+   SIP is enabled, so creating that protected accessibility marker is not available
+   from this unprivileged CLI session.
+
+4. Cleanup:
+   VoiceOver was stopped after the probe; final `pgrep` result: no VoiceOver process.
+
+Conclusion:
+Real VoiceOver-driven interactive UAT is blocked on this host by macOS privacy/SIP
+configuration. It requires manual user-approved system setup (VoiceOver AppleScript
+control plus the required Accessibility/TCC grants). The probe does not disprove the
+app's AccessKit tree; it only establishes that screen-reader automation evidence
+cannot honestly be collected in this session. Lower-level AccessKit action runtime
+evidence is recorded separately in `accesskit-dismiss-test.log` and the Rust regression
+`accesskit_dismiss_activation_closes_the_dialog_even_when_pointer_is_inside`.

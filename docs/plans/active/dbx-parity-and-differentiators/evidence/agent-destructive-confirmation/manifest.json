@@ -1,10 +1,10 @@
 {
   "schema": "db-pro.agent-destructive-confirmation-visual-evidence.v2",
   "baseline_sha": "3ef50aa4c1d7b9191552ee0e53f002d746f0deb9",
-  "candidate_sha": "ca43eaa0278ed3da28cddf0d5c5ab010f25d9c23",
+  "candidate_sha": "b0da879d9543fdc1c28d93e43afe2505a0907220",
   "capture_binary": {
     "path": "target/debug/db-pro-native",
-    "sha256": "5c41f4c5ff86c5ecdbeb72e3faad790e61952dec17eeb63a61ccf6324716e817",
+    "sha256": "6bba73f57218437dac747e50430aeb086d8be6c3af1935abed8a91bf95654970",
     "build_command": "cargo build -p db-pro-native --features capture --offline --locked"
   },
   "capture_command_template": "DB_PRO_CAPTURE_TO=<out.png> DB_PRO_WINDOW_SIZE=<WxH> DB_PRO_CAPTURE_FEATURE=<query-agent-destructive-confirmation|query-agent-destructive-confirmation-cross-tab> DB_PRO_CAPTURE_REASSERT_SURFACE=1 [DB_PRO_CAPTURE_FEATURE_LIGHT=1] ./target/debug/db-pro-native",
@@ -25,11 +25,29 @@
     {
       "file": "audit-light-1280x800.json",
       "kind": "headless-ui-audit",
-      "sha256": "6ad307e383cf169bd191e2562c69010d626056948b326cdb2aa5674f1da2c501",
-      "summary": "0 errors / 0 issues / 254 widgets; 11 pass, 1 not_applicable"
+      "sha256": "c2ec555dbaef357c9a7a94f129b4564b4de0f7e8d9b254aa6d7f4ec699bb7b58",
+      "summary": "0 errors / 0 issues / 253 widgets; 11 pass, 1 not_applicable"
+    },
+    {
+      "file": "postgres-live-proof.log",
+      "kind": "postgresql-runtime-proof",
+      "sha256": "1745f9be25688031f3e01f5a13b84b4ebff7581428be0cf98fd4772511246bae",
+      "summary": "PostgreSQL 18.6 live proof passed at b0da879d: wrong hash preserved victim table; exact hash dropped it once; lock-wait pair proved terminate-before-drop; pool-wait proofs prevented DROP, transactional DROP commit, and DELETE RETURNING after revocation."
+    },
+    {
+      "file": "accesskit-dismiss-test.log",
+      "kind": "accesskit-runtime-regression",
+      "sha256": "c7233cf1111c246c2e28cb5157c91b0459bfd8aadc1ca8928b49ea173ccfdaf6",
+      "summary": "AccessKit dismiss activation regression passed during SEC-02 verification."
+    },
+    {
+      "file": "voiceover-macos-probe.txt",
+      "kind": "screenreader-automation-blocker",
+      "sha256": "1125eaeb8242df4a44adb03c9e3e93151984326cca5f19db9dfad6fca8640190",
+      "summary": "VoiceOver automation probe documented; interactive VoiceOver UAT blocked by macOS SIP/TCC configuration."
     }
   ],
-  "visual_inspection": "Inspected the refreshed light active-target 1280x800 artifact, the dark cross-tab 1440x900 artifact, and the final light cross-tab 1280x800 artifact with the image reader, with exact-size metadata validated for all twelve artifacts. The modal shows friendly target rows, operation overview, syntax-highlighted exact SQL/Copy SQL, irreversibility warning, typed DROP confirmation for the multi-statement fixture, acknowledgement, fixed visible keyboard contract, and disabled Execute. Cross-tab captures show the non-target tab active behind the modal plus the warning and Open target query action.",
+  "visual_inspection": "Inspected the final light active-target 1280x800 artifact and the dark cross-tab 1440x900 artifact with the image reader, with exact-size metadata validated for all twelve artifacts captured from the candidate-HEAD capture binary. The modal shows friendly target rows, operation overview, syntax-highlighted exact SQL/Copy SQL, irreversibility warning, typed DROP confirmation for the multi-statement fixture, acknowledgement, fixed visible keyboard contract, and disabled Execute. Cross-tab captures show the non-target tab active behind the modal plus the warning and Open target query action.",
   "limitations": [
     "Deterministic visual fixture only; not interactive UAT and not a database runtime execution proof.",
     "AccessKit semantics and the headless UI audit are runtime accessibility evidence, but no VoiceOver/Narrator interactive screen-reader UAT was performed.",
@@ -45,8 +63,8 @@
       "requested_viewport": "1280x800",
       "width_px": 1280,
       "height_px": 800,
-      "bytes": 840878,
-      "sha256": "fd45eac6b00adba4ae21cf0dfb3426e85f0013d9ab2f504c1a507c0655343907"
+      "bytes": 841687,
+      "sha256": "5bbf8eb10d2147a0b96b890ddc76747eb3c9078ecf9d0a23051d71dac2af1a8a"
     },
     {
       "file": "agent-destructive-dark-1440x900.png",
@@ -55,8 +73,8 @@
       "requested_viewport": "1440x900",
       "width_px": 1440,
       "height_px": 900,
-      "bytes": 1173979,
-      "sha256": "e0fa77f78d47a0863b52a0767086c5e2ba881dbfbcc9dbfca393d7b0ac472820"
+      "bytes": 1171681,
+      "sha256": "9f8fa09e7d5edab0599486eb9d92d28222c3b1978fcee36420953cc0b2df6c18"
     },
     {
       "file": "agent-destructive-dark-1920x1080.png",
@@ -65,8 +83,8 @@
       "requested_viewport": "1920x1080",
       "width_px": 1920,
       "height_px": 1080,
-      "bytes": 2058192,
-      "sha256": "be326fe2be4d05046f8a8f6a0e2bfaf861cb822d14e0ca834b222d3bfa09e4d3"
+      "bytes": 2048835,
+      "sha256": "9511a7ed6bd1a6d558efc80454f0ef7449d157b798aab83a66d9702fa2044940"
     },
     {
       "file": "agent-destructive-light-1280x800.png",
@@ -75,8 +93,8 @@
       "requested_viewport": "1280x800",
       "width_px": 1280,
       "height_px": 800,
-      "bytes": 341386,
-      "sha256": "c1c47f20c749a716d89a2607ae671383750ad099e4f4aaaf4754af8a2bfa6d22"
+      "bytes": 348664,
+      "sha256": "492582a2c955ff90f4c6641911410076394697910e68ca2d9d0164ae29cdb874"
     },
     {
       "file": "agent-destructive-light-1440x900.png",
@@ -85,8 +103,8 @@
       "requested_viewport": "1440x900",
       "width_px": 1440,
       "height_px": 900,
-      "bytes": 385642,
-      "sha256": "a7416e58be1a8cb575512f64fd2b6be2dd6d446b257fc10090dcc97a09482729"
+      "bytes": 397579,
+      "sha256": "081d3c9cf845864a8ca641476f669bdf26c482676eb6a38869494ded121bb6e6"
     },
     {
       "file": "agent-destructive-light-1920x1080.png",
@@ -95,8 +113,8 @@
       "requested_viewport": "1920x1080",
       "width_px": 1920,
       "height_px": 1080,
-      "bytes": 461099,
-      "sha256": "5712ff5be6177b18d8ea21a403a2e3b9d761905ccf2fe162cf0d126fb5827561"
+      "bytes": 469803,
+      "sha256": "d38e2aae53fa0763224163d26576f8a05ac2e970f8b1f8fd06b120ba4cc48f90"
     },
     {
       "file": "agent-destructive-cross-tab-dark-1280x800.png",
@@ -105,8 +123,8 @@
       "requested_viewport": "1280x800",
       "width_px": 1280,
       "height_px": 800,
-      "bytes": 839886,
-      "sha256": "bc7ee1f011067641de08017d313e42c2e3b40b6bf0dd379f764e590641986436"
+      "bytes": 839770,
+      "sha256": "aac357ab073f600052559d9a0301b60718e168ae3d91d8d123d1fb9e4938b90e"
     },
     {
       "file": "agent-destructive-cross-tab-dark-1440x900.png",
@@ -115,8 +133,8 @@
       "requested_viewport": "1440x900",
       "width_px": 1440,
       "height_px": 900,
-      "bytes": 1151726,
-      "sha256": "0d810f487008cd69504c02e334c98da86ca23715af8f592069d0d8141b5c2fbe"
+      "bytes": 1149155,
+      "sha256": "6f9fe39829a756ea691a6ae4dc3816b72fa83ffc9cfb1a0ce5840bc7f2cbba2c"
     },
     {
       "file": "agent-destructive-cross-tab-dark-1920x1080.png",
@@ -125,8 +143,8 @@
       "requested_viewport": "1920x1080",
       "width_px": 1920,
       "height_px": 1080,
-      "bytes": 2031999,
-      "sha256": "b24da8a929433345b4562d62ff416cba0f7e021d452159766f4cf09cc7cb1d52"
+      "bytes": 2031214,
+      "sha256": "1beb19a01840575dd1243b6292ba2712e9d18ddc54bfa584f7be8cdea86cd8c2"
     },
     {
       "file": "agent-destructive-cross-tab-light-1280x800.png",
@@ -135,8 +153,8 @@
       "requested_viewport": "1280x800",
       "width_px": 1280,
       "height_px": 800,
-      "bytes": 338505,
-      "sha256": "24e10fdb04b81633695b26fac1b1e27fc3d016b2d395d8c17058b2fd478a41f5"
+      "bytes": 345819,
+      "sha256": "dee76cc188d1e6341a3f33337c163f8c699ca33df210aed2ff9307f18713d6b1"
     },
     {
       "file": "agent-destructive-cross-tab-light-1440x900.png",
@@ -145,8 +163,8 @@
       "requested_viewport": "1440x900",
       "width_px": 1440,
       "height_px": 900,
-      "bytes": 394458,
-      "sha256": "baadbab0e1b73eaa51f491cfa67d1f5cdf336288522e492758feeae9cc2450f9"
+      "bytes": 405036,
+      "sha256": "541925d2ce7ac07e51487977bbf21d55ea44ceb91245e38658e4bebff136473c"
     },
     {
       "file": "agent-destructive-cross-tab-light-1920x1080.png",
@@ -155,8 +173,8 @@
       "requested_viewport": "1920x1080",
       "width_px": 1920,
       "height_px": 1080,
-      "bytes": 454489,
-      "sha256": "ac3bdbaa684e476d718fc448cbcf10b48353d8485ed131b4e7fff6384e3762c7"
+      "bytes": 463051,
+      "sha256": "fcfcf7b03d002d7fd594370ee05b28a93f36a2a9196f73586c06c2f0f0234106"
     }
   ]
 }
