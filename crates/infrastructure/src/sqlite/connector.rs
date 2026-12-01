@@ -238,6 +238,17 @@ impl DbConnector for SQLiteConnector {
         params: &[QueryParam],
         _analyze: bool,
     ) -> Result<serde_json::Value, DbError> {
+        self.explain_with_revocation(handle, sql, params, _analyze, None).await
+    }
+
+    async fn explain_with_revocation(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        _analyze: bool,
+        revocation: Option<db_pro_core::ports::ExecutionRevocation>,
+    ) -> Result<serde_json::Value, DbError> {
         let actors = self.actors.read().await;
         let entry = actors
             .get(&handle.0)
@@ -245,7 +256,7 @@ impl DbConnector for SQLiteConnector {
         // SQLite EXPLAIN QUERY PLAN has no ANALYZE equivalent that executes the query.
         entry
             .handle
-            .explain(sql.into(), params.to_vec(), entry.query_timeout_ms)
+            .explain_with_revocation(sql.into(), params.to_vec(), entry.query_timeout_ms, revocation)
             .await
     }
 

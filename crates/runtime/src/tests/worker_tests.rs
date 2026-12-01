@@ -99,6 +99,53 @@ fn connection_invalidation_cancels_active_agent_task_token() {
 }
 
 #[tokio::test]
+async fn worker_drains_buffered_commands_after_command_sender_closes() {
+    let data_dir = std::env::temp_dir().join(format!("db-pro-drain-test-{}", uuid::Uuid::new_v4()));
+    let runtime = DbProRuntime::new(&data_dir)
+        .await
+        .expect("test runtime should initialize");
+    let (command_tx, mut event_rx) = spawn_worker(runtime, 8);
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(3), event_rx.recv())
+            .await
+            .expect("worker should announce readiness"),
+        Some(RuntimeEvent::AgentProviderReady { .. })
+    ));
+
+    command_tx
+        .send(RuntimeCommand::ListConnections {
+            request_id: RuntimeRequestId(71),
+        })
+        .await
+        .expect("first command should be buffered");
+    command_tx
+        .send(RuntimeCommand::ListConnections {
+            request_id: RuntimeRequestId(72),
+        })
+        .await
+        .expect("second command should be buffered");
+    drop(command_tx);
+
+    let mut completed = Vec::new();
+    while completed.len() < 2 {
+        match tokio::time::timeout(Duration::from_secs(3), event_rx.recv())
+            .await
+            .expect("buffered commands should complete before shutdown")
+        {
+            Some(RuntimeEvent::ConnectionsLoaded { request_id, .. }) => completed.push(request_id),
+            Some(_) => {}
+            None => panic!("worker exited before draining buffered commands"),
+        }
+    }
+    assert_eq!(completed, vec![RuntimeRequestId(71), RuntimeRequestId(72)]);
+    assert!(tokio::time::timeout(Duration::from_secs(3), event_rx.recv())
+        .await
+        .expect("worker should stop after draining")
+        .is_none());
+    std::fs::remove_dir_all(&data_dir).expect("temporary runtime data should be removed");
+}
+
+#[tokio::test]
 async fn cancel_test_connection_command_closes_the_pending_provider_socket() {
     use std::time::Duration;
     use tokio::io::AsyncReadExt;
@@ -775,4 +822,60 @@ async fn connection_invalidation_removes_pending_runs_and_returns_terminal_event
         "invalidation must revoke the shared generation object, not only remove its map entry"
     );
     assert!(other_generation.is_current_for_execution(None));
+}
+
+#[test]
+fn stop_signals_connection_backend_before_cancelling_agent_task() {
+    let source = include_str!("../worker.rs");
+    let start = source
+        .find("RuntimeCommand::CancelAgentWorkflow")
+        .expect("cancel command handler");
+    let end = source[start..]
+        .find("RuntimeCommand::RequestSqlPrediction")
+        .map(|offset| start + offset)
+        .expect("next command handler");
+    let body = &source[start..end];
+    let backend_cancel = body
+        .find("runtime.query_api().cancel(&connection_id).await")
+        .expect("backend cancellation is awaited in the worker");
+    let token_cancel = body
+        .find("cancellation.token.cancel()")
+        .expect("agent task token cancellation");
+    assert!(
+        backend_cancel < token_cancel,
+        "the backend pid must still be published when the cancel signal is sent"
+    );
+    assert!(
+        !body[..token_cancel].contains("tokio::spawn"),
+        "backend cancellation must not be fire-and-forget before dropping the query future"
+    );
+}
+
+#[test]
+fn connection_invalidation_signals_backend_before_removing_agent_tasks() {
+    let source = include_str!("../worker.rs");
+    let mut offset = 0;
+    for command in [
+        "RuntimeCommand::UpdateConnection",
+        "RuntimeCommand::DeleteConnection",
+        "RuntimeCommand::Disconnect",
+    ] {
+        let start = source[offset..]
+            .find(command)
+            .map(|index| offset + index)
+            .unwrap_or_else(|| panic!("{command} handler"));
+        let backend_cancel = source[start..]
+            .find("runtime.query_api().cancel(&connection_id).await")
+            .map(|index| start + index)
+            .unwrap_or_else(|| panic!("{command} awaits backend cancellation"));
+        let invalidate = source[start..]
+            .find("invalidate_agent_runs_for_connection(")
+            .map(|index| start + index)
+            .unwrap_or_else(|| panic!("{command} invalidates agent runs"));
+        assert!(
+            backend_cancel < invalidate,
+            "{command} must signal the backend before dropping in-flight agent futures"
+        );
+        offset = invalidate;
+    }
 }

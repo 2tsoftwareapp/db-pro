@@ -255,12 +255,7 @@ impl DbProApp {
         pending: &agent_workflow_state::AgentUiConfirmation,
         approved: bool,
     ) -> Result<(bool, agent_confirmation::PreparedAgentConfirmation), agent_confirmation::AgentConfirmationError> {
-        match agent_confirmation::prepare_confirmation(
-            &mut self.query.session.documents,
-            self.query.session.active_document_index,
-            pending,
-            approved,
-        ) {
+        match agent_confirmation::prepare_confirmation(&mut self.query.session.documents, pending, approved) {
             Ok(prepared) => Ok((approved, prepared)),
             Err(error @ agent_confirmation::AgentConfirmationError::DocumentChanged)
             | Err(error @ agent_confirmation::AgentConfirmationError::InvalidRange) => {
@@ -277,12 +272,8 @@ impl DbProApp {
                 };
                 self.feedback.runtime_message = message.to_owned();
                 self.feedback.show_error_toast(toast);
-                let prepared = agent_confirmation::prepare_confirmation(
-                    &mut self.query.session.documents,
-                    self.query.session.active_document_index,
-                    pending,
-                    false,
-                )?;
+                let prepared =
+                    agent_confirmation::prepare_confirmation(&mut self.query.session.documents, pending, false)?;
                 Ok((false, prepared))
             }
             Err(error) => Err(error),

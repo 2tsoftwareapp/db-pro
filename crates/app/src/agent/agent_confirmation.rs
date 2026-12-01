@@ -48,11 +48,8 @@ impl DocumentPatchRevert {
     }
 }
 
-pub(super) fn target_document_index(documents: &[QueryDocument], fallback_index: usize, document_id: &str) -> usize {
-    documents
-        .iter()
-        .position(|document| document.id == document_id)
-        .unwrap_or(fallback_index)
+pub(super) fn target_document_index(documents: &[QueryDocument], document_id: &str) -> Option<usize> {
+    documents.iter().position(|document| document.id == document_id)
 }
 
 pub(super) fn apply_approved_patch(
@@ -85,13 +82,15 @@ pub(super) fn apply_approved_patch(
 
 pub(super) fn prepare_confirmation(
     documents: &mut [QueryDocument],
-    fallback_index: usize,
     pending: &super::agent_workflow_state::AgentUiConfirmation,
     approved: bool,
 ) -> Result<PreparedAgentConfirmation, AgentConfirmationError> {
-    let target_doc_index = target_document_index(documents, fallback_index, &pending.document_id);
-    let current_document = documents
-        .get(target_doc_index)
+    let target_doc_index = target_document_index(documents, &pending.document_id);
+    if approved && target_doc_index.is_none() {
+        return Err(AgentConfirmationError::DocumentUnavailable);
+    }
+    let current_document = target_doc_index
+        .and_then(|index| documents.get(index))
         .map(super::agent_context::document_snapshot);
 
     if !approved || pending.kind != db_pro_core::domain::agent_workflow::AgentConfirmationKind::ApplyPatch {
@@ -102,6 +101,7 @@ pub(super) fn prepare_confirmation(
         });
     }
 
+    let target_doc_index = target_doc_index.ok_or(AgentConfirmationError::DocumentUnavailable)?;
     let (applied_patch, revert) = apply_approved_patch(documents, target_doc_index, pending)?;
     Ok(PreparedAgentConfirmation {
         current_document,
@@ -109,3 +109,7 @@ pub(super) fn prepare_confirmation(
         revert: Some(revert),
     })
 }
+
+#[cfg(test)]
+#[path = "tests/agent_confirmation_tests.rs"]
+mod confirmation_tests;

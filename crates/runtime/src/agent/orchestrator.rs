@@ -135,14 +135,18 @@ impl AgentRunOrchestrator {
                 return Err(AgentToolError::ConfirmationMismatch);
             }
         }
+        if approved {
+            let document = current_document.as_ref().ok_or(AgentToolError::DocumentNotFound)?;
+            if document.document_id != self.workflow.session().document_id {
+                return Err(AgentToolError::DocumentMismatch);
+            }
+            self.execution_context.document = Some(document.clone());
+        }
         let pending = self.pending_tool.take().ok_or(AgentToolError::RunNotActive)?;
         let pending_call_id = pending.call_id.clone();
         let pending_tool = pending.confirmation.tool;
         let pending_kind = pending.confirmation.kind;
         let fingerprint = pending.confirmation.input_fingerprint.clone();
-        if let Some(document) = current_document {
-            self.execution_context.document = Some(document);
-        }
         let run_id = self.run_id()?;
         let current_version = self.current_document_version()?;
         if !approved {

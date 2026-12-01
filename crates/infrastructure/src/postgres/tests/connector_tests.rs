@@ -1,7 +1,7 @@
 //! Tests for `../connector.rs` (moved out of the source file).
 use super::{with_query_timeout, PostgresConnector, PostgresDialect};
 use db_pro_core::application::sql_builder::{build_select, SortClause, SortDir};
-use db_pro_core::domain::connection::ConnectionHandle;
+use db_pro_core::domain::connection::{ConnectionConfig, ConnectionHandle, DriverType, SslMode};
 use db_pro_core::domain::error::DbError;
 use db_pro_core::ports::DbConnector;
 use std::time::Duration;
@@ -236,5 +236,140 @@ async fn postgres_execute_parameterized_transaction_unconnected_handle_fails_val
     assert_eq!(
         failure.outcome,
         db_pro_core::ports::TransactionFailureOutcome::NotStarted
+    );
+}
+
+fn postgres_live_fixture() -> Option<(ConnectionConfig, String)> {
+    let required = |name: &str| std::env::var(name).ok().filter(|value| !value.trim().is_empty());
+    Some((
+        ConnectionConfig {
+            name: "postgres cancellation-order fixture".to_owned(),
+            host: required("DB_PRO_TEST_PG_HOST")?,
+            port: required("DB_PRO_TEST_PG_PORT")?.parse().expect("valid PostgreSQL port"),
+            database: required("DB_PRO_TEST_PG_DATABASE")?,
+            username: required("DB_PRO_TEST_PG_USERNAME")?,
+            driver: DriverType::Postgres,
+            ssl_mode: SslMode::Disable,
+            ssh_tunnel: None,
+            ssh_profile_id: None,
+            ssl_root_cert_path: None,
+            ssl_client_cert_path: None,
+            ssl_client_key_path: None,
+            query_timeout_ms: 30_000,
+            max_rows: 500,
+            color: None,
+            tags: Vec::new(),
+            group: None,
+            favorite: false,
+            environment: Default::default(),
+            readonly: false,
+            create_if_missing: false,
+        },
+        required("DB_PRO_TEST_PG_PASSWORD")?,
+    ))
+}
+
+async fn postgres_lock_wait_repro(cancel_before_drop: bool) -> bool {
+    let Some((config, password)) = postgres_live_fixture() else {
+        eprintln!("skipping PostgreSQL cancellation-order proof: DB_PRO_TEST_PG_* fixture is not configured");
+        return true;
+    };
+    let connector = std::sync::Arc::new(PostgresConnector::new());
+    let handle = connector
+        .connect(&config, &password)
+        .await
+        .expect("postgres fixture connects");
+    let pool = connector.get_pool(&handle).await.expect("fixture pool");
+    let table = format!("cancel_order_{}", uuid::Uuid::new_v4().simple());
+    let mut locker = pool.acquire().await.expect("locker connection");
+    sqlx::query(&format!("CREATE TABLE {table} (id INTEGER)"))
+        .execute(&mut *locker)
+        .await
+        .expect("victim table");
+    sqlx::query("BEGIN")
+        .execute(&mut *locker)
+        .await
+        .expect("lock transaction");
+    sqlx::query(&format!("LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE"))
+        .execute(&mut *locker)
+        .await
+        .expect("victim lock");
+
+    let executing = std::sync::Arc::clone(&connector);
+    let drop_sql = format!("DROP TABLE {table}");
+    let drop_task = tokio::spawn(async move {
+        let _ = executing.execute(&handle, &drop_sql, &[]).await;
+    });
+
+    let mut waiting = false;
+    for _ in 0..100 {
+        waiting = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%' || $1 || '%')",
+        )
+        .bind(&table)
+        .fetch_one(&pool)
+        .await
+        .expect("pg_stat_activity probe");
+        if waiting {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(
+        waiting,
+        "DROP must be blocked on the victim table lock before cancellation"
+    );
+
+    if cancel_before_drop {
+        connector
+            .cancel(&handle)
+            .await
+            .expect("backend cancel is sent before the future drops");
+        drop_task.abort();
+    } else {
+        drop_task.abort();
+        let _ = drop_task.await;
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        connector
+            .cancel(&handle)
+            .await
+            .expect("drop-first ordering sees no active backend and reports success");
+    }
+
+    sqlx::query("COMMIT")
+        .execute(&mut *locker)
+        .await
+        .expect("release victim lock");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1)",
+    )
+    .bind(&table)
+    .fetch_one(&pool)
+    .await
+    .expect("victim existence probe");
+    let _ = sqlx::query(&format!("DROP TABLE IF EXISTS {table}"))
+        .execute(&mut *locker)
+        .await;
+    drop(locker);
+    connector.disconnect(&handle).await.expect("fixture disconnect");
+    exists
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL fixture configured with DB_PRO_TEST_PG_*"]
+async fn postgres_lock_wait_negative_control_drop_without_backend_cancel_commits_live() {
+    assert!(
+        !postgres_lock_wait_repro(false).await,
+        "negative control: dropping the client future without backend cancellation allows the locked DROP to commit"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL fixture configured with DB_PRO_TEST_PG_*"]
+async fn postgres_cancel_before_drop_prevents_locked_drop_commit_live() {
+    assert!(
+        postgres_lock_wait_repro(true).await,
+        "backend cancellation before dropping the client future must prevent the locked DROP"
     );
 }

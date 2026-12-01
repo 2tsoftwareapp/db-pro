@@ -267,6 +267,51 @@ async fn revoked_execution_owner_prevents_queued_destructive_sqlite_dispatch() {
     let _ = std::fs::remove_file(&path);
 }
 
+#[tokio::test]
+async fn revoked_execution_owner_prevents_queued_sqlite_explain_dispatch() {
+    let handle = SqliteActor::spawn(":memory:").expect("in-memory actor should spawn");
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let (blocking_tx, blocking_rx) = oneshot::channel();
+    handle
+        .sender
+        .send(handle.work_item(SqliteCommand::BlockingGate {
+            entered: entered_tx,
+            release: release_rx,
+            responder: blocking_tx,
+        }))
+        .expect("blocking gate should be queued");
+    entered_rx
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("actor should enter the blocking gate");
+
+    let revocation = ExecutionRevocation::default();
+    let (explain_tx, explain_rx) = oneshot::channel();
+    handle
+        .sender
+        .send(handle.work_item_with_revocation(
+            SqliteCommand::Explain {
+                sql: "SELECT 1".to_owned(),
+                params: Vec::new(),
+                responder: explain_tx,
+            },
+            Some(revocation.clone()),
+        ))
+        .expect("explain should be queued behind the blocking gate");
+    revocation.revoke();
+    release_tx.send(()).expect("blocking gate should be released");
+
+    let explain = explain_rx
+        .await
+        .expect("revoked explain should receive a terminal response");
+    assert!(matches!(explain, Err(DbError::QueryCancelled)), "{explain:?}");
+    assert!(blocking_rx
+        .await
+        .expect("blocking gate should receive a response")
+        .is_ok());
+    handle.shutdown().await;
+}
+
 #[test]
 fn trigger_body_is_one_unit_for_the_batch_splitter() {
     // #586: the body's inner `;` are not statement boundaries. Splitting them out

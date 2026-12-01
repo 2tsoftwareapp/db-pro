@@ -732,6 +732,14 @@ fn agent_target_invalidated_event(
     }
 }
 
+fn connection_has_active_agent_cancellation(agent_cancellations: &AgentCancellationMap, connection_id: &str) -> bool {
+    agent_cancellations
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .values()
+        .any(|cancellation| cancellation.connection_id.as_deref() == Some(connection_id))
+}
+
 fn invalidate_agent_runs_for_connection(
     agent_runs: &AgentRunMap,
     agent_cancellations: &AgentCancellationMap,
@@ -963,9 +971,6 @@ pub fn spawn_worker(
             .send(RuntimeEvent::AgentProviderReady { provider, detail })
             .await;
         loop {
-            if command_rx.is_closed() {
-                break;
-            }
             let command = tokio::select! {
                 biased;
                 command = command_rx.recv() => command,
@@ -1625,12 +1630,27 @@ pub fn spawn_worker(
                         .unwrap_or_else(|poisoned| poisoned.into_inner())
                         .remove(&run_id);
                     if let Some(cancellation) = cancellation {
+                        // Signal the backend before dropping the in-flight future. Dropping first
+                        // removes the published PostgreSQL backend pid, so a late cancel can report
+                        // success without interrupting a lock-waiting destructive statement.
+                        let backend_cancel_error = if let Some(connection_id) = cancellation.connection_id.clone() {
+                            runtime.query_api().cancel(&connection_id).await.err()
+                        } else {
+                            None
+                        };
                         cancellation.token.cancel();
-                        if let Some(connection_id) = cancellation.connection_id {
-                            let runtime_cancel = Arc::clone(&runtime);
-                            tokio::spawn(async move {
-                                let _ = runtime_cancel.query_api().cancel(&connection_id).await;
-                            });
+                        if let Some(error) = backend_cancel_error {
+                            let event = AgentWorkflowEvent::Failed {
+                                run_id,
+                                session_id: cancellation.session_id,
+                                document_id: cancellation.document_id,
+                                message: format!(
+                                    "Database cancellation could not be confirmed; execution outcome is unknown: {}",
+                                    error.message
+                                ),
+                            };
+                            let _ = event_tx.send(RuntimeEvent::AgentWorkflow { request_id, event }).await;
+                            continue;
                         }
                         let event = AgentWorkflowEvent::Cancelled {
                             run_id,
@@ -1653,13 +1673,6 @@ pub fn spawn_worker(
                             .await;
                         continue;
                     };
-                    let connection_id = orchestrator.workflow().session().connection_id.clone();
-                    if let Some(connection_id) = connection_id {
-                        let runtime_cancel = Arc::clone(&runtime);
-                        tokio::spawn(async move {
-                            let _ = runtime_cancel.query_api().cancel(&connection_id).await;
-                        });
-                    }
                     match orchestrator.cancel() {
                         Ok(event) => {
                             let _ = event_tx.send(RuntimeEvent::AgentWorkflow { request_id, event }).await;
@@ -1789,6 +1802,11 @@ pub fn spawn_worker(
                     config,
                     password,
                 } => {
+                    if connection_has_active_agent_cancellation(&agent_cancellations, &connection_id) {
+                        // Invalidate only after the backend cancellation signal has been sent;
+                        // otherwise dropping the task future can erase the backend pid first.
+                        let _ = runtime.query_api().cancel(&connection_id).await;
+                    }
                     for event in invalidate_agent_runs_for_connection(
                         &agent_runs,
                         &agent_cancellations,
@@ -1817,6 +1835,11 @@ pub fn spawn_worker(
                     request_id,
                     connection_id,
                 } => {
+                    if connection_has_active_agent_cancellation(&agent_cancellations, &connection_id) {
+                        // Invalidate only after the backend cancellation signal has been sent;
+                        // otherwise dropping the task future can erase the backend pid first.
+                        let _ = runtime.query_api().cancel(&connection_id).await;
+                    }
                     for event in invalidate_agent_runs_for_connection(
                         &agent_runs,
                         &agent_cancellations,
@@ -1931,6 +1954,11 @@ pub fn spawn_worker(
                     request_id,
                     connection_id,
                 } => {
+                    if connection_has_active_agent_cancellation(&agent_cancellations, &connection_id) {
+                        // Invalidate only after the backend cancellation signal has been sent;
+                        // otherwise dropping the task future can erase the backend pid first.
+                        let _ = runtime.query_api().cancel(&connection_id).await;
+                    }
                     for event in invalidate_agent_runs_for_connection(
                         &agent_runs,
                         &agent_cancellations,

@@ -250,12 +250,26 @@ impl SqliteHandle {
         params: Vec<QueryParam>,
         timeout_ms: u64,
     ) -> Result<serde_json::Value, DbError> {
+        self.explain_with_revocation(sql, params, timeout_ms, None).await
+    }
+
+    /// Return an `EXPLAIN QUERY PLAN` result unless its execution owner was revoked while queued.
+    pub async fn explain_with_revocation(
+        &self,
+        sql: String,
+        params: Vec<QueryParam>,
+        timeout_ms: u64,
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<serde_json::Value, DbError> {
         let (tx, rx) = oneshot::channel();
-        let cmd = self.work_item(SqliteCommand::Explain {
-            sql,
-            params,
-            responder: tx,
-        });
+        let cmd = self.work_item_with_revocation(
+            SqliteCommand::Explain {
+                sql,
+                params,
+                responder: tx,
+            },
+            revocation,
+        );
         let sender = self.sender.clone();
         tokio::task::spawn_blocking(move || {
             let _ = sender.send(cmd);

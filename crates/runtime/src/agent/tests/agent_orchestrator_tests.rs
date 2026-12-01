@@ -1381,3 +1381,73 @@ async fn destructive_confirmation_exact_hash_reaches_postgres_only_after_match_l
     let _ = runtime.connection_api().disconnect(&summary.id).await;
     std::fs::remove_dir_all(&data_dir).expect("postgres runtime fixture cleanup");
 }
+
+fn confirmation_orchestrator() -> AgentRunOrchestrator {
+    orchestrator_with_mode(
+        vec![
+            vec![AgentProviderEvent::ToolCall(AgentToolCall {
+                call_id: "mut-validation".to_owned(),
+                tool: AgentTool::RunQuery,
+                input: AgentToolInput::Query {
+                    sql: "UPDATE users SET active = true WHERE id = 1".to_owned(),
+                },
+            })],
+            vec![AgentProviderEvent::Completed],
+        ],
+        AgentMode::Agent,
+    )
+}
+
+#[tokio::test]
+async fn approved_confirmation_requires_the_target_document_snapshot() {
+    let mut orchestrator = confirmation_orchestrator();
+    let first = orchestrator.run().await;
+    let hash = extract_confirmation_request_hash(&first);
+
+    let error = orchestrator
+        .resume_confirmation(true, None, None, &hash)
+        .await
+        .expect_err("approval must not reuse the stale initial document snapshot");
+    assert_eq!(error, AgentToolError::DocumentNotFound);
+    assert!(
+        orchestrator.has_pending_confirmation(),
+        "validation failure must not consume the pending confirmation"
+    );
+}
+
+#[tokio::test]
+async fn approved_confirmation_rejects_another_documents_snapshot() {
+    let mut orchestrator = confirmation_orchestrator();
+    let first = orchestrator.run().await;
+    let hash = extract_confirmation_request_hash(&first);
+    let wrong_document = AgentDocumentSnapshot {
+        document_id: "doc-b".to_owned(),
+        ..document(1)
+    };
+
+    let error = orchestrator
+        .resume_confirmation(true, Some(wrong_document), None, &hash)
+        .await
+        .expect_err("approval must reject a snapshot from another document");
+    assert_eq!(error, AgentToolError::DocumentMismatch);
+    assert!(
+        orchestrator.has_pending_confirmation(),
+        "validation failure must not consume the pending confirmation"
+    );
+}
+
+#[tokio::test]
+async fn rejected_confirmation_does_not_require_a_document_snapshot() {
+    let mut orchestrator = confirmation_orchestrator();
+    let first = orchestrator.run().await;
+    let hash = extract_confirmation_request_hash(&first);
+
+    let events = orchestrator
+        .resume_confirmation(false, None, None, &hash)
+        .await
+        .expect("rejection does not execute and therefore does not need a fresh document snapshot");
+    assert!(events.iter().any(|event| matches!(
+        event,
+        AgentWorkflowEvent::Completed { .. } | AgentWorkflowEvent::Failed { .. }
+    )));
+}
