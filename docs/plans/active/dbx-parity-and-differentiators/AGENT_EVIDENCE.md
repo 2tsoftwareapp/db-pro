@@ -232,3 +232,74 @@ n/a — implementation/evidence lane. The audit itself was owner-directed and it
 ## 6. Tổng kết (Vietnamese summary)
 
 Đã fix các điểm P1 trong audit UX của destructive confirmation: approval không còn nằm trong sidebar chat hẹp mà là centered modal 680px; target identity hiển thị theo query/connection/environment/schema/version; SQL có operation overview, exact preview và Copy SQL; Execute bị khóa tới khi user acknowledge và đang ở đúng target tab; cross-tab có warning + `Open target query`; trạng thái chờ không còn ghi `Thinking…`; composer bị khóa và giải thích rõ trong lúc run/approval active. P2 accessibility bổ sung keyboard hint, accessible dialog name và focus handoff sau quyết định. Inline thread chỉ còn marker chờ, không còn nút Execute/Reject. Capture fixture cũng reset query session đã restore trước khi seed để evidence không phụ thuộc workspace local hoặc cap 50 tab. Đã chụp lại 6 PNG Light/Dark × 3 viewport và tự kiểm tra ảnh final. Workspace test đạt 2588 passed / 0 failed / 88 ignored; check, clippy, capture build, release build, UI architecture, scoped rustfmt, cc-scan error=0 và clean-code ratchet đều pass. SEC-02 vẫn chưa đóng canonical vì chưa có candidate commit SHA và independent security review.
+
+# Agent evidence — SEC-02 destructive confirmation P2 accessibility hardening
+
+## 1. Scope and constraints
+
+| Field | Value |
+|---|---|
+| Agent identity | Devin CLI · dbx parity SEC-02 P2 accessibility/keyboard lane |
+| Issue(s) | n/a — owner-directed completion of the remaining large P2 items after the P1 destructive-confirmation UX fix |
+| Exact SHA | Implementation commit `ca43eaa0278ed3da28cddf0d5c5ab010f25d9c23`; baseline SEC-02/P1 commit `e36957bf98f85921cf9fb89b112a07e1e15e52b3`; manifest SHA-256 `24e984488f89ba592c94774e4723ab90bd0a6c0a5c97403e8fcf66c9f3406673` |
+| Task state | Review — implemented and locally verified; independent security review still required |
+| PR state | n/a — owner workflow keeps work on local `main`; no PR/push |
+| Scope interpretation | Complete the large P2 items for the destructive confirmation dialog: typed confirmation, syntax-highlighted SQL, cross-tab visual matrix, pre-modal focus restoration, and accessibility evidence. |
+| Out of scope | PostgreSQL destructive live proof, VoiceOver/Narrator interactive UAT, independent security approval, canonical SEC-02 closure, SEC-03…SEC-10, host-capability-broker |
+
+## 2. Evidence summary
+
+- [x] Typed confirmation: multi-statement scripts, non-Development targets, or unknown environment require typing `DROP`; single-statement Development keeps checkbox-only friction.
+- [x] Exact SQL preview uses the existing SQL highlighter by driver without changing exact SQL bytes.
+- [x] Cross-tab destructive confirmation has a deterministic fixture plus six PNGs; normal active-target state also has six PNGs.
+- [x] Modal records the pre-modal focus id once and restores it after resolution, with editor/composer fallback when no prior focus existed.
+- [x] AccessKit semantic test covers the labeled destructive dialog, Cancel, Execute, Copy SQL, and typed input; dialog backdrop now exposes `Dismiss dialog` instead of an unnamed interactive node.
+- [x] Keyboard hint moved into the fixed footer so it is not clipped at 1280×800.
+- [x] Visual inspection covered final light active-target 1280×800, dark cross-tab 1440×900, and final light cross-tab 1280×800; all 12 artifacts are exact-size in the manifest.
+
+Commands actually run on the final implementation tree:
+
+- `cargo test --workspace --offline --locked` → 2594 passed / 0 failed / 88 ignored across 31 suites, exit 0.
+- `cargo check --workspace --offline --locked` → exit 0.
+- `cargo clippy --workspace --all-targets --offline --locked -- -D warnings` → exit 0.
+- `cargo build --release --offline --locked -p db-pro-native` → exit 0.
+- `cargo build -p db-pro-native --features capture --offline --locked` → exit 0.
+- `bash scripts/check-ui-architecture.sh` → PASS.
+- scoped rustfmt and `git diff --check` → PASS.
+- scoped `cc-scan` on final refactored files → 100/100, error=0, warning=0.
+- clean-code ratchet → 10 pass / 0 fail / 6 inherited-heuristic warnings.
+- headless destructive UI audit Light 1280×800 → 0 errors / 0 issues / 254 widgets, 11 pass / 1 not_applicable; report stored as `audit-light-1280x800.json`.
+- manifest validation → 12 artifacts, exact dimensions, candidate SHA `ca43eaa0278ed3da28cddf0d5c5ab010f25d9c23`; capture binary SHA-256 `5c41f4c5ff86c5ecdbeb72e3faad790e61952dec17eeb63a61ccf6324716e817`.
+
+One infrastructure tunnel test failed once with `Connection reset by peer` during the first workspace run; the single test passed on rerun and the full workspace rerun passed. No evidence ties it to this slice.
+
+## 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Commit list | `e36957bf` — hash binding, modal UX, initial accessibility; `ca43eaa0` — P2 large-item completion |
+| File / surface inventory | `crates/app/src/agent/agent_destructive_confirmation_view.rs` + tests — typed gate, syntax SQL job, focus capture/restore, AccessKit evidence; `agent_workflow_state/reducer` — typed state reset; `workstation_cleanup_capture.rs` + tests — cross-tab capture fixture; `crates/ui/src/components/dialog/ui.rs` — labeled dismiss backdrop; evidence directory — 12 PNGs, audit JSON, manifest |
+| Acceptance mapping | typed confirmation → pure gate tests + visible final captures; syntax highlighting → exact-text/color unit test + image inspection; cross-tab matrix → fixture regression + 6 cross-tab PNGs; focus restoration → capture-once/focus-restore unit tests; accessibility → AccessKit semantic test + clean headless audit |
+| CI run IDs / status | not run |
+| Known limitations | deterministic visual fixture, not interactive UAT; AccessKit/headless evidence is not VoiceOver/Narrator UAT; real database proof remains SQLite-only; independent security review still pending |
+| Migrations / config implications | none |
+| Out-of-scope changes | none beyond the destructive-confirmation/accessibility lane |
+
+## 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — no independent reviewer yet |
+| Verdict | n/a — self-verification is not independent approval |
+| P0 / P1 / P2 counts | introduced-by-this-implementation: 0 / 0 / 0 confirmed; canonical SEC-02 remains open pending independent review and PostgreSQL proof |
+| Findings | n/a |
+| CI disposition | not run; local gates in §2 |
+| Next task(s) unblocked | independent review of `e36957bf` + `ca43eaa0`; PostgreSQL destructive runtime proof; then SEC-03/SEC-04/SEC-05 or W1-13 |
+
+## 5. Research / audit handoff
+
+n/a — implementation/evidence lane.
+
+## 6. Tổng kết (Vietnamese summary)
+
+Đã commit baseline ở `e36957bf` và hoàn tất các P2 lớn trong `ca43eaa0`: typed `DROP` confirmation theo rủi ro, syntax-highlighted exact SQL, cross-tab PNG matrix, restore focus trước modal, accessible backdrop/dialog/actions và keyboard hint không bị clip. Evidence cuối gồm 12 PNG exact-size, manifest có candidate SHA, AccessKit regression test và headless audit sạch 0 issue. Workspace test cuối đạt 2594 passed / 0 failed / 88 ignored; check, clippy, release/capture build, UI architecture, scoped rustfmt, cc-scan và clean-code ratchet đều pass. SEC-02 vẫn chưa đóng canonical vì cần independent security review và PostgreSQL destructive runtime proof; chưa có VoiceOver/Narrator interactive UAT.

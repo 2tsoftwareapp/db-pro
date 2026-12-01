@@ -1,15 +1,16 @@
 {
-  "schema": "db-pro.agent-destructive-confirmation-visual-evidence.v1",
+  "schema": "db-pro.agent-destructive-confirmation-visual-evidence.v2",
   "baseline_sha": "3ef50aa4c1d7b9191552ee0e53f002d746f0deb9",
-  "candidate_sha": null,
+  "candidate_sha": "ca43eaa0278ed3da28cddf0d5c5ab010f25d9c23",
   "capture_binary": {
     "path": "target/debug/db-pro-native",
-    "sha256": "1a797bbe817f04002a744463ff7c11260472f824b9b945de77932a0d460d619f",
+    "sha256": "5c41f4c5ff86c5ecdbeb72e3faad790e61952dec17eeb63a61ccf6324716e817",
     "build_command": "cargo build -p db-pro-native --features capture --offline --locked"
   },
-  "capture_command_template": "DB_PRO_CAPTURE_TO=<out.png> DB_PRO_WINDOW_SIZE=<WxH> DB_PRO_CAPTURE_FEATURE=query-agent-destructive-confirmation DB_PRO_CAPTURE_REASSERT_SURFACE=1 [DB_PRO_CAPTURE_FEATURE_LIGHT=1] ./target/debug/db-pro-native",
+  "capture_command_template": "DB_PRO_CAPTURE_TO=<out.png> DB_PRO_WINDOW_SIZE=<WxH> DB_PRO_CAPTURE_FEATURE=<query-agent-destructive-confirmation|query-agent-destructive-confirmation-cross-tab> DB_PRO_CAPTURE_REASSERT_SURFACE=1 [DB_PRO_CAPTURE_FEATURE_LIGHT=1] ./target/debug/db-pro-native",
   "states": [
-    "destructive-confirmation"
+    "destructive-confirmation",
+    "destructive-confirmation-cross-tab"
   ],
   "themes": [
     "light",
@@ -20,12 +21,21 @@
     "1440x900",
     "1920x1080"
   ],
-  "visual_inspection": "Inspected the refreshed light 1280x800 and dark 1440x900 artifacts with the image reader, with exact-size metadata validated for all six artifacts. The destructive decision remains a centered modal with friendly target rows, operation overview, exact SQL/Copy SQL, irreversibility warning, acknowledgement, and disabled Execute. The P2 accessibility pass adds a visible keyboard contract, a labeled dialog focus anchor for assistive technology, and a deterministic focus handoff after resolution; the fixture still resets restored query tabs before seeding.",
+  "supporting_artifacts": [
+    {
+      "file": "audit-light-1280x800.json",
+      "kind": "headless-ui-audit",
+      "sha256": "6ad307e383cf169bd191e2562c69010d626056948b326cdb2aa5674f1da2c501",
+      "summary": "0 errors / 0 issues / 254 widgets; 11 pass, 1 not_applicable"
+    }
+  ],
+  "visual_inspection": "Inspected the refreshed light active-target 1280x800 artifact, the dark cross-tab 1440x900 artifact, and the final light cross-tab 1280x800 artifact with the image reader, with exact-size metadata validated for all twelve artifacts. The modal shows friendly target rows, operation overview, syntax-highlighted exact SQL/Copy SQL, irreversibility warning, typed DROP confirmation for the multi-statement fixture, acknowledgement, fixed visible keyboard contract, and disabled Execute. Cross-tab captures show the non-target tab active behind the modal plus the warning and Open target query action.",
   "limitations": [
     "Deterministic visual fixture only; not interactive UAT and not a database runtime execution proof.",
-    "The captured matrix covers the normal active-target destructive confirmation state. Cross-tab copy and the Open target query action are covered by unit-level egui text evidence, not by a separate PNG matrix.",
+    "AccessKit semantics and the headless UI audit are runtime accessibility evidence, but no VoiceOver/Narrator interactive screen-reader UAT was performed.",
     "The SQL text soft-wraps inside the modal and is vertically scrollable when the statement exceeds the bounded preview height; visual wrapping does not alter the exact SQL bytes bound by the request hash.",
-    "The destructive-operation overview is display-only summary information; the exact SQL block remains the authoritative review surface."
+    "The destructive-operation overview is display-only summary information; the exact SQL block remains the authoritative review surface.",
+    "Typed confirmation is required for multi-statement scripts, non-Development targets, or unknown connection environment; single-statement Development confirmations retain checkbox-only friction."
   ],
   "artifacts": [
     {
@@ -35,8 +45,8 @@
       "requested_viewport": "1280x800",
       "width_px": 1280,
       "height_px": 800,
-      "bytes": 884533,
-      "sha256": "c5671fc4010cb251986119065dc23673fbe0edc104dd44209631d3daf5fe7228"
+      "bytes": 840878,
+      "sha256": "fd45eac6b00adba4ae21cf0dfb3426e85f0013d9ab2f504c1a507c0655343907"
     },
     {
       "file": "agent-destructive-dark-1440x900.png",
@@ -45,8 +55,8 @@
       "requested_viewport": "1440x900",
       "width_px": 1440,
       "height_px": 900,
-      "bytes": 1215379,
-      "sha256": "4639cd3d2a05571c685c4cc783dcfd5a9351778c46e7e58e1fa2531b068b8e61"
+      "bytes": 1173979,
+      "sha256": "e0fa77f78d47a0863b52a0767086c5e2ba881dbfbcc9dbfca393d7b0ac472820"
     },
     {
       "file": "agent-destructive-dark-1920x1080.png",
@@ -55,8 +65,8 @@
       "requested_viewport": "1920x1080",
       "width_px": 1920,
       "height_px": 1080,
-      "bytes": 2090004,
-      "sha256": "313fcca8e561ce1d623f7e782ea886c309ab2c8236832af00cdf1dd2339a3819"
+      "bytes": 2058192,
+      "sha256": "be326fe2be4d05046f8a8f6a0e2bfaf861cb822d14e0ca834b222d3bfa09e4d3"
     },
     {
       "file": "agent-destructive-light-1280x800.png",
@@ -65,8 +75,8 @@
       "requested_viewport": "1280x800",
       "width_px": 1280,
       "height_px": 800,
-      "bytes": 350785,
-      "sha256": "a5c92c971e978d58a7378b99f31cce233baa2b4e7409d3f3a92b0c4330f32aec"
+      "bytes": 341386,
+      "sha256": "c1c47f20c749a716d89a2607ae671383750ad099e4f4aaaf4754af8a2bfa6d22"
     },
     {
       "file": "agent-destructive-light-1440x900.png",
@@ -75,8 +85,8 @@
       "requested_viewport": "1440x900",
       "width_px": 1440,
       "height_px": 900,
-      "bytes": 395046,
-      "sha256": "a2f4169aab75b854091c18a9846ae25fe336a39924884b17a7a183868251ff1b"
+      "bytes": 385642,
+      "sha256": "a7416e58be1a8cb575512f64fd2b6be2dd6d446b257fc10090dcc97a09482729"
     },
     {
       "file": "agent-destructive-light-1920x1080.png",
@@ -85,8 +95,68 @@
       "requested_viewport": "1920x1080",
       "width_px": 1920,
       "height_px": 1080,
-      "bytes": 454933,
-      "sha256": "15bd4c44ccf9532efd024f8eb742ce18806f15a2bb396d2c80466cad712de12d"
+      "bytes": 461099,
+      "sha256": "5712ff5be6177b18d8ea21a403a2e3b9d761905ccf2fe162cf0d126fb5827561"
+    },
+    {
+      "file": "agent-destructive-cross-tab-dark-1280x800.png",
+      "surface": "query-agent-destructive-confirmation-cross-tab",
+      "theme": "dark",
+      "requested_viewport": "1280x800",
+      "width_px": 1280,
+      "height_px": 800,
+      "bytes": 839886,
+      "sha256": "bc7ee1f011067641de08017d313e42c2e3b40b6bf0dd379f764e590641986436"
+    },
+    {
+      "file": "agent-destructive-cross-tab-dark-1440x900.png",
+      "surface": "query-agent-destructive-confirmation-cross-tab",
+      "theme": "dark",
+      "requested_viewport": "1440x900",
+      "width_px": 1440,
+      "height_px": 900,
+      "bytes": 1151726,
+      "sha256": "0d810f487008cd69504c02e334c98da86ca23715af8f592069d0d8141b5c2fbe"
+    },
+    {
+      "file": "agent-destructive-cross-tab-dark-1920x1080.png",
+      "surface": "query-agent-destructive-confirmation-cross-tab",
+      "theme": "dark",
+      "requested_viewport": "1920x1080",
+      "width_px": 1920,
+      "height_px": 1080,
+      "bytes": 2031999,
+      "sha256": "b24da8a929433345b4562d62ff416cba0f7e021d452159766f4cf09cc7cb1d52"
+    },
+    {
+      "file": "agent-destructive-cross-tab-light-1280x800.png",
+      "surface": "query-agent-destructive-confirmation-cross-tab",
+      "theme": "light",
+      "requested_viewport": "1280x800",
+      "width_px": 1280,
+      "height_px": 800,
+      "bytes": 338505,
+      "sha256": "24e10fdb04b81633695b26fac1b1e27fc3d016b2d395d8c17058b2fd478a41f5"
+    },
+    {
+      "file": "agent-destructive-cross-tab-light-1440x900.png",
+      "surface": "query-agent-destructive-confirmation-cross-tab",
+      "theme": "light",
+      "requested_viewport": "1440x900",
+      "width_px": 1440,
+      "height_px": 900,
+      "bytes": 394458,
+      "sha256": "baadbab0e1b73eaa51f491cfa67d1f5cdf336288522e492758feeae9cc2450f9"
+    },
+    {
+      "file": "agent-destructive-cross-tab-light-1920x1080.png",
+      "surface": "query-agent-destructive-confirmation-cross-tab",
+      "theme": "light",
+      "requested_viewport": "1920x1080",
+      "width_px": 1920,
+      "height_px": 1080,
+      "bytes": 454489,
+      "sha256": "ac3bdbaa684e476d718fc448cbcf10b48353d8485ed131b4e7fff6384e3762c7"
     }
   ]
 }

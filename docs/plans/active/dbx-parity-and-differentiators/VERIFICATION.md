@@ -280,7 +280,7 @@ Plain spool được thử unlink ngay sau khi mở trên mọi nền tảng; Un
 
 ## 8. SEC-02 destructive agent confirmation binding và P1 UX hardening
 
-**Provisional dirty-tree evidence (2026-12-01):** chưa có candidate commit SHA vì owner chưa yêu cầu commit. Các kết quả dưới đây không phải canonical SHA evidence và chưa đủ để đóng SEC-02.
+**Implementation evidence (2026-12-01):** implementation đã được commit trong `e36957bf98f85921cf9fb89b112a07e1e15e52b3` (SEC-02/P1/P2 baseline) và `ca43eaa0278ed3da28cddf0d5c5ab010f25d9c23` (P2 accessibility/keyboard hardening). Các kết quả dưới đây vẫn chưa đủ để đóng canonical SEC-02 vì cần independent security review và các runtime proof còn lại.
 
 Implementation thêm `PendingAgentConfirmation.request_hash` là SHA-256 hex của canonical serialized payload gồm protocol version, session/run/document identity, connection/schema target, document version, tool và toàn bộ `AgentToolInput`. SQL nằm trong input không bị trim, nên whitespace/thứ tự statement là một phần của approval binding. `ConfirmationRequired` mang `request_hash`, `input_fingerprint`, `sql`, `document_version`, `connection_id` và `schema`; app reducer giữ các field đó trong `AgentUiConfirmation`; action confirm gửi hash qua `UiCommand::ContinueAgentRun`; native translation giữ hash vào `RuntimeCommand::ContinueAgentWorkflow`; orchestrator recompute hash từ immutable pending request và reject bằng `ConfirmationMismatch` trước khi execute khi hash không khớp.
 
@@ -327,7 +327,7 @@ Regression bảo vệ các hành vi chính:
 - waiting state không còn dùng label `Thinking…`;
 - deterministic capture fixture không dispatch provider/database operation.
 
-Giới hạn SEC-02/UX: chưa có independent security review; chưa có candidate SHA; real database proof mới phủ SQLite destructive execution, chưa phủ PostgreSQL; worker vẫn fail closed bằng `AgentFailed` khi mismatch và orchestrator không được tiếp tục sau mismatch. Visual matrix phủ normal active-target state; cross-tab behavior có unit-level egui evidence nhưng chưa có PNG matrix riêng. Slice này không đóng host-capability-broker hay các SEC rows khác.
+Giới hạn SEC-02/UX: chưa có independent security review; chưa có candidate SHA; real database proof mới phủ SQLite destructive execution, chưa phủ PostgreSQL; worker vẫn fail closed bằng `AgentFailed` khi mismatch và orchestrator không được tiếp tục sau mismatch. Visual matrix phủ cả normal active-target và cross-tab state; screen-reader evidence phủ AccessKit semantic tree/headless audit nhưng chưa phải VoiceOver/Narrator interactive UAT. Slice này không đóng host-capability-broker hay các SEC rows khác.
 
 ## 9. Giới hạn đã biết
 
@@ -338,3 +338,33 @@ Giới hạn SEC-02/UX: chưa có independent security review; chưa có candida
 - P2 kế thừa còn mở: crash-safe pgpass cleanup; crash-safe custom-spool cleanup; Windows runtime proof cho immediate plain-spool unlink; trusted executable/PATH resolution phải được xác nhận trong deployment policy. Plain/custom input có default 8 GiB và streaming enforcement; SQLite có metadata limit trước validation.
 - Split review và Agent patch confirmation đã hoàn tất trong slice này. Các differentiator còn lại (GPU/vector text, Ghostty-VT, generative UI/diagram, Luau, WASM/gateway) chưa triển khai.
 - Source review dùng lightweight Rust/JSON/YAML highlighters, không claim full language parser. Split viewer chưa có loading state vì dữ liệu là local/synchronous.
+
+### 8.1 P2 accessibility/keyboard hardening final — commit `ca43eaa0`
+
+P2 lớn đã được hoàn thiện trong implementation commit `ca43eaa0278ed3da28cddf0d5c5ab010f25d9c23`:
+
+- typed confirmation theo rủi ro: `DROP` bắt buộc cho multi-statement destructive scripts, target non-Development, hoặc unknown environment; single-statement Development vẫn chỉ cần acknowledgement;
+- exact SQL preview dùng SQL highlighter theo driver mà không thay đổi bytes;
+- cross-tab confirmation có deterministic fixture và PNG matrix riêng;
+- modal capture/restore focus id trước khi modal lấy focus; fallback vẫn là editor/composer khi không có focus trước đó;
+- dialog backdrop có accessible label `Dismiss dialog`; destructive dialog, safe actions và typed input xuất hiện trong AccessKit tree;
+- keyboard hint nằm trong footer nên không bị clip ở 1280×800.
+
+| Gate cuối | Kết quả | Trạng thái |
+|---|---|---|
+| `cargo test --workspace --offline --locked` | **2594 passed / 0 failed / 88 ignored** across 31 suites | PASS |
+| `cargo check --workspace --offline --locked` | exit `0` | PASS |
+| `cargo clippy --workspace --all-targets --offline --locked -- -D warnings` | exit `0` | PASS |
+| `cargo build --release --offline --locked -p db-pro-native` | exit `0` | PASS |
+| `cargo build -p db-pro-native --features capture --offline --locked` | exit `0` | PASS |
+| destructive focused tests | **23 passed / 0 failed** trong filter `destructive_` trước refactor cuối; workspace pass sau refactor là gate đầy đủ | PASS |
+| headless UI audit Light 1280×800 | **0 errors / 0 issues / 254 widgets**, 11 pass / 1 not_applicable | PASS |
+| `bash scripts/check-ui-architecture.sh` | `UI architecture boundary: PASS` | PASS |
+| scoped rustfmt + `git diff --check` | exit `0` | PASS |
+| scoped `cc-scan` trên hai file được refactor cuối | score 100/100, error=0, warning=0 | PASS |
+| clean-code ratchet | 10 pass / 0 fail / 6 inherited-heuristic warnings | PASS |
+| manifest validation | **12 artifacts, dimensions exact, candidate_sha `ca43eaa0278ed3da28cddf0d5c5ab010f25d9c23`** | PASS |
+
+Visual evidence hiện gồm 12 PNG exact-size: normal + cross-tab × Light/Dark × 1280×800/1440×900/1920×1080, cùng `audit-light-1280x800.json`. Manifest SHA-256 `24e984488f89ba592c94774e4723ab90bd0a6c0a5c97403e8fcf66c9f3406673`; capture binary SHA-256 `5c41f4c5ff86c5ecdbeb72e3faad790e61952dec17eeb63a61ccf6324716e817`.
+
+Một failure infrastructure tunnel socket xuất hiện trong lần workspace-test đầu (`Connection reset by peer`) nhưng test đơn lẻ pass 1/1 và workspace rerun pass đầy đủ; không có evidence liên quan slice này.
