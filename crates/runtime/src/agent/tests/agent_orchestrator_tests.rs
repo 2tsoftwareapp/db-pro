@@ -1060,6 +1060,93 @@ async fn destructive_confirmation_exact_hash_reaches_sqlite_only_after_match() {
 }
 
 #[tokio::test]
+async fn revoked_execution_owner_prevents_queued_sqlite_drop_through_runtime_boundary() {
+    let data_dir = std::env::temp_dir().join(format!("db-pro-agent-sqlite-revocation-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&data_dir).expect("sqlite fixture dir");
+    let database = data_dir.join("agent.sqlite");
+    let runtime = std::sync::Arc::new(
+        crate::DbProRuntime::new(&data_dir)
+            .await
+            .expect("test runtime should initialize"),
+    );
+    let summary = runtime
+        .connection_api()
+        .create(sqlite_connection_config(&database), "")
+        .await
+        .expect("sqlite connection should be saved");
+    runtime
+        .connection_api()
+        .connect(&summary.id)
+        .await
+        .expect("sqlite connection should open");
+    runtime
+        .query_api()
+        .execute_multi(&summary.id, "CREATE TABLE agent_victim (id INTEGER)", None, None)
+        .await
+        .expect("victim table should be created");
+    let initial_handle = runtime
+        .registry()
+        .get(&db_pro_core::domain::connection::ConnectionId::parse(&summary.id).expect("connection id"))
+        .expect("initial sqlite handle")
+        .0;
+
+    let blocking_api = runtime.query_api();
+    let blocking_connection = summary.id.clone();
+    let blocking_task = tokio::spawn(async move {
+        blocking_api
+            .execute_multi(
+                &blocking_connection,
+                "WITH RECURSIVE counter(value) AS (
+                    SELECT 1
+                    UNION ALL
+                    SELECT value + 1 FROM counter LIMIT 1000000
+                )
+                SELECT sum(value) FROM counter",
+                None,
+                None,
+            )
+            .await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+    let revocation = db_pro_core::ports::ExecutionRevocation::default();
+    let destructive_api = runtime.query_api();
+    let destructive_connection = summary.id.clone();
+    let destructive_revocation = revocation.clone();
+    let destructive_task = tokio::spawn(async move {
+        destructive_api
+            .execute_multi_with_expected_handle(
+                &destructive_connection,
+                "DROP TABLE agent_victim",
+                None,
+                None,
+                initial_handle,
+                Some(destructive_revocation),
+            )
+            .await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    revocation.revoke();
+
+    blocking_task
+        .await
+        .expect("blocking query task should finish")
+        .expect("blocking recursive query should succeed");
+    let destructive = destructive_task.await.expect("destructive query task should finish");
+    match destructive {
+        Ok(result) => {
+            let (_, error) = result.error.as_ref().expect("revoked query should fail");
+            assert_eq!(error.code, "QUERY_CANCELLED", "{error:?}");
+        }
+        Err(error) => assert_eq!(error.code, "QUERY_CANCELLED", "{error:?}"),
+    }
+    assert_eq!(sqlite_victim_table_count(&runtime, &summary.id).await, 1);
+
+    let _ = runtime.connection_api().disconnect(&summary.id).await;
+    std::fs::remove_dir_all(&data_dir).expect("sqlite fixture cleanup");
+}
+
+#[tokio::test]
 async fn destructive_confirmation_fails_closed_after_connection_handle_changes() {
     let data_dir = std::env::temp_dir().join(format!("db-pro-agent-sqlite-generation-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&data_dir).expect("sqlite fixture dir");
@@ -1137,7 +1224,7 @@ async fn destructive_confirmation_fails_closed_after_connection_handle_changes()
         .expect("replacement handle should connect");
     let stale_boundary_result = runtime
         .query_api()
-        .execute_multi_with_expected_handle(&summary.id, sql, None, None, initial_handle)
+        .execute_multi_with_expected_handle(&summary.id, sql, None, None, initial_handle, None)
         .await;
     assert!(
         stale_boundary_result.is_err(),

@@ -17,7 +17,7 @@ pub mod workspace_repository;
 pub use backup_engine::BackupEngine;
 pub use connection_repository::ConnectionRepository;
 pub use db_connector::{
-    DbConnector, ParameterizedTransactionStatement, TransactionFailure, TransactionFailureOutcome,
+    DbConnector, ExecutionRevocation, ParameterizedTransactionStatement, TransactionFailure, TransactionFailureOutcome,
     TransactionFailurePhase, TransactionStatementResult,
 };
 pub use dialect::SqlDialect;

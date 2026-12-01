@@ -152,6 +152,14 @@ pub enum RuntimeCommand {
         request_id: RuntimeRequestId,
         run_id: AgentRunId,
     },
+    /// Internal completion handoff from an agent task back to the worker loop.
+    /// Parking and publication must be serialized with Continue/Cancel commands;
+    /// UI clients must never construct this variant.
+    #[doc(hidden)]
+    ParkCompletedAgentRun {
+        completed: Box<CompletedAgentRun>,
+        events: Vec<AgentWorkflowEvent>,
+    },
     CreateConnection {
         request_id: RuntimeRequestId,
         config: db_pro_core::domain::connection::ConnectionConfig,
@@ -829,22 +837,26 @@ struct AgentRunParkingContext {
     target_generations: AgentTargetGenerationMap,
 }
 
-struct CompletedAgentRun {
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct CompletedAgentRun {
     orchestrator: AgentRunOrchestrator,
     run_id: AgentRunId,
     session_id: db_pro_core::domain::agent::AgentSessionId,
     document_id: String,
     connection_id: Option<String>,
+    target_generation: AgentConnectionTargetGeneration,
     request_id: RuntimeRequestId,
 }
 
-async fn park_completed_agent_run(context: &AgentRunParkingContext, completed: CompletedAgentRun) {
+async fn park_completed_agent_run(context: &AgentRunParkingContext, completed: CompletedAgentRun) -> bool {
     let CompletedAgentRun {
         orchestrator,
         run_id,
         session_id,
         document_id,
         connection_id,
+        target_generation,
         request_id,
     } = completed;
     let invalidated_event = if orchestrator.has_pending_confirmation() {
@@ -852,8 +864,18 @@ async fn park_completed_agent_run(context: &AgentRunParkingContext, completed: C
             .target_generations
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let generation = generations.get(&run_id).map(|entry| entry.generation.clone());
-        if target_generation_is_current(&context.runtime, generation, connection_id.as_deref()) {
+        if target_generation_is_current(
+            &context.runtime,
+            Some(target_generation.clone()),
+            connection_id.as_deref(),
+        ) {
+            generations.insert(
+                run_id,
+                AgentTargetGenerationEntry {
+                    connection_id: connection_id.clone(),
+                    generation: target_generation,
+                },
+            );
             context
                 .agent_runs
                 .lock()
@@ -877,7 +899,9 @@ async fn park_completed_agent_run(context: &AgentRunParkingContext, completed: C
             .event_tx
             .send(RuntimeEvent::AgentWorkflow { request_id, event })
             .await;
+        return false;
     }
+    true
 }
 
 /// Spawn the async worker that translates native UI commands into application
@@ -901,6 +925,7 @@ pub fn spawn_worker(
     // while the worker is running (no restart required).
     let codex_provider: Arc<Mutex<Option<CodexProvider>>> = Arc::new(Mutex::new(None));
 
+    let (agent_completion_tx, mut agent_completion_rx) = mpsc::channel(capacity);
     tokio::spawn(async move {
         let initial_provider = match runtime.load_agent_api_key().await {
             Ok(Some(api_key)) => match CodexProvider::from_api_key(api_key) {
@@ -937,7 +962,18 @@ pub fn spawn_worker(
         let _ = event_tx
             .send(RuntimeEvent::AgentProviderReady { provider, detail })
             .await;
-        while let Some(command) = command_rx.recv().await {
+        loop {
+            if command_rx.is_closed() {
+                break;
+            }
+            let command = tokio::select! {
+                biased;
+                command = command_rx.recv() => command,
+                completion = agent_completion_rx.recv() => completion,
+            };
+            let Some(command) = command else {
+                break;
+            };
             match command {
                 RuntimeCommand::ListConnections { request_id } => {
                     let event = match runtime.connection_api().list().await {
@@ -1351,6 +1387,18 @@ pub fn spawn_worker(
                     };
                     let _ = event_tx.send(event).await;
                 }
+                RuntimeCommand::ParkCompletedAgentRun { completed, events } => {
+                    let request_id = completed.request_id;
+                    let parking = AgentRunParkingContext {
+                        runtime: Arc::clone(&runtime),
+                        event_tx: event_tx.clone(),
+                        agent_runs: Arc::clone(&agent_runs),
+                        target_generations: Arc::clone(&agent_target_generations),
+                    };
+                    if park_completed_agent_run(&parking, *completed).await {
+                        send_agent_workflow_events(&event_tx, request_id, events).await;
+                    }
+                }
                 RuntimeCommand::StartAgentWorkflow {
                     request_id,
                     prompt,
@@ -1424,19 +1472,14 @@ pub fn spawn_worker(
                             run_id,
                             AgentTargetGenerationEntry {
                                 connection_id: connection_id.clone(),
-                                generation: target_generation,
+                                generation: target_generation.clone(),
                             },
                         );
                     // cc-scan:allow DUPLICATE_BLOCK — lifecycle setup is intentionally shared
-                    let event_tx = event_tx.clone();
                     let agent_cancellations = Arc::clone(&agent_cancellations);
                     let task_cancellations = Arc::clone(&agent_cancellations);
-                    let parking = AgentRunParkingContext {
-                        runtime: Arc::clone(&runtime),
-                        event_tx: event_tx.clone(),
-                        agent_runs: Arc::clone(&agent_runs),
-                        target_generations: Arc::clone(&agent_target_generations),
-                    };
+                    let task_command_tx = agent_completion_tx.clone();
+                    let task_target_generation = target_generation.clone();
                     let task_connection_id = connection_id.clone();
                     let task_document_id = document_id.clone();
                     let (cancellation_task_id, cancellation_token) = register_agent_cancellation(
@@ -1454,19 +1497,20 @@ pub fn spawn_worker(
                         };
                         remove_agent_cancellation_if_current(&task_cancellations, run_id, cancellation_task_id);
                         if let Some(events) = outcome {
-                            send_agent_workflow_events(&event_tx, request_id, events).await;
-                            park_completed_agent_run(
-                                &parking,
-                                CompletedAgentRun {
-                                    orchestrator,
-                                    run_id,
-                                    session_id,
-                                    document_id: task_document_id,
-                                    connection_id: task_connection_id,
-                                    request_id,
-                                },
-                            )
-                            .await;
+                            let _ = task_command_tx
+                                .send(RuntimeCommand::ParkCompletedAgentRun {
+                                    completed: Box::new(CompletedAgentRun {
+                                        orchestrator,
+                                        run_id,
+                                        session_id,
+                                        document_id: task_document_id,
+                                        connection_id: task_connection_id,
+                                        target_generation: task_target_generation,
+                                        request_id,
+                                    }),
+                                    events,
+                                })
+                                .await;
                         }
                     });
                 }
@@ -1494,15 +1538,25 @@ pub fn spawn_worker(
                     let session_id = orchestrator.workflow().session().id;
                     let document_id = orchestrator.workflow().session().document_id.clone();
                     let connection_id = orchestrator.workflow().session().connection_id.clone();
+                    let Some(task_target_generation) = agent_target_generations
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .get(&run_id)
+                        .map(|entry| entry.generation.clone())
+                    else {
+                        let _ = event_tx
+                            .send(RuntimeEvent::AgentFailed {
+                                request_id,
+                                message: format!("Agent run {run_id:?} target connection changed before continuation."),
+                            })
+                            .await;
+                        continue;
+                    };
                     let event_tx = event_tx.clone();
                     let agent_cancellations = Arc::clone(&agent_cancellations);
                     let task_cancellations = Arc::clone(&agent_cancellations);
-                    let parking = AgentRunParkingContext {
-                        runtime: Arc::clone(&runtime),
-                        event_tx: event_tx.clone(),
-                        agent_runs: Arc::clone(&agent_runs),
-                        target_generations: Arc::clone(&agent_target_generations),
-                    };
+                    let task_command_tx = agent_completion_tx.clone();
+                    let task_target_generations = Arc::clone(&agent_target_generations);
                     let task_connection_id = connection_id.clone();
                     let task_document_id = document_id.clone();
                     let (cancellation_task_id, cancellation_token) = register_agent_cancellation(
@@ -1527,19 +1581,20 @@ pub fn spawn_worker(
                         if let Some(result) = outcome {
                             match result {
                                 Ok(events) => {
-                                    send_agent_workflow_events(&event_tx, request_id, events).await;
-                                    park_completed_agent_run(
-                                        &parking,
-                                        CompletedAgentRun {
-                                            orchestrator,
-                                            run_id,
-                                            session_id,
-                                            document_id: task_document_id,
-                                            connection_id: task_connection_id,
-                                            request_id,
-                                        },
-                                    )
-                                    .await;
+                                    let _ = task_command_tx
+                                        .send(RuntimeCommand::ParkCompletedAgentRun {
+                                            completed: Box::new(CompletedAgentRun {
+                                                orchestrator,
+                                                run_id,
+                                                session_id,
+                                                document_id: task_document_id,
+                                                connection_id: task_connection_id,
+                                                target_generation: task_target_generation,
+                                                request_id,
+                                            }),
+                                            events,
+                                        })
+                                        .await;
                                 }
                                 Err(error) => {
                                     let _ = event_tx
@@ -1548,8 +1603,7 @@ pub fn spawn_worker(
                                             message: error.to_string(),
                                         })
                                         .await;
-                                    parking
-                                        .target_generations
+                                    task_target_generations
                                         .lock()
                                         .unwrap_or_else(|poisoned| poisoned.into_inner())
                                         .remove(&run_id);

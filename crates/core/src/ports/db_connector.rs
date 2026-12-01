@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -54,6 +55,42 @@ pub struct TransactionFailure {
     pub error: DbError,
 }
 
+/// Shared revocation ownership for work that may already have been handed to
+/// a provider-specific execution queue. Cloning the token preserves ownership;
+/// revoking any clone must make queued work fail closed before it reaches the
+/// database engine.
+#[derive(Debug, Clone, Default)]
+pub struct ExecutionRevocation {
+    revoked: Arc<AtomicBool>,
+}
+
+impl ExecutionRevocation {
+    pub fn revoke(&self) {
+        self.revoked.store(true, Ordering::SeqCst);
+    }
+
+    pub fn is_revoked(&self) -> bool {
+        self.revoked.load(Ordering::SeqCst)
+    }
+
+    pub fn validate(&self) -> Result<(), DbError> {
+        if self.is_revoked() {
+            return Err(DbError::QueryCancelled);
+        }
+        Ok(())
+    }
+
+    fn transaction_failure(&self) -> TransactionFailure {
+        TransactionFailure {
+            phase: TransactionFailurePhase::Validation,
+            statement_index: 0,
+            outcome: TransactionFailureOutcome::NotStarted,
+            results: Vec::new(),
+            error: DbError::QueryCancelled,
+        }
+    }
+}
+
 #[cfg_attr(test, mockall::automock)]
 // allow: DbError (carrying detailed String messages) exceeds clippy's result_large_err threshold,
 // but this is the common trait port for all connectors — boxing the error would alter the port signature
@@ -69,7 +106,38 @@ pub trait DbConnector: Send + Sync {
 
     async fn query(&self, handle: &ConnectionHandle, sql: &str, params: &[QueryParam]) -> Result<QueryResult, DbError>;
 
+    /// Query execution carrying caller-owned revocation. Connectors with an
+    /// internal queue must override this and validate the token where the work
+    /// actually starts, not only before enqueueing it.
+    async fn query_with_revocation(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<QueryResult, DbError> {
+        if let Some(revocation) = revocation.as_ref() {
+            revocation.validate()?;
+        }
+        self.query(handle, sql, params).await
+    }
+
     async fn execute(&self, handle: &ConnectionHandle, sql: &str, params: &[QueryParam]) -> Result<u64, DbError>;
+
+    /// Write execution carrying caller-owned revocation. See
+    /// [`DbConnector::query_with_revocation`].
+    async fn execute_with_revocation(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<u64, DbError> {
+        if let Some(revocation) = revocation.as_ref() {
+            revocation.validate()?;
+        }
+        self.execute(handle, sql, params).await
+    }
 
     /// Cancel the query currently executing for this connection.
     ///
@@ -90,6 +158,24 @@ pub trait DbConnector: Send + Sync {
         statements: &[String],
         read_statements: &[bool],
     ) -> Result<Vec<TransactionStatementResult>, TransactionFailure>;
+
+    /// Transaction execution carrying caller-owned revocation. Provider queues
+    /// must validate the token at the execution boundary before the first
+    /// statement reaches the engine.
+    async fn execute_transaction_with_revocation(
+        &self,
+        handle: &ConnectionHandle,
+        statements: &[String],
+        read_statements: &[bool],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<Vec<TransactionStatementResult>, TransactionFailure> {
+        if let Some(revocation) = revocation.as_ref() {
+            if revocation.is_revoked() {
+                return Err(revocation.transaction_failure());
+            }
+        }
+        self.execute_transaction(handle, statements, read_statements).await
+    }
 
     /// Execute parameterized write statements atomically. Implementations must
     /// rollback when a statement fails or when an expected mutation affects no
@@ -139,6 +225,20 @@ pub trait DbConnector: Send + Sync {
         analyze: bool,
     ) -> Result<serde_json::Value, DbError>;
 
+    async fn explain_with_revocation(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        analyze: bool,
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<serde_json::Value, DbError> {
+        if let Some(revocation) = revocation.as_ref() {
+            revocation.validate()?;
+        }
+        self.explain(handle, sql, params, analyze).await
+    }
+
     fn dialect(&self, handle: &ConnectionHandle) -> Result<Box<dyn SqlDialect>, DbError>;
 }
 
@@ -160,8 +260,32 @@ impl<T: DbConnector + ?Sized> DbConnector for Arc<T> {
         self.as_ref().query(handle, sql, params).await
     }
 
+    async fn query_with_revocation(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<QueryResult, DbError> {
+        self.as_ref()
+            .query_with_revocation(handle, sql, params, revocation)
+            .await
+    }
+
     async fn execute(&self, handle: &ConnectionHandle, sql: &str, params: &[QueryParam]) -> Result<u64, DbError> {
         self.as_ref().execute(handle, sql, params).await
+    }
+
+    async fn execute_with_revocation(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<u64, DbError> {
+        self.as_ref()
+            .execute_with_revocation(handle, sql, params, revocation)
+            .await
     }
 
     async fn cancel(&self, handle: &ConnectionHandle) -> Result<(), DbError> {
@@ -180,6 +304,18 @@ impl<T: DbConnector + ?Sized> DbConnector for Arc<T> {
     ) -> Result<Vec<TransactionStatementResult>, TransactionFailure> {
         self.as_ref()
             .execute_transaction(handle, statements, read_statements)
+            .await
+    }
+
+    async fn execute_transaction_with_revocation(
+        &self,
+        handle: &ConnectionHandle,
+        statements: &[String],
+        read_statements: &[bool],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<Vec<TransactionStatementResult>, TransactionFailure> {
+        self.as_ref()
+            .execute_transaction_with_revocation(handle, statements, read_statements, revocation)
             .await
     }
 
@@ -220,6 +356,19 @@ impl<T: DbConnector + ?Sized> DbConnector for Arc<T> {
         analyze: bool,
     ) -> Result<serde_json::Value, DbError> {
         self.as_ref().explain(handle, sql, params, analyze).await
+    }
+
+    async fn explain_with_revocation(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        analyze: bool,
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<serde_json::Value, DbError> {
+        self.as_ref()
+            .explain_with_revocation(handle, sql, params, analyze, revocation)
+            .await
     }
 
     fn dialect(&self, handle: &ConnectionHandle) -> Result<Box<dyn SqlDialect>, DbError> {

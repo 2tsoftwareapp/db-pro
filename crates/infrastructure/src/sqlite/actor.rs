@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::Instant;
 
@@ -5,8 +6,8 @@ use db_pro_core::domain::error::DbError;
 use db_pro_core::domain::query::{QueryParam, QueryResult, Row};
 use db_pro_core::domain::schema::IntrospectResult;
 use db_pro_core::ports::{
-    ParameterizedTransactionStatement, TransactionFailure, TransactionFailureOutcome, TransactionFailurePhase,
-    TransactionStatementResult,
+    ExecutionRevocation, ParameterizedTransactionStatement, TransactionFailure, TransactionFailureOutcome,
+    TransactionFailurePhase, TransactionStatementResult,
 };
 use tokio::sync::oneshot;
 use tracing;
@@ -69,7 +70,73 @@ pub enum SqliteCommand {
     Poison {
         responder: oneshot::Sender<Result<(), DbError>>,
     },
+    /// Test-only command that reports when the actor starts it and then blocks
+    /// until released. It gives queue-cancellation tests a deterministic
+    /// happens-before edge without timing sleeps.
+    #[cfg(test)]
+    BlockingGate {
+        entered: mpsc::Sender<()>,
+        release: mpsc::Receiver<()>,
+        responder: oneshot::Sender<Result<(), DbError>>,
+    },
     Shutdown,
+}
+
+/// A queued command together with the cancellation epoch that owned it when
+/// the caller submitted it. Commands stamped before a cancellation are stale
+/// and must never reach SQLite after that cancellation is acknowledged.
+struct SqliteWorkItem {
+    command: SqliteCommand,
+    epoch: u64,
+    revocation: Option<ExecutionRevocation>,
+}
+
+impl SqliteCommand {
+    fn is_control(&self) -> bool {
+        matches!(self, Self::Interrupt { .. } | Self::Shutdown)
+    }
+
+    fn respond_cancelled(self) {
+        let failure = || TransactionFailure {
+            phase: TransactionFailurePhase::Validation,
+            statement_index: 0,
+            outcome: TransactionFailureOutcome::NotStarted,
+            results: Vec::new(),
+            error: DbError::QueryCancelled,
+        };
+        match self {
+            Self::Execute { responder, .. } => {
+                let _ = responder.send(Err(DbError::QueryCancelled));
+            }
+            Self::Interrupt { .. } | Self::Shutdown => {}
+            Self::Introspect { responder } => {
+                let _ = responder.send(Err(DbError::QueryCancelled));
+            }
+            Self::Explain { responder, .. } => {
+                let _ = responder.send(Err(DbError::QueryCancelled));
+            }
+            Self::RawQuery { responder, .. } => {
+                let _ = responder.send(Err(DbError::QueryCancelled));
+            }
+            Self::ExecuteStatement { responder, .. } | Self::ExecuteStatementParam { responder, .. } => {
+                let _ = responder.send(Err(DbError::QueryCancelled));
+            }
+            Self::ExecuteBatch { responder, .. } => {
+                let _ = responder.send(Err(DbError::QueryCancelled));
+            }
+            Self::ExecuteTransaction { responder, .. } | Self::ExecuteParameterizedTransaction { responder, .. } => {
+                let _ = responder.send(Err(failure()));
+            }
+            #[cfg(test)]
+            Self::Poison { responder } => {
+                let _ = responder.send(Err(DbError::QueryCancelled));
+            }
+            #[cfg(test)]
+            Self::BlockingGate { responder, .. } => {
+                let _ = responder.send(Err(DbError::QueryCancelled));
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -78,11 +145,28 @@ pub enum SqliteCommand {
 
 #[derive(Clone)]
 pub struct SqliteHandle {
-    sender: mpsc::Sender<SqliteCommand>,
+    sender: mpsc::Sender<SqliteWorkItem>,
     interrupt_handle: Arc<rusqlite::InterruptHandle>,
+    cancellation_epoch: Arc<AtomicU64>,
 }
 
 impl SqliteHandle {
+    fn work_item(&self, command: SqliteCommand) -> SqliteWorkItem {
+        self.work_item_with_revocation(command, None)
+    }
+
+    fn work_item_with_revocation(
+        &self,
+        command: SqliteCommand,
+        revocation: Option<ExecutionRevocation>,
+    ) -> SqliteWorkItem {
+        SqliteWorkItem {
+            command,
+            epoch: self.cancellation_epoch.load(Ordering::SeqCst),
+            revocation,
+        }
+    }
+
     /// Execute a parameterised query, returning a full `QueryResult`.
     pub async fn execute(
         &self,
@@ -91,13 +175,28 @@ impl SqliteHandle {
         max_rows: u64,
         timeout_ms: u64,
     ) -> Result<QueryResult, DbError> {
+        self.execute_with_revocation(sql, params, max_rows, timeout_ms, None)
+            .await
+    }
+
+    pub async fn execute_with_revocation(
+        &self,
+        sql: String,
+        params: Vec<QueryParam>,
+        max_rows: u64,
+        timeout_ms: u64,
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<QueryResult, DbError> {
         let (tx, rx) = oneshot::channel();
-        let cmd = SqliteCommand::Execute {
-            sql,
-            params,
-            max_rows,
-            responder: tx,
-        };
+        let cmd = self.work_item_with_revocation(
+            SqliteCommand::Execute {
+                sql,
+                params,
+                max_rows,
+                responder: tx,
+            },
+            revocation,
+        );
         let sender = self.sender.clone();
         tokio::task::spawn_blocking(move || {
             let _ = sender.send(cmd);
@@ -111,9 +210,10 @@ impl SqliteHandle {
     /// the interrupt command. The acknowledgement is the recovery boundary:
     /// callers must not report cancellation before the actor is ready again.
     pub async fn cancel(&self, timeout_ms: u64) -> Result<(), DbError> {
+        self.cancellation_epoch.fetch_add(1, Ordering::SeqCst);
         self.interrupt_handle.interrupt();
         let (tx, rx) = oneshot::channel();
-        let cmd = SqliteCommand::Interrupt { responder: tx };
+        let cmd = self.work_item(SqliteCommand::Interrupt { responder: tx });
         let sender = self.sender.clone();
         tokio::task::spawn_blocking(move || {
             let _ = sender.send(cmd);
@@ -133,7 +233,7 @@ impl SqliteHandle {
     /// Run full schema introspection.
     pub async fn introspect(&self, timeout_ms: u64) -> Result<IntrospectResult, DbError> {
         let (tx, rx) = oneshot::channel();
-        let cmd = SqliteCommand::Introspect { responder: tx };
+        let cmd = self.work_item(SqliteCommand::Introspect { responder: tx });
         let sender = self.sender.clone();
         tokio::task::spawn_blocking(move || {
             let _ = sender.send(cmd);
@@ -151,11 +251,11 @@ impl SqliteHandle {
         timeout_ms: u64,
     ) -> Result<serde_json::Value, DbError> {
         let (tx, rx) = oneshot::channel();
-        let cmd = SqliteCommand::Explain {
+        let cmd = self.work_item(SqliteCommand::Explain {
             sql,
             params,
             responder: tx,
-        };
+        });
         let sender = self.sender.clone();
         tokio::task::spawn_blocking(move || {
             let _ = sender.send(cmd);
@@ -168,11 +268,11 @@ impl SqliteHandle {
     /// Execute a raw SQL string with already-stringified params (for meta CRUD).
     pub async fn raw_query(&self, sql: String, params: Vec<String>) -> Result<Vec<Vec<String>>, DbError> {
         let (tx, rx) = oneshot::channel();
-        let cmd = SqliteCommand::RawQuery {
+        let cmd = self.work_item(SqliteCommand::RawQuery {
             sql,
             params,
             responder: tx,
-        };
+        });
         let sender = self.sender.clone();
         tokio::task::spawn_blocking(move || {
             let _ = sender.send(cmd);
@@ -186,7 +286,7 @@ impl SqliteHandle {
     /// Execute a statement (INSERT / UPDATE / DELETE) and return rows affected.
     pub async fn execute_statement(&self, sql: String) -> Result<usize, DbError> {
         let (tx, rx) = oneshot::channel();
-        let cmd = SqliteCommand::ExecuteStatement { sql, responder: tx };
+        let cmd = self.work_item(SqliteCommand::ExecuteStatement { sql, responder: tx });
         let sender = self.sender.clone();
         tokio::task::spawn_blocking(move || {
             let _ = sender.send(cmd);
@@ -200,11 +300,11 @@ impl SqliteHandle {
     /// Execute a parameterized metadata statement and return rows affected.
     pub async fn execute_param(&self, sql: String, params: Vec<QueryParam>) -> Result<usize, DbError> {
         let (tx, rx) = oneshot::channel();
-        let cmd = SqliteCommand::ExecuteStatementParam {
+        let cmd = self.work_item(SqliteCommand::ExecuteStatementParam {
             sql,
             params,
             responder: tx,
-        };
+        });
         let sender = self.sender.clone();
         tokio::task::spawn_blocking(move || {
             let _ = sender.send(cmd);
@@ -222,12 +322,26 @@ impl SqliteHandle {
         params: Vec<QueryParam>,
         timeout_ms: u64,
     ) -> Result<usize, DbError> {
+        self.execute_param_with_timeout_and_revocation(sql, params, timeout_ms, None)
+            .await
+    }
+
+    pub async fn execute_param_with_timeout_and_revocation(
+        &self,
+        sql: String,
+        params: Vec<QueryParam>,
+        timeout_ms: u64,
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<usize, DbError> {
         let (tx, rx) = oneshot::channel();
-        let cmd = SqliteCommand::ExecuteStatementParam {
-            sql,
-            params,
-            responder: tx,
-        };
+        let cmd = self.work_item_with_revocation(
+            SqliteCommand::ExecuteStatementParam {
+                sql,
+                params,
+                responder: tx,
+            },
+            revocation,
+        );
         let sender = self.sender.clone();
         tokio::task::spawn_blocking(move || {
             let _ = sender.send(cmd);
@@ -241,10 +355,10 @@ impl SqliteHandle {
     // cc-scan:allow DEEP_NESTING — nesting mirrors structure depth
     pub async fn execute_batch(&self, statements: Vec<String>, timeout_ms: u64) -> Result<u64, DbError> {
         let (tx, mut rx) = oneshot::channel();
-        let cmd = SqliteCommand::ExecuteBatch {
+        let cmd = self.work_item(SqliteCommand::ExecuteBatch {
             statements,
             responder: tx,
-        };
+        });
         let sender = self.sender.clone();
         tokio::task::spawn_blocking(move || {
             let _ = sender.send(cmd);
@@ -286,13 +400,31 @@ impl SqliteHandle {
         max_rows: u64,
         timeout_ms: u64,
     ) -> Result<Vec<TransactionStatementResult>, TransactionFailure> {
+        self.execute_transaction_with_revocation(statements, read_statements, max_rows, timeout_ms, None)
+            .await
+    }
+
+    // allow: TransactionFailure carries phase/statement_index/results and is large; this is
+    // the public error contract of sqlite actor — boxing would alter the API signature just to appease the lint.
+    #[allow(clippy::result_large_err)]
+    pub async fn execute_transaction_with_revocation(
+        &self,
+        statements: Vec<String>,
+        read_statements: Vec<bool>,
+        max_rows: u64,
+        timeout_ms: u64,
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<Vec<TransactionStatementResult>, TransactionFailure> {
         let (tx, mut rx) = oneshot::channel();
-        let cmd = SqliteCommand::ExecuteTransaction {
-            statements,
-            read_statements,
-            max_rows,
-            responder: tx,
-        };
+        let cmd = self.work_item_with_revocation(
+            SqliteCommand::ExecuteTransaction {
+                statements,
+                read_statements,
+                max_rows,
+                responder: tx,
+            },
+            revocation,
+        );
         let sender = self.sender.clone();
         tokio::task::spawn_blocking(move || {
             let _ = sender.send(cmd);
@@ -356,10 +488,10 @@ impl SqliteHandle {
         timeout_ms: u64,
     ) -> Result<Vec<TransactionStatementResult>, TransactionFailure> {
         let (tx, mut rx) = oneshot::channel();
-        let cmd = SqliteCommand::ExecuteParameterizedTransaction {
+        let cmd = self.work_item(SqliteCommand::ExecuteParameterizedTransaction {
             statements,
             responder: tx,
-        };
+        });
         let sender = self.sender.clone();
         tokio::task::spawn_blocking(move || {
             let _ = sender.send(cmd);
@@ -424,9 +556,12 @@ impl SqliteHandle {
 
     /// Tell the actor thread to shut down.
     pub async fn shutdown(&self) {
+        self.cancellation_epoch.fetch_add(1, Ordering::SeqCst);
+        self.interrupt_handle.interrupt();
         let sender = self.sender.clone();
+        let shutdown = self.work_item(SqliteCommand::Shutdown);
         let _ = tokio::task::spawn_blocking(move || {
-            let _ = sender.send(SqliteCommand::Shutdown);
+            let _ = sender.send(shutdown);
         })
         .await;
     }
@@ -464,9 +599,7 @@ fn open_connection(db_path: &str, mode: SqliteOpenMode) -> Result<rusqlite::Conn
             )
             .map_err(crate::error::from_rusqlite)
         }
-        SqliteOpenMode::CreateIfMissing => {
-            rusqlite::Connection::open(db_path).map_err(crate::error::from_rusqlite)
-        }
+        SqliteOpenMode::CreateIfMissing => rusqlite::Connection::open(db_path).map_err(crate::error::from_rusqlite),
     }
 }
 
@@ -511,92 +644,137 @@ impl SqliteActor {
         conn.busy_timeout(std::time::Duration::from_secs(10))
             .map_err(crate::error::from_rusqlite)?;
         let interrupt_handle = Arc::new(conn.get_interrupt_handle());
+        let cancellation_epoch = Arc::new(AtomicU64::new(0));
+        let actor_epoch = Arc::clone(&cancellation_epoch);
 
         let (sender, receiver) = mpsc::channel();
 
         std::thread::spawn(move || {
-            Self { conn }.run(receiver);
+            Self { conn }.run(receiver, actor_epoch);
         });
 
         Ok(SqliteHandle {
             sender,
             interrupt_handle,
+            cancellation_epoch,
         })
     }
 
     // -- main loop ----------------------------------------------------------
 
-    // cc-scan:allow LONG_FUNCTION — linear pipeline — one cohesive pass
-    // allow: closures return TransactionFailure by value — same convention as the handlers below.
-    #[allow(clippy::result_large_err)]
-    fn run(self, receiver: mpsc::Receiver<SqliteCommand>) {
-        for cmd in receiver {
-            // Every handler runs under catch_unwind: a panic inside one command
-            // must not kill the actor thread and strand every queued responder
-            // with a bare SendError (#494).
-            match cmd {
-                SqliteCommand::Execute {
-                    sql,
-                    params,
-                    max_rows,
-                    responder,
-                } => {
-                    let _ = responder.send(dispatch_guarded(&self, |actor| {
-                        actor.handle_execute(&sql, &params, max_rows)
-                    }));
-                }
-                SqliteCommand::Interrupt { responder } => {
-                    let _ = responder.send(Ok(()));
-                }
-                SqliteCommand::Introspect { responder } => {
-                    let _ = responder.send(dispatch_guarded(&self, Self::handle_introspect));
-                }
-                SqliteCommand::Explain { sql, params, responder } => {
-                    let _ = responder.send(dispatch_guarded(&self, |actor| actor.handle_explain(&sql, &params)));
-                }
-                SqliteCommand::RawQuery { sql, params, responder } => {
-                    let _ = responder.send(dispatch_guarded(&self, |actor| actor.handle_raw_query(&sql, &params)));
-                }
-                SqliteCommand::ExecuteStatement { sql, responder } => {
-                    let _ = responder.send(dispatch_guarded(&self, |actor| actor.handle_execute_statement(&sql)));
-                }
-                SqliteCommand::ExecuteStatementParam { sql, params, responder } => {
-                    let _ = responder.send(dispatch_guarded(&self, |actor| {
-                        actor.handle_execute_statement_param(&sql, &params)
-                    }));
-                }
-                SqliteCommand::ExecuteBatch { statements, responder } => {
-                    let _ = responder.send(dispatch_guarded(&self, |actor| actor.handle_execute_batch(&statements)));
-                }
-                SqliteCommand::ExecuteTransaction {
-                    statements,
-                    read_statements,
-                    max_rows,
-                    responder,
-                } => {
-                    let _ = responder.send(dispatch_transaction_guarded(&self, statements.len(), |actor| {
-                        actor.handle_execute_transaction(&statements, &read_statements, max_rows)
-                    }));
-                }
-                SqliteCommand::ExecuteParameterizedTransaction { statements, responder } => {
-                    let _ = responder.send(dispatch_transaction_guarded(&self, statements.len(), |actor| {
-                        actor.handle_execute_parameterized_transaction(&statements)
-                    }));
-                }
-                #[cfg(test)]
-                SqliteCommand::Poison { responder } => {
-                    let _ = responder.send(dispatch_guarded(&self, |actor| {
-                        let _: &SqliteActor = actor;
-                        panic!("poison command injected for panic-guard test")
-                    }));
-                }
-                SqliteCommand::Shutdown => {
-                    tracing::info!("sqlite actor received shutdown command");
-                    break;
-                }
+    fn run(self, receiver: mpsc::Receiver<SqliteWorkItem>, cancellation_epoch: Arc<AtomicU64>) {
+        for item in receiver {
+            let SqliteWorkItem {
+                command,
+                epoch,
+                revocation,
+            } = item;
+            let revoked = revocation.as_ref().is_some_and(ExecutionRevocation::is_revoked);
+            if !command.is_control() && (revoked || epoch != cancellation_epoch.load(Ordering::SeqCst)) {
+                command.respond_cancelled();
+                continue;
+            }
+            if !self.dispatch_command(command) {
+                break;
             }
         }
         tracing::info!("sqlite actor thread exiting");
+    }
+
+    /// Dispatch one validated work item. Returns false only for shutdown.
+    fn dispatch_command(&self, command: SqliteCommand) -> bool {
+        match command {
+            SqliteCommand::Interrupt { responder } => {
+                let _ = responder.send(Ok(()));
+                true
+            }
+            SqliteCommand::ExecuteTransaction {
+                statements,
+                read_statements,
+                max_rows,
+                responder,
+            } => {
+                let _ = responder.send(dispatch_transaction_guarded(self, statements.len(), |actor| {
+                    actor.handle_execute_transaction(&statements, &read_statements, max_rows)
+                }));
+                true
+            }
+            SqliteCommand::ExecuteParameterizedTransaction { statements, responder } => {
+                let _ = responder.send(dispatch_transaction_guarded(self, statements.len(), |actor| {
+                    actor.handle_execute_parameterized_transaction(&statements)
+                }));
+                true
+            }
+            SqliteCommand::Shutdown => {
+                tracing::info!("sqlite actor received shutdown command");
+                false
+            }
+            operation => {
+                self.dispatch_operation(operation);
+                true
+            }
+        }
+    }
+
+    // Every handler runs under catch_unwind: a panic inside one command must
+    // not kill the actor thread and strand every queued responder with a bare
+    // SendError (#494).
+    fn dispatch_operation(&self, command: SqliteCommand) {
+        match command {
+            SqliteCommand::Execute {
+                sql,
+                params,
+                max_rows,
+                responder,
+            } => {
+                let _ = responder.send(dispatch_guarded(self, |actor| {
+                    actor.handle_execute(&sql, &params, max_rows)
+                }));
+            }
+            SqliteCommand::Introspect { responder } => {
+                let _ = responder.send(dispatch_guarded(self, Self::handle_introspect));
+            }
+            SqliteCommand::Explain { sql, params, responder } => {
+                let _ = responder.send(dispatch_guarded(self, |actor| actor.handle_explain(&sql, &params)));
+            }
+            SqliteCommand::RawQuery { sql, params, responder } => {
+                let _ = responder.send(dispatch_guarded(self, |actor| actor.handle_raw_query(&sql, &params)));
+            }
+            SqliteCommand::ExecuteStatement { sql, responder } => {
+                let _ = responder.send(dispatch_guarded(self, |actor| actor.handle_execute_statement(&sql)));
+            }
+            SqliteCommand::ExecuteStatementParam { sql, params, responder } => {
+                let _ = responder.send(dispatch_guarded(self, |actor| {
+                    actor.handle_execute_statement_param(&sql, &params)
+                }));
+            }
+            SqliteCommand::ExecuteBatch { statements, responder } => {
+                let _ = responder.send(dispatch_guarded(self, |actor| actor.handle_execute_batch(&statements)));
+            }
+            #[cfg(test)]
+            SqliteCommand::Poison { responder } => {
+                let _ = responder.send(dispatch_guarded(self, |actor| {
+                    let _: &SqliteActor = actor;
+                    panic!("poison command injected for panic-guard test")
+                }));
+            }
+            #[cfg(test)]
+            SqliteCommand::BlockingGate {
+                entered,
+                release,
+                responder,
+            } => {
+                let _ = responder.send(dispatch_guarded(self, move |_| {
+                    let _ = entered.send(());
+                    let _ = release.recv();
+                    Ok(())
+                }));
+            }
+            SqliteCommand::Interrupt { .. }
+            | SqliteCommand::ExecuteTransaction { .. }
+            | SqliteCommand::ExecuteParameterizedTransaction { .. }
+            | SqliteCommand::Shutdown => unreachable!("control and transaction commands are dispatched separately"),
+        }
     }
 
     // -- handlers -----------------------------------------------------------

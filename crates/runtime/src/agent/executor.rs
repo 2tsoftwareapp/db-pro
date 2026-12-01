@@ -1,4 +1,3 @@
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use db_pro_core::application::{MultiQueryResult, StatementResultKind};
@@ -18,11 +17,12 @@ use db_pro_core::domain::agent_workflow::{
     is_tool_allowed, AgentConfirmationKind, AgentExecutionContext, AgentToolError,
 };
 use db_pro_core::domain::schema::{Column, ForeignKey, IntrospectResult, TableInfo};
+use db_pro_core::ports::ExecutionRevocation;
 
-#[derive(Clone, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct AgentConnectionTargetGeneration {
     inner: Arc<Mutex<Option<u64>>>,
-    revoked: Arc<AtomicBool>,
+    revoked: ExecutionRevocation,
 }
 
 impl AgentConnectionTargetGeneration {
@@ -49,11 +49,15 @@ impl AgentConnectionTargetGeneration {
     }
 
     pub(crate) fn revoke(&self) {
-        self.revoked.store(true, Ordering::SeqCst);
+        self.revoked.revoke();
+    }
+
+    pub(crate) fn revocation(&self) -> ExecutionRevocation {
+        self.revoked.clone()
     }
 
     fn is_revoked(&self) -> bool {
-        self.revoked.load(Ordering::SeqCst)
+        self.revoked.is_revoked()
     }
 
     pub fn is_current_for_execution(&self, current: Option<u64>) -> bool {
@@ -294,6 +298,7 @@ impl AgentToolExecutor {
                 None,
                 context.session.schema.as_deref(),
                 expected_handle,
+                Some(self.target_generation.revocation()),
             )
             .await
             .map_err(query_error)?;
@@ -314,7 +319,15 @@ impl AgentToolExecutor {
         let plan = self
             .runtime
             .query_api()
-            .explain_with_expected_handle(connection_id, sql, &[], false, None, expected_handle)
+            .explain_with_expected_handle(
+                connection_id,
+                sql,
+                &[],
+                false,
+                None,
+                expected_handle,
+                Some(self.target_generation.revocation()),
+            )
             .await
             .map_err(query_error)?;
         let plan = serde_json::to_string_pretty(&plan).map_err(|error| AgentToolError::QueryFailed {

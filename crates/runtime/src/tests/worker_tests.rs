@@ -1,4 +1,6 @@
 //! Tests for `../worker.rs` (moved out of the source file).
+use std::time::Duration;
+
 use super::*;
 
 #[tokio::test]
@@ -549,6 +551,169 @@ fn invalidation_test_orchestrator(connection_id: &str) -> AgentRunOrchestrator {
         },
     )
     .expect("invalidation test orchestrator should start")
+}
+
+struct PendingPatchProvider {
+    responses: Mutex<std::collections::VecDeque<Vec<crate::agent::AgentProviderEvent>>>,
+}
+
+#[async_trait::async_trait]
+impl crate::agent::AgentProvider for PendingPatchProvider {
+    async fn complete(
+        &self,
+        _request: crate::agent::AgentProviderRequest,
+    ) -> Result<Vec<crate::agent::AgentProviderEvent>, CodexProviderError> {
+        self.responses
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .pop_front()
+            .ok_or(CodexProviderError::EmptyResponse)
+    }
+}
+
+fn pending_patch_orchestrator() -> AgentRunOrchestrator {
+    let session = AgentSession::new("doc-a", None, None);
+    let document = AgentDocumentSnapshot {
+        document_id: "doc-a".to_owned(),
+        document_version: 1,
+        sql: "SELECT 1".to_owned(),
+        cursor_offset: 8,
+        selection: None,
+        current_statement: Some("SELECT 1".to_owned()),
+    };
+    let patch_call = crate::agent::AgentProviderEvent::ToolCall(db_pro_core::domain::agent::AgentToolCall {
+        call_id: "patch-1".to_owned(),
+        tool: db_pro_core::domain::agent::AgentTool::PatchQuery,
+        input: db_pro_core::domain::agent::AgentToolInput::Patch {
+            patch: db_pro_core::domain::agent::AgentSqlPatch {
+                document_id: "doc-a".to_owned(),
+                expected_version: 1,
+                range: (0, 8),
+                replacement: "SELECT 2".to_owned(),
+            },
+        },
+    });
+    AgentRunOrchestrator::new(
+        Box::new(PendingPatchProvider {
+            responses: Mutex::new(
+                vec![vec![patch_call], vec![crate::agent::AgentProviderEvent::Completed]]
+                    .into_iter()
+                    .collect(),
+            ),
+        }),
+        Box::new(InvalidationTestToolRunner),
+        AgentWorkflow::new(session.clone(), AgentMode::Edit, false),
+        AgentExecutionContext::new(session, document, AgentMode::Edit),
+        "update the query".to_owned(),
+        StructuredAgentContext {
+            document_id: "doc-a".to_owned(),
+            document_version: 1,
+            connection_id: None,
+            schema: None,
+            current_sql: "SELECT 1".to_owned(),
+            user_request: "update the query".to_owned(),
+            selected_range: None,
+            referenced_tables: Vec::new(),
+            foreign_keys: Vec::new(),
+            diagnostics: Vec::new(),
+            result_summary: None,
+        },
+    )
+    .expect("pending patch orchestrator should start")
+}
+
+#[tokio::test]
+async fn confirmation_is_resumable_as_soon_as_its_event_is_published() {
+    let data_dir = std::env::temp_dir().join(format!("db-pro-agent-parking-{}", uuid::Uuid::new_v4()));
+    let runtime = DbProRuntime::new(&data_dir)
+        .await
+        .expect("test runtime should initialize");
+    let (command_tx, mut event_rx) = spawn_worker(runtime, 8);
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(3), event_rx.recv())
+            .await
+            .expect("worker should announce readiness"),
+        Some(RuntimeEvent::AgentProviderReady { .. })
+    ));
+
+    let mut orchestrator = pending_patch_orchestrator();
+    let events = orchestrator.run().await;
+    let request_hash = events
+        .iter()
+        .find_map(|event| match event {
+            AgentWorkflowEvent::ConfirmationRequired { request_hash, .. } => Some(request_hash.clone()),
+            _ => None,
+        })
+        .expect("fixture should publish a patch confirmation");
+    assert!(orchestrator.has_pending_confirmation());
+    let run_id = orchestrator.run_id().expect("run id");
+    let session_id = orchestrator.workflow().session().id;
+    let document_id = orchestrator.workflow().session().document_id.clone();
+    let request_id = RuntimeRequestId(91);
+    command_tx
+        .send(RuntimeCommand::ParkCompletedAgentRun {
+            completed: Box::new(CompletedAgentRun {
+                orchestrator,
+                run_id,
+                session_id,
+                document_id: document_id.clone(),
+                connection_id: None,
+                target_generation: AgentConnectionTargetGeneration::default(),
+                request_id,
+            }),
+            events,
+        })
+        .await
+        .expect("completion handoff should reach the worker");
+
+    let mut confirmation_published = false;
+    while !confirmation_published {
+        match tokio::time::timeout(Duration::from_secs(3), event_rx.recv())
+            .await
+            .expect("confirmation should be published")
+            .expect("worker should stay open")
+        {
+            RuntimeEvent::AgentWorkflow {
+                event: AgentWorkflowEvent::ConfirmationRequired { .. },
+                ..
+            } => confirmation_published = true,
+            RuntimeEvent::AgentFailed { message, .. } => {
+                panic!("unexpected agent failure before publication: {message}")
+            }
+            _ => {}
+        }
+    }
+
+    let continue_request = RuntimeRequestId(92);
+    command_tx
+        .send(RuntimeCommand::ContinueAgentWorkflow {
+            request_id: continue_request,
+            run_id,
+            approved: false,
+            current_document: None,
+            applied_patch: None,
+            confirmation_request_hash: request_hash,
+        })
+        .await
+        .expect("immediate continuation should reach the worker");
+
+    let mut continuation_completed = false;
+    while !continuation_completed {
+        match tokio::time::timeout(Duration::from_secs(3), event_rx.recv())
+            .await
+            .expect("continuation should finish")
+            .expect("worker should stay open")
+        {
+            RuntimeEvent::AgentFailed { message, .. } => panic!("immediate continuation failed: {message}"),
+            RuntimeEvent::AgentWorkflow {
+                event: AgentWorkflowEvent::Completed { .. },
+                ..
+            } => continuation_completed = true,
+            _ => {}
+        }
+    }
+    drop(command_tx);
+    std::fs::remove_dir_all(&data_dir).expect("temporary runtime data should be removed");
 }
 
 #[tokio::test]

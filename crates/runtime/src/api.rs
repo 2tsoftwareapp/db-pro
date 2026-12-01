@@ -345,6 +345,7 @@ impl QueryApi {
         database: Option<&str>,
         schema: Option<&str>,
         expected_handle: u64,
+        revocation: Option<db_pro_core::ports::ExecutionRevocation>,
     ) -> Result<db_pro_core::application::MultiQueryResult, DbErrorDto> {
         let connection_id = parse_connection_id(connection_id)?;
         self.service
@@ -354,6 +355,7 @@ impl QueryApi {
                 database,
                 schema,
                 Some(db_pro_core::domain::connection::ConnectionHandle::new(expected_handle)),
+                revocation,
             )
             .await
             .map_err(Into::into)
@@ -374,6 +376,8 @@ impl QueryApi {
             .map_err(Into::into)
     }
 
+    // allow: the typed facade mirrors the core explain contract; bundling the values would not remove any input.
+    #[allow(clippy::too_many_arguments)]
     pub async fn explain_with_expected_handle(
         &self,
         connection_id: &str,
@@ -382,6 +386,7 @@ impl QueryApi {
         analyze: bool,
         schema: Option<&str>,
         expected_handle: u64,
+        revocation: Option<db_pro_core::ports::ExecutionRevocation>,
     ) -> Result<serde_json::Value, DbErrorDto> {
         let connection_id = parse_connection_id(connection_id)?;
         self.service
@@ -392,6 +397,7 @@ impl QueryApi {
                 analyze,
                 schema,
                 Some(db_pro_core::domain::connection::ConnectionHandle::new(expected_handle)),
+                revocation,
             )
             .await
             .map_err(Into::into)

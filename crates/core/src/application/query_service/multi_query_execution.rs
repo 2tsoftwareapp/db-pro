@@ -5,7 +5,7 @@ use super::{
 use crate::domain::connection::{ConnectionId, DriverType};
 use crate::domain::query::QueryResult;
 use crate::domain::safety::{transaction_control_verb, validate_against_policy, ConnectionSafetyPolicy};
-use crate::ports::{TransactionFailure, TransactionFailureOutcome, TransactionStatementResult};
+use crate::ports::{ExecutionRevocation, TransactionFailure, TransactionFailureOutcome, TransactionStatementResult};
 
 pub(super) struct MultiQueryExecution<'a> {
     pub(super) service: &'a QueryService,
@@ -17,6 +17,7 @@ pub(super) struct MultiQueryExecution<'a> {
     pub(super) query_statements: &'a [bool],
     pub(super) has_schema_change: bool,
     pub(super) started_at: std::time::Instant,
+    pub(super) revocation: Option<ExecutionRevocation>,
 }
 
 impl MultiQueryExecution<'_> {
@@ -56,12 +57,23 @@ impl MultiQueryExecution<'_> {
             return self.finish(Vec::new(), Vec::new(), Some(error));
         }
 
-        match self
-            .service
-            .connector
-            .execute_transaction(self.handle, self.statements, self.query_statements)
-            .await
-        {
+        let outcome = if self.revocation.is_some() {
+            self.service
+                .connector
+                .execute_transaction_with_revocation(
+                    self.handle,
+                    self.statements,
+                    self.query_statements,
+                    self.revocation.clone(),
+                )
+                .await
+        } else {
+            self.service
+                .connector
+                .execute_transaction(self.handle, self.statements, self.query_statements)
+                .await
+        };
+        match outcome {
             Ok(transaction_results) => {
                 if self.has_schema_change {
                     self.service.invalidate_schema_cache(self.connection_id).await;
@@ -119,7 +131,14 @@ impl MultiQueryExecution<'_> {
             }
 
             match classify_statement(statement, self.driver) {
-                StatementClass::Read => match self.service.connector.query(self.handle, statement, &[]).await {
+                StatementClass::Read => match if self.revocation.is_some() {
+                    self.service
+                        .connector
+                        .query_with_revocation(self.handle, statement, &[], self.revocation.clone())
+                        .await
+                } else {
+                    self.service.connector.query(self.handle, statement, &[]).await
+                } {
                     Ok(result) => {
                         if let Err(error) = result.validate() {
                             return self.finish(results, result_kinds, Some((index, MultiQueryError::message(error))));
@@ -131,7 +150,14 @@ impl MultiQueryExecution<'_> {
                         return self.finish(results, result_kinds, Some((index, MultiQueryError::from(error))));
                     }
                 },
-                StatementClass::Write => match self.service.connector.execute(self.handle, statement, &[]).await {
+                StatementClass::Write => match if self.revocation.is_some() {
+                    self.service
+                        .connector
+                        .execute_with_revocation(self.handle, statement, &[], self.revocation.clone())
+                        .await
+                } else {
+                    self.service.connector.execute(self.handle, statement, &[]).await
+                } {
                     Ok(row_count) => {
                         results.push(QueryResult {
                             columns: Vec::new(),

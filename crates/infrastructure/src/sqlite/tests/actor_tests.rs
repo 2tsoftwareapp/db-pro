@@ -114,7 +114,7 @@ async fn actor_survives_panicking_command_and_keeps_serving() {
     let (tx, rx) = oneshot::channel();
     handle
         .sender
-        .send(SqliteCommand::Poison { responder: tx })
+        .send(handle.work_item(SqliteCommand::Poison { responder: tx }))
         .expect("poison command should be accepted");
     let err = rx
         .await
@@ -132,6 +132,139 @@ async fn actor_survives_panicking_command_and_keeps_serving() {
         .expect("actor must keep serving commands after a handler panic");
     assert_eq!(rows[0][0], "1");
     handle.shutdown().await;
+}
+
+#[tokio::test]
+async fn cancel_revokes_queued_writes_before_sqlite_dispatches_them() {
+    let path = std::env::temp_dir().join(format!("dbpro-cancel-queued-{}.db", std::process::id()));
+    let path_str = path.to_string_lossy().to_string();
+    let _ = std::fs::remove_file(&path);
+    let seed = rusqlite::Connection::open(&path).expect("seed connection should open");
+    seed.execute_batch("CREATE TABLE blocker(x); CREATE TABLE victim(x);")
+        .expect("seed schema should be created");
+
+    let handle = SqliteActor::spawn(&path_str).expect("actor should spawn");
+    let holder = rusqlite::Connection::open(&path).expect("lock holder should open");
+    holder
+        .execute_batch("BEGIN EXCLUSIVE")
+        .expect("exclusive lock should be taken");
+
+    let (blocking_tx, blocking_rx) = oneshot::channel();
+    handle
+        .sender
+        .send(handle.work_item(SqliteCommand::ExecuteStatement {
+            sql: "INSERT INTO blocker VALUES (1)".to_owned(),
+            responder: blocking_tx,
+        }))
+        .expect("blocking write should be queued");
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+    let (destructive_tx, destructive_rx) = oneshot::channel();
+    handle
+        .sender
+        .send(handle.work_item(SqliteCommand::ExecuteStatement {
+            sql: "DROP TABLE victim".to_owned(),
+            responder: destructive_tx,
+        }))
+        .expect("destructive write should be queued behind the blocking write");
+
+    let cancel_handle = handle.clone();
+    let cancel_task = tokio::spawn(async move { cancel_handle.cancel(2_000).await });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    drop(holder);
+    cancel_task
+        .await
+        .expect("cancellation task should finish")
+        .expect("actor should acknowledge cancellation");
+
+    let destructive = destructive_rx
+        .await
+        .expect("cancelled destructive command should receive a terminal response");
+    assert!(matches!(destructive, Err(DbError::QueryCancelled)), "{destructive:?}");
+    let _ = blocking_rx.await;
+
+    let check = rusqlite::Connection::open(&path).expect("verification connection should open");
+    let victim_exists: i64 = check
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'victim'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("victim table lookup should succeed");
+    assert_eq!(
+        victim_exists, 1,
+        "queued destructive SQL must not execute after cancellation"
+    );
+
+    handle.shutdown().await;
+    let _ = std::fs::remove_file(&path);
+}
+
+#[tokio::test]
+async fn revoked_execution_owner_prevents_queued_destructive_sqlite_dispatch() {
+    let path = std::env::temp_dir().join(format!("dbpro-revoked-owner-{}.db", std::process::id()));
+    let path_str = path.to_string_lossy().to_string();
+    let _ = std::fs::remove_file(&path);
+    let seed = rusqlite::Connection::open(&path).expect("seed connection should open");
+    seed.execute_batch("CREATE TABLE victim(x)")
+        .expect("seed schema should be created");
+
+    let handle = SqliteActor::spawn(&path_str).expect("actor should spawn");
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let (blocking_tx, blocking_rx) = oneshot::channel();
+    handle
+        .sender
+        .send(handle.work_item(SqliteCommand::BlockingGate {
+            entered: entered_tx,
+            release: release_rx,
+            responder: blocking_tx,
+        }))
+        .expect("blocking gate should be queued");
+    entered_rx
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("actor should enter the blocking gate");
+
+    let revocation = ExecutionRevocation::default();
+    let (destructive_tx, destructive_rx) = oneshot::channel();
+    handle
+        .sender
+        .send(handle.work_item_with_revocation(
+            SqliteCommand::ExecuteStatement {
+                sql: "DROP TABLE victim".to_owned(),
+                responder: destructive_tx,
+            },
+            Some(revocation.clone()),
+        ))
+        .expect("destructive write should be queued behind the blocking gate");
+
+    // Connection invalidation revokes the owner synchronously. The write is
+    // already sitting in the actor queue behind a command the actor has
+    // started, so this test exercises the execution-boundary check itself.
+    revocation.revoke();
+    release_tx.send(()).expect("blocking gate should be released");
+
+    let destructive = destructive_rx
+        .await
+        .expect("revoked destructive command should receive a terminal response");
+    assert!(matches!(destructive, Err(DbError::QueryCancelled)), "{destructive:?}");
+    assert!(blocking_rx
+        .await
+        .expect("blocking gate should receive a response")
+        .is_ok());
+
+    let check = rusqlite::Connection::open(&path).expect("verification connection should open");
+    let victim_exists: i64 = check
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'victim'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("victim table lookup should succeed");
+    assert_eq!(victim_exists, 1, "revoked queued destructive SQL must not execute");
+
+    handle.shutdown().await;
+    let _ = std::fs::remove_file(&path);
 }
 
 #[test]
@@ -153,8 +286,7 @@ fn existing_mode_refuses_a_missing_file_without_creating_it() {
     let path_str = path.to_string_lossy().to_string();
     let _ = std::fs::remove_file(&path);
 
-    let error = open_connection(&path_str, SqliteOpenMode::Existing)
-        .expect_err("a missing file must not be created");
+    let error = open_connection(&path_str, SqliteOpenMode::Existing).expect_err("a missing file must not be created");
     assert!(error.to_string().contains("does not exist"), "{error}");
     assert!(!path.exists(), "no file may be created");
 }
@@ -182,7 +314,9 @@ fn read_only_mode_rejects_writes_at_the_engine() {
         .expect("seed schema");
 
     let conn = open_connection(&path_str, SqliteOpenMode::ReadOnly).expect("read-only open");
-    let count: i64 = conn.query_row("SELECT COUNT(*) FROM t", [], |row| row.get(0)).expect("reads work");
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM t", [], |row| row.get(0))
+        .expect("reads work");
     assert_eq!(count, 1);
     let write = conn.execute_batch("INSERT INTO t VALUES (2)");
     assert!(write.is_err(), "read-only connection must refuse the write");
@@ -207,7 +341,11 @@ fn batch_creates_a_trigger_whose_body_contains_semicolons() {
     assert_eq!(total, 0);
     let trigger_exists: i64 = actor
         .conn
-        .query_row("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'trg'", [], |row| row.get(0))
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'trg'",
+            [],
+            |row| row.get(0),
+        )
         .expect("inspect sqlite_master");
     assert_eq!(trigger_exists, 1);
 }

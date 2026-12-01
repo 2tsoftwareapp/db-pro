@@ -40,8 +40,7 @@ fn config(database: &str, readonly: bool, create_if_missing: bool) -> Connection
 fn empty_database_path_is_an_error_not_a_memory_database() {
     // #597: an empty path used to open `:memory:`, so a blank form silently
     // produced a database that vanished on disconnect.
-    let error = sqlite_target(&config("   ", false, false))
-        .expect_err("an empty path must be rejected");
+    let error = sqlite_target(&config("   ", false, false)).expect_err("an empty path must be rejected");
     assert!(error.to_string().contains("empty"), "{error}");
 }
 
@@ -60,7 +59,11 @@ fn file_target_defaults_to_existing_only() {
     let cfg = config("/tmp/dbpro.db", false, false);
     let (target, mode) = sqlite_target(&cfg).expect("target");
     assert_eq!(target, "/tmp/dbpro.db");
-    assert_eq!(mode, SqliteOpenMode::Existing, "a missing file is not created implicitly");
+    assert_eq!(
+        mode,
+        SqliteOpenMode::Existing,
+        "a missing file is not created implicitly"
+    );
 
     let opt_in = config("/tmp/dbpro.db", false, true);
     let (_, mode) = sqlite_target(&opt_in).expect("target");

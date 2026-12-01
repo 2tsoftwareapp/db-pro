@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use db_pro_core::domain::capabilities::DatabaseCapabilities;
 use db_pro_core::domain::connection::ConnectionConfig;
 use db_pro_core::domain::error::DbError;
-use db_pro_core::ports::{DbConnector, ProviderFactory};
+use db_pro_core::ports::{DbConnector, ExecutionRevocation, ProviderFactory};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -352,6 +352,17 @@ impl DbConnector for CompositeConnector {
         connector.query(&inner, sql, params).await
     }
 
+    async fn query_with_revocation(
+        &self,
+        handle: &db_pro_core::domain::connection::ConnectionHandle,
+        sql: &str,
+        params: &[db_pro_core::domain::query::QueryParam],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<db_pro_core::domain::query::QueryResult, DbError> {
+        let (connector, inner) = self.clone_connection(handle)?;
+        connector.query_with_revocation(&inner, sql, params, revocation).await
+    }
+
     async fn execute(
         &self,
         handle: &db_pro_core::domain::connection::ConnectionHandle,
@@ -360,6 +371,17 @@ impl DbConnector for CompositeConnector {
     ) -> Result<u64, DbError> {
         let (connector, inner) = self.clone_connection(handle)?;
         connector.execute(&inner, sql, params).await
+    }
+
+    async fn execute_with_revocation(
+        &self,
+        handle: &db_pro_core::domain::connection::ConnectionHandle,
+        sql: &str,
+        params: &[db_pro_core::domain::query::QueryParam],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<u64, DbError> {
+        let (connector, inner) = self.clone_connection(handle)?;
+        connector.execute_with_revocation(&inner, sql, params, revocation).await
     }
 
     async fn cancel(&self, handle: &db_pro_core::domain::connection::ConnectionHandle) -> Result<(), DbError> {
@@ -392,6 +414,27 @@ impl DbConnector for CompositeConnector {
                     error,
                 })?;
         connector.execute_transaction(&inner, statements, read_statements).await
+    }
+
+    async fn execute_transaction_with_revocation(
+        &self,
+        handle: &db_pro_core::domain::connection::ConnectionHandle,
+        statements: &[String],
+        read_statements: &[bool],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<Vec<db_pro_core::ports::TransactionStatementResult>, db_pro_core::ports::TransactionFailure> {
+        let (connector, inner) =
+            self.clone_connection(handle)
+                .map_err(|error| db_pro_core::ports::TransactionFailure {
+                    phase: db_pro_core::ports::TransactionFailurePhase::Validation,
+                    statement_index: 0,
+                    outcome: db_pro_core::ports::TransactionFailureOutcome::NotStarted,
+                    results: Vec::new(),
+                    error,
+                })?;
+        connector
+            .execute_transaction_with_revocation(&inner, statements, read_statements, revocation)
+            .await
     }
 
     async fn execute_parameterized_transaction(
@@ -457,6 +500,20 @@ impl DbConnector for CompositeConnector {
     ) -> Result<serde_json::Value, DbError> {
         let (connector, inner) = self.clone_connection(handle)?;
         connector.explain(&inner, sql, params, analyze).await
+    }
+
+    async fn explain_with_revocation(
+        &self,
+        handle: &db_pro_core::domain::connection::ConnectionHandle,
+        sql: &str,
+        params: &[db_pro_core::domain::query::QueryParam],
+        analyze: bool,
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<serde_json::Value, DbError> {
+        let (connector, inner) = self.clone_connection(handle)?;
+        connector
+            .explain_with_revocation(&inner, sql, params, analyze, revocation)
+            .await
     }
 
     fn dialect(

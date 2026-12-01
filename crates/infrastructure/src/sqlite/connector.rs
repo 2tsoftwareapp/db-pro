@@ -4,8 +4,8 @@ use db_pro_core::domain::error::DbError;
 use db_pro_core::domain::query::{QueryParam, QueryResult};
 use db_pro_core::domain::schema::IntrospectResult;
 use db_pro_core::ports::{
-    DbConnector, ParameterizedTransactionStatement, SqlDialect, TransactionFailure, TransactionFailureOutcome,
-    TransactionFailurePhase, TransactionStatementResult,
+    DbConnector, ExecutionRevocation, ParameterizedTransactionStatement, SqlDialect, TransactionFailure,
+    TransactionFailureOutcome, TransactionFailurePhase, TransactionStatementResult,
 };
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -100,24 +100,50 @@ impl DbConnector for SQLiteConnector {
             .map(|_| ())
     }
     async fn query(&self, handle: &ConnectionHandle, sql: &str, params: &[QueryParam]) -> Result<QueryResult, DbError> {
+        self.query_with_revocation(handle, sql, params, None).await
+    }
+
+    async fn query_with_revocation(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<QueryResult, DbError> {
         let actors = self.actors.read().await;
         let entry = actors
             .get(&handle.0)
             .ok_or_else(|| DbError::ConnectionFailed("handle not found".into()))?;
         entry
             .handle
-            .execute(sql.into(), params.to_vec(), entry.max_rows, entry.query_timeout_ms)
+            .execute_with_revocation(
+                sql.into(),
+                params.to_vec(),
+                entry.max_rows,
+                entry.query_timeout_ms,
+                revocation,
+            )
             .await
     }
 
     async fn execute(&self, handle: &ConnectionHandle, sql: &str, params: &[QueryParam]) -> Result<u64, DbError> {
+        self.execute_with_revocation(handle, sql, params, None).await
+    }
+
+    async fn execute_with_revocation(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<u64, DbError> {
         let actors = self.actors.read().await;
         let entry = actors
             .get(&handle.0)
             .ok_or_else(|| DbError::ConnectionFailed("handle not found".into()))?;
         let affected = entry
             .handle
-            .execute_param_with_timeout(sql.into(), params.to_vec(), entry.query_timeout_ms)
+            .execute_param_with_timeout_and_revocation(sql.into(), params.to_vec(), entry.query_timeout_ms, revocation)
             .await?;
         Ok(affected as u64)
     }
@@ -147,6 +173,17 @@ impl DbConnector for SQLiteConnector {
         statements: &[String],
         read_statements: &[bool],
     ) -> Result<Vec<TransactionStatementResult>, TransactionFailure> {
+        self.execute_transaction_with_revocation(handle, statements, read_statements, None)
+            .await
+    }
+
+    async fn execute_transaction_with_revocation(
+        &self,
+        handle: &ConnectionHandle,
+        statements: &[String],
+        read_statements: &[bool],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<Vec<TransactionStatementResult>, TransactionFailure> {
         let actors = self.actors.read().await;
         let entry = actors.get(&handle.0).ok_or_else(|| TransactionFailure {
             phase: TransactionFailurePhase::Validation,
@@ -157,11 +194,12 @@ impl DbConnector for SQLiteConnector {
         })?;
         entry
             .handle
-            .execute_transaction(
+            .execute_transaction_with_revocation(
                 statements.to_vec(),
                 read_statements.to_vec(),
                 entry.max_rows,
                 entry.query_timeout_ms,
+                revocation,
             )
             .await
     }
