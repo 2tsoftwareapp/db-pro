@@ -356,6 +356,7 @@ impl SqlServerConnector {
     /// execute the statement; the session is restored even when planning fails.
     async fn showplan_batches(
         &self,
+        handle: &ConnectionHandle,
         session: &SessionRef,
         sql: &str,
         revocation: Option<ExecutionRevocation>,
@@ -367,9 +368,9 @@ impl SqlServerConnector {
         }
         let _active = ActiveSqlServer::new(&session.active);
         drain_batch(&mut client, "SET SHOWPLAN_TEXT ON").await?;
-        if let Some(revocation) = revocation.as_ref() {
-            revocation.validate()?;
-        }
+        // SHOWPLAN never executes the input statement, so there is no second
+        // revocation gate here: an early return between ON and OFF would poison
+        // the reusable session by leaving plan-only mode enabled.
         let planned = async {
             let mut stream = client
                 .simple_query(sql)
@@ -380,9 +381,15 @@ impl SqlServerConnector {
         }
         .await;
         let restored = drain_batch(&mut client, "SET SHOWPLAN_TEXT OFF").await;
-        let rows = planned?;
-        restored?;
-        Ok(rows)
+        if let Err(restore_error) = restored {
+            return match self.kill_and_reconnect(handle.0, session).await {
+                Ok(()) => Err(restore_error),
+                Err(kill_error) => Err(DbError::Internal(format!(
+                    "SQL Server SHOWPLAN restore failed: {restore_error}; contaminated session could not be replaced: {kill_error}"
+                ))),
+            };
+        }
+        planned
     }
 
     async fn execute_one(
@@ -741,7 +748,11 @@ impl SqlServerConnector {
             revocation.validate()?;
         }
         let rows = self
-            .run_with_deadline(handle, &session, self.showplan_batches(&session, sql, revocation))
+            .run_with_deadline(
+                handle,
+                &session,
+                self.showplan_batches(handle, &session, sql, revocation),
+            )
             .await?;
         serde_json::to_value(rows)
             .map_err(|error| DbError::Internal(format!("SQL Server plan serialization failed: {error}")))

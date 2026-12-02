@@ -49,6 +49,11 @@ impl MultiQueryError {
             hint: None,
         }
     }
+
+    /// Whether the database could not prove commit or rollback for this failure.
+    pub fn final_outcome_unknown(&self) -> bool {
+        self.code == "TRANSACTION_FINAL_OUTCOME_UNKNOWN"
+    }
 }
 
 impl From<DbError> for MultiQueryError {

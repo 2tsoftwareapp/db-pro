@@ -194,10 +194,12 @@ async fn postgres_cancel_without_active_pool_returns_connection_failed() {
 #[test]
 fn revocable_cancel_filters_out_ordinary_editor_backends() {
     let ordinary = super::ActiveBackendPid {
+        operation_id: 1,
         pid: 101,
         terminate_on_cancel: false,
     };
     let revocable = super::ActiveBackendPid {
+        operation_id: 2,
         pid: 202,
         terminate_on_cancel: true,
     };

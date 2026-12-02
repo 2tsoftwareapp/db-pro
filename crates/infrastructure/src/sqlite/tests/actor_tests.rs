@@ -312,6 +312,62 @@ async fn revoked_execution_owner_prevents_queued_sqlite_explain_dispatch() {
     handle.shutdown().await;
 }
 
+#[tokio::test]
+async fn queued_revoked_transaction_on_caller_open_transaction_reports_left_open() {
+    let handle = SqliteActor::spawn(":memory:").expect("in-memory actor should spawn");
+    handle
+        .execute_param_with_timeout("BEGIN".to_owned(), Vec::new(), 1000)
+        .await
+        .expect("caller transaction should open");
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let (blocking_tx, blocking_rx) = oneshot::channel();
+    handle
+        .sender
+        .send(handle.work_item(SqliteCommand::BlockingGate {
+            entered: entered_tx,
+            release: release_rx,
+            responder: blocking_tx,
+        }))
+        .expect("blocking gate should be queued");
+    entered_rx
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("actor should enter the blocking gate");
+
+    let revocation = ExecutionRevocation::default();
+    let (transaction_tx, transaction_rx) = oneshot::channel();
+    handle
+        .sender
+        .send(handle.work_item_with_revocation(
+            SqliteCommand::ExecuteTransaction {
+                statements: vec!["CREATE TABLE queued_victim(x)".to_owned()],
+                read_statements: vec![false],
+                max_rows: 1000,
+                responder: transaction_tx,
+            },
+            Some(revocation.clone()),
+        ))
+        .expect("transaction should be queued behind the blocking gate");
+    revocation.revoke();
+    release_tx.send(()).expect("blocking gate should be released");
+
+    let failure = transaction_rx
+        .await
+        .expect("revoked transaction should receive a terminal response")
+        .expect_err("revoked transaction must fail closed");
+    assert_eq!(failure.outcome, TransactionFailureOutcome::LeftOpen);
+    assert!(matches!(failure.error, DbError::QueryCancelled));
+    assert!(blocking_rx
+        .await
+        .expect("blocking gate should receive a response")
+        .is_ok());
+    handle
+        .execute_param_with_timeout("ROLLBACK".to_owned(), Vec::new(), 1000)
+        .await
+        .expect("caller transaction should roll back");
+    handle.shutdown().await;
+}
+
 #[test]
 fn revoked_transaction_on_caller_open_transaction_reports_left_open() {
     let actor = memory_actor();
@@ -389,22 +445,27 @@ fn revoked_transaction_interrupts_active_statement_and_rolls_back() {
         ])
         .expect("transaction victim tables should be created");
     let revocation = ExecutionRevocation::default();
-    let revoker = {
-        let revocation = revocation.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(5));
-            revocation.revoke();
-        })
-    };
+    let sql_revocation = revocation.clone();
+    actor
+        .conn
+        .create_scalar_function(
+            "revoke_in_test",
+            0,
+            rusqlite::functions::FunctionFlags::default(),
+            move |_| {
+                sql_revocation.revoke();
+                Ok(0)
+            },
+        )
+        .expect("test revocation function should register");
     let statements = vec![
         "INSERT INTO log_rows VALUES (0)".to_owned(),
-        "WITH RECURSIVE cnt(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM cnt WHERE x < 1000000) INSERT INTO log_rows SELECT x FROM cnt".to_owned(),
+        "WITH RECURSIVE cnt(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM cnt WHERE x < 1000000) INSERT INTO log_rows SELECT x FROM cnt WHERE revoke_in_test() = 0".to_owned(),
         "DROP TABLE victim".to_owned(),
     ];
     let failure = actor
         .handle_execute_transaction(&statements, &[false, false, false], 1000, Some(revocation))
         .expect_err("revocation during the first statement must interrupt execution");
-    revoker.join().expect("revoker thread should finish");
     assert_eq!(failure.phase, TransactionFailurePhase::Statement);
     assert_eq!(failure.statement_index, 1);
     assert_eq!(failure.outcome, TransactionFailureOutcome::RolledBack);
@@ -424,6 +485,48 @@ fn revoked_transaction_interrupts_active_statement_and_rolls_back() {
         .expect("log count should succeed");
     assert_eq!(victim_exists, 1, "the destructive statement must not execute");
     assert_eq!(log_rows, 0, "the first statement must be rolled back");
+}
+
+#[test]
+fn interrupted_statement_in_caller_open_transaction_reports_actual_transaction_state() {
+    let actor = memory_actor();
+    actor
+        .handle_execute_batch(&["CREATE TABLE log_rows(x)".to_owned()])
+        .expect("log table should be created");
+    actor.conn.execute_batch("BEGIN").expect("caller transaction opens");
+    let revocation = ExecutionRevocation::default();
+    let sql_revocation = revocation.clone();
+    actor
+        .conn
+        .create_scalar_function(
+            "revoke_in_open_test",
+            0,
+            rusqlite::functions::FunctionFlags::default(),
+            move |_| {
+                sql_revocation.revoke();
+                Ok(0)
+            },
+        )
+        .expect("test revocation function should register");
+    let failure = actor
+        .handle_execute_transaction(
+            &[
+                "WITH RECURSIVE cnt(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM cnt WHERE x < 1000000) INSERT INTO log_rows SELECT x FROM cnt WHERE revoke_in_open_test() = 0"
+                    .to_owned(),
+            ],
+            &[false],
+            1000,
+            Some(revocation),
+        )
+        .expect_err("interrupted joined transaction must fail");
+
+    if actor.conn.is_autocommit() {
+        assert_eq!(failure.outcome, TransactionFailureOutcome::RolledBack);
+    } else {
+        assert_eq!(failure.outcome, TransactionFailureOutcome::LeftOpen);
+        actor.conn.execute_batch("ROLLBACK").expect("test transaction rollback");
+    }
+    assert!(matches!(failure.error, DbError::QueryCancelled));
 }
 
 #[test]

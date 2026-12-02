@@ -386,6 +386,43 @@ async fn sqlserver_showplan_text_explain_returns_a_plan_row() {
     connector.disconnect(&handle).await.expect("disconnect");
 }
 
+#[tokio::test]
+#[ignore = "requires SQLSERVER_URL and a live SQL Server fixture"]
+async fn sqlserver_revoked_explain_cannot_leave_showplan_enabled() {
+    let Some((connector, handle)) = setup().await else {
+        eprintln!("skipping SQL Server SHOWPLAN restoration proof: SQLSERVER_URL is unavailable");
+        return;
+    };
+    let connector = Arc::new(connector);
+    let revocation = db_pro_core::ports::ExecutionRevocation::default();
+    let explain_revocation = revocation.clone();
+    let explain_connector = Arc::clone(&connector);
+    let explain_task = tokio::spawn(async move {
+        explain_connector
+            .explain_with_revocation(
+                &handle,
+                "SELECT CAST(1 AS int) AS one",
+                &[],
+                false,
+                Some(explain_revocation),
+            )
+            .await
+    });
+    revocation.revoke();
+    let outcome = explain_task.await.expect("explain task should finish");
+    assert!(
+        outcome.is_ok() || matches!(outcome, Err(DbError::QueryCancelled)),
+        "revoked explain may finish or fail closed, got {outcome:?}"
+    );
+
+    let probe = connector
+        .query(&handle, "SELECT CAST(1 AS bigint) AS one", &[])
+        .await
+        .expect("SHOWPLAN must be restored even when revocation races explain");
+    assert!(matches!(probe.rows[0].0[0], CellValue::Int64(1)));
+    connector.disconnect(&handle).await.expect("disconnect");
+}
+
 fn sqlserver_count(result: &QueryResult) -> i64 {
     match result.rows.first().and_then(|row| row.0.first()) {
         Some(CellValue::Int64(count)) => *count,

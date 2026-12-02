@@ -176,6 +176,7 @@ pub(crate) fn translate_command(command: UiCommand) -> Option<RuntimeCommand> {
         UiCommand::StartAgentRun { .. }
         | UiCommand::ContinueAgentRun { .. }
         | UiCommand::CancelAgentRun { .. }
+        | UiCommand::CancelAgentRunByRequest { .. }
         | UiCommand::IntrospectSchema { .. }
         | UiCommand::LoadTableInfo { .. }
         | UiCommand::LoadTableDdl { .. }
@@ -502,6 +503,13 @@ pub(crate) fn translate_agent_command(command: UiCommand) -> Option<RuntimeComma
         UiCommand::CancelAgentRun { request_id, run_id } => Some(RuntimeCommand::CancelAgentWorkflow {
             request_id: runtime_request_id(request_id),
             run_id,
+        }),
+        UiCommand::CancelAgentRunByRequest {
+            request_id,
+            target_request_id,
+        } => Some(RuntimeCommand::CancelAgentWorkflowByRequest {
+            request_id: runtime_request_id(request_id),
+            target_request_id: runtime_request_id(target_request_id),
         }),
         _ => None,
     }

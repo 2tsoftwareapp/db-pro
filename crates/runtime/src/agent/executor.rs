@@ -114,6 +114,24 @@ impl AgentMutationDispatchGuard {
     }
 }
 
+fn mutation_output_outcome_unknown(output: &Result<MultiQueryResult, DbErrorDto>) -> bool {
+    match output {
+        Ok(result) => result
+            .error
+            .as_ref()
+            .is_some_and(|(_, error)| error.final_outcome_unknown()),
+        Err(error) => matches!(
+            error.code.as_str(),
+            "DB_CONNECTION_LOST"
+                | "DB_CONNECTION_TIMEOUT"
+                | "QUERY_TIMEOUT"
+                | "QUERY_CANCELLED"
+                | "IO_ERROR"
+                | "INTERNAL_ERROR"
+        ),
+    }
+}
+
 #[derive(Clone)]
 pub struct AgentToolExecutor {
     runtime: Arc<DbProRuntime>,
@@ -347,8 +365,11 @@ impl AgentToolExecutor {
                 Some(self.target_generation.revocation()),
             )
             .await;
+        let outcome_unknown = mutation_output_outcome_unknown(&output);
         if let Some(guard) = mutation_guard {
-            guard.settle();
+            if !outcome_unknown {
+                guard.settle();
+            }
         }
         map_multi_query_output(output.map_err(query_error)?)
     }

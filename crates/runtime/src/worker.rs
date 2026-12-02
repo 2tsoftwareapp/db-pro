@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -152,6 +152,10 @@ pub enum RuntimeCommand {
     CancelAgentWorkflow {
         request_id: RuntimeRequestId,
         run_id: AgentRunId,
+    },
+    CancelAgentWorkflowByRequest {
+        request_id: RuntimeRequestId,
+        target_request_id: RuntimeRequestId,
     },
     /// Internal completion handoff from an agent task back to the worker loop.
     /// Parking and publication must be serialized with Continue/Cancel commands;
@@ -959,7 +963,11 @@ pub struct CompletedAgentRun {
     request_id: RuntimeRequestId,
 }
 
-async fn park_completed_agent_run(context: &AgentRunParkingContext, completed: CompletedAgentRun) -> bool {
+async fn park_completed_agent_run(
+    context: &AgentRunParkingContext,
+    completed: CompletedAgentRun,
+    cancel_requested: bool,
+) -> bool {
     let CompletedAgentRun {
         orchestrator,
         run_id,
@@ -969,6 +977,20 @@ async fn park_completed_agent_run(context: &AgentRunParkingContext, completed: C
         target_generation,
         request_id,
     } = completed;
+    if orchestrator.has_pending_confirmation() && cancel_requested {
+        let mutation_state = AgentMutationState::from_generation(&target_generation);
+        let clean_cancelled = AgentWorkflowEvent::Cancelled {
+            run_id,
+            session_id,
+            document_id: document_id.clone(),
+        };
+        let event = agent_stop_terminal_event(run_id, session_id, document_id, mutation_state, clean_cancelled);
+        let _ = context
+            .event_tx
+            .send(RuntimeEvent::AgentWorkflow { request_id, event })
+            .await;
+        return false;
+    }
     let invalidated_event = if orchestrator.has_pending_confirmation() {
         let mut generations = context
             .target_generations
@@ -1036,6 +1058,8 @@ pub fn spawn_worker(
     let agent_runs: AgentRunMap = Arc::new(Mutex::new(HashMap::new()));
     let agent_cancellations: AgentCancellationMap = Arc::new(Mutex::new(HashMap::new()));
     let agent_target_generations: AgentTargetGenerationMap = Arc::new(Mutex::new(HashMap::new()));
+    let mut agent_start_requests: HashMap<RuntimeRequestId, AgentRunId> = HashMap::new();
+    let mut agent_cancellation_intents: HashSet<AgentRunId> = HashSet::new();
     let connection_test_cancellations: ConnectionTestCancelMap = Arc::new(Mutex::new(HashMap::new()));
     // Shared mutable cell: allows Agent key commands to hot-swap the provider
     // while the worker is running (no restart required).
@@ -1087,6 +1111,27 @@ pub fn spawn_worker(
             let Some(command) = command else {
                 break;
             };
+            let command = match command {
+                RuntimeCommand::CancelAgentWorkflowByRequest {
+                    request_id,
+                    target_request_id,
+                } => match agent_start_requests.get(&target_request_id).copied() {
+                    Some(run_id) => RuntimeCommand::CancelAgentWorkflow { request_id, run_id },
+                    None => {
+                        let _ = event_tx
+                            .send(RuntimeEvent::AgentFailed {
+                                request_id,
+                                message: "Agent run is no longer active or has not started.".to_owned(),
+                            })
+                            .await;
+                        continue;
+                    }
+                },
+                command => command,
+            };
+            if let RuntimeCommand::CancelAgentWorkflow { run_id, .. } = &command {
+                agent_start_requests.retain(|_, mapped_run_id| mapped_run_id != run_id);
+            }
             match command {
                 RuntimeCommand::ListConnections { request_id } => {
                     let event = match runtime.connection_api().list().await {
@@ -1502,13 +1547,15 @@ pub fn spawn_worker(
                 }
                 RuntimeCommand::ParkCompletedAgentRun { completed, events } => {
                     let request_id = completed.request_id;
+                    agent_start_requests.remove(&request_id);
                     let parking = AgentRunParkingContext {
                         runtime: Arc::clone(&runtime),
                         event_tx: event_tx.clone(),
                         agent_runs: Arc::clone(&agent_runs),
                         target_generations: Arc::clone(&agent_target_generations),
                     };
-                    if park_completed_agent_run(&parking, *completed).await {
+                    let cancel_requested = agent_cancellation_intents.remove(&completed.run_id);
+                    if park_completed_agent_run(&parking, *completed, cancel_requested).await {
                         send_agent_workflow_events(&event_tx, request_id, events).await;
                     }
                 }
@@ -1563,6 +1610,7 @@ pub fn spawn_worker(
                             .await;
                         continue;
                     };
+                    let start_request_id = request_id;
                     let run_id = match orchestrator.run_id() {
                         Ok(run_id) => run_id,
                         Err(error) => {
@@ -1578,6 +1626,7 @@ pub fn spawn_worker(
                     let session_id = orchestrator.workflow().session().id;
                     let document_id = orchestrator.workflow().session().document_id.clone();
                     let connection_id = orchestrator.workflow().session().connection_id.clone();
+                    agent_start_requests.insert(start_request_id, run_id);
                     agent_target_generations
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -1783,6 +1832,10 @@ pub fn spawn_worker(
                         .unwrap_or_else(|poisoned| poisoned.into_inner())
                         .remove(&run_id)
                     else {
+                        // The executing task removes its cancellation registration just before
+                        // publishing completion. If Stop arrives in that handoff window, remember
+                        // the intent so a simultaneous confirmation can never be parked.
+                        agent_cancellation_intents.insert(run_id);
                         let _ = event_tx
                             .send(RuntimeEvent::AgentFailed {
                                 request_id,
@@ -1808,6 +1861,9 @@ pub fn spawn_worker(
                                 .await;
                         }
                     }
+                }
+                RuntimeCommand::CancelAgentWorkflowByRequest { .. } => {
+                    unreachable!("request-scoped agent cancellation is resolved before command dispatch")
                 }
                 RuntimeCommand::RequestSqlPrediction {
                     request_id,

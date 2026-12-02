@@ -43,8 +43,9 @@ pub struct PoolEntry {
     open_session: crate::transaction_session::SessionSlot<sqlx::pool::PoolConnection<sqlx::Postgres>>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct ActiveBackendPid {
+    operation_id: u64,
     pid: i32,
     terminate_on_cancel: bool,
 }
@@ -59,13 +60,16 @@ fn cancel_backend_candidates(mut pids: Vec<ActiveBackendPid>, revocable_only: bo
 /// Removes a backend pid when the query future ends, including on error.
 struct ActiveBackend {
     active_backends: Arc<Mutex<Vec<ActiveBackendPid>>>,
-    pid: i32,
+    operation_id: u64,
 }
 
 impl Drop for ActiveBackend {
     fn drop(&mut self) {
         let mut pids = self.active_backends.lock().unwrap_or_else(|error| error.into_inner());
-        if let Some(index) = pids.iter().position(|backend| backend.pid == self.pid) {
+        if let Some(index) = pids
+            .iter()
+            .position(|backend| backend.operation_id == self.operation_id)
+        {
             pids.swap_remove(index);
         }
     }
@@ -74,6 +78,7 @@ impl Drop for ActiveBackend {
 pub struct PostgresConnector {
     pools: RwLock<HashMap<u64, PoolEntry>>,
     next_id: AtomicU64,
+    next_backend_operation_id: AtomicU64,
 }
 
 pub(crate) async fn with_query_timeout<T, F>(timeout: Duration, future: F) -> Result<T, DbError>
@@ -134,6 +139,7 @@ impl PostgresConnector {
         Self {
             pools: RwLock::new(HashMap::new()),
             next_id: AtomicU64::new(1),
+            next_backend_operation_id: AtomicU64::new(1),
         }
     }
 
@@ -146,15 +152,20 @@ impl PostgresConnector {
         let pools = self.pools.read().await;
         let entry = pools.get(&handle_id)?;
         let active_backends = Arc::clone(&entry.active_backends);
+        let operation_id = self.next_backend_operation_id.fetch_add(1, Ordering::SeqCst);
         active_backends
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .push(ActiveBackendPid {
+                operation_id,
                 pid,
                 terminate_on_cancel,
             });
         drop(pools);
-        Some(ActiveBackend { active_backends, pid })
+        Some(ActiveBackend {
+            active_backends,
+            operation_id,
+        })
     }
 
     /// Install this run's search path and publish its backend for cancel.
@@ -964,6 +975,7 @@ impl PostgresConnector {
             .unwrap_or_else(|error| error.into_inner())
             .clone();
         let pids = cancel_backend_candidates(pids, revocable_only);
+        let active_backends = Arc::clone(&entry.active_backends);
         let pool = entry.pool.clone();
         let cancel_timeout = entry
             .query_timeout
@@ -985,6 +997,16 @@ impl PostgresConnector {
                 .map_err(crate::error::from_sqlx)?;
             let mut refused: Vec<i32> = Vec::new();
             for pid in pids {
+                // The first snapshot is only a hint while the control connection is
+                // being established. Revalidate the exact operation identity before
+                // signalling so a finished/reused pooled backend is not terminated.
+                let still_owned = active_backends
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .contains(&pid);
+                if !still_owned {
+                    continue;
+                }
                 // `pg_cancel_backend` returns false when the backend already exited or the role
                 // lacks `pg_signal_backend` — execute() would hide that and report success while
                 // the statement kept running (#481).

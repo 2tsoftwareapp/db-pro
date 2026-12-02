@@ -349,19 +349,31 @@ impl DbProApp {
         else {
             return;
         };
-        let Some(run_id) = self
+        let (active_run_id, start_request_id, is_running) = self
             .agent
             .sessions
             .get(&document_id)
-            .and_then(|session| session.active_run_id)
-        else {
-            return;
-        };
+            .map(|session| {
+                (
+                    session.active_run_id,
+                    session.request_id,
+                    session.state == db_pro_core::domain::agent::AgentSessionState::Running,
+                )
+            })
+            .unwrap_or((None, None, false));
         let request_id = self.next_request_id();
+        let command = match active_run_id {
+            Some(run_id) => UiCommand::CancelAgentRun { request_id, run_id },
+            None if is_running && start_request_id.is_some() => UiCommand::CancelAgentRunByRequest {
+                request_id,
+                target_request_id: start_request_id.expect("checked above"),
+            },
+            None => return,
+        };
         // Stop is not terminal until the runtime confirms cancellation. Backend
         // cancellation can fail or finish with an unknown database outcome, and
         // those events must be allowed to replace the in-flight state truthfully.
-        if !self.dispatch_command(UiCommand::CancelAgentRun { request_id, run_id }) {
+        if !self.dispatch_command(command) {
             self.feedback.runtime_message =
                 "Agent stop request could not reach the runtime; the run may still be active".to_owned();
             return;
@@ -388,7 +400,7 @@ impl DbProApp {
             let Some(requested_at) = session.cancellation_requested_at else {
                 continue;
             };
-            if session.active_run_id.is_none() || requested_at.elapsed() < AGENT_CANCEL_CONFIRMATION_TIMEOUT {
+            if requested_at.elapsed() < AGENT_CANCEL_CONFIRMATION_TIMEOUT {
                 continue;
             }
             session.messages.push(AgentMessage {

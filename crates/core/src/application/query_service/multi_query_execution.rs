@@ -91,13 +91,14 @@ impl MultiQueryExecution<'_> {
         let failure_error = failure.error;
         let mut result = self.convert_transaction_results(failure.results);
         if result.error.is_none() {
-            result.error = Some((
-                failure.statement_index,
-                MultiQueryError {
-                    message: format_transaction_failure(failure.phase, failure.outcome, &failure_error),
-                    ..MultiQueryError::from(failure_error)
-                },
-            ));
+            let message = format_transaction_failure(failure.phase, failure.outcome, &failure_error);
+            let mut error = MultiQueryError::from(failure_error);
+            error.message = message;
+            if failure.outcome == TransactionFailureOutcome::Unknown {
+                error.detail = Some(format!("underlying error code: {}", error.code));
+                error.code = "TRANSACTION_FINAL_OUTCOME_UNKNOWN".to_owned();
+            }
+            result.error = Some((failure.statement_index, error));
         }
         result
     }

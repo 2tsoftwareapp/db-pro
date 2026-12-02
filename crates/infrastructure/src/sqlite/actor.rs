@@ -133,11 +133,16 @@ impl SqliteCommand {
         matches!(self, Self::Interrupt { .. } | Self::Shutdown)
     }
 
-    fn respond_cancelled(self) {
+    fn respond_cancelled(self, caller_transaction_open: bool) {
+        let outcome = if caller_transaction_open {
+            TransactionFailureOutcome::LeftOpen
+        } else {
+            TransactionFailureOutcome::NotStarted
+        };
         let failure = || TransactionFailure {
             phase: TransactionFailurePhase::Validation,
             statement_index: 0,
-            outcome: TransactionFailureOutcome::NotStarted,
+            outcome,
             results: Vec::new(),
             error: DbError::QueryCancelled,
         };
@@ -722,7 +727,7 @@ impl SqliteActor {
             } = item;
             let revoked = revocation.as_ref().is_some_and(ExecutionRevocation::is_revoked);
             if !command.is_control() && (revoked || epoch != cancellation_epoch.load(Ordering::SeqCst)) {
-                command.respond_cancelled();
+                command.respond_cancelled(!self.conn.is_autocommit());
                 continue;
             }
             if !self.dispatch_command(command, revocation) {
@@ -1126,10 +1131,18 @@ impl SqliteActor {
             match result {
                 Ok(result) => results.push(result),
                 Err(error) => {
+                    // SQLite may abort and roll back the caller-owned transaction
+                    // itself after an interrupted write. Trust the connection state
+                    // instead of claiming that transaction is still held open.
+                    let outcome = if self.conn.is_autocommit() {
+                        TransactionFailureOutcome::RolledBack
+                    } else {
+                        TransactionFailureOutcome::LeftOpen
+                    };
                     return Err(TransactionFailure {
                         phase: TransactionFailurePhase::Statement,
                         statement_index: index,
-                        outcome: TransactionFailureOutcome::LeftOpen,
+                        outcome,
                         results,
                         error,
                     });

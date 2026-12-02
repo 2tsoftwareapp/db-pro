@@ -8094,6 +8094,61 @@ fn successful_agent_stop_dispatch_shows_pending_confirmation_feedback() {
 }
 
 #[test]
+fn pre_first_event_agent_stop_uses_start_request_and_shows_feedback() {
+    let (bridge, command_rx, _event_tx) = TaskBridge::with_channels();
+    let mut app = DbProApp::with_task_bridge(bridge);
+    let document_id = app.query.session.documents[0].id.clone();
+    let mut session = super::agent_workflow_state::AgentUiSession::for_document(&document_id, None, None);
+    session.request_id = Some(crate::RequestId(7));
+    session.state = db_pro_core::domain::agent::AgentSessionState::Running;
+    app.agent.sessions.insert(document_id.clone(), session);
+
+    app.cancel_active_agent_run();
+
+    let cancel_request_id = match command_rx.try_recv() {
+        Ok(UiCommand::CancelAgentRunByRequest {
+            request_id,
+            target_request_id,
+        }) => {
+            assert_eq!(target_request_id, crate::RequestId(7));
+            request_id
+        }
+        other => panic!("expected request-scoped cancellation dispatch, got {other:?}"),
+    };
+    let session = &app.agent.sessions[&document_id];
+    assert_eq!(session.cancel_request_id, Some(cancel_request_id));
+    assert!(session.cancellation_requested_at.is_some());
+    assert!(session.messages.iter().any(|message| message
+        .content
+        .contains("waiting for database cancellation confirmation")));
+}
+
+#[test]
+fn lost_pre_run_cancellation_reply_times_out_without_active_run_id() {
+    let (bridge, command_rx, _event_tx) = TaskBridge::with_channels();
+    let mut app = DbProApp::with_task_bridge(bridge);
+    let document_id = app.query.session.documents[0].id.clone();
+    let mut session = super::agent_workflow_state::AgentUiSession::for_document(&document_id, None, None);
+    session.request_id = Some(crate::RequestId(7));
+    session.state = db_pro_core::domain::agent::AgentSessionState::Running;
+    app.agent.sessions.insert(document_id.clone(), session);
+    app.cancel_active_agent_run();
+    let _ = command_rx.try_recv();
+    if let Some(session) = app.agent.sessions.get_mut(&document_id) {
+        session.cancellation_requested_at = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(5));
+    }
+
+    app.enforce_agent_cancellation_timeouts();
+
+    let session = &app.agent.sessions[&document_id];
+    assert_eq!(session.state, db_pro_core::domain::agent::AgentSessionState::Failed);
+    assert!(session
+        .messages
+        .iter()
+        .any(|message| message.content.contains("execution outcome is unknown")));
+}
+
+#[test]
 fn agent_failure_reply_to_cancellation_request_is_not_dropped() {
     let (bridge, command_rx, _event_tx) = TaskBridge::with_channels();
     let mut app = DbProApp::with_task_bridge(bridge);

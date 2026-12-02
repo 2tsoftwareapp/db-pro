@@ -132,6 +132,52 @@ fn mixed_batch_is_never_auto_run_before_execute_multi() {
 }
 
 #[test]
+fn mutation_output_outcome_unknown_distinguishes_transport_and_confirmed_errors() {
+    let confirmed = MultiQueryResult {
+        results: Vec::new(),
+        result_kinds: Vec::new(),
+        total_duration_ms: 0,
+        error: None,
+    };
+    assert!(!mutation_output_outcome_unknown(&Ok(confirmed)));
+
+    let unknown = MultiQueryResult {
+        results: Vec::new(),
+        result_kinds: Vec::new(),
+        total_duration_ms: 0,
+        error: Some((
+            1,
+            db_pro_core::application::MultiQueryError {
+                code: "TRANSACTION_FINAL_OUTCOME_UNKNOWN".to_owned(),
+                message: "transaction failed; final outcome is unknown: connection lost".to_owned(),
+                position: None,
+                detail: None,
+                hint: None,
+            },
+        )),
+    };
+    assert!(mutation_output_outcome_unknown(&Ok(unknown)));
+
+    let timeout = DbErrorDto {
+        code: "QUERY_TIMEOUT".to_owned(),
+        message: "query timeout".to_owned(),
+        message_id: "error.query.timeout".to_owned(),
+        retryable: true,
+        position: None,
+    };
+    assert!(mutation_output_outcome_unknown(&Err(timeout)));
+
+    let sql_error = DbErrorDto {
+        code: "QUERY_FAILED".to_owned(),
+        message: "constraint rejected by database".to_owned(),
+        message_id: "error.query.failed".to_owned(),
+        retryable: false,
+        position: None,
+    };
+    assert!(!mutation_output_outcome_unknown(&Err(sql_error)));
+}
+
+#[test]
 fn unpinned_target_generation_still_allows_non_database_confirmation() {
     let generation = AgentConnectionTargetGeneration::default();
     assert!(generation.is_current_for_execution(None));

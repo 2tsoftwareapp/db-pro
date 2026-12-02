@@ -138,6 +138,10 @@ pub enum UiCommand {
         request_id: RequestId,
         run_id: db_pro_core::domain::agent::AgentRunId,
     },
+    CancelAgentRunByRequest {
+        request_id: RequestId,
+        target_request_id: RequestId,
+    },
     Connect {
         request_id: RequestId,
         connection_id: String,

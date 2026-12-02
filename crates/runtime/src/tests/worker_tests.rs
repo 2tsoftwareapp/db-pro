@@ -828,7 +828,7 @@ async fn connection_invalidation_removes_pending_runs_and_returns_terminal_event
 fn stop_signals_connection_backend_before_cancelling_agent_task() {
     let source = include_str!("../worker.rs");
     let start = source
-        .find("RuntimeCommand::CancelAgentWorkflow")
+        .find("RuntimeCommand::CancelAgentWorkflow { request_id, run_id } =>")
         .expect("cancel command handler");
     let end = source[start..]
         .find("RuntimeCommand::RequestSqlPrediction")
