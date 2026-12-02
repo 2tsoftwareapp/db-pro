@@ -115,6 +115,7 @@ pub fn from_rusqlite(err: rusqlite::Error) -> DbError {
             let message = msg.clone().unwrap_or_else(|| err.to_string());
             match ffi.code {
                 rusqlite::ErrorCode::CannotOpen => DbError::ConnectionFailed(message),
+                rusqlite::ErrorCode::OperationInterrupted => DbError::QueryCancelled,
                 rusqlite::ErrorCode::ConstraintViolation => {
                     let constraint_type = match ffi.extended_code {
                         rusqlite::ffi::SQLITE_CONSTRAINT_PRIMARYKEY => ConstraintType::PrimaryKey,

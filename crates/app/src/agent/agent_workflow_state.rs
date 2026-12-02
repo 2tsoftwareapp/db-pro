@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::time::Instant;
 
 use db_pro_core::domain::agent::{
     AgentMode, AgentRunId, AgentSession, AgentSessionState, AgentSqlSafety, AgentTool, AgentToolOutput,
@@ -81,6 +82,12 @@ pub(crate) struct AgentUiSession {
     pub(super) tool_results: HashMap<String, AgentUiToolResult>,
     pub(super) audit_trail: Vec<AgentAuditEntry>,
     pub(super) request_id: Option<RequestId>,
+    /// Cancellation command identity is tracked separately from the run or
+    /// continuation request so a runtime failure reply cannot be dropped.
+    pub(super) cancel_request_id: Option<RequestId>,
+    /// Local Stop timestamp used to surface immediate feedback and time out a
+    /// lost runtime cancellation reply instead of spinning forever.
+    pub(super) cancellation_requested_at: Option<Instant>,
 }
 
 impl Default for AgentUiSession {
@@ -100,6 +107,8 @@ impl Default for AgentUiSession {
             tool_results: HashMap::new(),
             audit_trail: Vec::new(),
             request_id: None,
+            cancel_request_id: None,
+            cancellation_requested_at: None,
         }
     }
 }

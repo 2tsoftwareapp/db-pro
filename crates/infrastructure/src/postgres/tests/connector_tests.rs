@@ -79,7 +79,7 @@ async fn recorded_batch_backend_is_what_cancel_targets() {
             query_timeout: Duration::from_secs(1),
             max_rows: 10,
             readonly: false,
-            active_backends: std::sync::Mutex::new(Vec::new()),
+            active_backends: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
             open_session: crate::transaction_session::SessionSlot::default(),
         },
     );
@@ -101,6 +101,7 @@ async fn recorded_batch_backend_is_what_cancel_targets() {
             DbError::QueryFailed(_)
                 | DbError::ConnectionFailed(_)
                 | DbError::ConnectionTimeout(_)
+                | DbError::Io(_)
                 | DbError::QueryTimeout { .. }
         ),
         "cancel reached the server call instead of treating the batch as idle: {error:?}"
@@ -128,7 +129,7 @@ async fn execute_batch_that_never_starts_does_not_leave_a_backend_published() {
             query_timeout: Duration::from_millis(200),
             max_rows: 10,
             readonly: false,
-            active_backends: std::sync::Mutex::new(Vec::new()),
+            active_backends: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
             open_session: crate::transaction_session::SessionSlot::default(),
         },
     );
@@ -143,6 +144,7 @@ async fn execute_batch_that_never_starts_does_not_leave_a_backend_published() {
             DbError::QueryFailed(_)
                 | DbError::ConnectionFailed(_)
                 | DbError::ConnectionTimeout(_)
+                | DbError::Io(_)
                 | DbError::QueryTimeout { .. }
         ),
         "begin failed before a backend could be published: {error:?}"
@@ -190,6 +192,71 @@ async fn postgres_cancel_without_active_pool_returns_connection_failed() {
 }
 
 #[test]
+fn revocable_cancel_filters_out_ordinary_editor_backends() {
+    let ordinary = super::ActiveBackendPid {
+        pid: 101,
+        terminate_on_cancel: false,
+    };
+    let revocable = super::ActiveBackendPid {
+        pid: 202,
+        terminate_on_cancel: true,
+    };
+    let editor_scoped: Vec<i32> = super::cancel_backend_candidates(vec![ordinary, revocable], false)
+        .into_iter()
+        .map(|backend| backend.pid)
+        .collect();
+    assert_eq!(
+        editor_scoped,
+        vec![101],
+        "editor cancellation must not terminate an agent-owned backend"
+    );
+    let scoped: Vec<i32> = super::cancel_backend_candidates(vec![ordinary, revocable], true)
+        .into_iter()
+        .map(|backend| backend.pid)
+        .collect();
+    assert_eq!(
+        scoped,
+        vec![202],
+        "agent Stop must not terminate the user's ordinary editor backend"
+    );
+}
+
+#[tokio::test]
+async fn backend_guard_removes_pid_even_when_pool_registry_is_write_locked() {
+    let connector = PostgresConnector::new();
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(Duration::from_millis(200))
+        .connect_lazy("postgres://127.0.0.1:1/none")
+        .expect("lazy pool does not connect");
+    let handle_id = 9;
+    connector.pools.write().await.insert(
+        handle_id,
+        super::PoolEntry {
+            pool,
+            query_timeout: Duration::from_secs(1),
+            max_rows: 10,
+            readonly: false,
+            active_backends: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+            open_session: crate::transaction_session::SessionSlot::default(),
+        },
+    );
+    let guard = connector
+        .track_backend(handle_id, 4343, true)
+        .await
+        .expect("backend published");
+    let write_guard = connector.pools.write().await;
+    drop(guard);
+    drop(write_guard);
+
+    let handle = ConnectionHandle::new(handle_id);
+    connector
+        .cancel_revocable(&handle)
+        .await
+        .expect("dropped backend must not remain as a stale revocable pid");
+}
+
+#[test]
 fn cancel_reports_backends_pg_cancel_backend_refused() {
     // `pg_cancel_backend` returning false (backend gone or role lacks pg_signal_backend)
     // must not read as a successful cancel (#481).
@@ -210,7 +277,9 @@ fn owned_cancel_reads_pg_cancel_backend_result() {
     // No live server in unit tests: check the shipped function fetches the boolean and
     // routes refused pids through the aggregation helper instead of execute().
     let source = include_str!("../connector.rs");
-    let start = source.find("async fn cancel(").expect("owned cancel");
+    let start = source
+        .find("async fn cancel_matching(")
+        .expect("owned cancel implementation");
     let rest = &source[start..];
     let end = rest.find("\n    async fn ").expect("next trait fn follows");
     let body = &rest[..end];
@@ -223,9 +292,13 @@ fn owned_cancel_reads_pg_cancel_backend_result() {
         "revocable agent cancellation terminates an idle backend before it can start"
     );
     let scalar = body.find("query_scalar(statement)").expect("fetches the selected bool");
-    let fetch = body.find("fetch_one(&pool)").expect("reads the row");
+    let fetch = body.find("fetch_one(&mut control_connection)").expect("reads the row");
     let refused = body.find("cancel_failures(refused)").expect("aggregation is wired in");
     assert!(scalar < fetch && fetch < refused);
+    assert!(
+        body.contains("PgConnection::connect_with(&connect_options)"),
+        "cancellation uses an independent control connection rather than waiting behind a saturated pool"
+    );
     assert!(!body.contains(".execute(&pool)"), "execute() hides a false result");
 }
 
@@ -337,9 +410,9 @@ async fn postgres_lock_wait_repro(cancel_before_drop: bool) -> bool {
     if cancel_before_drop {
         revocation.revoke();
         connector
-            .cancel(&handle)
+            .cancel_revocable(&handle)
             .await
-            .expect("backend cancel is sent before the future drops");
+            .expect("revocable backend cancel is sent before the future drops");
         drop_task.abort();
     } else {
         drop_task.abort();
@@ -623,4 +696,239 @@ async fn postgres_revocation_after_pool_wait_prevents_transactional_drop_commit_
     }
     drop(held);
     connector.disconnect(&handle).await.expect("fixture disconnect");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires a disposable PostgreSQL fixture configured with DB_PRO_TEST_PG_*"]
+async fn postgres_revocation_after_pool_wait_prevents_explain_dispatch_live() {
+    let Some((config, password)) = postgres_live_fixture() else {
+        eprintln!("skipping PostgreSQL explain revocation proof: DB_PRO_TEST_PG_* fixture is not configured");
+        return;
+    };
+    let connector = std::sync::Arc::new(PostgresConnector::new());
+    let handle = connector
+        .connect(&config, &password)
+        .await
+        .expect("postgres fixture connects");
+    let pool = connector.get_pool(&handle).await.expect("fixture pool");
+    let mut held = Vec::new();
+    for _ in 0..5 {
+        held.push(pool.acquire().await.expect("held pool connection"));
+    }
+    let revocation = ExecutionRevocation::default();
+    let task_revocation = revocation.clone();
+    let executing = std::sync::Arc::clone(&connector);
+    let explain_task = tokio::spawn(async move {
+        executing
+            .explain_with_revocation(&handle, "SELECT 1", &[], false, Some(task_revocation))
+            .await
+    });
+    for _ in 0..100 {
+        if revocation.validation_count() > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    assert!(revocation.validation_count() > 0);
+
+    revocation.revoke();
+    drop(held.drain(..).next().expect("release one pool connection"));
+    let outcome = explain_task.await.expect("revocable explain task joins");
+    assert!(
+        matches!(outcome, Err(DbError::QueryCancelled)),
+        "revocation after pool acquisition must stop EXPLAIN before dispatch: {outcome:?}"
+    );
+    assert!(
+        revocation.validation_count() > 1,
+        "EXPLAIN must validate again after waiting for its backend"
+    );
+    drop(held);
+    connector.disconnect(&handle).await.expect("fixture disconnect");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires a disposable PostgreSQL fixture configured with DB_PRO_TEST_PG_*"]
+async fn postgres_mid_statement_transaction_revocation_rolls_back_live() {
+    let Some((config, password)) = postgres_live_fixture() else {
+        eprintln!("skipping PostgreSQL mid-statement transaction proof: DB_PRO_TEST_PG_* fixture is not configured");
+        return;
+    };
+    let connector = std::sync::Arc::new(PostgresConnector::new());
+    let handle = connector
+        .connect(&config, &password)
+        .await
+        .expect("postgres fixture connects");
+    let pool = connector.get_pool(&handle).await.expect("fixture pool");
+    let suffix = uuid::Uuid::new_v4().simple().to_string();
+    let victim = format!("cancel_tx_victim_{suffix}");
+    let gate = format!("cancel_tx_gate_{suffix}");
+    let mut locker = pool.acquire().await.expect("locker connection");
+    sqlx::query(&format!("CREATE TABLE {victim} (id INTEGER)"))
+        .execute(&mut *locker)
+        .await
+        .expect("victim table");
+    sqlx::query(&format!("CREATE TABLE {gate} (id INTEGER)"))
+        .execute(&mut *locker)
+        .await
+        .expect("gate table");
+    sqlx::query("BEGIN")
+        .execute(&mut *locker)
+        .await
+        .expect("lock transaction");
+    sqlx::query(&format!("LOCK TABLE {gate} IN ACCESS EXCLUSIVE MODE"))
+        .execute(&mut *locker)
+        .await
+        .expect("gate lock");
+
+    let revocation = ExecutionRevocation::default();
+    let task_revocation = revocation.clone();
+    let executing = std::sync::Arc::clone(&connector);
+    let insert_sql = format!("INSERT INTO {victim} VALUES (1)");
+    let drop_sql = format!("DROP TABLE {gate}");
+    let transaction_task = tokio::spawn(async move {
+        executing
+            .execute_transaction_with_revocation(
+                &handle,
+                &[insert_sql, drop_sql],
+                &[false, false],
+                Some(task_revocation),
+            )
+            .await
+    });
+    let mut waiting = false;
+    for _ in 0..100 {
+        waiting = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%' || $1 || '%')",
+        )
+        .bind(&gate)
+        .fetch_one(&pool)
+        .await
+        .expect("pg_stat_activity probe");
+        if waiting {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(waiting, "transactional DROP must be blocked before revocation");
+
+    revocation.revoke();
+    connector
+        .cancel_revocable(&handle)
+        .await
+        .expect("mid-statement backend cancellation");
+    let outcome = transaction_task.await.expect("transaction task joins");
+    assert!(
+        outcome.is_err(),
+        "mid-statement revocation must not commit: {outcome:?}"
+    );
+    sqlx::query("COMMIT")
+        .execute(&mut *locker)
+        .await
+        .expect("release gate lock");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    let victim_rows: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {victim}"))
+        .fetch_one(&pool)
+        .await
+        .expect("victim row probe");
+    let gate_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1)",
+    )
+    .bind(&gate)
+    .fetch_one(&pool)
+    .await
+    .expect("gate existence probe");
+    assert_eq!(
+        victim_rows, 0,
+        "the interrupted transaction must roll back its earlier insert"
+    );
+    assert!(gate_exists, "the blocked DROP must not execute");
+    sqlx::query(&format!("DROP TABLE IF EXISTS {victim}"))
+        .execute(&mut *locker)
+        .await
+        .expect("victim cleanup");
+    sqlx::query(&format!("DROP TABLE IF EXISTS {gate}"))
+        .execute(&mut *locker)
+        .await
+        .expect("gate cleanup");
+    drop(locker);
+    connector.disconnect(&handle).await.expect("fixture disconnect");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires a disposable PostgreSQL fixture configured with DB_PRO_TEST_PG_*"]
+async fn postgres_revocable_cancel_leaves_editor_backend_running_live() {
+    let Some((config, password)) = postgres_live_fixture() else {
+        eprintln!("skipping PostgreSQL scoped-cancel proof: DB_PRO_TEST_PG_* fixture is not configured");
+        return;
+    };
+    let connector = std::sync::Arc::new(PostgresConnector::new());
+    let handle = connector
+        .connect(&config, &password)
+        .await
+        .expect("postgres fixture connects");
+
+    let ordinary_connector = std::sync::Arc::clone(&connector);
+    let ordinary = tokio::spawn(async move { ordinary_connector.query(&handle, "SELECT pg_sleep(2)", &[]).await });
+    let revocable_connector = std::sync::Arc::clone(&connector);
+    let revocable = tokio::spawn(async move {
+        revocable_connector
+            .query_with_revocation(&handle, "SELECT pg_sleep(2)", &[], Some(ExecutionRevocation::default()))
+            .await
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    connector
+        .cancel_revocable(&handle)
+        .await
+        .expect("scoped cancellation should signal the revocable backend");
+
+    let ordinary_result = ordinary.await.expect("ordinary query task should finish");
+    let revocable_result = revocable.await.expect("revocable query task should finish");
+    assert!(
+        ordinary_result.is_ok(),
+        "ordinary editor query must survive scoped agent cancellation: {ordinary_result:?}"
+    );
+    assert!(
+        revocable_result.is_err(),
+        "revocable backend should be terminated by scoped cancellation"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires a disposable PostgreSQL fixture configured with DB_PRO_TEST_PG_*"]
+async fn postgres_editor_cancel_leaves_revocable_backend_running_live() {
+    let Some((config, password)) = postgres_live_fixture() else {
+        eprintln!("skipping PostgreSQL editor-scoped cancel proof: DB_PRO_TEST_PG_* fixture is not configured");
+        return;
+    };
+    let connector = std::sync::Arc::new(PostgresConnector::new());
+    let handle = connector
+        .connect(&config, &password)
+        .await
+        .expect("postgres fixture connects");
+
+    let ordinary_connector = std::sync::Arc::clone(&connector);
+    let ordinary = tokio::spawn(async move { ordinary_connector.query(&handle, "SELECT pg_sleep(2)", &[]).await });
+    let revocable_connector = std::sync::Arc::clone(&connector);
+    let revocable = tokio::spawn(async move {
+        revocable_connector
+            .query_with_revocation(&handle, "SELECT pg_sleep(2)", &[], Some(ExecutionRevocation::default()))
+            .await
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    connector
+        .cancel(&handle)
+        .await
+        .expect("editor cancellation should signal only the ordinary backend");
+
+    let ordinary_result = ordinary.await.expect("ordinary query task should finish");
+    let revocable_result = revocable.await.expect("revocable query task should finish");
+    assert!(
+        ordinary_result.is_err(),
+        "ordinary editor query should be cancelled by editor cancellation"
+    );
+    assert!(
+        revocable_result.is_ok(),
+        "agent-owned backend must survive editor cancellation: {revocable_result:?}"
+    );
 }

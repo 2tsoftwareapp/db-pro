@@ -87,6 +87,8 @@ impl AgentState {
             session.state = db_pro_core::domain::agent::AgentSessionState::Idle;
             session.active_run_id = None;
             session.request_id = None;
+            session.cancel_request_id = None;
+            session.cancellation_requested_at = None;
             session.pending_confirmation = None;
         }
     }
@@ -172,6 +174,8 @@ impl AgentState {
         session.activities.clear();
         session.pending_confirmation = None;
         session.tool_results.clear();
+        session.cancel_request_id = None;
+        session.cancellation_requested_at = None;
         session.request_id = Some(request_id);
         self.input.clear();
 
@@ -190,6 +194,8 @@ impl AgentState {
     pub(super) fn mark_run_failed(&mut self, document_id: &str) {
         if let Some(session) = self.sessions.get_mut(document_id) {
             session.request_id = None;
+            session.cancel_request_id = None;
+            session.cancellation_requested_at = None;
             session.state = db_pro_core::domain::agent::AgentSessionState::Failed;
         }
     }
@@ -204,6 +210,8 @@ impl AgentState {
     ) -> PreparedAgentContinuation {
         if let Some(session) = self.sessions.get_mut(&pending.document_id) {
             session.pending_confirmation = None;
+            session.cancel_request_id = None;
+            session.cancellation_requested_at = None;
             session.request_id = Some(request_id);
             session.state = db_pro_core::domain::agent::AgentSessionState::Running;
         }

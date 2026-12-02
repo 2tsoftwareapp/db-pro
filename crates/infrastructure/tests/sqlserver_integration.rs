@@ -9,7 +9,7 @@
 use db_pro_core::domain::cloud_presets::parse_connection_snippet;
 use db_pro_core::domain::connection::{ConnectionConfig, ConnectionHandle, DriverType, SslMode};
 use db_pro_core::domain::error::DbError;
-use db_pro_core::domain::query::{CellValue, QueryParam};
+use db_pro_core::domain::query::{CellValue, QueryParam, QueryResult};
 use db_pro_core::ports::{DbConnector, TransactionFailureOutcome, TransactionFailurePhase};
 use db_pro_infrastructure::sqlserver::connector::SqlServerConnector;
 use std::sync::Arc;
@@ -45,7 +45,7 @@ fn sqlserver_config() -> Option<(ConnectionConfig, String)> {
             environment: Default::default(),
             readonly: false,
             create_if_missing: false,
-},
+        },
         password,
     ))
 }
@@ -384,4 +384,91 @@ async fn sqlserver_showplan_text_explain_returns_a_plan_row() {
         .expect("session should execute queries again after explain");
     assert!(matches!(probe.rows[0].0[0], CellValue::Int64(1)));
     connector.disconnect(&handle).await.expect("disconnect");
+}
+
+fn sqlserver_count(result: &QueryResult) -> i64 {
+    match result.rows.first().and_then(|row| row.0.first()) {
+        Some(CellValue::Int64(count)) => *count,
+        other => panic!("expected one integer count cell, got {other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires SQLSERVER_URL and a disposable live SQL Server fixture"]
+async fn sqlserver_revoked_execute_revalidated_after_session_wait_live() {
+    let Some((connector, handle)) = setup().await else {
+        eprintln!("skipping SQL Server revocation proof: SQLSERVER_URL is unavailable");
+        return;
+    };
+    let connector = Arc::new(connector);
+    let Some((observer_connector, observer_handle)) = setup().await else {
+        panic!("observer SQL Server fixture connection should open");
+    };
+    let suffix = uuid::Uuid::new_v4().simple().to_string();
+    let marker = format!("revoke_marker_{suffix}");
+    let victim = format!("revoke_wait_{suffix}");
+    connector
+        .execute(&handle, &format!("CREATE TABLE dbo.{marker} (id INT)"), &[])
+        .await
+        .expect("marker table should be created");
+
+    let long_sql = format!("INSERT INTO dbo.{marker} VALUES (1); WAITFOR DELAY '00:00:02'; SELECT 1");
+    let long_connector = Arc::clone(&connector);
+    let long_task = tokio::spawn(async move {
+        let _ = long_connector.query(&handle, &long_sql, &[]).await;
+    });
+    let count_sql = format!("SELECT COUNT_BIG(*) FROM dbo.{marker}");
+    let mut marker_rows = 0;
+    for _ in 0..100 {
+        let result = observer_connector
+            .query(&observer_handle, &count_sql, &[])
+            .await
+            .expect("marker count should query");
+        marker_rows = sqlserver_count(&result);
+        if marker_rows == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(marker_rows, 1, "long-running SQL Server batch should hold the session");
+
+    let revocation = db_pro_core::ports::ExecutionRevocation::default();
+    let execute_revocation = revocation.clone();
+    let execute_connector = Arc::clone(&connector);
+    let create_sql = format!("CREATE TABLE dbo.{victim} (id INT)");
+    let execute_task = tokio::spawn(async move {
+        execute_connector
+            .execute_with_revocation(&handle, &create_sql, &[], Some(execute_revocation))
+            .await
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    revocation.revoke();
+    let outcome = execute_task.await.expect("queued execute task should finish");
+    let _ = long_task.await;
+    assert!(matches!(outcome, Err(DbError::QueryCancelled)), "{outcome:?}");
+    assert!(
+        revocation.validation_count() > 1,
+        "execution owner must be validated again after waiting for the backend"
+    );
+
+    let exists = observer_connector
+        .query(
+            &observer_handle,
+            &format!("SELECT COUNT_BIG(*) FROM sys.tables WHERE name = '{victim}'"),
+            &[],
+        )
+        .await
+        .expect("victim existence check should query");
+    assert_eq!(
+        sqlserver_count(&exists),
+        0,
+        "revoked queued CREATE TABLE must not execute"
+    );
+    let _ = observer_connector
+        .execute(&observer_handle, &format!("DROP TABLE IF EXISTS dbo.{victim}"), &[])
+        .await;
+    observer_connector
+        .execute(&observer_handle, &format!("DROP TABLE dbo.{marker}"), &[])
+        .await
+        .expect("marker cleanup");
 }

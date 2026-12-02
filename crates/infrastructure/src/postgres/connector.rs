@@ -7,11 +7,11 @@ use db_pro_core::ports::{
     DbConnector, ExecutionRevocation, ParameterizedTransactionStatement, SqlDialect, TransactionFailure,
     TransactionFailureOutcome, TransactionFailurePhase, TransactionStatementResult,
 };
-use sqlx::{Executor as _, PgPool};
+use sqlx::{Connection as _, Executor as _, PgPool};
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::RwLock;
 
@@ -35,9 +35,10 @@ pub struct PoolEntry {
     pub query_timeout: std::time::Duration,
     pub max_rows: u64,
     readonly: bool,
-    /// Backends currently executing a query on this handle. Cancel calls
-    /// `pg_cancel_backend` for each one from a different pooled connection.
-    active_backends: Mutex<Vec<ActiveBackendPid>>,
+    /// Backends currently executing a query on this handle. Editor cancel and
+    /// agent revocation each target only their own backends from an independent
+    /// control connection.
+    active_backends: Arc<Mutex<Vec<ActiveBackendPid>>>,
     /// Connection held from a successful `BEGIN` until `COMMIT` or `ROLLBACK`.
     open_session: crate::transaction_session::SessionSlot<sqlx::pool::PoolConnection<sqlx::Postgres>>,
 }
@@ -48,22 +49,22 @@ struct ActiveBackendPid {
     terminate_on_cancel: bool,
 }
 
+fn cancel_backend_candidates(mut pids: Vec<ActiveBackendPid>, revocable_only: bool) -> Vec<ActiveBackendPid> {
+    // Ownership is explicit: the editor Cancel button must not terminate a
+    // hidden agent backend, and agent Stop must not terminate the user's editor query.
+    pids.retain(|pid| pid.terminate_on_cancel == revocable_only);
+    pids
+}
+
 /// Removes a backend pid when the query future ends, including on error.
-struct ActiveBackend<'a> {
-    pools: &'a RwLock<HashMap<u64, PoolEntry>>,
-    handle_id: u64,
+struct ActiveBackend {
+    active_backends: Arc<Mutex<Vec<ActiveBackendPid>>>,
     pid: i32,
 }
 
-impl Drop for ActiveBackend<'_> {
+impl Drop for ActiveBackend {
     fn drop(&mut self) {
-        let Ok(pools) = self.pools.try_read() else {
-            return;
-        };
-        let Some(entry) = pools.get(&self.handle_id) else {
-            return;
-        };
-        let mut pids = entry.active_backends.lock().unwrap_or_else(|error| error.into_inner());
+        let mut pids = self.active_backends.lock().unwrap_or_else(|error| error.into_inner());
         if let Some(index) = pids.iter().position(|backend| backend.pid == self.pid) {
             pids.swap_remove(index);
         }
@@ -141,11 +142,11 @@ impl PostgresConnector {
         pools.get(&handle.0).map(|entry| entry.pool.clone())
     }
 
-    async fn track_backend(&self, handle_id: u64, pid: i32, terminate_on_cancel: bool) -> Option<ActiveBackend<'_>> {
+    async fn track_backend(&self, handle_id: u64, pid: i32, terminate_on_cancel: bool) -> Option<ActiveBackend> {
         let pools = self.pools.read().await;
         let entry = pools.get(&handle_id)?;
-        entry
-            .active_backends
+        let active_backends = Arc::clone(&entry.active_backends);
+        active_backends
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .push(ActiveBackendPid {
@@ -153,23 +154,19 @@ impl PostgresConnector {
                 terminate_on_cancel,
             });
         drop(pools);
-        Some(ActiveBackend {
-            pools: &self.pools,
-            handle_id,
-            pid,
-        })
+        Some(ActiveBackend { active_backends, pid })
     }
 
     /// Install this run's search path and publish its backend for cancel.
     /// An autocommit run arms the lease: a dropped future must close the
     /// connection instead of pooling the session-wide path.
-    async fn begin_scoped_run<'a>(
-        &'a self,
+    async fn begin_scoped_run(
+        &self,
         handle_id: u64,
         lease: &mut crate::transaction_session::SessionLease<sqlx::pool::PoolConnection<sqlx::Postgres>>,
         in_transaction: bool,
         terminate_on_cancel: bool,
-    ) -> Result<(Option<String>, Option<ActiveBackend<'a>>), DbError> {
+    ) -> Result<(Option<String>, Option<ActiveBackend>), DbError> {
         let (backend_pid, previous) = {
             let conn = std::ops::DerefMut::deref_mut(lease.conn());
             let backend_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
@@ -955,6 +952,62 @@ impl PostgresConnector {
         })
         .await
     }
+
+    async fn cancel_matching(&self, handle: &ConnectionHandle, revocable_only: bool) -> Result<(), DbError> {
+        let pools = self.pools.read().await;
+        let entry = pools
+            .get(&handle.0)
+            .ok_or_else(|| DbError::ConnectionFailed("handle not found".into()))?;
+        let pids = entry
+            .active_backends
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone();
+        let pids = cancel_backend_candidates(pids, revocable_only);
+        let pool = entry.pool.clone();
+        let cancel_timeout = entry
+            .query_timeout
+            .min(Duration::from_secs(5))
+            .max(Duration::from_secs(1));
+        drop(pools);
+        // Nothing matching is running. The UI cancel button still has to succeed.
+        if pids.is_empty() {
+            return Ok(());
+        }
+        // Cancellation must not wait behind the saturated query pool: a destructive
+        // statement can hold every pooled connection while Stop waits to signal it.
+        // `pg_cancel_backend`/`pg_terminate_backend` only need a same-role control
+        // session, so open a short-lived connection from the pool's connect options.
+        with_query_timeout(cancel_timeout, async {
+            let connect_options = pool.connect_options();
+            let mut control_connection = sqlx::postgres::PgConnection::connect_with(&connect_options)
+                .await
+                .map_err(crate::error::from_sqlx)?;
+            let mut refused: Vec<i32> = Vec::new();
+            for pid in pids {
+                // `pg_cancel_backend` returns false when the backend already exited or the role
+                // lacks `pg_signal_backend` — execute() would hide that and report success while
+                // the statement kept running (#481).
+                let statement = if pid.terminate_on_cancel {
+                    // A revocable agent statement must not start after cancellation raced
+                    // its first poll: terminating the backend applies even while it is idle.
+                    "SELECT pg_terminate_backend($1)"
+                } else {
+                    "SELECT pg_cancel_backend($1)"
+                };
+                let cancelled: bool = sqlx::query_scalar(statement)
+                    .bind(pid.pid)
+                    .fetch_one(&mut control_connection)
+                    .await
+                    .map_err(crate::error::from_sqlx)?;
+                if !cancelled {
+                    refused.push(pid.pid);
+                }
+            }
+            cancel_failures(refused)
+        })
+        .await
+    }
 }
 
 #[async_trait]
@@ -978,7 +1031,7 @@ impl DbConnector for PostgresConnector {
             query_timeout: std::time::Duration::from_millis(config.query_timeout_ms),
             max_rows: config.max_rows,
             readonly: config.readonly,
-            active_backends: Mutex::new(Vec::new()),
+            active_backends: Arc::new(Mutex::new(Vec::new())),
             open_session: crate::transaction_session::SessionSlot::default(),
         };
         self.pools.write().await.insert(id, entry);
@@ -1046,43 +1099,13 @@ impl DbConnector for PostgresConnector {
     }
 
     async fn cancel(&self, handle: &ConnectionHandle) -> Result<(), DbError> {
-        let pools = self.pools.read().await;
-        let entry = pools
-            .get(&handle.0)
-            .ok_or_else(|| DbError::ConnectionFailed("handle not found".into()))?;
-        let pids = entry
-            .active_backends
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .clone();
-        let pool = entry.pool.clone();
-        drop(pools);
-        // Nothing is running. The UI cancel button still has to succeed.
-        if pids.is_empty() {
-            return Ok(());
-        }
-        let mut refused: Vec<i32> = Vec::new();
-        for pid in pids {
-            // `pg_cancel_backend` returns false when the backend already exited or the role
-            // lacks `pg_signal_backend` — execute() would hide that and report success while
-            // the statement kept running (#481).
-            let statement = if pid.terminate_on_cancel {
-                // A revocable agent statement must not start after cancellation raced
-                // its first poll: terminating the backend applies even while it is idle.
-                "SELECT pg_terminate_backend($1)"
-            } else {
-                "SELECT pg_cancel_backend($1)"
-            };
-            let cancelled: bool = sqlx::query_scalar(statement)
-                .bind(pid.pid)
-                .fetch_one(&pool)
-                .await
-                .map_err(crate::error::from_sqlx)?;
-            if !cancelled {
-                refused.push(pid.pid);
-            }
-        }
-        cancel_failures(refused)
+        // `terminate_on_cancel=false` also means editor-owned. Once agent backends
+        // are marked revocable, a connection-wide editor cancel must leave them alone.
+        self.cancel_matching(handle, false).await
+    }
+
+    async fn cancel_revocable(&self, handle: &ConnectionHandle) -> Result<(), DbError> {
+        self.cancel_matching(handle, true).await
     }
 
     // cc-scan:allow LONG_FUNCTION — linear pipeline — one cohesive pass

@@ -4,8 +4,8 @@ use db_pro_core::domain::error::DbError;
 use db_pro_core::domain::query::{QueryParam, QueryResult, Row};
 use db_pro_core::domain::schema::IntrospectResult;
 use db_pro_core::ports::{
-    DbConnector, ParameterizedTransactionStatement, SqlDialect, TransactionFailure, TransactionFailureOutcome,
-    TransactionFailurePhase, TransactionStatementResult,
+    DbConnector, ExecutionRevocation, ParameterizedTransactionStatement, SqlDialect, TransactionFailure,
+    TransactionFailureOutcome, TransactionFailurePhase, TransactionStatementResult,
 };
 use futures_util::TryStreamExt;
 use std::collections::HashMap;
@@ -285,13 +285,17 @@ impl SqlServerConnector {
         handle: &ConnectionHandle,
         sql: &str,
         params: &[QueryParam],
+        revocation: Option<ExecutionRevocation>,
     ) -> Result<QueryResult, DbError> {
+        if let Some(revocation) = revocation.as_ref() {
+            revocation.validate()?;
+        }
         let max_rows = self.max_rows.read().await.get(&handle.0).copied().unwrap_or(500);
         let session = self.session(handle).await?;
         self.run_with_deadline(
             handle,
             &session,
-            self.query_stream(&session, sql, params, Some(max_rows)),
+            self.query_stream(&session, sql, params, Some(max_rows), revocation),
         )
         .await
     }
@@ -306,7 +310,7 @@ impl SqlServerConnector {
         params: &[QueryParam],
     ) -> Result<QueryResult, DbError> {
         let session = self.session(handle).await?;
-        self.query_stream(&session, sql, params, None).await
+        self.query_stream(&session, sql, params, None, None).await
     }
 
     async fn query_stream(
@@ -315,10 +319,14 @@ impl SqlServerConnector {
         sql: &str,
         params: &[QueryParam],
         max_rows: Option<u64>,
+        revocation: Option<ExecutionRevocation>,
     ) -> Result<QueryResult, DbError> {
         let client = Arc::clone(&session.client);
         let mut client = client.lock().await;
         let _active = ActiveSqlServer::new(&session.active);
+        if let Some(revocation) = revocation.as_ref() {
+            revocation.validate()?;
+        }
         let started = Instant::now();
         let mut stream = match sql_execution_path(sql, params.len()) {
             SqlExecutionPath::ParameterizedRpc => bind_query(sql, params)?
@@ -346,11 +354,22 @@ impl SqlServerConnector {
     /// `sp_executesql` child session an RPC would use — so all three steps run
     /// as separate raw batches on this session's connection. SHOWPLAN does not
     /// execute the statement; the session is restored even when planning fails.
-    async fn showplan_batches(&self, session: &SessionRef, sql: &str) -> Result<Vec<Row>, DbError> {
+    async fn showplan_batches(
+        &self,
+        session: &SessionRef,
+        sql: &str,
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<Vec<Row>, DbError> {
         let client = Arc::clone(&session.client);
         let mut client = client.lock().await;
+        if let Some(revocation) = revocation.as_ref() {
+            revocation.validate()?;
+        }
         let _active = ActiveSqlServer::new(&session.active);
         drain_batch(&mut client, "SET SHOWPLAN_TEXT ON").await?;
+        if let Some(revocation) = revocation.as_ref() {
+            revocation.validate()?;
+        }
         let planned = async {
             let mut stream = client
                 .simple_query(sql)
@@ -366,16 +385,38 @@ impl SqlServerConnector {
         Ok(rows)
     }
 
-    async fn execute_one(&self, handle: &ConnectionHandle, sql: &str, params: &[QueryParam]) -> Result<u64, DbError> {
+    async fn execute_one(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<u64, DbError> {
+        if let Some(revocation) = revocation.as_ref() {
+            revocation.validate()?;
+        }
         let session = self.session(handle).await?;
-        self.run_with_deadline(handle, &session, self.execute_statement(&session, sql, params))
-            .await
+        self.run_with_deadline(
+            handle,
+            &session,
+            self.execute_statement(&session, sql, params, revocation),
+        )
+        .await
     }
 
-    async fn execute_statement(&self, session: &SessionRef, sql: &str, params: &[QueryParam]) -> Result<u64, DbError> {
+    async fn execute_statement(
+        &self,
+        session: &SessionRef,
+        sql: &str,
+        params: &[QueryParam],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<u64, DbError> {
         let client = Arc::clone(&session.client);
         let mut client = client.lock().await;
         let _active = ActiveSqlServer::new(&session.active);
+        if let Some(revocation) = revocation.as_ref() {
+            revocation.validate()?;
+        }
         match sql_execution_path(sql, params.len()) {
             SqlExecutionPath::ParameterizedRpc => {
                 let query = bind_query(sql, params)?;
@@ -404,13 +445,161 @@ impl SqlServerConnector {
         }
     }
 
+    async fn execute_transaction_inner(
+        &self,
+        handle: &ConnectionHandle,
+        statements: &[String],
+        read_statements: &[bool],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<Vec<TransactionStatementResult>, TransactionFailure> {
+        if revocation.as_ref().is_some_and(ExecutionRevocation::is_revoked) {
+            return Err(TransactionFailure {
+                phase: TransactionFailurePhase::Validation,
+                statement_index: 0,
+                outcome: TransactionFailureOutcome::NotStarted,
+                results: Vec::new(),
+                error: DbError::QueryCancelled,
+            });
+        }
+        if statements.len() != read_statements.len() {
+            return Err(TransactionFailure {
+                phase: TransactionFailurePhase::Validation,
+                statement_index: 0,
+                outcome: TransactionFailureOutcome::NotStarted,
+                results: Vec::new(),
+                error: DbError::Validation("SQL Server transaction statement metadata length mismatch".into()),
+            });
+        }
+        let already_open = match self.open_transaction_count(handle).await {
+            Ok(count) => count > 0,
+            Err(error) => {
+                return Err(TransactionFailure {
+                    phase: TransactionFailurePhase::Begin,
+                    statement_index: 0,
+                    outcome: TransactionFailureOutcome::NotStarted,
+                    results: Vec::new(),
+                    error,
+                });
+            }
+        };
+        if revocation.as_ref().is_some_and(ExecutionRevocation::is_revoked) {
+            return Err(TransactionFailure {
+                phase: TransactionFailurePhase::Validation,
+                statement_index: 0,
+                outcome: TransactionFailureOutcome::NotStarted,
+                results: Vec::new(),
+                error: DbError::QueryCancelled,
+            });
+        }
+        if !already_open {
+            self.execute_control(handle, "BEGIN TRANSACTION")
+                .await
+                .map_err(|error| TransactionFailure {
+                    phase: TransactionFailurePhase::Begin,
+                    statement_index: 0,
+                    outcome: TransactionFailureOutcome::NotStarted,
+                    results: Vec::new(),
+                    error,
+                })?;
+        }
+        if revocation.as_ref().is_some_and(ExecutionRevocation::is_revoked) {
+            let outcome = if already_open {
+                TransactionFailureOutcome::LeftOpen
+            } else {
+                self.rollback(handle).await
+            };
+            return Err(TransactionFailure {
+                phase: TransactionFailurePhase::Validation,
+                statement_index: 0,
+                outcome,
+                results: Vec::new(),
+                error: DbError::QueryCancelled,
+            });
+        }
+        let mut results = Vec::with_capacity(statements.len());
+        for (index, (statement, is_read)) in statements.iter().zip(read_statements).enumerate() {
+            if revocation.as_ref().is_some_and(ExecutionRevocation::is_revoked) {
+                let outcome = if already_open {
+                    TransactionFailureOutcome::LeftOpen
+                } else {
+                    self.rollback(handle).await
+                };
+                return Err(TransactionFailure {
+                    phase: TransactionFailurePhase::Statement,
+                    statement_index: index,
+                    outcome,
+                    results,
+                    error: DbError::QueryCancelled,
+                });
+            }
+            let outcome = if *is_read {
+                self.query_with_revocation(handle, statement, &[], revocation.clone())
+                    .await
+                    .map(TransactionStatementResult::Query)
+            } else {
+                self.execute_with_revocation(handle, statement, &[], revocation.clone())
+                    .await
+                    .map(|row_count| TransactionStatementResult::Affected {
+                        row_count,
+                        duration_ms: 0,
+                    })
+            };
+            match outcome {
+                Ok(result) => results.push(result),
+                // cc-scan:allow DUPLICATE_BLOCK — coincidental boilerplate, not a real clone
+                Err(error) => {
+                    if already_open {
+                        return Err(TransactionFailure {
+                            phase: TransactionFailurePhase::Statement,
+                            statement_index: index,
+                            outcome: TransactionFailureOutcome::LeftOpen,
+                            results,
+                            error,
+                        });
+                    }
+                    let rollback = self.rollback(handle).await;
+                    // cc-scan:allow DUPLICATE_BLOCK — coincidental boilerplate
+                    return Err(TransactionFailure {
+                        phase: TransactionFailurePhase::Statement,
+                        statement_index: index,
+                        outcome: rollback,
+                        results,
+                        error,
+                    });
+                }
+            }
+        }
+        if !already_open {
+            if revocation.as_ref().is_some_and(ExecutionRevocation::is_revoked) {
+                let outcome = self.rollback(handle).await;
+                return Err(TransactionFailure {
+                    phase: TransactionFailurePhase::Commit,
+                    statement_index: statements.len(),
+                    outcome,
+                    results,
+                    error: DbError::QueryCancelled,
+                });
+            }
+            if let Err(error) = self.execute_control(handle, "COMMIT TRANSACTION").await {
+                return Err(TransactionFailure {
+                    phase: TransactionFailurePhase::Commit,
+                    statement_index: statements.len(),
+                    outcome: TransactionFailureOutcome::Unknown,
+                    results,
+                    error,
+                });
+            }
+        }
+        Ok(results)
+    }
+
     async fn execute_control(&self, handle: &ConnectionHandle, sql: &str) -> Result<(), DbError> {
         // Transaction control (BEGIN/COMMIT/ROLLBACK/SAVE) stays on the raw path,
         // exempt from the query deadline: killing a COMMIT whose ack is in flight
         // would turn an unknown commit outcome into a false failure — the same
         // choice the PostgreSQL connector makes for COMMIT.
         let session = self.session(handle).await?;
-        self.execute_statement(&session, sql, &[]).await.map(|_| ())
+        self.execute_statement(&session, sql, &[], None).await.map(|_| ())
     }
 
     async fn open_transaction_count(&self, handle: &ConnectionHandle) -> Result<i64, DbError> {
@@ -524,6 +713,41 @@ async fn fetch_spid(client: &mut SqlServerClient) -> Result<u32, DbError> {
     Err(DbError::Internal("SQL Server returned no @@SPID row".into()))
 }
 
+impl SqlServerConnector {
+    async fn explain_inner(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        _analyze: bool,
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<serde_json::Value, DbError> {
+        if let Some(revocation) = revocation.as_ref() {
+            revocation.validate()?;
+        }
+        // Bound parameters can only travel through `sp_executesql`, whose child
+        // session ignores SHOWPLAN, and interpolating values into the batched text
+        // would be an injection surface — so a parameterized EXPLAIN is rejected
+        // honestly instead of silently executing the statement (live evidence:
+        // `sqlserver_showplan_text_explain_returns_a_plan_row`, #260).
+        if !params.is_empty() {
+            return Err(DbError::Unsupported(
+                "SQL Server EXPLAIN cannot bind parameters: plans are only produced for raw batch statements"
+                    .to_owned(),
+            ));
+        }
+        let session = self.session(handle).await?;
+        if let Some(revocation) = revocation.as_ref() {
+            revocation.validate()?;
+        }
+        let rows = self
+            .run_with_deadline(handle, &session, self.showplan_batches(&session, sql, revocation))
+            .await?;
+        serde_json::to_value(rows)
+            .map_err(|error| DbError::Internal(format!("SQL Server plan serialization failed: {error}")))
+    }
+}
+
 #[async_trait]
 impl DbConnector for SqlServerConnector {
     async fn connect(&self, config: &ConnectionConfig, password: &str) -> Result<ConnectionHandle, DbError> {
@@ -558,11 +782,31 @@ impl DbConnector for SqlServerConnector {
         Ok(())
     }
     async fn query(&self, handle: &ConnectionHandle, sql: &str, params: &[QueryParam]) -> Result<QueryResult, DbError> {
-        self.query_with_params(handle, sql, params).await
+        self.query_with_params(handle, sql, params, None).await
+    }
+
+    async fn query_with_revocation(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<QueryResult, DbError> {
+        self.query_with_params(handle, sql, params, revocation).await
     }
 
     async fn execute(&self, handle: &ConnectionHandle, sql: &str, params: &[QueryParam]) -> Result<u64, DbError> {
-        self.execute_one(handle, sql, params).await
+        self.execute_one(handle, sql, params, None).await
+    }
+
+    async fn execute_with_revocation(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<u64, DbError> {
+        self.execute_one(handle, sql, params, revocation).await
     }
 
     async fn cancel(&self, handle: &ConnectionHandle) -> Result<(), DbError> {
@@ -596,89 +840,19 @@ impl DbConnector for SqlServerConnector {
         statements: &[String],
         read_statements: &[bool],
     ) -> Result<Vec<TransactionStatementResult>, TransactionFailure> {
-        if statements.len() != read_statements.len() {
-            return Err(TransactionFailure {
-                phase: TransactionFailurePhase::Validation,
-                statement_index: 0,
-                outcome: TransactionFailureOutcome::NotStarted,
-                results: Vec::new(),
-                error: DbError::Validation("SQL Server transaction statement metadata length mismatch".into()),
-            });
-        }
-        let already_open = match self.open_transaction_count(handle).await {
-            Ok(count) => count > 0,
-            Err(error) => {
-                return Err(TransactionFailure {
-                    phase: TransactionFailurePhase::Begin,
-                    statement_index: 0,
-                    outcome: TransactionFailureOutcome::NotStarted,
-                    results: Vec::new(),
-                    error,
-                });
-            }
-        };
-        if !already_open {
-            self.execute_control(handle, "BEGIN TRANSACTION")
-                .await
-                .map_err(|error| TransactionFailure {
-                    phase: TransactionFailurePhase::Begin,
-                    statement_index: 0,
-                    outcome: TransactionFailureOutcome::NotStarted,
-                    results: Vec::new(),
-                    error,
-                })?;
-        }
-        let mut results = Vec::with_capacity(statements.len());
-        for (index, (statement, is_read)) in statements.iter().zip(read_statements).enumerate() {
-            let outcome = if *is_read {
-                self.query(handle, statement, &[])
-                    .await
-                    .map(TransactionStatementResult::Query)
-            } else {
-                self.execute(handle, statement, &[])
-                    .await
-                    .map(|row_count| TransactionStatementResult::Affected {
-                        row_count,
-                        duration_ms: 0,
-                    })
-            };
-            match outcome {
-                Ok(result) => results.push(result),
-                // cc-scan:allow DUPLICATE_BLOCK — coincidental boilerplate, not a real clone
-                Err(error) => {
-                    if already_open {
-                        return Err(TransactionFailure {
-                            phase: TransactionFailurePhase::Statement,
-                            statement_index: index,
-                            outcome: TransactionFailureOutcome::LeftOpen,
-                            results,
-                            error,
-                        });
-                    }
-                    let rollback = self.rollback(handle).await;
-                    // cc-scan:allow DUPLICATE_BLOCK — coincidental boilerplate
-                    return Err(TransactionFailure {
-                        phase: TransactionFailurePhase::Statement,
-                        statement_index: index,
-                        outcome: rollback,
-                        results,
-                        error,
-                    });
-                }
-            }
-        }
-        if !already_open {
-            if let Err(error) = self.execute_control(handle, "COMMIT TRANSACTION").await {
-                return Err(TransactionFailure {
-                    phase: TransactionFailurePhase::Commit,
-                    statement_index: statements.len(),
-                    outcome: TransactionFailureOutcome::Unknown,
-                    results,
-                    error,
-                });
-            }
-        }
-        Ok(results)
+        self.execute_transaction_inner(handle, statements, read_statements, None)
+            .await
+    }
+
+    async fn execute_transaction_with_revocation(
+        &self,
+        handle: &ConnectionHandle,
+        statements: &[String],
+        read_statements: &[bool],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<Vec<TransactionStatementResult>, TransactionFailure> {
+        self.execute_transaction_inner(handle, statements, read_statements, revocation)
+            .await
     }
 
     async fn execute_parameterized_transaction(
@@ -816,25 +990,20 @@ impl DbConnector for SqlServerConnector {
         handle: &ConnectionHandle,
         sql: &str,
         params: &[QueryParam],
-        _analyze: bool,
+        analyze: bool,
     ) -> Result<serde_json::Value, DbError> {
-        // Bound parameters can only travel through `sp_executesql`, whose child
-        // session ignores SHOWPLAN, and interpolating values into the batched text
-        // would be an injection surface — so a parameterized EXPLAIN is rejected
-        // honestly instead of silently executing the statement (live evidence:
-        // `sqlserver_showplan_text_explain_returns_a_plan_row`, #260).
-        if !params.is_empty() {
-            return Err(DbError::Unsupported(
-                "SQL Server EXPLAIN cannot bind parameters: plans are only produced for raw batch statements"
-                    .to_owned(),
-            ));
-        }
-        let session = self.session(handle).await?;
-        let rows = self
-            .run_with_deadline(handle, &session, self.showplan_batches(&session, sql))
-            .await?;
-        Ok(serde_json::to_value(rows)
-            .map_err(|error| DbError::Internal(format!("SQL Server plan serialization failed: {error}")))?)
+        self.explain_inner(handle, sql, params, analyze, None).await
+    }
+
+    async fn explain_with_revocation(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        analyze: bool,
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<serde_json::Value, DbError> {
+        self.explain_inner(handle, sql, params, analyze, revocation).await
     }
 
     fn dialect(&self, _handle: &ConnectionHandle) -> Result<Box<dyn SqlDialect>, DbError> {

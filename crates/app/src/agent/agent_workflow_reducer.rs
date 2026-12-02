@@ -180,6 +180,8 @@ pub(super) fn finish_session(
     session.state = state;
     session.active_run_id = None;
     session.request_id = None;
+    session.cancel_request_id = None;
+    session.cancellation_requested_at = None;
     session.pending_confirmation = None;
 }
 

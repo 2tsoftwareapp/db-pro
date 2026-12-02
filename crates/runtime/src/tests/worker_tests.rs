@@ -87,7 +87,7 @@ fn connection_invalidation_cancels_active_agent_task_token() {
             },
         );
 
-    let events = invalidate_agent_runs_for_connection(&agent_runs, &cancellations, "conn-a", None);
+    let events = invalidate_agent_runs_for_connection(&agent_runs, &cancellations, "conn-a", None, &HashMap::new());
 
     assert!(token.is_cancelled());
     assert_eq!(events.len(), 1, "{events:?}");
@@ -801,8 +801,8 @@ async fn connection_invalidation_removes_pending_runs_and_returns_terminal_event
                 },
             ),
         ]);
-    revoke_agent_target_generations_for_connection(&generations, "conn-a");
-    let events = invalidate_agent_runs_for_connection(&agent_runs, &cancellations, "conn-a", None);
+    let mutation_states = revoke_agent_target_generations_for_connection(&generations, "conn-a");
+    let events = invalidate_agent_runs_for_connection(&agent_runs, &cancellations, "conn-a", None, &mutation_states);
 
     assert_eq!(events.len(), 1, "{events:?}");
     assert!(matches!(
@@ -836,7 +836,7 @@ fn stop_signals_connection_backend_before_cancelling_agent_task() {
         .expect("next command handler");
     let body = &source[start..end];
     let backend_cancel = body
-        .find("runtime.query_api().cancel(&connection_id).await")
+        .find("cancel_agent_connection_backend(&runtime, &connection_id).await")
         .expect("backend cancellation is awaited in the worker");
     let token_cancel = body
         .find("cancellation.token.cancel()")
@@ -849,6 +849,114 @@ fn stop_signals_connection_backend_before_cancelling_agent_task() {
         !body[..token_cancel].contains("tokio::spawn"),
         "backend cancellation must not be fire-and-forget before dropping the query future"
     );
+}
+
+#[test]
+fn mutation_in_flight_stop_message_is_unknown_but_settled_mutation_is_not() {
+    let in_flight = AgentMutationState {
+        dispatched: true,
+        in_flight: true,
+    };
+    let settled = AgentMutationState {
+        dispatched: true,
+        in_flight: false,
+    };
+    let none = AgentMutationState::default();
+
+    assert!(in_flight
+        .stop_message()
+        .is_some_and(|message| message.contains("outcome is unknown")));
+    let settled_message = settled
+        .stop_message()
+        .expect("settled mutation must not become a clean Cancelled");
+    assert!(settled_message.contains("inspect the target database state"));
+    assert!(!settled_message.contains("outcome is unknown"));
+    assert!(none.stop_message().is_none());
+}
+
+#[test]
+fn worker_stop_terminal_event_is_failed_after_mutation_and_cancelled_without_one() {
+    let run_id = AgentRunId::new();
+    let session_id = db_pro_core::domain::agent::AgentSessionId::new();
+    let clean = || AgentWorkflowEvent::Cancelled {
+        run_id,
+        session_id,
+        document_id: "query-1".to_owned(),
+    };
+
+    let in_flight = agent_stop_terminal_event(
+        run_id,
+        session_id,
+        "query-1".to_owned(),
+        AgentMutationState {
+            dispatched: true,
+            in_flight: true,
+        },
+        clean(),
+    );
+    assert!(
+        matches!(in_flight, AgentWorkflowEvent::Failed { ref message, .. } if message.contains("outcome is unknown")),
+        "in-flight mutation must never become a clean Cancelled: {in_flight:?}"
+    );
+
+    let settled = agent_stop_terminal_event(
+        run_id,
+        session_id,
+        "query-1".to_owned(),
+        AgentMutationState {
+            dispatched: true,
+            in_flight: false,
+        },
+        clean(),
+    );
+    assert!(
+        matches!(settled, AgentWorkflowEvent::Failed { ref message, .. } if message.contains("inspect the target database state")),
+        "settled mutation must remain non-clean but need not claim unknown outcome: {settled:?}"
+    );
+
+    let no_mutation = agent_stop_terminal_event(
+        run_id,
+        session_id,
+        "query-1".to_owned(),
+        AgentMutationState::default(),
+        clean(),
+    );
+    assert!(matches!(no_mutation, AgentWorkflowEvent::Cancelled { .. }));
+}
+
+#[test]
+fn connection_invalidation_marks_in_flight_mutation_outcome_unknown() {
+    let agent_runs: AgentRunMap = Arc::new(Mutex::new(HashMap::new()));
+    let cancellations: AgentCancellationMap = Arc::new(Mutex::new(HashMap::new()));
+    let run_id = AgentRunId::new();
+    cancellations
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(
+            run_id,
+            AgentCancellation {
+                task_id: uuid::Uuid::new_v4(),
+                token: CancellationToken::new(),
+                session_id: db_pro_core::domain::agent::AgentSessionId::new(),
+                document_id: "query-1".to_owned(),
+                connection_id: Some("conn-a".to_owned()),
+            },
+        );
+    let mutation_states = HashMap::from([(
+        run_id,
+        AgentMutationState {
+            dispatched: true,
+            in_flight: true,
+        },
+    )]);
+
+    let events = invalidate_agent_runs_for_connection(&agent_runs, &cancellations, "conn-a", None, &mutation_states);
+
+    assert!(matches!(
+        events.first(),
+        Some(AgentWorkflowEvent::Failed { message, .. })
+            if message.contains("outcome is unknown") && message.contains("mutation may have committed")
+    ));
 }
 
 #[test]
@@ -870,7 +978,13 @@ fn connection_invalidation_reports_backend_cancel_failure_as_unknown_outcome() {
             },
         );
 
-    let events = invalidate_agent_runs_for_connection(&agent_runs, &cancellations, "conn-a", Some("permission denied"));
+    let events = invalidate_agent_runs_for_connection(
+        &agent_runs,
+        &cancellations,
+        "conn-a",
+        Some("permission denied"),
+        &HashMap::new(),
+    );
 
     assert!(matches!(
         events.first(),
@@ -900,7 +1014,7 @@ fn connection_invalidation_signals_backend_before_removing_agent_tasks() {
             .map(|index| start + index)
             .unwrap_or_else(|| panic!("{command} revokes agent generations"));
         let backend_cancel = source[start..]
-            .find("runtime.query_api().cancel(&connection_id).await")
+            .find("cancel_agent_connection_backend(&runtime,&connection_id).await")
             .map(|index| start + index)
             .unwrap_or_else(|| panic!("{command} awaits backend cancellation"));
         let invalidate = source[start..]

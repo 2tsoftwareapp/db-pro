@@ -182,6 +182,7 @@ impl DbProApp {
         self.initial_frames_count = self.initial_frames_count.saturating_add(1);
         self.request_connections_once();
         let runtime_events_pending = self.apply_runtime_events();
+        self.enforce_agent_cancellation_timeouts();
         if self.workspace.activity == Activity::Monitor
             && self.connection.lifecycle.is_connected()
             && self.connection.lifecycle.active_connection_id().is_some()

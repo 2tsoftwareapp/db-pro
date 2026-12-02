@@ -1066,6 +1066,10 @@ async fn destructive_confirmation_exact_hash_reaches_sqlite_only_after_match() {
         target_generation.mutation_dispatched(),
         "approved mutation execution must be marked before cancellation can claim a clean cancellation"
     );
+    assert!(
+        !target_generation.mutation_in_flight(),
+        "completed mutation execution must be settled so a later Stop does not over-report an in-flight unknown outcome"
+    );
 
     let _ = runtime.connection_api().disconnect(&summary.id).await;
     std::fs::remove_dir_all(&data_dir).expect("sqlite fixture cleanup");

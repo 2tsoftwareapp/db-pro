@@ -8060,6 +8060,103 @@ fn agent_patch_approval_reverts_document_when_continue_dispatch_fails() {
     assert!(app.feedback.runtime_message.contains("restored"));
 }
 
+#[test]
+fn successful_agent_stop_dispatch_shows_pending_confirmation_feedback() {
+    let (bridge, command_rx, _event_tx) = TaskBridge::with_channels();
+    let mut app = DbProApp::with_task_bridge(bridge);
+    let document_id = app.query.session.documents[0].id.clone();
+    let mut session = super::agent_workflow_state::AgentUiSession::for_document(&document_id, None, None);
+    let run_id = db_pro_core::domain::agent::AgentRunId::new();
+    session.active_run_id = Some(run_id);
+    session.request_id = Some(crate::RequestId(7));
+    session.state = db_pro_core::domain::agent::AgentSessionState::Running;
+    app.agent.sessions.insert(document_id.clone(), session);
+
+    app.cancel_active_agent_run();
+
+    let cancel_request_id = match command_rx.try_recv() {
+        Ok(UiCommand::CancelAgentRun {
+            request_id,
+            run_id: cancelled,
+        }) => {
+            assert_eq!(cancelled, run_id);
+            request_id
+        }
+        other => panic!("expected CancelAgentRun dispatch, got {other:?}"),
+    };
+    let session = &app.agent.sessions[&document_id];
+    assert_eq!(session.cancel_request_id, Some(cancel_request_id));
+    assert!(session.cancellation_requested_at.is_some());
+    assert_eq!(session.state, db_pro_core::domain::agent::AgentSessionState::Running);
+    assert!(session.messages.iter().any(|message| message
+        .content
+        .contains("waiting for database cancellation confirmation")));
+}
+
+#[test]
+fn agent_failure_reply_to_cancellation_request_is_not_dropped() {
+    let (bridge, command_rx, _event_tx) = TaskBridge::with_channels();
+    let mut app = DbProApp::with_task_bridge(bridge);
+    let document_id = app.query.session.documents[0].id.clone();
+    let mut session = super::agent_workflow_state::AgentUiSession::for_document(&document_id, None, None);
+    let run_id = db_pro_core::domain::agent::AgentRunId::new();
+    session.active_run_id = Some(run_id);
+    session.request_id = Some(crate::RequestId(7));
+    session.state = db_pro_core::domain::agent::AgentSessionState::Running;
+    app.agent.sessions.insert(document_id.clone(), session);
+    app.cancel_active_agent_run();
+    let cancel_request_id = match command_rx.try_recv() {
+        Ok(UiCommand::CancelAgentRun { request_id, .. }) => request_id,
+        other => panic!("expected CancelAgentRun dispatch, got {other:?}"),
+    };
+
+    app.apply_runtime_event(UiEvent::AgentFailed {
+        request_id: cancel_request_id,
+        message: format!("Agent run {run_id:?} is no longer active."),
+    });
+
+    let session = &app.agent.sessions[&document_id];
+    assert_eq!(session.state, db_pro_core::domain::agent::AgentSessionState::Failed);
+    assert!(session
+        .messages
+        .iter()
+        .any(|message| message.content.contains("no longer active")));
+    assert_eq!(session.active_run_id, None);
+    assert_eq!(session.cancel_request_id, None);
+}
+
+#[test]
+fn lost_agent_cancellation_reply_times_out_as_unknown_outcome() {
+    let (bridge, command_rx, _event_tx) = TaskBridge::with_channels();
+    let mut app = DbProApp::with_task_bridge(bridge);
+    let document_id = app.query.session.documents[0].id.clone();
+    let mut session = super::agent_workflow_state::AgentUiSession::for_document(&document_id, None, None);
+    let run_id = db_pro_core::domain::agent::AgentRunId::new();
+    session.active_run_id = Some(run_id);
+    session.request_id = Some(crate::RequestId(7));
+    session.state = db_pro_core::domain::agent::AgentSessionState::Running;
+    app.agent.sessions.insert(document_id.clone(), session);
+    app.cancel_active_agent_run();
+    let _ = command_rx.try_recv();
+    if let Some(session) = app.agent.sessions.get_mut(&document_id) {
+        session.cancellation_requested_at = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(5));
+    }
+
+    app.enforce_agent_cancellation_timeouts();
+
+    let session = &app.agent.sessions[&document_id];
+    assert_eq!(session.state, db_pro_core::domain::agent::AgentSessionState::Failed);
+    assert_eq!(session.active_run_id, None);
+    assert!(session
+        .messages
+        .iter()
+        .any(|message| message.content.contains("execution outcome is unknown")));
+    assert!(app
+        .feedback
+        .runtime_message
+        .contains("cancellation confirmation timed out"));
+}
+
 /// Stop is not terminal locally: the runtime may still report backend
 /// cancellation failure or an unknown execution outcome, so a dispatch failure
 /// must not masquerade as a cancelled database statement.

@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use db_pro_core::application::sql_builder::{SortClause, TableFilter};
 use db_pro_core::application::TableDataMutation;
@@ -719,23 +720,103 @@ struct AgentCancellation {
 
 type AgentCancellationMap = Arc<Mutex<HashMap<AgentRunId, AgentCancellation>>>;
 
+#[derive(Clone, Copy, Default)]
+struct AgentMutationState {
+    dispatched: bool,
+    in_flight: bool,
+}
+
+impl AgentMutationState {
+    fn from_generation(generation: &AgentConnectionTargetGeneration) -> Self {
+        Self {
+            dispatched: generation.mutation_dispatched(),
+            in_flight: generation.mutation_in_flight(),
+        }
+    }
+
+    fn stop_message(self) -> Option<&'static str> {
+        if self.in_flight {
+            return Some(
+                "Stop was requested while database mutation execution was in flight; execution outcome is unknown and the mutation may have committed.",
+            );
+        }
+        if self.dispatched {
+            return Some(
+                "Stop was requested after database mutation execution had been dispatched; inspect the target database state before retrying.",
+            );
+        }
+        None
+    }
+
+    fn invalidation_message(self) -> Option<&'static str> {
+        if self.in_flight {
+            return Some(
+                "database mutation execution was in flight when the target changed; execution outcome is unknown and the mutation may have committed",
+            );
+        }
+        if self.dispatched {
+            return Some(
+                "database mutation execution had been dispatched before the target changed; inspect the target database state before retrying",
+            );
+        }
+        None
+    }
+}
+
+fn agent_stop_terminal_event(
+    run_id: AgentRunId,
+    session_id: db_pro_core::domain::agent::AgentSessionId,
+    document_id: String,
+    mutation_state: AgentMutationState,
+    clean_cancelled: AgentWorkflowEvent,
+) -> AgentWorkflowEvent {
+    if let Some(message) = mutation_state.stop_message() {
+        return AgentWorkflowEvent::Failed {
+            run_id,
+            session_id,
+            document_id,
+            message: message.to_owned(),
+        };
+    }
+    clean_cancelled
+}
+
 fn agent_target_invalidated_event(
     run_id: AgentRunId,
     session_id: db_pro_core::domain::agent::AgentSessionId,
     document_id: String,
     backend_cancel_error: Option<&str>,
+    mutation_state: AgentMutationState,
 ) -> AgentWorkflowEvent {
-    let message = match backend_cancel_error {
-        Some(error) => format!(
+    let message = if let Some(error) = backend_cancel_error {
+        format!(
             "Agent confirmation was invalidated because the target connection changed or disconnected; database cancellation could not be confirmed and the execution outcome is unknown: {error}"
-        ),
-        None => "Agent confirmation was invalidated because the target connection changed or disconnected.".to_owned(),
+        )
+    } else if let Some(mutation_message) = mutation_state.invalidation_message() {
+        format!(
+            "Agent confirmation was invalidated because the target connection changed or disconnected; {mutation_message}."
+        )
+    } else {
+        "Agent confirmation was invalidated because the target connection changed or disconnected.".to_owned()
     };
     AgentWorkflowEvent::Failed {
         run_id,
         session_id,
         document_id,
         message,
+    }
+}
+
+async fn cancel_agent_connection_backend(runtime: &Arc<DbProRuntime>, connection_id: &str) -> Option<String> {
+    match tokio::time::timeout(
+        Duration::from_secs(2),
+        runtime.query_api().cancel_revocable(connection_id),
+    )
+    .await
+    {
+        Ok(Ok(())) => None,
+        Ok(Err(error)) => Some(error.message),
+        Err(_) => Some("timed out while waiting for database cancellation".to_owned()),
     }
 }
 
@@ -747,17 +828,23 @@ fn connection_has_active_agent_cancellation(agent_cancellations: &AgentCancellat
         .any(|cancellation| cancellation.connection_id.as_deref() == Some(connection_id))
 }
 
-fn revoke_agent_target_generations_for_connection(target_generations: &AgentTargetGenerationMap, connection_id: &str) {
+fn revoke_agent_target_generations_for_connection(
+    target_generations: &AgentTargetGenerationMap,
+    connection_id: &str,
+) -> HashMap<AgentRunId, AgentMutationState> {
+    let mut mutation_states = HashMap::new();
     target_generations
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .retain(|_, entry| {
+        .retain(|run_id, entry| {
             if entry.connection_id.as_deref() != Some(connection_id) {
                 return true;
             }
             entry.generation.revoke();
+            mutation_states.insert(*run_id, AgentMutationState::from_generation(&entry.generation));
             false
         });
+    mutation_states
 }
 
 fn invalidate_agent_runs_for_connection(
@@ -765,6 +852,7 @@ fn invalidate_agent_runs_for_connection(
     agent_cancellations: &AgentCancellationMap,
     connection_id: &str,
     backend_cancel_error: Option<&str>,
+    mutation_states: &HashMap<AgentRunId, AgentMutationState>,
 ) -> Vec<AgentWorkflowEvent> {
     let mut invalidated = Vec::new();
     agent_cancellations
@@ -780,6 +868,7 @@ fn invalidate_agent_runs_for_connection(
                 cancellation.session_id,
                 cancellation.document_id.clone(),
                 backend_cancel_error,
+                mutation_states.get(run_id).copied().unwrap_or_default(),
             ));
             false
         });
@@ -796,6 +885,7 @@ fn invalidate_agent_runs_for_connection(
                 session.id,
                 session.document_id.clone(),
                 None,
+                mutation_states.get(run_id).copied().unwrap_or_default(),
             ));
             false
         });
@@ -904,7 +994,13 @@ async fn park_completed_agent_run(context: &AgentRunParkingContext, completed: C
             None
         } else {
             generations.remove(&run_id);
-            Some(agent_target_invalidated_event(run_id, session_id, document_id, None))
+            Some(agent_target_invalidated_event(
+                run_id,
+                session_id,
+                document_id,
+                None,
+                AgentMutationState::from_generation(&target_generation),
+            ))
         }
     } else {
         context
@@ -1630,15 +1726,15 @@ pub fn spawn_worker(
                     });
                 }
                 RuntimeCommand::CancelAgentWorkflow { request_id, run_id } => {
-                    let mutation_dispatched = if let Some(entry) = agent_target_generations
+                    let mutation_state = if let Some(entry) = agent_target_generations
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner())
                         .remove(&run_id)
                     {
                         entry.generation.revoke();
-                        entry.generation.mutation_dispatched()
+                        AgentMutationState::from_generation(&entry.generation)
                     } else {
-                        false
+                        AgentMutationState::default()
                     };
                     let cancellation = agent_cancellations
                         .lock()
@@ -1649,7 +1745,7 @@ pub fn spawn_worker(
                         // removes the published PostgreSQL backend pid, so a late cancel can report
                         // success without interrupting a lock-waiting destructive statement.
                         let backend_cancel_error = if let Some(connection_id) = cancellation.connection_id.clone() {
-                            runtime.query_api().cancel(&connection_id).await.err()
+                            cancel_agent_connection_backend(&runtime, &connection_id).await
                         } else {
                             None
                         };
@@ -1661,27 +1757,24 @@ pub fn spawn_worker(
                                 document_id: cancellation.document_id,
                                 message: format!(
                                     "Database cancellation could not be confirmed; execution outcome is unknown: {}",
-                                    error.message
+                                    error
                                 ),
                             };
                             let _ = event_tx.send(RuntimeEvent::AgentWorkflow { request_id, event }).await;
                             continue;
                         }
-                        if mutation_dispatched {
-                            let event = AgentWorkflowEvent::Failed {
-                                run_id,
-                                session_id: cancellation.session_id,
-                                document_id: cancellation.document_id,
-                                message: "Stop was requested after database mutation execution was dispatched; execution outcome is unknown and the mutation may have committed.".to_owned(),
-                            };
-                            let _ = event_tx.send(RuntimeEvent::AgentWorkflow { request_id, event }).await;
-                            continue;
-                        }
-                        let event = AgentWorkflowEvent::Cancelled {
+                        let clean_cancelled = AgentWorkflowEvent::Cancelled {
                             run_id,
                             session_id: cancellation.session_id,
-                            document_id: cancellation.document_id,
+                            document_id: cancellation.document_id.clone(),
                         };
+                        let event = agent_stop_terminal_event(
+                            run_id,
+                            cancellation.session_id,
+                            cancellation.document_id,
+                            mutation_state,
+                            clean_cancelled,
+                        );
                         let _ = event_tx.send(RuntimeEvent::AgentWorkflow { request_id, event }).await;
                         continue;
                     }
@@ -1702,16 +1795,8 @@ pub fn spawn_worker(
                     let document_id = orchestrator.workflow().session().document_id.clone();
                     match orchestrator.cancel() {
                         Ok(event) => {
-                            let event = if mutation_dispatched {
-                                AgentWorkflowEvent::Failed {
-                                    run_id,
-                                    session_id,
-                                    document_id,
-                                    message: "Stop was requested after database mutation execution was dispatched; execution outcome is unknown and the mutation may have committed.".to_owned(),
-                                }
-                            } else {
-                                event
-                            };
+                            let event =
+                                agent_stop_terminal_event(run_id, session_id, document_id, mutation_state, event);
                             let _ = event_tx.send(RuntimeEvent::AgentWorkflow { request_id, event }).await;
                         }
                         Err(error) => {
@@ -1839,17 +1924,13 @@ pub fn spawn_worker(
                     config,
                     password,
                 } => {
-                    revoke_agent_target_generations_for_connection(&agent_target_generations, &connection_id);
+                    let mutation_states =
+                        revoke_agent_target_generations_for_connection(&agent_target_generations, &connection_id);
                     let backend_cancel_error =
                         if connection_has_active_agent_cancellation(&agent_cancellations, &connection_id) {
                             // Revoke first so no newly published backend can start executing, then
                             // signal the backend before dropping the task future erases its pid.
-                            runtime
-                                .query_api()
-                                .cancel(&connection_id)
-                                .await
-                                .err()
-                                .map(|error| error.message)
+                            cancel_agent_connection_backend(&runtime, &connection_id).await
                         } else {
                             None
                         };
@@ -1858,6 +1939,7 @@ pub fn spawn_worker(
                         &agent_cancellations,
                         &connection_id,
                         backend_cancel_error.as_deref(),
+                        &mutation_states,
                     ) {
                         let _ = event_tx.send(RuntimeEvent::AgentWorkflow { request_id, event }).await;
                     }
@@ -1881,17 +1963,13 @@ pub fn spawn_worker(
                     request_id,
                     connection_id,
                 } => {
-                    revoke_agent_target_generations_for_connection(&agent_target_generations, &connection_id);
+                    let mutation_states =
+                        revoke_agent_target_generations_for_connection(&agent_target_generations, &connection_id);
                     let backend_cancel_error =
                         if connection_has_active_agent_cancellation(&agent_cancellations, &connection_id) {
                             // Revoke first so no newly published backend can start executing, then
                             // signal the backend before dropping the task future erases its pid.
-                            runtime
-                                .query_api()
-                                .cancel(&connection_id)
-                                .await
-                                .err()
-                                .map(|error| error.message)
+                            cancel_agent_connection_backend(&runtime, &connection_id).await
                         } else {
                             None
                         };
@@ -1900,6 +1978,7 @@ pub fn spawn_worker(
                         &agent_cancellations,
                         &connection_id,
                         backend_cancel_error.as_deref(),
+                        &mutation_states,
                     ) {
                         let _ = event_tx.send(RuntimeEvent::AgentWorkflow { request_id, event }).await;
                     }
@@ -2009,17 +2088,13 @@ pub fn spawn_worker(
                     request_id,
                     connection_id,
                 } => {
-                    revoke_agent_target_generations_for_connection(&agent_target_generations, &connection_id);
+                    let mutation_states =
+                        revoke_agent_target_generations_for_connection(&agent_target_generations, &connection_id);
                     let backend_cancel_error =
                         if connection_has_active_agent_cancellation(&agent_cancellations, &connection_id) {
                             // Revoke first so no newly published backend can start executing, then
                             // signal the backend before dropping the task future erases its pid.
-                            runtime
-                                .query_api()
-                                .cancel(&connection_id)
-                                .await
-                                .err()
-                                .map(|error| error.message)
+                            cancel_agent_connection_backend(&runtime, &connection_id).await
                         } else {
                             None
                         };
@@ -2028,6 +2103,7 @@ pub fn spawn_worker(
                         &agent_cancellations,
                         &connection_id,
                         backend_cancel_error.as_deref(),
+                        &mutation_states,
                     ) {
                         let _ = event_tx.send(RuntimeEvent::AgentWorkflow { request_id, event }).await;
                     }

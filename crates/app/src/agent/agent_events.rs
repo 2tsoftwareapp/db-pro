@@ -87,7 +87,7 @@ pub(crate) fn on_agent_failed(
     if let Some(session) = agent
         .sessions
         .values_mut()
-        .find(|session| session.request_id == Some(request_id))
+        .find(|session| session.request_id == Some(request_id) || session.cancel_request_id == Some(request_id))
     {
         if !session.streaming_text.is_empty() {
             session.messages.push(AgentMessage {
@@ -147,4 +147,3 @@ pub(crate) fn on_agent_forgotten(agent: &mut AgentState, feedback: &mut Feedback
 #[cfg(test)]
 #[path = "tests/agent_events_tests.rs"]
 mod tests;
-

@@ -1,6 +1,4 @@
-#[cfg(debug_assertions)]
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -64,7 +62,6 @@ pub struct TransactionFailure {
 #[derive(Debug, Clone, Default)]
 pub struct ExecutionRevocation {
     revoked: Arc<AtomicBool>,
-    #[cfg(debug_assertions)]
     validations: Arc<AtomicUsize>,
 }
 
@@ -78,7 +75,6 @@ impl ExecutionRevocation {
     }
 
     pub fn validate(&self) -> Result<(), DbError> {
-        #[cfg(debug_assertions)]
         self.validations.fetch_add(1, Ordering::SeqCst);
         if self.is_revoked() {
             return Err(DbError::QueryCancelled);
@@ -86,7 +82,6 @@ impl ExecutionRevocation {
         Ok(())
     }
 
-    #[cfg(debug_assertions)]
     pub fn validation_count(&self) -> usize {
         self.validations.load(Ordering::SeqCst)
     }
@@ -155,6 +150,13 @@ pub trait DbConnector: Send + Sync {
     /// Providers that cannot safely identify and interrupt the active query
     /// must return `DbError::Unsupported` instead of claiming cancellation.
     async fn cancel(&self, handle: &ConnectionHandle) -> Result<(), DbError>;
+
+    /// Cancel only backends that belong to caller-owned revocable execution.
+    /// Providers without per-backend ownership may conservatively fall back to
+    /// their connection-wide cancel implementation.
+    async fn cancel_revocable(&self, handle: &ConnectionHandle) -> Result<(), DbError> {
+        self.cancel(handle).await
+    }
 
     /// Execute multiple SQL statements atomically inside a single transaction.
     /// If any statement fails, all changes are rolled back.
@@ -301,6 +303,10 @@ impl<T: DbConnector + ?Sized> DbConnector for Arc<T> {
 
     async fn cancel(&self, handle: &ConnectionHandle) -> Result<(), DbError> {
         self.as_ref().cancel(handle).await
+    }
+
+    async fn cancel_revocable(&self, handle: &ConnectionHandle) -> Result<(), DbError> {
+        self.as_ref().cancel_revocable(handle).await
     }
 
     async fn execute_batch(&self, handle: &ConnectionHandle, statements: &[String]) -> Result<u64, DbError> {

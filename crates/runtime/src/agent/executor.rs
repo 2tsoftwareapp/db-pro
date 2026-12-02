@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use db_pro_core::application::{MultiQueryResult, StatementResultKind};
@@ -24,7 +24,8 @@ use db_pro_core::ports::ExecutionRevocation;
 pub struct AgentConnectionTargetGeneration {
     inner: Arc<Mutex<Option<u64>>>,
     revoked: ExecutionRevocation,
-    mutation_dispatched: Arc<AtomicBool>,
+    mutation_dispatched_total: Arc<AtomicUsize>,
+    mutation_in_flight: Arc<AtomicUsize>,
 }
 
 impl AgentConnectionTargetGeneration {
@@ -55,11 +56,29 @@ impl AgentConnectionTargetGeneration {
     }
 
     pub(crate) fn mark_mutation_dispatched(&self) {
-        self.mutation_dispatched.store(true, Ordering::SeqCst);
+        self.mutation_dispatched_total.fetch_add(1, Ordering::SeqCst);
+        self.mutation_in_flight.fetch_add(1, Ordering::SeqCst);
+    }
+
+    pub(crate) fn mark_mutation_settled(&self) {
+        self.mutation_in_flight
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |count| count.checked_sub(1))
+            .ok();
     }
 
     pub(crate) fn mutation_dispatched(&self) -> bool {
-        self.mutation_dispatched.load(Ordering::SeqCst)
+        self.mutation_dispatched_total.load(Ordering::SeqCst) > 0
+    }
+
+    pub(crate) fn mutation_in_flight(&self) -> bool {
+        self.mutation_in_flight.load(Ordering::SeqCst) > 0
+    }
+
+    pub(crate) fn mutation_dispatch_guard(&self) -> AgentMutationDispatchGuard {
+        self.mark_mutation_dispatched();
+        AgentMutationDispatchGuard {
+            generation: self.clone(),
+        }
     }
 
     pub(crate) fn revocation(&self) -> ExecutionRevocation {
@@ -80,6 +99,18 @@ impl AgentConnectionTargetGeneration {
             (Some(expected), Some(current)) => expected == current,
             (Some(_), None) => false,
         }
+    }
+}
+
+/// Keeps a submitted mutation conservatively in flight if the task is dropped while
+/// the database call is still executing. Normal completion explicitly settles it.
+pub(crate) struct AgentMutationDispatchGuard {
+    generation: AgentConnectionTargetGeneration,
+}
+
+impl AgentMutationDispatchGuard {
+    pub(crate) fn settle(self) {
+        self.generation.mark_mutation_settled();
     }
 }
 
@@ -297,14 +328,13 @@ impl AgentToolExecutor {
             return Err(AgentToolError::InvalidInput { tool: request.tool });
         };
         ensure_execution_confirmation(context, sql)?;
-        if !matches!(
-            db_pro_core::domain::agent::AgentSqlSafety::classify(sql),
-            db_pro_core::domain::agent::AgentSqlSafety::ReadOnly
-        ) {
-            self.target_generation.mark_mutation_dispatched();
-        }
         let connection_id = connection_id(context)?;
         let expected_handle = self.ensure_connection_target_stable(context)?;
+        let mutating = !matches!(
+            db_pro_core::domain::agent::AgentSqlSafety::classify(sql),
+            db_pro_core::domain::agent::AgentSqlSafety::ReadOnly
+        );
+        let mutation_guard = mutating.then(|| self.target_generation.mutation_dispatch_guard());
         let output = self
             .runtime
             .query_api()
@@ -316,9 +346,11 @@ impl AgentToolExecutor {
                 expected_handle,
                 Some(self.target_generation.revocation()),
             )
-            .await
-            .map_err(query_error)?;
-        map_multi_query_output(output)
+            .await;
+        if let Some(guard) = mutation_guard {
+            guard.settle();
+        }
+        map_multi_query_output(output.map_err(query_error)?)
     }
 
     async fn explain_query(

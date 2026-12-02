@@ -223,6 +223,16 @@ impl QueryService {
         self.connector.cancel(&handle).await
     }
 
+    /// Cancel only caller-owned revocable backends when the provider can
+    /// distinguish them from the user's ordinary editor queries.
+    pub async fn cancel_revocable(&self, connection_id: &ConnectionId) -> Result<(), DbError> {
+        let handle = self
+            .registry
+            .get(connection_id)
+            .ok_or_else(|| DbError::ConnectionFailed(format!("connection {connection_id} is not active")))?;
+        self.connector.cancel_revocable(&handle).await
+    }
+
     pub async fn execute_multi(
         &self,
         connection_id: &ConnectionId,

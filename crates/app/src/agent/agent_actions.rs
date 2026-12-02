@@ -364,6 +364,48 @@ impl DbProApp {
         if !self.dispatch_command(UiCommand::CancelAgentRun { request_id, run_id }) {
             self.feedback.runtime_message =
                 "Agent stop request could not reach the runtime; the run may still be active".to_owned();
+            return;
+        }
+        if let Some(session) = self.agent.sessions.get_mut(&document_id) {
+            let first_stop_request = session.cancel_request_id.is_none();
+            session.cancel_request_id = Some(request_id);
+            session.cancellation_requested_at = Some(std::time::Instant::now());
+            if first_stop_request {
+                session.messages.push(AgentMessage {
+                    role: AgentRole::Assistant,
+                    content: "Stop requested; waiting for database cancellation confirmation. The execution outcome is not yet known.".to_owned(),
+                    sql: None,
+                    requires_confirmation: false,
+                });
+            }
+        }
+    }
+
+    pub(super) fn enforce_agent_cancellation_timeouts(&mut self) {
+        const AGENT_CANCEL_CONFIRMATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4);
+        let mut timed_out = false;
+        for session in self.agent.sessions.values_mut() {
+            let Some(requested_at) = session.cancellation_requested_at else {
+                continue;
+            };
+            if session.active_run_id.is_none() || requested_at.elapsed() < AGENT_CANCEL_CONFIRMATION_TIMEOUT {
+                continue;
+            }
+            session.messages.push(AgentMessage {
+                role: AgentRole::Assistant,
+                content: "Timed out waiting for database cancellation confirmation; the execution outcome is unknown and the mutation may still be running or may have committed.".to_owned(),
+                sql: None,
+                requires_confirmation: false,
+            });
+            super::agent_workflow_reducer::finish_session(
+                session,
+                db_pro_core::domain::agent::AgentSessionState::Failed,
+            );
+            timed_out = true;
+        }
+        if timed_out {
+            self.feedback.runtime_message =
+                "Agent cancellation confirmation timed out; execution outcome is unknown".to_owned();
         }
     }
 }

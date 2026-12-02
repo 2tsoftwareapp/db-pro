@@ -389,6 +389,14 @@ impl DbConnector for CompositeConnector {
         connector.cancel(&inner).await
     }
 
+    async fn cancel_revocable(
+        &self,
+        handle: &db_pro_core::domain::connection::ConnectionHandle,
+    ) -> Result<(), DbError> {
+        let (connector, inner) = self.clone_connection(handle)?;
+        connector.cancel_revocable(&inner).await
+    }
+
     async fn execute_batch(
         &self,
         handle: &db_pro_core::domain::connection::ConnectionHandle,

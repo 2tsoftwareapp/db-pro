@@ -3,7 +3,7 @@ use db_pro_core::domain::connection::{ConnectionConfig, ConnectionHandle, SslMod
 use db_pro_core::domain::error::DbError;
 use db_pro_core::domain::query::{CellValue, QueryParam};
 use db_pro_core::domain::schema::IntrospectResult;
-use db_pro_core::ports::{DbConnector, SqlDialect};
+use db_pro_core::ports::{DbConnector, ExecutionRevocation, SqlDialect};
 use sqlx::mysql::{MySqlConnectOptions, MySqlPool, MySqlPoolOptions, MySqlSslMode};
 use sqlx::{Column, Row as SqlxRow};
 use std::collections::HashMap;
@@ -71,6 +71,7 @@ impl MySqlConnector {
         mut lease: crate::transaction_session::SessionLease<sqlx::pool::PoolConnection<sqlx::MySql>>,
         statements: &[String],
         read_statements: &[bool],
+        revocation: Option<ExecutionRevocation>,
     ) -> Result<Vec<db_pro_core::ports::TransactionStatementResult>, db_pro_core::ports::TransactionFailure> {
         use db_pro_core::ports::{TransactionFailure, TransactionFailureOutcome, TransactionFailurePhase};
 
@@ -102,6 +103,16 @@ impl MySqlConnector {
             let mut results = Vec::with_capacity(statements.len());
             let mut failure = None;
             for (index, (statement, is_read)) in statements.iter().zip(read_statements).enumerate() {
+                if revocation.as_ref().is_some_and(ExecutionRevocation::is_revoked) {
+                    failure = Some(TransactionFailure {
+                        phase: TransactionFailurePhase::Statement,
+                        statement_index: index,
+                        outcome: TransactionFailureOutcome::LeftOpen,
+                        results: std::mem::take(&mut results),
+                        error: DbError::QueryCancelled,
+                    });
+                    break;
+                }
                 let started = std::time::Instant::now();
                 let statement_result = if *is_read {
                     use futures_util::StreamExt;
@@ -360,6 +371,358 @@ impl MySqlConnector {
         result
     }
 
+    async fn execute_transaction_inner(
+        &self,
+        handle: &ConnectionHandle,
+        statements: &[String],
+        read_statements: &[bool],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<Vec<db_pro_core::ports::TransactionStatementResult>, db_pro_core::ports::TransactionFailure> {
+        if revocation.as_ref().is_some_and(ExecutionRevocation::is_revoked) {
+            return Err(db_pro_core::ports::TransactionFailure {
+                phase: db_pro_core::ports::TransactionFailurePhase::Validation,
+                statement_index: 0,
+                outcome: db_pro_core::ports::TransactionFailureOutcome::NotStarted,
+                results: Vec::new(),
+                error: DbError::QueryCancelled,
+            });
+        }
+        if statements.len() != read_statements.len() {
+            return Err(db_pro_core::ports::TransactionFailure {
+                phase: db_pro_core::ports::TransactionFailurePhase::Validation,
+                statement_index: 0,
+                outcome: db_pro_core::ports::TransactionFailureOutcome::NotStarted,
+                results: Vec::new(),
+                error: DbError::Validation("MySQL transaction statement metadata length mismatch".into()),
+            });
+        }
+
+        let pools = self.pools.read().await;
+        let entry = pools
+            .get(&handle.0)
+            .ok_or_else(|| db_pro_core::ports::TransactionFailure {
+                phase: db_pro_core::ports::TransactionFailurePhase::Validation,
+                statement_index: 0,
+                outcome: db_pro_core::ports::TransactionFailureOutcome::NotStarted,
+                results: Vec::new(),
+                error: DbError::ConnectionFailed("no MySQL pool for handle".into()),
+            })?;
+        let pool = entry.pool.clone();
+        let session = entry.open_session.clone();
+        drop(pools);
+
+        let joined = match crate::transaction_session::checkout_if_held(session, || async {
+            pool.acquire()
+                .await
+                .map_err(|error| DbError::ConnectionFailed(format!("MySQL acquire failed: {error}")))
+        })
+        .await
+        {
+            Ok(joined) => joined,
+            Err(error) => {
+                return Err(db_pro_core::ports::TransactionFailure {
+                    phase: db_pro_core::ports::TransactionFailurePhase::Begin,
+                    statement_index: 0,
+                    outcome: db_pro_core::ports::TransactionFailureOutcome::NotStarted,
+                    results: Vec::new(),
+                    error,
+                });
+            }
+        };
+        if revocation.as_ref().is_some_and(ExecutionRevocation::is_revoked) {
+            return Err(db_pro_core::ports::TransactionFailure {
+                phase: db_pro_core::ports::TransactionFailurePhase::Validation,
+                statement_index: 0,
+                outcome: db_pro_core::ports::TransactionFailureOutcome::NotStarted,
+                results: Vec::new(),
+                error: DbError::QueryCancelled,
+            });
+        }
+        if let Some(lease) = joined {
+            return self
+                .execute_transaction_joined(handle, lease, statements, read_statements, revocation)
+                .await;
+        }
+
+        let mut tx = pool.begin().await.map_err(|e| db_pro_core::ports::TransactionFailure {
+            phase: db_pro_core::ports::TransactionFailurePhase::Begin,
+            statement_index: 0,
+            outcome: db_pro_core::ports::TransactionFailureOutcome::NotStarted,
+            results: Vec::new(),
+            error: DbError::QueryFailed(format!("MySQL transaction begin failed: {}", e)),
+        })?;
+        let _active = match sqlx::query_scalar::<_, u64>("SELECT CONNECTION_ID()")
+            .fetch_one(&mut *tx)
+            .await
+        {
+            Ok(connection_id) => Some(self.track_guard(handle.0, connection_id)),
+            Err(_) => None,
+        };
+
+        if revocation.as_ref().is_some_and(ExecutionRevocation::is_revoked) {
+            let rollback_failed = tx.rollback().await.is_err();
+            return Err(db_pro_core::ports::TransactionFailure {
+                phase: db_pro_core::ports::TransactionFailurePhase::Validation,
+                statement_index: 0,
+                outcome: if rollback_failed {
+                    db_pro_core::ports::TransactionFailureOutcome::Unknown
+                } else {
+                    db_pro_core::ports::TransactionFailureOutcome::RolledBack
+                },
+                results: Vec::new(),
+                error: DbError::QueryCancelled,
+            });
+        }
+
+        let mut results = Vec::with_capacity(statements.len());
+        for (idx, (stmt, is_read)) in statements.iter().zip(read_statements).enumerate() {
+            if revocation.as_ref().is_some_and(ExecutionRevocation::is_revoked) {
+                let rollback_failed = tx.rollback().await.is_err();
+                return Err(db_pro_core::ports::TransactionFailure {
+                    phase: db_pro_core::ports::TransactionFailurePhase::Statement,
+                    statement_index: idx,
+                    outcome: if rollback_failed {
+                        db_pro_core::ports::TransactionFailureOutcome::Unknown
+                    } else {
+                        db_pro_core::ports::TransactionFailureOutcome::RolledBack
+                    },
+                    results,
+                    error: DbError::QueryCancelled,
+                });
+            }
+            let started = std::time::Instant::now();
+            if *is_read {
+                match sqlx::query(stmt).fetch_all(&mut *tx).await {
+                    Ok(rows) => match MySqlQueryMapper::map_rows(rows) {
+                        Ok(mut query_result) => {
+                            query_result.duration_ms = started.elapsed().as_millis() as u64;
+                            results.push(db_pro_core::ports::TransactionStatementResult::Query(query_result));
+                        }
+                        Err(e) => {
+                            if let Err(rollback_error) = tx.rollback().await {
+                                // cc-scan:allow LINE_TOO_LONG — literal must not wrap
+                                tracing::warn!(statement_index = idx, error = %rollback_error, "MySQL rollback after row mapping error also failed");
+                            }
+                            return Err(db_pro_core::ports::TransactionFailure {
+                                phase: db_pro_core::ports::TransactionFailurePhase::Statement,
+                                statement_index: idx,
+                                outcome: db_pro_core::ports::TransactionFailureOutcome::RolledBack,
+                                results,
+                                error: e,
+                            });
+                        }
+                    },
+                    Err(e) => {
+                        if let Err(rollback_error) = tx.rollback().await {
+                            // cc-scan:allow LINE_TOO_LONG — literal must not wrap
+                            tracing::warn!(statement_index = idx, error = %rollback_error, "MySQL rollback after failed query also failed — transaction may still be open on the connection");
+                        }
+                        return Err(db_pro_core::ports::TransactionFailure {
+                            phase: db_pro_core::ports::TransactionFailurePhase::Statement,
+                            statement_index: idx,
+                            outcome: db_pro_core::ports::TransactionFailureOutcome::RolledBack,
+                            results,
+                            error: DbError::QueryFailed(format!("MySQL statement {} failed: {}", idx, e)),
+                        });
+                    }
+                }
+            } else {
+                match sqlx::query(stmt).execute(&mut *tx).await {
+                    Ok(result) => {
+                        results.push(db_pro_core::ports::TransactionStatementResult::Affected {
+                            row_count: result.rows_affected(),
+                            duration_ms: started.elapsed().as_millis() as u64,
+                        });
+                    }
+                    Err(e) => {
+                        if let Err(rollback_error) = tx.rollback().await {
+                            // cc-scan:allow LINE_TOO_LONG — literal must not wrap
+                            tracing::warn!(statement_index = idx, error = %rollback_error, "MySQL rollback after failed statement also failed — transaction may still be open on the connection");
+                        }
+                        return Err(db_pro_core::ports::TransactionFailure {
+                            phase: db_pro_core::ports::TransactionFailurePhase::Statement,
+                            statement_index: idx,
+                            outcome: db_pro_core::ports::TransactionFailureOutcome::RolledBack,
+                            results,
+                            error: DbError::QueryFailed(format!("MySQL statement {} failed: {}", idx, e)),
+                        });
+                    }
+                }
+            }
+        }
+
+        if revocation.as_ref().is_some_and(ExecutionRevocation::is_revoked) {
+            let rollback_failed = tx.rollback().await.is_err();
+            return Err(db_pro_core::ports::TransactionFailure {
+                phase: db_pro_core::ports::TransactionFailurePhase::Commit,
+                statement_index: statements.len(),
+                outcome: if rollback_failed {
+                    db_pro_core::ports::TransactionFailureOutcome::Unknown
+                } else {
+                    db_pro_core::ports::TransactionFailureOutcome::RolledBack
+                },
+                results,
+                error: DbError::QueryCancelled,
+            });
+        }
+
+        tx.commit().await.map_err(|e| db_pro_core::ports::TransactionFailure {
+            phase: db_pro_core::ports::TransactionFailurePhase::Commit,
+            statement_index: statements.len(),
+            outcome: db_pro_core::ports::TransactionFailureOutcome::Unknown,
+            results: Vec::new(),
+            error: DbError::QueryFailed(format!("MySQL commit failed: {}", e)),
+        })?;
+
+        Ok(results)
+    }
+
+    async fn query_inner(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<db_pro_core::domain::query::QueryResult, DbError> {
+        if let Some(revocation) = revocation.as_ref() {
+            revocation.validate()?;
+        }
+        let pools = self.pools.read().await;
+        let entry = pools
+            .get(&handle.0)
+            .ok_or_else(|| DbError::ConnectionFailed("no MySQL pool for handle".into()))?;
+        let timeout = entry.query_timeout;
+        let max_rows = entry.max_rows;
+        let pool = entry.pool.clone();
+        let session = entry.open_session.clone();
+        drop(pools);
+
+        let mut args = sqlx::mysql::MySqlArguments::default();
+        super::query_mapper::bind_params(params, &mut args)?;
+
+        let control = db_pro_core::domain::transaction_control::transaction_control(sql);
+        let mut lease = crate::transaction_session::checkout(
+            session,
+            || async {
+                pool.acquire()
+                    .await
+                    .map_err(|error| DbError::QueryFailed(format!("MySQL acquire failed: {error}")))
+            },
+            control,
+        )
+        .await?;
+        if let Some(revocation) = revocation.as_ref() {
+            revocation.validate()?;
+        }
+        let query_future = async {
+            let conn = std::ops::DerefMut::deref_mut(lease.conn());
+            let connection_id: u64 = sqlx::query_scalar("SELECT CONNECTION_ID()")
+                .fetch_one(&mut *conn)
+                .await
+                .map_err(|error| DbError::QueryFailed(format!("MySQL connection id failed: {error}")))?;
+            let _active = self.track_guard(handle.0, connection_id);
+            if let Some(revocation) = revocation.as_ref() {
+                revocation.validate()?;
+            }
+
+            use futures_util::StreamExt;
+            let mut stream = sqlx::query_with(sql, args).fetch(&mut *conn);
+            let mut rows = Vec::new();
+            let result = loop {
+                if rows.len() as u64 >= max_rows {
+                    break MySqlQueryMapper::map_rows(rows);
+                }
+                match stream.next().await {
+                    Some(Ok(row)) => rows.push(row),
+                    Some(Err(error)) => {
+                        break Err(DbError::QueryFailed(format!("MySQL query failed: {error}")));
+                    }
+                    None => break MySqlQueryMapper::map_rows(rows),
+                }
+            };
+            drop(stream);
+            result
+        };
+        let result = tokio::time::timeout(timeout, query_future)
+            .await
+            .map_err(|_| DbError::QueryTimeout {
+                timeout_ms: timeout.as_millis() as u64,
+            })?;
+        if result.is_ok() {
+            lease.succeed();
+        }
+        result
+    }
+
+    async fn execute_inner(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<u64, DbError> {
+        if let Some(revocation) = revocation.as_ref() {
+            revocation.validate()?;
+        }
+        let pools = self.pools.read().await;
+        let entry = pools
+            .get(&handle.0)
+            .ok_or_else(|| DbError::ConnectionFailed("no MySQL pool for handle".into()))?;
+        let timeout = entry.query_timeout;
+        let pool = entry.pool.clone();
+        let session = entry.open_session.clone();
+        drop(pools);
+        let mut args = sqlx::mysql::MySqlArguments::default();
+        super::query_mapper::bind_params(params, &mut args)?;
+
+        let control = db_pro_core::domain::transaction_control::transaction_control(sql);
+        let mut lease = crate::transaction_session::checkout(
+            session,
+            || async {
+                pool.acquire()
+                    .await
+                    .map_err(|error| DbError::QueryFailed(format!("MySQL acquire failed: {error}")))
+            },
+            control,
+        )
+        .await?;
+        if let Some(revocation) = revocation.as_ref() {
+            revocation.validate()?;
+        }
+        let exec_future = async {
+            let conn = std::ops::DerefMut::deref_mut(lease.conn());
+            let connection_id: u64 = sqlx::query_scalar("SELECT CONNECTION_ID()")
+                .fetch_one(&mut *conn)
+                .await
+                .map_err(|error| DbError::QueryFailed(format!("MySQL connection id failed: {error}")))?;
+            let _active = self.track_guard(handle.0, connection_id);
+            if let Some(revocation) = revocation.as_ref() {
+                revocation.validate()?;
+            }
+            if control.is_some() && params.is_empty() {
+                mysql_text_execute(&mut *conn, sql)
+                    .await
+                    .map(|result| result.rows_affected())
+                    .map_err(|e| DbError::QueryFailed(format!("MySQL execute failed: {}", e)))
+            } else {
+                sqlx::query_with(sql, args)
+                    .execute(&mut *conn)
+                    .await
+                    .map(|result| result.rows_affected())
+                    .map_err(|e| DbError::QueryFailed(format!("MySQL execute failed: {}", e)))
+            }
+        };
+        let result = tokio::time::timeout(timeout, exec_future)
+            .await
+            .map_err(|_| DbError::QueryTimeout {
+                timeout_ms: timeout.as_millis() as u64,
+            })?;
+        if result.is_ok() {
+            lease.succeed();
+        }
+        result
+    }
+
     fn untrack_connection(&self, handle_id: u64, connection_id: u64) {
         let Ok(pools) = self.pools.try_read() else {
             return;
@@ -387,6 +750,71 @@ struct ActiveMySql<'a> {
 impl Drop for ActiveMySql<'_> {
     fn drop(&mut self) {
         self.connector.untrack_connection(self.handle_id, self.connection_id);
+    }
+}
+
+impl MySqlConnector {
+    async fn explain_inner(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        analyze: bool,
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<serde_json::Value, DbError> {
+        if let Some(revocation) = revocation.as_ref() {
+            revocation.validate()?;
+        }
+        let pools = self.pools.read().await;
+        let entry = pools
+            .get(&handle.0)
+            .ok_or_else(|| DbError::ConnectionFailed("no MySQL pool for handle".into()))?;
+        let pool = entry.pool.clone();
+        let session = entry.open_session.clone();
+        drop(pools);
+
+        let explain_sql = if analyze {
+            format!("EXPLAIN ANALYZE {}", sql)
+        } else {
+            format!("EXPLAIN {}", sql)
+        };
+        let mut lease = crate::transaction_session::checkout(
+            session,
+            || async {
+                pool.acquire()
+                    .await
+                    .map_err(|error| DbError::QueryFailed(format!("MySQL acquire failed: {error}")))
+            },
+            None,
+        )
+        .await?;
+        if let Some(revocation) = revocation.as_ref() {
+            revocation.validate()?;
+        }
+        let mut args = sqlx::mysql::MySqlArguments::default();
+        super::query_mapper::bind_params(params, &mut args)?;
+        let rows = sqlx::query_with(&explain_sql, args)
+            .fetch_all(std::ops::DerefMut::deref_mut(lease.conn()))
+            .await
+            .map_err(|e| DbError::QueryFailed(format!("MySQL EXPLAIN failed: {}", e)))?;
+        lease.succeed();
+
+        let json_rows: Vec<serde_json::Value> = rows
+            .iter()
+            .map(|row| {
+                let mut map = serde_json::Map::new();
+                for (i, col) in row.columns().iter().enumerate() {
+                    let val: Option<String> = row.try_get(i).ok().flatten();
+                    map.insert(
+                        col.name().to_string(),
+                        val.map(serde_json::Value::String).unwrap_or(serde_json::Value::Null),
+                    );
+                }
+                serde_json::Value::Object(map)
+            })
+            .collect();
+
+        Ok(serde_json::Value::Array(json_rows))
     }
 }
 
@@ -529,119 +957,31 @@ impl DbConnector for MySqlConnector {
         sql: &str,
         params: &[QueryParam],
     ) -> Result<db_pro_core::domain::query::QueryResult, DbError> {
-        let pools = self.pools.read().await;
-        let entry = pools
-            .get(&handle.0)
-            .ok_or_else(|| DbError::ConnectionFailed("no MySQL pool for handle".into()))?;
-        let timeout = entry.query_timeout;
-        let max_rows = entry.max_rows;
-        let pool = entry.pool.clone();
-        let session = entry.open_session.clone();
-        drop(pools);
+        self.query_inner(handle, sql, params, None).await
+    }
 
-        let mut args = sqlx::mysql::MySqlArguments::default();
-        super::query_mapper::bind_params(params, &mut args)?;
-
-        let control = db_pro_core::domain::transaction_control::transaction_control(sql);
-        let mut lease = crate::transaction_session::checkout(
-            session,
-            || async {
-                pool.acquire()
-                    .await
-                    .map_err(|error| DbError::QueryFailed(format!("MySQL acquire failed: {error}")))
-            },
-            control,
-        )
-        .await?;
-        let query_future = async {
-            let conn = std::ops::DerefMut::deref_mut(lease.conn());
-            let connection_id: u64 = sqlx::query_scalar("SELECT CONNECTION_ID()")
-                .fetch_one(&mut *conn)
-                .await
-                .map_err(|error| DbError::QueryFailed(format!("MySQL connection id failed: {error}")))?;
-            let _active = self.track_guard(handle.0, connection_id);
-
-            use futures_util::StreamExt;
-            let mut stream = sqlx::query_with(sql, args).fetch(&mut *conn);
-            let mut rows = Vec::new();
-            let result = loop {
-                if rows.len() as u64 >= max_rows {
-                    break MySqlQueryMapper::map_rows(rows);
-                }
-                match stream.next().await {
-                    Some(Ok(row)) => rows.push(row),
-                    Some(Err(error)) => {
-                        break Err(DbError::QueryFailed(format!("MySQL query failed: {error}")));
-                    }
-                    None => break MySqlQueryMapper::map_rows(rows),
-                }
-            };
-            drop(stream);
-            result
-        };
-        let result = tokio::time::timeout(timeout, query_future)
-            .await
-            .map_err(|_| DbError::QueryTimeout {
-                timeout_ms: timeout.as_millis() as u64,
-            })?;
-        if result.is_ok() {
-            lease.succeed();
-        }
-        result
+    async fn query_with_revocation(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<db_pro_core::domain::query::QueryResult, DbError> {
+        self.query_inner(handle, sql, params, revocation).await
     }
 
     async fn execute(&self, handle: &ConnectionHandle, sql: &str, params: &[QueryParam]) -> Result<u64, DbError> {
-        let pools = self.pools.read().await;
-        let entry = pools
-            .get(&handle.0)
-            .ok_or_else(|| DbError::ConnectionFailed("no MySQL pool for handle".into()))?;
-        let timeout = entry.query_timeout;
-        let pool = entry.pool.clone();
-        let session = entry.open_session.clone();
-        drop(pools);
-        let mut args = sqlx::mysql::MySqlArguments::default();
-        super::query_mapper::bind_params(params, &mut args)?;
+        self.execute_inner(handle, sql, params, None).await
+    }
 
-        let control = db_pro_core::domain::transaction_control::transaction_control(sql);
-        let mut lease = crate::transaction_session::checkout(
-            session,
-            || async {
-                pool.acquire()
-                    .await
-                    .map_err(|error| DbError::QueryFailed(format!("MySQL acquire failed: {error}")))
-            },
-            control,
-        )
-        .await?;
-        let exec_future = async {
-            let conn = std::ops::DerefMut::deref_mut(lease.conn());
-            let connection_id: u64 = sqlx::query_scalar("SELECT CONNECTION_ID()")
-                .fetch_one(&mut *conn)
-                .await
-                .map_err(|error| DbError::QueryFailed(format!("MySQL connection id failed: {error}")))?;
-            let _active = self.track_guard(handle.0, connection_id);
-            if control.is_some() && params.is_empty() {
-                mysql_text_execute(&mut *conn, sql)
-                    .await
-                    .map(|result| result.rows_affected())
-                    .map_err(|e| DbError::QueryFailed(format!("MySQL execute failed: {}", e)))
-            } else {
-                sqlx::query_with(sql, args)
-                    .execute(&mut *conn)
-                    .await
-                    .map(|result| result.rows_affected())
-                    .map_err(|e| DbError::QueryFailed(format!("MySQL execute failed: {}", e)))
-            }
-        };
-        let result = tokio::time::timeout(timeout, exec_future)
-            .await
-            .map_err(|_| DbError::QueryTimeout {
-                timeout_ms: timeout.as_millis() as u64,
-            })?;
-        if result.is_ok() {
-            lease.succeed();
-        }
-        result
+    async fn execute_with_revocation(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<u64, DbError> {
+        self.execute_inner(handle, sql, params, revocation).await
     }
 
     async fn cancel(&self, handle: &ConnectionHandle) -> Result<(), DbError> {
@@ -692,141 +1032,19 @@ impl DbConnector for MySqlConnector {
         statements: &[String],
         read_statements: &[bool],
     ) -> Result<Vec<db_pro_core::ports::TransactionStatementResult>, db_pro_core::ports::TransactionFailure> {
-        if statements.len() != read_statements.len() {
-            return Err(db_pro_core::ports::TransactionFailure {
-                phase: db_pro_core::ports::TransactionFailurePhase::Validation,
-                statement_index: 0,
-                outcome: db_pro_core::ports::TransactionFailureOutcome::NotStarted,
-                results: Vec::new(),
-                error: DbError::Validation("MySQL transaction statement metadata length mismatch".into()),
-            });
-        }
-
-        let pools = self.pools.read().await;
-        let entry = pools
-            .get(&handle.0)
-            .ok_or_else(|| db_pro_core::ports::TransactionFailure {
-                phase: db_pro_core::ports::TransactionFailurePhase::Validation,
-                statement_index: 0,
-                outcome: db_pro_core::ports::TransactionFailureOutcome::NotStarted,
-                results: Vec::new(),
-                error: DbError::ConnectionFailed("no MySQL pool for handle".into()),
-            })?;
-        let pool = entry.pool.clone();
-        let session = entry.open_session.clone();
-        drop(pools);
-
-        let joined = match crate::transaction_session::checkout_if_held(session, || async {
-            pool.acquire()
-                .await
-                .map_err(|error| DbError::ConnectionFailed(format!("MySQL acquire failed: {error}")))
-        })
-        .await
-        {
-            Ok(joined) => joined,
-            Err(error) => {
-                return Err(db_pro_core::ports::TransactionFailure {
-                    phase: db_pro_core::ports::TransactionFailurePhase::Begin,
-                    statement_index: 0,
-                    outcome: db_pro_core::ports::TransactionFailureOutcome::NotStarted,
-                    results: Vec::new(),
-                    error,
-                });
-            }
-        };
-        if let Some(lease) = joined {
-            return self
-                .execute_transaction_joined(handle, lease, statements, read_statements)
-                .await;
-        }
-
-        let mut tx = pool.begin().await.map_err(|e| db_pro_core::ports::TransactionFailure {
-            phase: db_pro_core::ports::TransactionFailurePhase::Begin,
-            statement_index: 0,
-            outcome: db_pro_core::ports::TransactionFailureOutcome::NotStarted,
-            results: Vec::new(),
-            error: DbError::QueryFailed(format!("MySQL transaction begin failed: {}", e)),
-        })?;
-        let _active = match sqlx::query_scalar::<_, u64>("SELECT CONNECTION_ID()")
-            .fetch_one(&mut *tx)
+        self.execute_transaction_inner(handle, statements, read_statements, None)
             .await
-        {
-            Ok(connection_id) => Some(self.track_guard(handle.0, connection_id)),
-            Err(_) => None,
-        };
+    }
 
-        let mut results = Vec::with_capacity(statements.len());
-        for (idx, (stmt, is_read)) in statements.iter().zip(read_statements).enumerate() {
-            let started = std::time::Instant::now();
-            if *is_read {
-                match sqlx::query(stmt).fetch_all(&mut *tx).await {
-                    Ok(rows) => match MySqlQueryMapper::map_rows(rows) {
-                        Ok(mut query_result) => {
-                            query_result.duration_ms = started.elapsed().as_millis() as u64;
-                            results.push(db_pro_core::ports::TransactionStatementResult::Query(query_result));
-                        }
-                        Err(e) => {
-                            if let Err(rollback_error) = tx.rollback().await {
-                                // cc-scan:allow LINE_TOO_LONG — literal must not wrap
-                                tracing::warn!(statement_index = idx, error = %rollback_error, "MySQL rollback after row mapping error also failed");
-                            }
-                            return Err(db_pro_core::ports::TransactionFailure {
-                                phase: db_pro_core::ports::TransactionFailurePhase::Statement,
-                                statement_index: idx,
-                                outcome: db_pro_core::ports::TransactionFailureOutcome::RolledBack,
-                                results,
-                                error: e,
-                            });
-                        }
-                    },
-                    Err(e) => {
-                        if let Err(rollback_error) = tx.rollback().await {
-                            // cc-scan:allow LINE_TOO_LONG — literal must not wrap
-                            tracing::warn!(statement_index = idx, error = %rollback_error, "MySQL rollback after failed query also failed — transaction may still be open on the connection");
-                        }
-                        return Err(db_pro_core::ports::TransactionFailure {
-                            phase: db_pro_core::ports::TransactionFailurePhase::Statement,
-                            statement_index: idx,
-                            outcome: db_pro_core::ports::TransactionFailureOutcome::RolledBack,
-                            results,
-                            error: DbError::QueryFailed(format!("MySQL statement {} failed: {}", idx, e)),
-                        });
-                    }
-                }
-            } else {
-                match sqlx::query(stmt).execute(&mut *tx).await {
-                    Ok(result) => {
-                        results.push(db_pro_core::ports::TransactionStatementResult::Affected {
-                            row_count: result.rows_affected(),
-                            duration_ms: started.elapsed().as_millis() as u64,
-                        });
-                    }
-                    Err(e) => {
-                        if let Err(rollback_error) = tx.rollback().await {
-                            // cc-scan:allow LINE_TOO_LONG — literal must not wrap
-                            tracing::warn!(statement_index = idx, error = %rollback_error, "MySQL rollback after failed statement also failed — transaction may still be open on the connection");
-                        }
-                        return Err(db_pro_core::ports::TransactionFailure {
-                            phase: db_pro_core::ports::TransactionFailurePhase::Statement,
-                            statement_index: idx,
-                            outcome: db_pro_core::ports::TransactionFailureOutcome::RolledBack,
-                            results,
-                            error: DbError::QueryFailed(format!("MySQL statement {} failed: {}", idx, e)),
-                        });
-                    }
-                }
-            }
-        }
-
-        tx.commit().await.map_err(|e| db_pro_core::ports::TransactionFailure {
-            phase: db_pro_core::ports::TransactionFailurePhase::Commit,
-            statement_index: statements.len(),
-            outcome: db_pro_core::ports::TransactionFailureOutcome::Unknown,
-            results: Vec::new(),
-            error: DbError::QueryFailed(format!("MySQL commit failed: {}", e)),
-        })?;
-
-        Ok(results)
+    async fn execute_transaction_with_revocation(
+        &self,
+        handle: &ConnectionHandle,
+        statements: &[String],
+        read_statements: &[bool],
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<Vec<db_pro_core::ports::TransactionStatementResult>, db_pro_core::ports::TransactionFailure> {
+        self.execute_transaction_inner(handle, statements, read_statements, revocation)
+            .await
     }
 
     async fn execute_parameterized_transaction(
@@ -1054,55 +1272,19 @@ impl DbConnector for MySqlConnector {
         params: &[QueryParam],
         analyze: bool,
     ) -> Result<serde_json::Value, DbError> {
-        let pools = self.pools.read().await;
-        let entry = pools
-            .get(&handle.0)
-            .ok_or_else(|| DbError::ConnectionFailed("no MySQL pool for handle".into()))?;
-        let pool = entry.pool.clone();
-        let session = entry.open_session.clone();
-        drop(pools);
-
-        let explain_sql = if analyze {
-            format!("EXPLAIN ANALYZE {}", sql)
-        } else {
-            format!("EXPLAIN {}", sql)
-        };
-        let mut lease = crate::transaction_session::checkout(
-            session,
-            || async {
-                pool.acquire()
-                    .await
-                    .map_err(|error| DbError::QueryFailed(format!("MySQL acquire failed: {error}")))
-            },
-            None,
-        )
-        .await?;
-        let mut args = sqlx::mysql::MySqlArguments::default();
-        super::query_mapper::bind_params(params, &mut args)?;
-        let rows = sqlx::query_with(&explain_sql, args)
-            .fetch_all(std::ops::DerefMut::deref_mut(lease.conn()))
-            .await
-            .map_err(|e| DbError::QueryFailed(format!("MySQL EXPLAIN failed: {}", e)))?;
-        lease.succeed();
-
-        let json_rows: Vec<serde_json::Value> = rows
-            .iter()
-            .map(|row| {
-                let mut map = serde_json::Map::new();
-                for (i, col) in row.columns().iter().enumerate() {
-                    let val: Option<String> = row.try_get(i).ok().flatten();
-                    map.insert(
-                        col.name().to_string(),
-                        val.map(serde_json::Value::String).unwrap_or(serde_json::Value::Null),
-                    );
-                }
-                serde_json::Value::Object(map)
-            })
-            .collect();
-
-        Ok(serde_json::Value::Array(json_rows))
+        self.explain_inner(handle, sql, params, analyze, None).await
     }
 
+    async fn explain_with_revocation(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        analyze: bool,
+        revocation: Option<ExecutionRevocation>,
+    ) -> Result<serde_json::Value, DbError> {
+        self.explain_inner(handle, sql, params, analyze, revocation).await
+    }
     fn dialect(&self, _handle: &ConnectionHandle) -> Result<Box<dyn db_pro_core::ports::SqlDialect>, DbError> {
         Ok(Box::new(MySqlDialect))
     }

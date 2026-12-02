@@ -88,10 +88,19 @@ fn batch_publishes_connection_before_statements() {
         "schema apply must run on the transaction that records the connection id"
     );
     let tx_start = batch_at + tx_at;
-    let param_at = source[tx_start..]
-        .find("async fn execute_parameterized_transaction(")
-        .expect("parameterized transaction follows");
-    let body = &source[tx_start..tx_start + param_at];
+    let tx_body = &source[tx_start..];
+    assert!(
+        tx_body.contains("execute_transaction_inner(handle, statements, read_statements, None)"),
+        "the public transaction entrypoint must use the revoke-aware implementation"
+    );
+    let inner_start = source
+        .find("async fn execute_transaction_inner(")
+        .expect("revoke-aware transaction implementation");
+    let inner_rest = &source[inner_start..];
+    let inner_end = inner_rest
+        .find("\n    async fn query_inner(")
+        .expect("query implementation follows");
+    let body = &inner_rest[..inner_end];
     let id = body.find("SELECT CONNECTION_ID()").expect("connection id is read");
     let track = body.find("self.track_guard(").expect("id is published for Stop");
     let statements = body

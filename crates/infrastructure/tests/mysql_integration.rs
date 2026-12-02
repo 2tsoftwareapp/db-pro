@@ -50,7 +50,7 @@ fn mysql_config() -> Option<ConnectionConfig> {
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
-})
+    })
 }
 
 async fn setup() -> Option<(MySqlConnector, ConnectionHandle, String)> {
@@ -674,7 +674,7 @@ fn mysql_reserved_fields_fixture() -> Option<(ConnectionConfig, String, String)>
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
-};
+    };
     Some((
         config,
         required("DB_PRO_MYSQL_452_PASSWORD"),
@@ -1197,4 +1197,91 @@ async fn assert_interrupted_joined_run_is_discarded(interruption: JoinedRunInter
         .await
         .expect("drop interrupted-run fixture");
     connector.disconnect(&handle).await.expect("disconnect fixture");
+}
+
+fn cell_count(result: &db_pro_core::domain::query::QueryResult) -> i64 {
+    match result.rows.first().and_then(|row| row.0.first()) {
+        Some(db_pro_core::domain::query::CellValue::Int64(count)) => *count,
+        other => panic!("expected one integer count cell, got {other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires DATABASE_URL=mysql://... and a disposable live MySQL fixture"]
+async fn mysql_revoked_execute_revalidated_after_pool_wait_live() {
+    let Some((connector, handle, database)) = setup().await else {
+        eprintln!("skipping MySQL revocation proof: DATABASE_URL is unavailable or not MySQL");
+        return;
+    };
+    let connector = std::sync::Arc::new(connector);
+    let Some((observer_connector, observer_handle, _)) = setup().await else {
+        panic!("observer MySQL fixture connection should open");
+    };
+    let victim = format!("revoke_wait_{}", uuid::Uuid::new_v4().simple());
+    let sleep_sql = "SELECT SLEEP(2)";
+    let mut sleepers = Vec::new();
+    for _ in 0..5 {
+        let connector = std::sync::Arc::clone(&connector);
+        sleepers.push(tokio::spawn(async move {
+            let _ = connector.query(&handle, sleep_sql, &[]).await;
+        }));
+    }
+
+    let count_sql = "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE INFO LIKE 'SELECT SLEEP(2%'";
+    let mut active_sleepers = 0;
+    for _ in 0..100 {
+        let result = observer_connector
+            .query(&observer_handle, count_sql, &[])
+            .await
+            .expect("processlist count should query");
+        active_sleepers = cell_count(&result);
+        if active_sleepers >= 5 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(active_sleepers, 5, "all pooled MySQL connections should be occupied");
+
+    let revocation = db_pro_core::ports::ExecutionRevocation::default();
+    let execute_revocation = revocation.clone();
+    let execute_connector = std::sync::Arc::clone(&connector);
+    let create_sql = format!("CREATE TABLE `{database}`.`{victim}` (id INTEGER)");
+    let execute_task = tokio::spawn(async move {
+        execute_connector
+            .execute_with_revocation(&handle, &create_sql, &[], Some(execute_revocation))
+            .await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    revocation.revoke();
+    let outcome = execute_task.await.expect("queued execute task should finish");
+    for sleeper in sleepers {
+        let _ = sleeper.await;
+    }
+    assert!(
+        matches!(outcome, Err(db_pro_core::domain::error::DbError::QueryCancelled)),
+        "{outcome:?}"
+    );
+    assert!(
+        revocation.validation_count() > 1,
+        "execution owner must be validated again after waiting for the backend"
+    );
+
+    let exists = observer_connector
+        .query(
+            &observer_handle,
+            &format!(
+                "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = '{database}' AND TABLE_NAME = '{victim}'"
+            ),
+            &[],
+        )
+        .await
+        .expect("victim existence check should query");
+    assert_eq!(cell_count(&exists), 0, "revoked queued CREATE TABLE must not execute");
+    let _ = observer_connector
+        .execute(
+            &observer_handle,
+            &format!("DROP TABLE IF EXISTS `{database}`.`{victim}`"),
+            &[],
+        )
+        .await;
 }
