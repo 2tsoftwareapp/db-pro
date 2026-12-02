@@ -50,8 +50,11 @@ pub(super) fn active_schema<'a>(
         .as_deref()
         .or_else(|| schema_explorer.schema.schemas.first().map(String::as_str))
         .unwrap_or_else(|| {
-            if active_driver(catalog, lifecycle).eq_ignore_ascii_case("sqlite") {
+            let driver = active_driver(catalog, lifecycle);
+            if driver.eq_ignore_ascii_case("sqlite") {
                 "main"
+            } else if driver.eq_ignore_ascii_case("oracle") {
+                ""
             } else {
                 "public"
             }

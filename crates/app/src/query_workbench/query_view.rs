@@ -167,11 +167,7 @@ impl DbProApp {
     }
 
     fn draw_query_transaction_chrome(&mut self, ui: &mut egui::Ui) {
-        let document_id = self
-            .query
-            .session
-            .active_document()
-            .map(|document| document.id.clone());
+        let document_id = self.query.session.active_document().map(|document| document.id.clone());
         let actions = query_transaction_surface_view::QueryTransactionSurfaceContext {
             theme: self.theme,
             execution: &mut self.query.execution,
@@ -241,6 +237,8 @@ impl DbProApp {
             self.schema.explorer.schema.schemas.clone()
         } else if !self.query_capabilities().allows(|caps| caps.schema.schemas) {
             vec!["main".to_string()]
+        } else if self.active_query_driver().eq_ignore_ascii_case("oracle") {
+            Vec::new()
         } else {
             vec!["public".to_string()]
         };
@@ -326,7 +324,11 @@ impl DbProApp {
         &self,
         ui: &mut egui::Ui,
     ) -> Option<query_status_bar_surface_view::QueryStatusBarAction> {
-        let document_id = self.query.session.active_document().map(|document| document.id.as_str());
+        let document_id = self
+            .query
+            .session
+            .active_document()
+            .map(|document| document.id.as_str());
         query_status_bar_surface_view::draw_status_bar(
             &query_status_bar_surface_view::QueryStatusBarContext {
                 theme: self.theme,
@@ -350,10 +352,7 @@ impl DbProApp {
                         if end_col == 0 && end_line > 0 {
                             end_line -= 1;
                         }
-                        (
-                            document.buffer.offset_to_line_col(start).0 + 1,
-                            end_line + 1,
-                        )
+                        (document.buffer.offset_to_line_col(start).0 + 1, end_line + 1)
                     }),
                 driver: self.active_query_driver(),
                 schema: self.active_query_schema(),
@@ -382,11 +381,9 @@ impl DbProApp {
             QueryChromeAction::Explain => self.explain_query(),
             QueryChromeAction::Format => {
                 let capabilities = self.query_capabilities();
-                if let Some(request_id) = query_diagnostics_view::format_active_query(
-                    &mut self.query,
-                    capabilities,
-                    &mut self.feedback,
-                ) {
+                if let Some(request_id) =
+                    query_diagnostics_view::format_active_query(&mut self.query, capabilities, &mut self.feedback)
+                {
                     self.send_command_best_effort(UiCommand::CancelSqlPrediction { request_id });
                 }
             }

@@ -65,6 +65,8 @@ impl<'a> QueryConnectionContext<'a> {
             .unwrap_or_default();
         if driver.eq_ignore_ascii_case("sqlite") {
             "main"
+        } else if driver.eq_ignore_ascii_case("oracle") {
+            ""
         } else {
             "public"
         }

@@ -28,7 +28,9 @@ impl DatabaseCapabilities {
                 max_rows_limit: None,
             },
             schema: SchemaCapabilities {
-                schemas: false,
+                // Oracle query schema selection is served via ALL_TABLES and
+                // ALTER SESSION SET CURRENT_SCHEMA in the Oracle connector.
+                schemas: true,
                 alter_column_type: false,
                 add_column: false,
                 drop_column: false,

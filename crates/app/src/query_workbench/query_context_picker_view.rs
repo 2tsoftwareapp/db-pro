@@ -126,6 +126,13 @@ pub(super) fn draw_picker(
                         .id_salt("query_context_schemas_scroll")
                         .max_height(ui.available_height())
                         .show(ui, |ui| {
+                            if context.available_schemas.is_empty() {
+                                ui.label(
+                                    RichText::new("Using connection default.")
+                                        .small()
+                                        .color(context.theme.text_muted),
+                                );
+                            }
                             for schema in context.available_schemas {
                                 if crate::components::select::paint_option(
                                     ui,
