@@ -14,6 +14,7 @@ pub enum UiDriver {
     Sqlite,
     Mysql,
     SqlServer,
+    Oracle,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

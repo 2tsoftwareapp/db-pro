@@ -41,6 +41,7 @@ impl MonitoringService {
             DriverType::SQLite => Ok(self.sqlite.as_ref()),
             DriverType::Mysql => Err(DbError::Unsupported("MySQL has no sessions".into())),
             DriverType::SqlServer => Err(DbError::Unsupported("SQL Server has no sessions".into())),
+            DriverType::Oracle => Err(DbError::Unsupported("Oracle session monitoring is not implemented".into())),
         }
     }
 

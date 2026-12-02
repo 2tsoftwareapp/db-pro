@@ -8,6 +8,7 @@ pub(super) fn build_export_query(driver_label: &str, table: &str) -> Result<Stri
 
     Ok(match driver {
         DriverType::SqlServer => format!("SELECT TOP 1000 * FROM {table}"),
+        DriverType::Oracle => format!("SELECT * FROM {table} FETCH FIRST 1000 ROWS ONLY"),
         DriverType::Postgres | DriverType::SQLite | DriverType::Mysql => {
             format!("SELECT * FROM {table} LIMIT 1000")
         }
@@ -121,6 +122,7 @@ fn quote_identifier_part(driver: DriverType, part: &str) -> String {
     match driver {
         DriverType::Mysql => format!("`{}`", part.replace('`', "``")),
         DriverType::SqlServer => format!("[{}]", part.replace(']', "]]")),
+        DriverType::Oracle => format!("\"{}\"", part.replace('"', "\"\"")),
         DriverType::Postgres | DriverType::SQLite => format!("\"{}\"", part.replace('"', "\"\"")),
     }
 }

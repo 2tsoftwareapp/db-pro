@@ -15,6 +15,8 @@ pub fn ui_driver_from_str(driver: &str) -> UiDriver {
         UiDriver::Mysql
     } else if driver.eq_ignore_ascii_case("sql server") || driver.eq_ignore_ascii_case("sqlserver") {
         UiDriver::SqlServer
+    } else if driver.eq_ignore_ascii_case("oracle") {
+        UiDriver::Oracle
     } else {
         UiDriver::Postgres
     }
@@ -27,6 +29,7 @@ pub fn driver_to_domain(driver: UiDriver) -> DriverType {
         UiDriver::Mysql => DriverType::Mysql,
         UiDriver::Sqlite => DriverType::SQLite,
         UiDriver::SqlServer => DriverType::SqlServer,
+        UiDriver::Oracle => DriverType::Oracle,
     }
 }
 
@@ -37,6 +40,7 @@ pub fn driver_from_domain(driver: DriverType) -> UiDriver {
         DriverType::Mysql => UiDriver::Mysql,
         DriverType::SQLite => UiDriver::Sqlite,
         DriverType::SqlServer => UiDriver::SqlServer,
+        DriverType::Oracle => UiDriver::Oracle,
     }
 }
 

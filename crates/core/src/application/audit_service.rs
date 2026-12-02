@@ -75,6 +75,7 @@ impl AuditService {
             DriverType::SQLite => "SQLite",
             DriverType::Mysql => "MySQL",
             DriverType::SqlServer => "SQL Server",
+            DriverType::Oracle => "Oracle",
         };
         if driver != DriverType::Postgres {
             return Ok(AuditSourceStatus::unavailable(format!(

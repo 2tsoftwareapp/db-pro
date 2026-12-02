@@ -54,6 +54,7 @@ connection:
   host: "Host / Server Address"
   port: "Port"
   database: "Database Name"
+  service_name: "Service Name"
   username: "Username"
   password: "Password"
   access_token: "Access Token"

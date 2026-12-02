@@ -9,6 +9,64 @@ impl DatabaseCapabilities {
             DriverType::SQLite => Self::sqlite(),
             DriverType::Mysql => Self::mysql(),
             DriverType::SqlServer => Self::sql_server(),
+            DriverType::Oracle => Self::oracle(),
+        }
+    }
+
+    pub fn oracle() -> Self {
+        Self {
+            driver: DriverType::Oracle,
+            query: QueryCapabilities {
+                multi_statement: false,
+                explain: false,
+                cancel: false,
+                parameters: true,
+                numbered_parameters: true,
+                positional_parameters: false,
+                ilike: false,
+                glob: false,
+                max_rows_limit: None,
+            },
+            schema: SchemaCapabilities {
+                schemas: false,
+                alter_column_type: false,
+                add_column: false,
+                drop_column: false,
+                rename_column: false,
+                transactional_ddl: false,
+                foreign_keys: false,
+                indexes: false,
+                triggers: false,
+                trigger_enable_disable: false,
+                views: false,
+                functions: false,
+                sequences: false,
+                enum_types: false,
+                rename_objects: false,
+                routine_debug: false,
+            },
+            data: DataCapabilities {
+                insert: false,
+                update: false,
+                delete: false,
+                composite_pk: false,
+                no_pk_tables: false,
+                json_type: false,
+                uuid_type: false,
+                blob_type: false,
+                array_types: false,
+                generated_columns: false,
+            },
+            features: FeatureCapabilities {
+                server_sessions: false,
+                partitions: false,
+                tablespaces: false,
+                object_dependencies: false,
+                ssh_tunnel: false,
+                backup: false,
+                schema_diff: false,
+                data_diff: false,
+            },
         }
     }
 

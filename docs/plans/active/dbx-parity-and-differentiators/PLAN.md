@@ -56,6 +56,7 @@ Track A không bị thay thế bởi sáu differentiator. Provider breadth, data
 
 - Hợp đồng provider, capability gating, typed values, cancellation, conformance và fixture matrix.
 - Hoàn thiện MySQL và SQL Server; bổ sung Redis, MongoDB, DuckDB, ClickHouse, Oracle, Elasticsearch.
+- Oracle dùng `oracle-rs` 0.1.7 cho async/Tokio, EZConnect, TLS hệ thống và bind values. Slice đầu có connect/test/query, DDL qua SQL editor và table/column/primary-key introspection trong current schema; các CRUD/schema mutations, cross-schema discovery, indexes/FKs, transactions, cancellation, backup và read-only connection vẫn capability-gated cho tới khi có adapter/runtime proof.
 - JDBC bridge cho breadth bên ngoài native connector, chỉ sau trust/process gate.
 - Schema diff/migrate, data compare/sync, import preview, export, dump/restore, scheduled tasks.
 - CLI chính thức dùng chung service/safety layer.
@@ -149,6 +150,7 @@ Track A không bị thay thế bởi sáu differentiator. Provider breadth, data
 ### Track A
 
 - [ ] Provider matrix đầy đủ cho PostgreSQL, SQLite, MySQL, SQL Server, Redis, MongoDB, DuckDB, ClickHouse, Oracle, Elasticsearch và JDBC bridge.
+- [ ] Oracle: connection/query/schema/DDL/capability scope hoàn tất; unsupported được gate; live fixture chứng minh hết các thao tác đã quảng bá.
 - [ ] Mỗi provider có connection/test/query/cancel/introspection/mutation/export tương ứng capability; unsupported bị gate rõ ràng.
 - [ ] Data workflows chạy end-to-end trên ít nhất PostgreSQL và SQLite; capability khác được ghi riêng supported/partial/pending.
 - [ ] DB→DB copy giữ typed values, null/binary/decimal/temporal semantics; conflict dùng key tường minh và composite key, không dùng cột đầu tiên.

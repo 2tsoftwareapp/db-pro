@@ -54,6 +54,7 @@ connection:
   host: "主机 / 服务器地址"
   port: "端口"
   database: "数据库名称"
+  service_name: "服务名称"
   username: "用户名"
   password: "密码"
   access_token: "访问令牌 (Token)"

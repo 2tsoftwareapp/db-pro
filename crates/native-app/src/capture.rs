@@ -35,6 +35,7 @@ const CONNECTION_TEST_PENDING_ENV: &str = "DB_PRO_CAPTURE_CONNECTION_TEST_PENDIN
 const CONNECTION_ERROR_ENV: &str = "DB_PRO_CAPTURE_CONNECTION_ERROR";
 /// When set with either connection-dialog capture mode, use the light theme.
 const CONNECTION_LIGHT_ENV: &str = "DB_PRO_CAPTURE_CONNECTION_LIGHT";
+const ORACLE_CONNECTION_ENV: &str = "DB_PRO_CAPTURE_ORACLE_CONNECTION";
 
 /// Environment variable that holds the Welcome connection request pending for
 /// the loading-state acceptance capture.
@@ -424,11 +425,23 @@ impl CaptureApp {
     fn open_dialog_capture(&mut self) -> bool {
         let inner = &mut self.inner;
         if std::env::var_os(CONNECTION_TEST_PENDING_ENV).is_some() {
-            inner.open_connection_test_pending_for_capture(std::env::var_os(CONNECTION_LIGHT_ENV).is_some());
+            if std::env::var_os(ORACLE_CONNECTION_ENV).is_some() {
+                inner.open_oracle_connection_for_capture(std::env::var_os(CONNECTION_LIGHT_ENV).is_some(), "pending");
+            } else {
+                inner.open_connection_test_pending_for_capture(std::env::var_os(CONNECTION_LIGHT_ENV).is_some());
+            }
         } else if std::env::var_os(NEW_CONNECTION_ENV).is_some() {
-            inner.open_connection_dialog_for_capture(Some(std::env::var_os(CONNECTION_LIGHT_ENV).is_some()), false);
+            if std::env::var_os(ORACLE_CONNECTION_ENV).is_some() {
+                inner.open_oracle_connection_for_capture(std::env::var_os(CONNECTION_LIGHT_ENV).is_some(), "normal");
+            } else {
+                inner.open_connection_dialog_for_capture(Some(std::env::var_os(CONNECTION_LIGHT_ENV).is_some()), false);
+            }
         } else if std::env::var_os(CONNECTION_ERROR_ENV).is_some() {
-            inner.open_connection_dialog_for_capture(Some(std::env::var_os(CONNECTION_LIGHT_ENV).is_some()), true);
+            if std::env::var_os(ORACLE_CONNECTION_ENV).is_some() {
+                inner.open_oracle_connection_for_capture(std::env::var_os(CONNECTION_LIGHT_ENV).is_some(), "error");
+            } else {
+                inner.open_connection_dialog_for_capture(Some(std::env::var_os(CONNECTION_LIGHT_ENV).is_some()), true);
+            }
         } else if std::env::var_os(EDIT_CONNECTION_ENV).is_some() {
             inner.open_edit_connection_for_capture();
         } else if std::env::var_os("DB_PRO_CAPTURE_WELCOME").is_some() {

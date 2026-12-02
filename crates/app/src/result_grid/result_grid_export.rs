@@ -33,6 +33,7 @@ pub(crate) fn qualified_sql_name(schema: &str, name: &str) -> String {
 pub(crate) fn select_top_snippet(driver: &str, from: &str, limit: u32) -> String {
     match driver_type_from_name(driver) {
         DriverType::SqlServer => format!("SELECT TOP ({limit}) *\nFROM {from};"),
+        DriverType::Oracle => format!("SELECT *\nFROM {from}\nFETCH FIRST {limit} ROWS ONLY;"),
         DriverType::Postgres | DriverType::SQLite | DriverType::Mysql => {
             format!("SELECT *\nFROM {from}\nLIMIT {limit};")
         }

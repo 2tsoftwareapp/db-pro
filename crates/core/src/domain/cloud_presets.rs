@@ -154,6 +154,7 @@ fn driver_label(driver: DriverType) -> &'static str {
         DriverType::Mysql => "MySQL",
         DriverType::SQLite => "SQLite",
         DriverType::SqlServer => "SQL Server",
+        DriverType::Oracle => "Oracle",
     }
 }
 
@@ -235,6 +236,7 @@ pub fn parse_connection_snippet(raw: &str) -> Result<ParsedConnectionSnippet, St
     let default_port = match driver {
         DriverType::Mysql => 3306,
         DriverType::SqlServer => 1433,
+        DriverType::Oracle => 1521,
         _ => 5432,
     };
     let (host, port) = split_host_port(hostport, default_port)?;

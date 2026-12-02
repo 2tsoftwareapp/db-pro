@@ -148,7 +148,7 @@ Mở bằng `Ctrl+N`, nút **+** trong sidebar, trạng thái trống của Expl
 
 ### Chọn database engine
 
-Dropdown gồm các thẻ engine. Hiện chọn được: **PostgreSQL** (Port 5432), **SQLite** (Embedded File), **MySQL** (Port 3306), **SQL Server** (Port 1433). Các mục bị mờ (MariaDB, Azure SQL, Oracle, CockroachDB, Neon, Supabase, MongoDB, Redis, ClickHouse, Elasticsearch, Cassandra) chỉ là placeholder, chưa chọn được.
+Dropdown gồm các thẻ engine. Hiện chọn được: **PostgreSQL** (Port 5432), **SQLite** (Embedded File), **MySQL** (Port 3306), **SQL Server** (Port 1433), **Oracle** (Port 1521). Các mục bị mờ (MariaDB, Azure SQL, CockroachDB, Neon, Supabase, MongoDB, Redis, ClickHouse, Elasticsearch, Cassandra) chỉ là placeholder, chưa chọn được.
 
 ### General
 

@@ -54,6 +54,7 @@ connection:
   host: "ホスト / サーバーアドレス"
   port: "ポート"
   database: "データベース名"
+  service_name: "サービス名"
   username: "ユーザー名"
   password: "パスワード"
   access_token: "アクセストークン"

@@ -347,11 +347,16 @@ Quy ước: mỗi task có acceptance, verification, dependency và phạm vi fi
 - Scope: M.
 
 ### W2-14 `provider-oracle`
-- Acceptance: connection/query/schema/DDL/capability; unsupported gated.
-- Verify: live Oracle fixture.
-- Dependencies: W1-14.
-- Files: adapter/factory/UI/tests.
-- Scope: M.
+- [x] W2-14a — Chọn `oracle-rs` 0.1.7: async/Tokio, TLS hệ thống, EZConnect, MIT OR Apache-2.0; chấp nhận giới hạn pre-1.0 và chưa có runtime cancellation.
+- [x] W2-14b — Adapter/factory có connect/test/disconnect, connection/query timeout; password đi theo secret argument và không log. Cancel được khai báo unsupported và capability-gated.
+- [ ] W2-14c — Mở rộng kiểm chứng typed result: live fixture đã xác nhận NUMBER, VARCHAR2, bind và casing Oracle; DATE/TIMESTAMP/LOB cùng các kiểu chưa map vẫn cần kiểm thử trước khi bật rộng.
+- [ ] W2-14d — Đã introspect current-schema tables/columns/primary keys và chạy DDL qua SQL editor; views/indexes/FKs, schema mutation và transaction/rollback proof còn thiếu.
+- [x] W2-14e — Oracle card/form được bật; query path dùng capability map và các structured operation chưa được xác nhận trả lý do Unsupported.
+- [ ] W2-14f — Automated contract/adapter tests và live Oracle fixture cho connect, query/binds, introspection, DDL capability boundary, error/timeout/cancel và cleanup; ghi version server/driver cùng evidence.
+  - Live Oracle fixture hiện pass connect/test, `SELECT :1 FROM DUAL`, CREATE/INSERT/SELECT/DROP và current-schema table/column/PK introspection; còn thiếu timeout/cancel/error matrix và server-version manifest.
+- Dependencies: W1-14 (provider contract/capability matrix).
+- Files dự kiến: Oracle adapter/provider factory, connection config/UI, capability mapping, tests/fixture manifests, Cargo manifests.
+- Scope: M; chia tuần tự theo a→f để quyết định dependency trước implementation.
 
 ### W2-15 `provider-elasticsearch`
 - Acceptance: index/search/mapping/mutation safety/cancel; no SQL assumption.

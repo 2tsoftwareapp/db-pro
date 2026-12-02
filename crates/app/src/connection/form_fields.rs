@@ -205,6 +205,11 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
             "connection.field_example",
             value = default_database_for_driver(self.dialog.draft.driver)
         );
+        let database_label = if self.dialog.draft.driver == UiDriver::Oracle {
+            t!("connection.service_name")
+        } else {
+            t!("connection.database")
+        };
         let user_hint = t!(
             "connection.field_example",
             value = default_username_for_driver(self.dialog.draft.driver)
@@ -217,7 +222,7 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
             vec![
                 Box::new(|ui| {
                     let mut db_input = Input::new(&mut self.dialog.draft.database, db_hint, self.theme)
-                        .label(t!("connection.database"))
+                        .label(database_label)
                         .required(true)
                         .id_salt(focus_id::DATABASE)
                         .width(widths[0])

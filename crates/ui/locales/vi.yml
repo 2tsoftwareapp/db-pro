@@ -54,6 +54,7 @@ connection:
   host: "Địa chỉ máy chủ / Host"
   port: "Cổng (Port)"
   database: "Tên cơ sở dữ liệu"
+  service_name: "Tên service"
   username: "Tên đăng nhập"
   password: "Mật khẩu"
   access_token: "Mã truy cập"

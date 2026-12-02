@@ -3,6 +3,7 @@ pub mod connector;
 pub mod error;
 pub mod meta;
 pub mod mysql;
+pub mod oracle;
 pub mod postgres;
 pub mod secret;
 pub mod sqlite;

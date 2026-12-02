@@ -21,12 +21,14 @@ pub(super) async fn execute(
         DriverType::SQLite => Vec::new(),
         DriverType::Mysql => unreachable!("port_for rejects mysql"),
         DriverType::SqlServer => unreachable!("port_for rejects sql server"),
+        DriverType::Oracle => unreachable!("port_for rejects oracle"),
     };
     let local = match driver {
         DriverType::SQLite => port.local_state(&handle).await?,
         DriverType::Postgres => None,
         DriverType::Mysql => None,
         DriverType::SqlServer => None,
+        DriverType::Oracle => None,
     };
     let (locks, lock_error, relation_sizes, server) = match driver {
         DriverType::Postgres => {
@@ -53,6 +55,7 @@ pub(super) async fn execute(
         DriverType::SQLite => (Vec::new(), None, Vec::new(), None),
         DriverType::Mysql => unreachable!("port_for rejects mysql"),
         DriverType::SqlServer => unreachable!("port_for rejects sql server"),
+        DriverType::Oracle => unreachable!("port_for rejects oracle"),
     };
 
     let workload = match driver {
@@ -68,6 +71,7 @@ pub(super) async fn execute(
         })),
         DriverType::SQLite | DriverType::Mysql => None,
         DriverType::SqlServer => None,
+        DriverType::Oracle => None,
     };
 
     let message = match driver {
@@ -90,6 +94,7 @@ pub(super) async fn execute(
         DriverType::SQLite => "SQLite local file state (no server sessions)".into(),
         DriverType::Mysql => "MySQL session monitoring is not enabled yet".into(),
         DriverType::SqlServer => "SQL Server session monitoring is not enabled yet".into(),
+        DriverType::Oracle => "Oracle session monitoring is not enabled yet".into(),
     };
 
     Ok(MonitoringSnapshot {

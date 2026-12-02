@@ -43,6 +43,7 @@ pub enum DriverType {
     Mysql,
     #[serde(rename = "sqlserver")]
     SqlServer,
+    Oracle,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -334,6 +335,7 @@ impl ConnectionConfig {
         let message = match self.driver {
             DriverType::SQLite => Some("SSH tunnels are supported only for PostgreSQL"),
             DriverType::SqlServer => Some("SQL Server SSH tunneling is not implemented by the provider yet"),
+            DriverType::Oracle => Some("Oracle SSH tunneling is not implemented by the provider yet"),
             DriverType::Postgres | DriverType::Mysql => None,
         };
         if let Some(message) = message {

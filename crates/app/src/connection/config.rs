@@ -33,11 +33,11 @@ pub const DRIVER_CARD_SPECS: &[DriverCardSpec] = &[
     spec!(Some(UiDriver::Sqlite), "sqlite", "SQLite", "Embedded File", false),
     spec!(Some(UiDriver::Mysql), "mysql", "MySQL", "Port 3306 · SQL", false),
     spec!(Some(UiDriver::SqlServer), "microsoftsqlserver", "SQL Server", "Port 1433 · TDS", false),
+    spec!(Some(UiDriver::Oracle), "oracle", "Oracle", "Port 1521 · TCP", false),
     // Upcoming engines — listed so the picker already looks complete, but the
     // runtime driver enum has no variant for them yet.
     spec!(None, "mariadb", "MariaDB", "Port 3306 · MySQL wire", true),
     spec!(None, "azuresql", "Azure SQL", "Cloud · TDS", true),
-    spec!(None, "oracle", "Oracle", "Port 1521 · OCI", true),
     spec!(None, "cockroachlabs", "CockroachDB", "Port 26257 · PG wire", true),
     spec!(None, "neon", "Neon", "Serverless Postgres", true),
     spec!(None, "supabase", "Supabase", "Managed Postgres", true),
@@ -109,6 +109,7 @@ pub fn default_port_for_driver(driver: UiDriver) -> &'static str {
     match driver {
         UiDriver::Mysql => "3306",
         UiDriver::SqlServer => "1433",
+        UiDriver::Oracle => "1521",
         UiDriver::Postgres | UiDriver::Sqlite => "5432",
     }
 }
@@ -118,6 +119,7 @@ pub fn default_database_for_driver(driver: UiDriver) -> &'static str {
     match driver {
         UiDriver::Mysql => "mysql",
         UiDriver::SqlServer => "master",
+        UiDriver::Oracle => "FREEPDB1",
         UiDriver::Postgres | UiDriver::Sqlite => "postgres",
     }
 }
@@ -127,6 +129,7 @@ pub fn default_username_for_driver(driver: UiDriver) -> &'static str {
     match driver {
         UiDriver::Mysql => "root",
         UiDriver::SqlServer => "sa",
+        UiDriver::Oracle => "",
         UiDriver::Postgres | UiDriver::Sqlite => "postgres",
     }
 }

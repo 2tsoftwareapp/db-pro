@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::mysql::connector::MySqlConnector;
+use crate::oracle::connector::OracleConnector;
 use crate::postgres::connector::PostgresConnector;
 use crate::sqlite::connector::SQLiteConnector;
 use crate::sqlserver::connector::{SqlServerConnector, SqlServerDialect};
@@ -95,6 +96,26 @@ impl ProviderFactory for SqlServerFactory {
     }
 }
 
+struct OracleFactory;
+#[async_trait]
+impl ProviderFactory for OracleFactory {
+    fn driver(&self) -> db_pro_core::domain::connection::DriverType {
+        db_pro_core::domain::connection::DriverType::Oracle
+    }
+
+    fn capabilities(&self, _config: &ConnectionConfig) -> DatabaseCapabilities {
+        DatabaseCapabilities::oracle()
+    }
+
+    fn build(&self) -> Box<dyn DbConnector> {
+        Box::new(OracleConnector::new())
+    }
+
+    async fn test_connection(&self, config: &ConnectionConfig, password: &str) -> Result<(), DbError> {
+        OracleConnector::new().test_connection(config, password).await
+    }
+}
+
 // ---------------------------------------------------------------------------
 // SqlDialect implementations
 // ---------------------------------------------------------------------------
@@ -177,6 +198,7 @@ impl CompositeConnector {
             db_pro_core::domain::connection::DriverType::SqlServer,
             Box::new(SqlServerFactory),
         );
+        factories.insert(db_pro_core::domain::connection::DriverType::Oracle, Box::new(OracleFactory));
 
         Self {
             factories,
@@ -543,6 +565,7 @@ fn dialect_for(driver: db_pro_core::domain::connection::DriverType) -> Box<dyn d
         DriverType::SQLite => Box::new(SqliteDialect),
         DriverType::Mysql => Box::new(MySqlDialect),
         DriverType::SqlServer => Box::new(SqlServerDialect),
+        DriverType::Oracle => Box::new(crate::oracle::connector::OracleDialect),
     }
 }
 

@@ -390,3 +390,25 @@ Một failure infrastructure tunnel socket xuất hiện trong lần workspace-t
 
 ### Tổng kết bằng tiếng Việt
 SEC-02 đã có independent review **ACCEPT WITH P2** trên exact range tới `b0da879d`; không còn P0/P1. PostgreSQL/SQLite cancellation ordering, DELETE RETURNING revocation, SQLite between-statement/pre-commit checks và truthful cancellation đã được đóng. Còn lại là các giới hạn P2 đã ghi nhận, không phải blocker.
+
+## W2-14 Oracle initial adapter slice — provisional dirty-tree evidence
+
+Ngày kiểm tra: 2026-12-02. Baseline HEAD: `ed5ba1f17b262b69ad237af9bd815f7f457edcc3`; source changes are uncommitted, so this is provisional evidence, not an exact candidate-commit approval. Provider driver: `oracle-rs` 0.1.7. Fixture: Oracle Free 23 slim container `dbpro-oracle-check`, service `FREEPDB1`, loopback port `15219`.
+
+| Lệnh | Kết quả | Trạng thái |
+|---|---|---|
+| `cargo check --workspace --message-format short` | exit `0` | PASS |
+| `cargo build --release --locked -p db-pro-native` | exit `0` | PASS |
+| `cargo build --release --locked -p db-pro-native --features capture` | exit `0` | PASS |
+| `DB_PRO_ORACLE_HOST=127.0.0.1 DB_PRO_ORACLE_PORT=15219 DB_PRO_ORACLE_SERVICE=FREEPDB1 DB_PRO_ORACLE_USER=system DB_PRO_ORACLE_PASSWORD=… cargo test -p db-pro-infrastructure --test oracle_live -- --ignored --nocapture` | **1 passed / 0 failed / 0 ignored**, exit `0` | PASS |
+| `rustfmt --edition 2021 --config skip_children=true crates/infrastructure/src/oracle/connector.rs crates/infrastructure/tests/oracle_live.rs` | exit `0` | PASS |
+| `git diff --check` | exit `0` | PASS |
+
+Live proof covers test/connect/disconnect, bound `SELECT :1 AS VALUE FROM DUAL`, `NUMBER`/`VARCHAR2` result mapping, CREATE/INSERT/SELECT/DROP, and table/column/primary-key introspection in the current schema. Oracle identifiers normalize to uppercase. The adapter does not claim broad schema support: cross-schema discovery, views, indexes, foreign keys, LOB/unmapped value types, transactions, structured mutation, cancellation, backup, and server-enforced read-only sessions remain unsupported or unverified and are capability-gated. DDL issued through the SQL editor is not advertised as atomic.
+
+Native form evidence was captured and visually inspected in Light/Dark at 1280×800, 1440×900 and 1920×1080, plus pending-test and validation-error states at 1280×800. Files are in `/home/vietis/.agents/outputs/db-pro/artifacts/oracle-ui/`. This verifies selection and rendering of the Oracle connection form; it is not a full UI-to-Oracle query workflow test.
+
+Oracle W2-14 remains open: DATE/TIMESTAMP/LOB coverage, timeout/error/cancel contract tests, remaining introspection surfaces, transaction semantics, and server-version manifest are not complete. No completion claim is made for the overall Oracle provider slice.
+
+### Tổng kết bằng tiếng Việt
+Đã thêm Oracle `oracle-rs` adapter slice, bật form Oracle và kiểm chứng connect/query/binds/introspection/DDL trên Oracle thật; `cargo check`, capture build và 1 live test đều đạt. W2-14 vẫn đang mở vì DATE/TIMESTAMP/LOB, timeout/error/cancel matrix và nhiều bề mặt schema chưa được chứng minh.

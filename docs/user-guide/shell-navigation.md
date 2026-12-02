@@ -148,7 +148,7 @@ Open with `Ctrl+N`, the **+** button in the sidebar, the Explorer empty state, o
 
 ### Database engine picker
 
-A dropdown of engine cards. Selectable today: **PostgreSQL** (Port 5432), **SQLite** (Embedded File), **MySQL** (Port 3306), **SQL Server** (Port 1433). Greyed-out entries (MariaDB, Azure SQL, Oracle, CockroachDB, Neon, Supabase, MongoDB, Redis, ClickHouse, Elasticsearch, Cassandra) are placeholders and cannot be selected.
+A dropdown of engine cards. Selectable today: **PostgreSQL** (Port 5432), **SQLite** (Embedded File), **MySQL** (Port 3306), **SQL Server** (Port 1433), and **Oracle** (Port 1521). Greyed-out entries (MariaDB, Azure SQL, CockroachDB, Neon, Supabase, MongoDB, Redis, ClickHouse, Elasticsearch, Cassandra) are placeholders and cannot be selected.
 
 ### General
 

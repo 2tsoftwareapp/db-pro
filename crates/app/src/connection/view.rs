@@ -281,7 +281,7 @@ impl<'view, 'bridge> ConnectionDialogView<'view, 'bridge> {
 
         // ── 2. Engine-specific Fields ─────────────────────────────────
         match self.dialog.draft.driver {
-            UiDriver::Postgres | UiDriver::Mysql | UiDriver::SqlServer => self.draw_postgres_connection_fields(ui),
+            UiDriver::Postgres | UiDriver::Mysql | UiDriver::SqlServer | UiDriver::Oracle => self.draw_postgres_connection_fields(ui),
             UiDriver::Sqlite => self.draw_sqlite_connection_fields(ui),
         }
     }

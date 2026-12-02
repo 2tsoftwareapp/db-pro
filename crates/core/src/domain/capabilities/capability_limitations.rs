@@ -6,6 +6,17 @@ pub(super) fn reason(driver: DriverType, feature: CapabilityFeature) -> &'static
         DriverType::SQLite => sqlite_reason(feature),
         DriverType::Mysql => mysql_reason(feature),
         DriverType::SqlServer => sql_server_reason(feature),
+        DriverType::Oracle => oracle_reason(feature),
+    }
+}
+
+fn oracle_reason(feature: CapabilityFeature) -> &'static str {
+    match feature {
+        CapabilityFeature::Cancel => "Oracle query cancellation is not implemented by this connector",
+        CapabilityFeature::TransactionalDdl => "Oracle DDL commits implicitly and is not rollback-safe",
+        CapabilityFeature::SshTunnel => "Oracle SSH tunneling is not implemented by this connector",
+        CapabilityFeature::Backup => "Oracle backup/restore is not implemented by this connector",
+        _ => "this Oracle operation is not implemented by the DB Pro provider yet",
     }
 }
 

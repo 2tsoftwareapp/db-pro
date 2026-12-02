@@ -54,6 +54,7 @@ impl BackupService {
                     "SQL Server backup is not available through the shared backup service yet".into(),
                 ))
             }
+            DriverType::Oracle => return Err(DbError::Unsupported("Oracle backup/restore is not implemented".into())),
         };
 
         engine.backup(options, &password).await
@@ -91,6 +92,7 @@ impl BackupService {
                     "SQL Server backup is not available through the shared backup service yet".into(),
                 ))
             }
+            DriverType::Oracle => return Err(DbError::Unsupported("Oracle backup/restore is not implemented".into())),
         };
 
         engine.restore(options, &password).await?;
