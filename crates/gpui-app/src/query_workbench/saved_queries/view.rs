@@ -10,43 +10,35 @@ use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, div, px};
 impl QueryWorkbench {
     pub(in crate::query_workbench) fn render_saved_queries(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let query_count = self.saved_queries.as_ref().map_or(0, Vec::len);
-        let section = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_3()
-            .w_full()
-            .border_1()
-            .border_color(cx.theme().border)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        Button::new("toggle-saved-queries")
-                            .secondary()
-                            .label(if self.saved_queries_expanded {
-                                format!("Hide saved queries · {query_count}")
-                            } else {
-                                format!("Saved queries · {query_count}")
-                            })
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.saved_queries_expanded = !this.saved_queries_expanded;
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        Button::new("reload-saved-queries")
-                            .secondary()
-                            .label("Reload")
-                            .disabled(self.saved_queries_request.is_some())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.reload_saved_queries();
-                                cx.notify();
-                            })),
-                    ),
-            );
+        let section = div().flex().flex_col().gap_2().w_full().child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    Button::new("toggle-saved-queries")
+                        .secondary()
+                        .label(if self.saved_queries_expanded {
+                            format!("Hide saved queries · {query_count}")
+                        } else {
+                            format!("Saved queries · {query_count}")
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.saved_queries_expanded = !this.saved_queries_expanded;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    Button::new("reload-saved-queries")
+                        .secondary()
+                        .label("Reload")
+                        .disabled(self.saved_queries_request.is_some())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.reload_saved_queries();
+                            cx.notify();
+                        })),
+                ),
+        );
         if self.saved_queries_expanded {
             section
                 .child(self.render_query_folder_controls(cx))
@@ -90,7 +82,7 @@ impl QueryWorkbench {
             .flex()
             .items_center()
             .gap_2()
-            .child(div().w(px(280.)).child(Input::new(&self.saved_query_name)))
+            .child(div().w(px(260.)).child(Input::new(&self.saved_query_name)))
             .child(
                 Button::new("save-query")
                     .secondary()

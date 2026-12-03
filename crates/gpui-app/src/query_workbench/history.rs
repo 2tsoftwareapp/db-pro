@@ -68,7 +68,7 @@ impl QueryWorkbench {
         let header = div()
             .flex()
             .items_center()
-            .justify_between()
+            .gap_2()
             .child(
                 Button::new("toggle-query-history")
                     .secondary()
@@ -88,15 +88,7 @@ impl QueryWorkbench {
                         cx.notify();
                     })),
             );
-        let section = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_2()
-            .w_full()
-            .border_1()
-            .border_color(cx.theme().border)
-            .child(header);
+        let section = div().flex().flex_col().gap_2().w_full().child(header);
         if self.query_history_expanded {
             section.child(self.render_query_history_contents(cx))
         } else {

@@ -17,6 +17,7 @@ mod completion;
 mod formatting;
 mod history;
 mod keyboard;
+mod library_layout;
 mod lifecycle;
 mod parameters;
 mod parameters_view;

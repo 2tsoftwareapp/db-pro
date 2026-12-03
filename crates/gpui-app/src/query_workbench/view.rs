@@ -316,8 +316,7 @@ impl QueryWorkbench {
             .gap_3()
             .child(self.render_header(cx))
             .child(self.render_save_query(cx))
-            .child(self.render_saved_queries(cx))
-            .child(self.render_query_history(cx))
+            .child(self.render_query_library(cx))
             .child(self.render_query_tabs(cx))
             .child(self.render_close_confirmation(cx))
             .child(

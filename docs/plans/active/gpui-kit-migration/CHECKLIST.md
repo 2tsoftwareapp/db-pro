@@ -122,3 +122,4 @@
 - [x] Import legacy `dbpro.native.er-layouts-v1` node positions into GPUI's fallback layout store; per-focus GPUI positions retain precedence. SQLite ER view visually verified at required sizes/themes.
 - [ ] Preserve or explicitly disposition legacy ER viewport zoom/pan; the old connection-wide viewport and GPUI's neighborhood canvas have different coordinate semantics.
 - [ ] Hoàn tất ma trận luồng sản phẩm, rà soát độc lập, rồi mới cutover và gỡ egui/eframe.
+- [x] Gom Saved queries và Query history thành một dải điều khiển, bỏ khung lặp, giảm cột nhãn parameter; runtime-visual-verify Light/Dark ở 1280×800. Các viewport 1440×900 và 1920×1080 vẫn mở.

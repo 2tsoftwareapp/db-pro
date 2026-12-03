@@ -29,7 +29,7 @@ impl QueryWorkbench {
                     .flex()
                     .items_center()
                     .gap_3()
-                    .child(div().w(px(180.)).child(Label::new(name.clone())))
+                    .child(div().w(px(120.)).child(Label::new(name.clone())))
                     .child(div().w(px(320.)).child(Input::new(&state))),
             );
         }

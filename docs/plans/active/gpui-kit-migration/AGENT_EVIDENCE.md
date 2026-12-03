@@ -3921,3 +3921,64 @@
 ## 6. Tổng kết (Vietnamese summary)
 
 Đã làm rõ từng kết nối và trạng thái danh sách rỗng, đồng thời sửa câu đếm một kết nối. Check/build và clean-code scan đạt; ảnh Light đã xem nhưng compositor ép kích thước 970×1000. Dark, empty state và ma trận viewport vẫn còn mở.
+# Agent evidence — GPUI query workbench hierarchy
+
+## 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · implementation |
+| Issue(s) | n/a |
+| Task state | Review |
+| Baseline SHA | `8fe5b587bd2905f4bffcbea7c1787991e4b4aef2` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Reduce redundant chrome and vertical space in the collapsed GPUI query library controls. |
+| Out of scope | Full query-workbench redesign, expanded library visual review, provider changes and egui cutover. |
+
+## 2. Progress checkpoint
+
+- Current HEAD: `8fe5b587bd2905f4bffcbea7c1787991e4b4aef2` (query slice uncommitted at handoff).
+- Completed acceptance rows: `[x]` collapsed library sections share a horizontal row; `[x]` section reload controls sit by their labels; `[x]` parameter label column reduced; `[x]` Light/Dark 1280×800 visual review.
+- Remaining acceptance rows: `[ ]` inspect expanded library state; `[ ]` capture 1440×900 and 1920×1080; `[ ]` continue full GPUI component parity and migration gates.
+- Findings / risks: P2 — full responsive/theme/state matrix remains open.
+- Tests already run: no tests run, per instruction.
+- Dependency / blocker changes: none.
+
+## 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | `query_workbench.rs` blob `2764bfaf9f83d64986f283956432b7dfb3599ec4`; `view.rs` blob `85aa6416e8a6a679602bf76641061ede419eb27f`; `library_layout.rs` blob `d99cc3486897f7f1d924de518033441c59ad2f7d`; saved-query view blob `a24280fb856e527529197802010a25ae897f60c5`; history blob `26466c54699bcf2d2227d68702e518a47b4f0134`; parameter view blob `c126e11cd6da49ac7c82cb95dee88925be44cafe` |
+| Commit list | none at handoff time |
+| File / surface inventory | `query_workbench/library_layout.rs` — small layout helper; `query_workbench/view.rs` and `query_workbench.rs` — use/register helper; saved-query/history views — remove duplicate frame and align reload; parameter view — reduce label width; plan/checklist/verification — record evidence. |
+| Acceptance mapping | Query hierarchy → Light/Dark 1280×800 captures under `gpui-query-polish`; build/scan → commands below. |
+| Commands and counts | `cargo +1.100.1 check -p db-pro-gpui` exit 0; `LIBRARY_PATH=/tmp/db-pro-gpui-link cargo +1.100.1 build -p db-pro-gpui` exit 0; targeted rustfmt check exit 0; clean-code scan 100/100, 0 findings; `git diff --check` exit 0. No tests run. |
+| CI run IDs / status | not run |
+| Known limitations | Expanded sections and two larger viewports were not visually reviewed. |
+| Migrations / config implications | none |
+| Out-of-scope changes | provider behavior, schema design and egui removal |
+
+## 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — independent review not performed |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced: 0 / 0 / 1; inherited: not assessed |
+| Findings | P2 expanded-state and responsive visual coverage remains open. |
+| CI disposition | not run |
+| Next task(s) unblocked | Continue Query workbench UI review and migration gates. |
+
+## 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source URLs / references: source blobs above; `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-query-polish/query-light-1280x800.png`; `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-query-polish/query-dark-1280x800.png`.
+- Factual findings: targeted check/build and clean-code scan passed; live GPUI query screen rendered in Light and Dark at 1280×800.
+- Inference: one-row collapsed library controls give more room to the editor; this does not prove full-screen responsiveness.
+- Decision / recommendation: keep migration `IMPLEMENTING`; continue remaining UI states and database/provider gates.
+- Unresolved questions: none for this slice.
+- Downstream tasks activated: none.
+
+## 6. Tổng kết (Vietnamese summary)
+
+Đã gom Saved queries và Query history thành một hàng gọn, bỏ viền lặp và kéo Reload sát nhãn; ô parameter bớt khoảng trống. Build, check, clean-code scan và ảnh Light/Dark 1280×800 đạt. Trạng thái mở rộng và hai viewport lớn vẫn cần xem.
