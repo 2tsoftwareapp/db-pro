@@ -4168,3 +4168,65 @@
 ### 6. Tổng kết bằng tiếng Việt
 
 Đã làm field co giãn theo chiều rộng và thêm đệm cuối cho form kết nối; build, format, clean-code scan và runtime visual matrix Light/Dark ba viewport đạt. Ở 1280×800, cuộn tới cuối cho thấy đủ tùy chọn và footer không che nội dung. Driver-specific states và toàn bộ migration vẫn mở.
+
+## Agent evidence — generic-array patch freshness — 2026-12-03
+
+### 1. Claim
+
+| Trường | Giá trị |
+|---|---|
+| Agent | Codex · dependency compatibility |
+| Issue | n/a |
+| Task state | Done |
+| Baseline SHA | `4a85fe7c44ee21c5e0392092f8a569c838b6e530` |
+| Branch / PR | `main`, chưa có PR |
+| Phạm vi | Dùng generic-array mới nhất còn tương thích với crypto-common 0.1 consumers đang trong dependency graph. |
+| Ngoài phạm vi | Nâng crypto stack sang generic-array 1.x / hybrid-array. |
+
+### 2. Progress checkpoint
+
+- Current HEAD: `b585e076cf99de77962985d5303317b314cbe546`.
+- Hoàn tất: `crypto-common 0.1.7` patch nới exact pin; lockfile dùng `generic-array 0.14.9`; registry dry-run không còn update tương thích.
+- Còn lại: crypto clients migration sang `crypto-common 0.2`/`hybrid-array`.
+- Findings: P2 — compatibility cohort vẫn dùng API generic-array 0.14 đã deprecated; không phải compile failure.
+- Tests: không chạy; build/check/clippy đã chạy.
+- Dependency/blocker: direct update bị upstream exact pin chặn trước patch.
+
+### 3. Implementation handoff
+
+| Trường | Giá trị |
+|---|---|
+| Exact SHA | `b585e076cf99de77962985d5303317b314cbe546` |
+| Commit | `b585e076 Update compatible generic-array patch release` |
+| File/surface | Root patch config + Cargo.lock; `vendor/crypto-common` giữ source/license upstream 0.1.7 với thay đổi duy nhất ở dependency range. |
+| Acceptance mapping | Cargo resolves generic-array 0.14.9; full workspace check, Clippy, GPUI release build đều đạt; dry-run báo 0 compatible updates. |
+| Commands | `cargo +1.100.1 check --workspace --locked` PASS; workspace Clippy `-D warnings` PASS; GPUI release build PASS; `cargo update --dry-run --verbose` 0 updates. |
+| CI | Không chạy |
+| Giới hạn | 17 deprecation warnings trong crypto-common 0.1.7; generic-array 1.x cần nâng cả crypto cohort. |
+| Migration/config | Cargo.lock đổi generic-array lên 0.14.9 và crypto-common 0.1.7 dùng local patch source. |
+| Ngoài phạm vi | Crypto API migration và tests. |
+
+### 4. Kết quả review
+
+| Trường | Giá trị |
+|---|---|
+| SHA được review | n/a — chưa có review độc lập |
+| Verdict | ACCEPT — self-verification only; no independent reviewer |
+| P0 / P1 / P2 | introduced: 0 / 0 / 1; inherited: chưa đánh giá |
+| Findings | P2 — generic-array 0.14 API deprecations remain until crypto cohort is migrated. |
+| CI | Không chạy |
+| Bước kế tiếp | Chọn crypto cohort migration riêng khi consumers cùng sẵn sàng sang `hybrid-array`. |
+
+### 5. Nghiên cứu / kiểm toán
+
+- Ngày: 2026-12-03.
+- Tham chiếu: root Cargo manifest/lock, `vendor/crypto-common` và crates.io registry metadata.
+- Dữ kiện: crates.io có `generic-array 0.14.9`; exact `=0.14.7` trong `crypto-common 0.1.7` chặn resolver; patch range nới cho phép workspace resolve và build với 0.14.9.
+- Suy luận: giữ 0.14 API tương thích ít rủi ro hơn nâng riêng một phần crypto graph lên hybrid-array.
+- Quyết định: dùng patch local hẹp; giữ major migration thành lát riêng.
+- Câu hỏi còn mở: thời điểm các downstream crypto crates chuyển hoàn toàn khỏi generic-array 0.x.
+- Công việc phát sinh: tiếp tục rà major dependencies bị giới hạn trong checklist.
+
+### 6. Tổng kết bằng tiếng Việt
+
+Đã cập nhật generic-array lên 0.14.9 bằng patch hẹp cho exact pin của crypto-common 0.1.7. Workspace check, Clippy, GPUI release build đều đạt; dry-run không còn bản tương thích nào cần cập nhật. API 0.14 vẫn deprecated; chuyển lên hybrid-array cần migration cả crypto cohort.

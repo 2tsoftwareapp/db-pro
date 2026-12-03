@@ -62,7 +62,7 @@
   - [x] Nâng trực tiếp `aes-gcm` lên 0.11.1, `argon2` lên 0.6.0 và `sha2` lên 0.11.3; vá API `aes-gcm` đã deprecated và cập nhật callers.
   - [x] Nâng `reqwest` 0.12.28 lên 0.13.5, đổi feature `rustls-tls` sang `rustls`; check, Clippy và GPUI release build đạt.
   - [x] Nâng `anstyle` 1.0.14 lên 1.0.15; cập nhật các runtime event GPUI-only cho event router egui và xác nhận build toàn workspace.
-  - [x] Xác minh upstream ghim `generic-array` 0.14.7 có chủ đích để xử lý lỗi tương thích; không override riêng patch lên 0.14.9. Thay crypto cohort cũ bằng `aead` 0.6/`hybrid-array` là hướng cần theo dõi.
+  - [x] Relax exact pin của `crypto-common 0.1.7` bằng local patch để cập nhật `generic-array` 0.14.7 → 0.14.9 (bản mới nhất trong 0.14 line); generic-array 1.x vẫn chưa tương thích với các crypto clients còn dùng `crypto-common 0.1`.
   - [x] Nâng patch `pin-project-lite` 0.2.17 lên 0.2.19; check, Clippy và release build GPUI đều qua với `--locked`.
   - [x] Nâng benchmark dependency `criterion` 0.5.1 lên 0.8.2; thay `criterion::black_box` deprecated bằng `std::hint::black_box`.
   - [x] Nâng direct `rand` dependency lên 0.10.4; cập nhật API mã hóa nonce sang `SysRng` và truyền lỗi nguồn ngẫu nhiên cho caller.
