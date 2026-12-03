@@ -2,8 +2,8 @@
 // cc-scan:allow-file HARD_PARAMS,TOO_MANY_PARAMS,DUPLICATE_BLOCK
 // egui painter/view file: fns are linear layout code; branches are per-state paint variants.
 //! Saved-query library and local history sidebar rendering.
-use super::*;
 use super::sidebar_constants::{LOCAL_HISTORY_LIMIT, LOCAL_HISTORY_TITLE_CHARS};
+use super::*;
 use lucide_icons::Icon;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,7 +55,11 @@ impl SidebarQueryLibraryContext<'_> {
 
     pub(super) fn draw_local_history(&self, ui: &mut egui::Ui) -> Vec<SidebarQueryLibraryAction> {
         if self.history.is_empty() {
-            ui.label(RichText::new(t!("sidebar.no_ran_queries")).small().color(self.theme.text_muted));
+            ui.label(
+                RichText::new(t!("sidebar.no_ran_queries"))
+                    .small()
+                    .color(self.theme.text_muted),
+            );
             return Vec::new();
         }
 
@@ -168,13 +172,20 @@ impl SidebarQueryLibraryContext<'_> {
         });
         // The collapsing chevron reports an unnamed Click node to AccessKit —
         // label it after the fact so screen readers announce the folder (#344).
-        toggle_response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), folder.to_owned())
-        });
+        toggle_response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), folder.to_owned()));
         let theme = self.theme;
         context_action_menu(ui, &header_response.response, theme, |ui, close_menu| {
             if folder_id.is_some()
-                && ctx_menu_item(ui, Some(Icon::Trash2), t!("sidebar.delete_folder").as_ref(), None, theme.danger, theme).clicked()
+                && ctx_menu_item(
+                    ui,
+                    Some(Icon::Trash2),
+                    t!("sidebar.delete_folder").as_ref(),
+                    None,
+                    theme.danger,
+                    theme,
+                )
+                .clicked()
             {
                 actions.push(SidebarQueryLibraryAction::RequestDeleteFolder(folder_id.clone()));
                 *close_menu = true;

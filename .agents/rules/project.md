@@ -5,21 +5,22 @@
 ## Project
 
 - **Tên / mục tiêu:** DB Pro — IDE cơ sở dữ liệu native, hỗ trợ truy vấn, schema, chỉnh sửa dữ liệu có kiểm soát.
-- **Loại ứng dụng:** Desktop native (Rust + egui/eframe), không WebView/Node cho UI sản phẩm.
-- **Thành phần chính:** `crates/core`, `crates/infrastructure`, `crates/runtime`, `crates/ui`, `crates/native-app` (`db-pro-native`).
+- **Loại ứng dụng:** Desktop native; đang chuyển dần từ egui/eframe sang GPUI Kit, không WebView/Node cho UI sản phẩm.
+- **Thành phần chính:** `crates/core`, `crates/infrastructure`, `crates/runtime`, `crates/protocol`, `crates/ui`, `crates/native-app` (`db-pro-native`), `crates/gpui-app` (`db-pro-gpui`, shell migration đầu tiên).
 - **Nguồn tài liệu kiến trúc:** `AGENTS.md`, `RULES.md`, `docs/10-egui-native-migration-plan.md`, `docs/plans/`.
 
 ## Stack và phiên bản
 
-- **Runtime/framework:** Rust workspace; UI `eframe` + `egui`; host Tauri 2 (`crates/tauri-app`) chỉ transitional.
+- **Runtime/framework:** Rust workspace; UI đang phát hành `eframe` + `egui`, UI đích dùng `gpui-kit`; host Tauri 2 (`crates/tauri-app`) chỉ transitional.
 - **Ngôn ngữ/toolchain:** Rust; fmt/clippy theo `AGENTS.md`; release qualification matrix yêu cầu pin compiler (xem memory `environment` / plan RQM).
 - **Database:** PostgreSQL, SQLite (provider/runtime trong workspace).
 - **Dependency quan trọng:** Khóa bản qua `Cargo.lock`; build release dùng `--locked` khi qualify release.
 
 ## Kiến trúc và quy ước
 
-- **Entry point:** `crates/native-app` → binary `db-pro-native`; shell/state trong `crates/ui`.
+- **Entry point:** `crates/native-app` → binary phát hành `db-pro-native`; `crates/gpui-app` → binary chuyển đổi `db-pro-gpui`; shell/state egui hiện ở `crates/ui`.
 - **Luồng dữ liệu:** Runtime bootstrap/services → UI `AppState`/reducer/task bridge; không gọi egui widget thô từ view (xem `RULES.md`).
+- **Migration:** `docs/plans/active/gpui-kit-migration/`; giữ hai binary riêng khi chuyển từng surface, tách protocol khỏi crate egui trước khi nối luồng database vào GPUI.
 - **Theme:** `Primitive → Semantic → Component`; view dùng `DbProTheme` / token, không hardcode màu/spacing lẻ.
 - **Test layout:** Unit test **không** inline trong file nguồn — `#[path = "tests/<stem>_tests.rs"]` cạnh module (chi tiết `AGENTS.md`).
 - **Archive:** `_archive/frontend/` và bench React — tham chiếu only, không build trong CI.
@@ -27,7 +28,7 @@
 ## Lệnh (đối chiếu CI / AGENTS.md)
 
 - **Cài đặt / deps:** `cargo fetch` (workspace).
-- **Chạy dev:** `cargo run -p db-pro-native` (hoặc flow dev team).
+- **Chạy dev:** `cargo run -p db-pro-native` (hoặc flow dev team); GPUI shell: `cargo run -p db-pro-gpui`.
 - **Unit / workspace test:** `cargo test --workspace`
 - **Lint/format:** `cargo +nightly fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`
 - **Type check:** `cargo check --workspace`

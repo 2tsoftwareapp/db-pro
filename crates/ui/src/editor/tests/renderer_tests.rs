@@ -579,7 +579,7 @@ fn shift_tab_unindent_shifts_anchor_by_actual_removal() {
 fn ime_preedit_tracks_the_composition_string() {
     // #570: the editor used to ignore `ImeEvent::Preedit`, so a composing IME
     // showed nothing at all until commit.
-    use super::{ImePreedit, Id};
+    use super::{Id, ImePreedit};
 
     let event = egui::ImeEvent::Preedit {
         text: "tiếng Việ".to_owned(),
@@ -592,7 +592,7 @@ fn ime_preedit_tracks_the_composition_string() {
     assert_eq!(before, "tiế");
     assert_eq!(after, "ng Việ");
     // `Id` round-trips through the key helper so the paint pass reads the same slot.
-    let editor_id = Id::new("editor");
+    let editor_id = Id::unique("editor");
     assert_eq!(super::ime_preedit_key(editor_id), editor_id.with("ime_preedit"));
 }
 
@@ -607,7 +607,7 @@ fn commit_and_cancel_clear_the_preedit() {
         text: String::new(),
         active_range_chars: None,
     })
-        .expect("an empty preedit is still a preedit event");
+    .expect("an empty preedit is still a preedit event");
     assert!(cleared.is_empty());
     assert_eq!(cleared.around_cursor(), (String::new(), String::new()));
 }
@@ -681,7 +681,7 @@ fn escape_does_not_drop_editor_focus_606() {
 
     let ctx = egui::Context::default();
     DbProTheme::install_fonts(&ctx);
-    let editor_id = egui::Id::new("editor-focus-606-probe");
+    let editor_id = egui::Id::unique("editor-focus-606-probe");
     let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(480.0, 200.0));
 
     // Pass 1: the editor is focused (auto-focus path).

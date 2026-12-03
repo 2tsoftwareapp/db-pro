@@ -46,7 +46,7 @@ async fn setup() -> (Arc<PostgresConnector>, ConnectionHandle) {
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
-};
+    };
     let connector = Arc::new(PostgresConnector::new());
     let handle = connector.connect(&config, password).await.expect("PG connect");
     (connector, handle)
@@ -151,9 +151,9 @@ async fn pg_event_trigger_function_refs_create_fire_and_introspect() {
         port.drop_event_trigger(&handle, &trigger, true).await.unwrap();
     }
     let pool = connector.get_pool(&handle).await.unwrap();
-    let hits: Vec<String> = sqlx::query_scalar(&format!(
+    let hits: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT object_identity FROM {schema}.hits ORDER BY object_identity"
-    ))
+    )))
     .fetch_all(&pool)
     .await
     .unwrap();
@@ -210,41 +210,45 @@ async fn pg_relation_dependencies_use_exact_catalog_identity() {
     ];
     for schema_name in schemas {
         let quoted_schema = quote_ident(schema_name);
-        sqlx::query(&format!("CREATE SCHEMA {quoted_schema}"))
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {quoted_schema}")))
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query(&format!("CREATE TYPE {quoted_schema}.marker AS ENUM ('value')"))
-            .execute(&pool)
-            .await
-            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "CREATE TYPE {quoted_schema}.marker AS ENUM ('value')"
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
         for name in names {
             let table = format!("{quoted_schema}.{}", quote_ident(name));
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "CREATE TABLE {table} (id integer, value {quoted_schema}.marker)"
-            ))
+            )))
             .execute(&pool)
             .await
             .unwrap();
         }
         // These match the old LIKE wildcards / prefix but must not join the selected relation.
         for name in ["percentXname.extra", "underXscore.extra", "same_name.extra"] {
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "CREATE TABLE {quoted_schema}.{} (id integer)",
                 quote_ident(name)
-            ))
+            )))
             .execute(&pool)
             .await
             .unwrap();
         }
         // Reverse dependents belong to other catalog rows, not to the selected source table.
-        sqlx::query(&format!("CREATE INDEX reverse_index ON {quoted_schema}.same_name (id)"))
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "CREATE INDEX reverse_index ON {quoted_schema}.same_name (id)"
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "CREATE VIEW {quoted_schema}.reverse_view AS SELECT * FROM {quoted_schema}.same_name"
-        ))
+        )))
         .execute(&pool)
         .await
         .unwrap();
@@ -324,9 +328,9 @@ async fn pg_relation_dependencies_use_exact_catalog_identity() {
             .is_empty());
     }
     // AUTO dependencies are retained (owned sequence -> exact table, not the reverse).
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "CREATE SEQUENCE {schema}.owned_seq OWNED BY {schema}.same_name.id"
-    ))
+    )))
     .execute(&pool)
     .await
     .unwrap();
@@ -344,10 +348,13 @@ async fn pg_relation_dependencies_use_exact_catalog_identity() {
         .is_empty());
     sqlx::query("RESET search_path").execute(&pool).await.unwrap();
     for schema_name in schemas {
-        sqlx::query(&format!("DROP SCHEMA {} CASCADE", quote_ident(schema_name)))
-            .execute(&pool)
-            .await
-            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DROP SCHEMA {} CASCADE",
+            quote_ident(schema_name)
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
     }
     pool.close().await;
     connector.disconnect(&handle).await.unwrap();

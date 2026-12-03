@@ -45,7 +45,10 @@ fn quick_action_grid_spends_wide_workspaces_instead_of_a_fixed_island() {
     assert_eq!(columns, 2);
     let grid = grid_width(1132.0, columns);
     let two_column_measure = 2.0 * CARD_MAX_WIDTH + SPACE_MD;
-    assert!((grid - two_column_measure).abs() < 0.5, "grid {grid} != {two_column_measure}");
+    assert!(
+        (grid - two_column_measure).abs() < 0.5,
+        "grid {grid} != {two_column_measure}"
+    );
     assert!(grid / 1132.0 >= 0.75, "grid used {grid} of 1132pt");
     assert!(grid <= GRID_MAX_WIDTH, "grid {grid} exceeded its cap");
 

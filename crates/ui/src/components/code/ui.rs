@@ -7,7 +7,7 @@ use std::time::Duration;
 use egui::text::LayoutJob;
 
 use egui::{
-    Align2, Color32, CornerRadius, FontFamily, FontId, Pos2, Response, Sense, Stroke, Ui, Vec2, WidgetInfo, WidgetType,
+    Align2, Color32, CornerRadius, FontFamily, FontId, Pos2, Response, Role, Sense, Stroke, Ui, Vec2, WidgetInfo,
 };
 
 use super::{
@@ -47,7 +47,7 @@ impl<'a> InlineCode<'a> {
         let size = inline_code_size(galley.size());
 
         let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(WidgetType::Other, true, self.text));
+        response.widget_info(|| WidgetInfo::labeled(Role::Code, true, self.text));
 
         ui.painter()
             .rect_filled(rect, CornerRadius::same(RADIUS_XS as u8), self.theme.surface_hover);
@@ -104,7 +104,7 @@ impl<'a> CodeBlock<'a> {
     }
 
     pub fn show(self, ui: &mut Ui) -> Response {
-        let block_id = ui.id().with("code_block");
+        let block_id = ui.scope_id().with("code_block");
         let copied_key = block_id.with("copied_time");
         let copied_time = ui.data(|d| d.get_temp::<f64>(copied_key));
         let current_time = ui.input(|i| i.time);
@@ -163,7 +163,7 @@ impl<'a> CodeBlock<'a> {
                     );
 
                 let copy_resp = ui.put(copy_btn_rect, egui::Button::new("").frame(false));
-                copy_resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, btn_state.label));
+                copy_resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, btn_state.label));
 
                 if copy_resp.hovered() || copy_resp.has_focus() {
                     ui.painter().rect_filled(

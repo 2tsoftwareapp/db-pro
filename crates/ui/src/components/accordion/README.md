@@ -13,7 +13,7 @@ Native collapsible accordion component supporting single-item or multi-item disc
 ## Behavior & Constraints
 
 - Item IDs must be unique within the accordion scope so focus, animation, and open state do not collide.
-- Headers expose `WidgetType::CollapsingHeader` accessibility state with the current enabled/expanded values.
+- Headers expose `Role::DisclosureTriangle` accessibility state with the current enabled/expanded values.
 - Enabled focused headers support Space/Enter activation and render the shared focus ring.
 - Disabled headers ignore click and keyboard activation events and retain disabled text styling.
 - In multi-expansion mode, toggling disabled items preserves their existing open/closed state.

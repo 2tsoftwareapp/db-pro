@@ -1304,7 +1304,7 @@ pub(super) fn draw_diagram_zoom_controls(
                         .sense(Sense::click()),
                 );
                 zoom_response.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{reset_hint} ({zoom_percent})"))
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{reset_hint} ({zoom_percent})"))
                 });
                 if zoom_response.on_hover_text(reset_hint).clicked() {
                     *zoom = 1.0;

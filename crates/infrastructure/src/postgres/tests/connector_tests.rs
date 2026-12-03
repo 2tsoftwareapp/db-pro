@@ -363,7 +363,7 @@ async fn postgres_lock_wait_repro(cancel_before_drop: bool) -> bool {
     let pool = connector.get_pool(&handle).await.expect("fixture pool");
     let table = format!("cancel_order_{}", uuid::Uuid::new_v4().simple());
     let mut locker = pool.acquire().await.expect("locker connection");
-    sqlx::query(&format!("CREATE TABLE {table} (id INTEGER)"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TABLE {table} (id INTEGER)")))
         .execute(&mut *locker)
         .await
         .expect("victim table");
@@ -371,10 +371,12 @@ async fn postgres_lock_wait_repro(cancel_before_drop: bool) -> bool {
         .execute(&mut *locker)
         .await
         .expect("lock transaction");
-    sqlx::query(&format!("LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE"))
-        .execute(&mut *locker)
-        .await
-        .expect("victim lock");
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE"
+    )))
+    .execute(&mut *locker)
+    .await
+    .expect("victim lock");
 
     let executing = std::sync::Arc::clone(&connector);
     let drop_sql = format!("DROP TABLE {table}");
@@ -438,7 +440,7 @@ async fn postgres_lock_wait_repro(cancel_before_drop: bool) -> bool {
     .fetch_one(&pool)
     .await
     .expect("victim existence probe");
-    let _ = sqlx::query(&format!("DROP TABLE IF EXISTS {table}"))
+    let _ = sqlx::query(sqlx::AssertSqlSafe(format!("DROP TABLE IF EXISTS {table}")))
         .execute(&mut *locker)
         .await;
     drop(locker);
@@ -478,7 +480,7 @@ async fn postgres_revocation_after_pool_wait_prevents_new_drop_execution_live() 
         .expect("postgres fixture connects");
     let pool = connector.get_pool(&handle).await.expect("fixture pool");
     let table = format!("cancel_pool_wait_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE TABLE {table} (id INTEGER)"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TABLE {table} (id INTEGER)")))
         .execute(&pool)
         .await
         .expect("victim table");
@@ -534,7 +536,7 @@ async fn postgres_revocation_after_pool_wait_prevents_new_drop_execution_live() 
         exists,
         "revoked DROP must not execute after acquiring a pooled connection"
     );
-    sqlx::query(&format!("DROP TABLE IF EXISTS {table}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP TABLE IF EXISTS {table}")))
         .execute(&pool)
         .await
         .expect("victim cleanup");
@@ -558,11 +560,11 @@ async fn postgres_revocation_after_pool_wait_prevents_returning_mutation_live() 
         .expect("postgres fixture connects");
     let pool = connector.get_pool(&handle).await.expect("fixture pool");
     let table = format!("cancel_returning_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE TABLE {table} (id INTEGER)"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TABLE {table} (id INTEGER)")))
         .execute(&pool)
         .await
         .expect("victim table");
-    sqlx::query(&format!("INSERT INTO {table} VALUES (1)"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("INSERT INTO {table} VALUES (1)")))
         .execute(&pool)
         .await
         .expect("victim row");
@@ -604,12 +606,12 @@ async fn postgres_revocation_after_pool_wait_prevents_returning_mutation_live() 
         matches!(outcome, Err(DbError::QueryCancelled)),
         "revocation after pool acquisition must stop DELETE RETURNING before dispatch: {outcome:?}"
     );
-    let remaining: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
+    let remaining: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}")))
         .fetch_one(&pool)
         .await
         .expect("victim row count");
     assert_eq!(remaining, 1, "revoked DELETE RETURNING must not execute");
-    sqlx::query(&format!("DROP TABLE IF EXISTS {table}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP TABLE IF EXISTS {table}")))
         .execute(&pool)
         .await
         .expect("victim cleanup");
@@ -634,7 +636,7 @@ async fn postgres_revocation_after_pool_wait_prevents_transactional_drop_commit_
     let table_a = format!("cancel_tx_a_{suffix}");
     let table_b = format!("cancel_tx_b_{suffix}");
     for table in [&table_a, &table_b] {
-        sqlx::query(&format!("CREATE TABLE {table} (id INTEGER)"))
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TABLE {table} (id INTEGER)")))
             .execute(&pool)
             .await
             .expect("victim table");
@@ -691,7 +693,7 @@ async fn postgres_revocation_after_pool_wait_prevents_transactional_drop_commit_
         assert!(exists, "revoked transactional DROP must not execute for {table}");
     }
     for table in [&table_a, &table_b] {
-        sqlx::query(&format!("DROP TABLE IF EXISTS {table}"))
+        sqlx::query(sqlx::AssertSqlSafe(format!("DROP TABLE IF EXISTS {table}")))
             .execute(&pool)
             .await
             .expect("victim cleanup");
@@ -765,11 +767,11 @@ async fn postgres_mid_statement_transaction_revocation_rolls_back_live() {
     let victim = format!("cancel_tx_victim_{suffix}");
     let gate = format!("cancel_tx_gate_{suffix}");
     let mut locker = pool.acquire().await.expect("locker connection");
-    sqlx::query(&format!("CREATE TABLE {victim} (id INTEGER)"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TABLE {victim} (id INTEGER)")))
         .execute(&mut *locker)
         .await
         .expect("victim table");
-    sqlx::query(&format!("CREATE TABLE {gate} (id INTEGER)"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TABLE {gate} (id INTEGER)")))
         .execute(&mut *locker)
         .await
         .expect("gate table");
@@ -777,10 +779,12 @@ async fn postgres_mid_statement_transaction_revocation_rolls_back_live() {
         .execute(&mut *locker)
         .await
         .expect("lock transaction");
-    sqlx::query(&format!("LOCK TABLE {gate} IN ACCESS EXCLUSIVE MODE"))
-        .execute(&mut *locker)
-        .await
-        .expect("gate lock");
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "LOCK TABLE {gate} IN ACCESS EXCLUSIVE MODE"
+    )))
+    .execute(&mut *locker)
+    .await
+    .expect("gate lock");
 
     let revocation = ExecutionRevocation::default();
     let task_revocation = revocation.clone();
@@ -829,7 +833,7 @@ async fn postgres_mid_statement_transaction_revocation_rolls_back_live() {
         .expect("release gate lock");
     tokio::time::sleep(Duration::from_millis(100)).await;
 
-    let victim_rows: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {victim}"))
+    let victim_rows: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {victim}")))
         .fetch_one(&pool)
         .await
         .expect("victim row probe");
@@ -845,11 +849,11 @@ async fn postgres_mid_statement_transaction_revocation_rolls_back_live() {
         "the interrupted transaction must roll back its earlier insert"
     );
     assert!(gate_exists, "the blocked DROP must not execute");
-    sqlx::query(&format!("DROP TABLE IF EXISTS {victim}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP TABLE IF EXISTS {victim}")))
         .execute(&mut *locker)
         .await
         .expect("victim cleanup");
-    sqlx::query(&format!("DROP TABLE IF EXISTS {gate}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP TABLE IF EXISTS {gate}")))
         .execute(&mut *locker)
         .await
         .expect("gate cleanup");

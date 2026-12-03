@@ -37,7 +37,7 @@ impl QueryActionsSurfaceContext<'_> {
         let menu_width = 264.0;
         let menu_position = egui::pos2((anchor.right() - menu_width).max(8.0), anchor.bottom() + 4.0);
         let mut actions = Vec::new();
-        let menu = FloatingPopup::new(egui::Id::new("query_actions_menu"), self.theme, menu_position)
+        let menu = FloatingPopup::new(egui::Id::unique("query_actions_menu"), self.theme, menu_position)
             .order(egui::Order::Foreground)
             .constrain_to(ctx.content_rect().shrink(4.0))
             .surface_elevated()
@@ -198,13 +198,9 @@ impl QueryActionsSurfaceContext<'_> {
             actions.push(QueryActionsSurfaceAction::Close);
         }
         ui.horizontal(|ui| {
-            Input::new(
-                &mut self.library.query_folder,
-                "folder (optional)",
-                self.theme,
-            )
-            .width(150.0)
-            .show(ui);
+            Input::new(&mut self.library.query_folder, "folder (optional)", self.theme)
+                .width(150.0)
+                .show(ui);
             if Button::new(self.theme)
                 .text(t!("query.new_folder"))
                 .variant(ButtonVariant::Secondary)

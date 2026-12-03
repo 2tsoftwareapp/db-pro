@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use egui::{Align2, CornerRadius, FontFamily, FontId, Pos2, Rect, Sense, Ui, Vec2, WidgetInfo, WidgetType};
+use egui::{Align2, CornerRadius, FontFamily, FontId, Pos2, Rect, Role, Sense, Ui, Vec2, WidgetInfo};
 
 use super::{config, handler, AccordionItem};
 use crate::{
@@ -34,7 +34,7 @@ impl Accordion {
         collapsible: bool,
         content: impl FnOnce(&mut Ui) -> R,
     ) -> Option<R> {
-        let id = ui.id().with(("accordion_item", item.id));
+        let id = ui.scope_id().with(("accordion_item", item.id));
         let (rect, response) = ui.allocate_exact_size(
             Vec2::new(ui.available_width(), disclosure::HEADER_HEIGHT),
             if item.disabled { Sense::hover() } else { Sense::click() },
@@ -64,12 +64,7 @@ impl Accordion {
             body_state.openness(ui.ctx())
         });
         response.widget_info(|| {
-            WidgetInfo::selected(
-                WidgetType::CollapsingHeader,
-                !item.disabled,
-                current_is_open,
-                item.title,
-            )
+            WidgetInfo::selected(Role::DisclosureTriangle, !item.disabled, current_is_open, item.title)
         });
 
         let hover_t = disclosure::paint_header_surface(ui, id, &response, self.theme, open_anim_t, item.disabled);

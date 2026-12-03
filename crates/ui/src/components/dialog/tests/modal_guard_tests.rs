@@ -4,7 +4,7 @@ use super::*;
 #[test]
 fn single_modal_is_always_topmost() {
     let ctx = egui::Context::default();
-    let solo = Id::new("solo");
+    let solo = Id::unique("solo");
     let _ = crate::test_frame::frame(&ctx, Default::default(), |ctx| {
         assert!(register(ctx, solo));
     });
@@ -18,8 +18,8 @@ fn single_modal_is_always_topmost() {
 #[test]
 fn last_registered_modal_is_topmost() {
     let ctx = egui::Context::default();
-    let lower = Id::new("lower");
-    let upper = Id::new("upper");
+    let lower = Id::unique("lower");
+    let upper = Id::unique("upper");
 
     // Warm-up pass establishes the reference stack [lower, upper].
     let _ = crate::test_frame::frame(&ctx, Default::default(), |ctx| {
@@ -43,7 +43,7 @@ fn last_registered_modal_is_topmost() {
 #[test]
 fn closed_modals_stop_reporting_open() {
     let ctx = egui::Context::default();
-    let dialog = Id::new("closing");
+    let dialog = Id::unique("closing");
 
     // Pass 1: the dialog paints; prepare_frame of pass 2 still sees it.
     let _ = crate::test_frame::frame(&ctx, Default::default(), |ctx| {
@@ -67,7 +67,7 @@ fn closed_modals_stop_reporting_open() {
 fn reopened_modal_is_topmost_immediately() {
     let ctx = egui::Context::default();
     let _ = crate::test_frame::frame(&ctx, Default::default(), |ctx| {
-        register(ctx, Id::new("old"));
+        register(ctx, Id::unique("old"));
     });
     // Idle passes let the reference stack expire.
     for _ in 0..3 {
@@ -75,7 +75,7 @@ fn reopened_modal_is_topmost_immediately() {
     }
     let mut topmost = false;
     let _ = crate::test_frame::frame(&ctx, Default::default(), |ctx| {
-        topmost = register(ctx, Id::new("new"));
+        topmost = register(ctx, Id::unique("new"));
     });
     assert!(topmost, "a lone dialog after idle passes must be topmost");
 }
@@ -83,8 +83,8 @@ fn reopened_modal_is_topmost_immediately() {
 #[test]
 fn stacked_modal_becomes_topmost_on_next_pass() {
     let ctx = egui::Context::default();
-    let existing = Id::new("existing");
-    let fresh = Id::new("fresh");
+    let existing = Id::unique("existing");
+    let fresh = Id::unique("fresh");
 
     // Pass 1: only `existing` is open.
     let _ = crate::test_frame::frame(&ctx, Default::default(), |ctx| {
@@ -116,9 +116,9 @@ fn stacked_modal_becomes_topmost_on_next_pass() {
 #[test]
 fn focus_outside_overlay_is_redirected_to_its_anchor() {
     let ctx = egui::Context::default();
-    let outside_widget = Id::new("outside_widget");
-    let anchor = Id::new("overlay_focus_anchor");
-    let overlay_layer = LayerId::new(egui::Order::Foreground, Id::new("overlay_layer"));
+    let outside_widget = Id::unique("outside_widget");
+    let anchor = Id::unique("overlay_focus_anchor");
+    let overlay_layer = LayerId::new(egui::Order::Foreground, Id::unique("overlay_layer"));
 
     ctx.memory_mut(|memory| memory.request_focus(outside_widget));
     trap_focus(&ctx, overlay_layer, anchor);
@@ -129,7 +129,7 @@ fn focus_outside_overlay_is_redirected_to_its_anchor() {
 #[test]
 fn focus_inside_overlay_layer_is_preserved() {
     let ctx = egui::Context::default();
-    let overlay_id = Id::new("overlay_with_focus");
+    let overlay_id = Id::unique("overlay_with_focus");
     let overlay_layer = LayerId::new(egui::Order::Foreground, overlay_id);
     let anchor = overlay_id.with("focus_anchor");
     let mut focused_widget = None;
@@ -155,7 +155,7 @@ fn tab_advances_focus_between_fields_inside_modal() {
     use egui::{Event, Key, Modifiers, Pos2, RawInput, Rect, TextEdit, Vec2};
 
     let ctx = egui::Context::default();
-    let overlay_id = Id::new("tab_modal");
+    let overlay_id = Id::unique("tab_modal");
     let overlay_layer = LayerId::new(egui::Order::Foreground, overlay_id);
     let anchor = overlay_id.with("focus_anchor");
     let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 240.0));

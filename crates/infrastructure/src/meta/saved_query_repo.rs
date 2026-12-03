@@ -118,12 +118,29 @@ impl SavedQueryRepository for SQLiteMetaStore {
     }
 
     async fn delete_folder(&self, id: &uuid::Uuid) -> Result<(), DbError> {
-        self.actor
-            .raw_query(
-                "DELETE FROM saved_query_folders WHERE id = ?1".into(),
-                vec![id.to_string()],
+        let affected = self
+            .actor
+            .execute_param(
+                "DELETE FROM saved_query_folders
+                 WHERE id = ?1
+                   AND NOT EXISTS (
+                       SELECT 1 FROM saved_queries AS query
+                       WHERE query.connection_id = (
+                           SELECT connection_id FROM saved_query_folders WHERE id = ?1
+                       )
+                         AND query.folder = (
+                           SELECT name FROM saved_query_folders WHERE id = ?1
+                       )
+                   )"
+                .into(),
+                vec![QueryParam::Uuid(id.to_string())],
             )
             .await?;
+        if affected == 0 {
+            return Err(DbError::Conflict(format!(
+                "query folder {id} does not exist or still contains saved queries"
+            )));
+        }
         Ok(())
     }
 }

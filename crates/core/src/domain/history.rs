@@ -2,6 +2,23 @@ use serde::{Deserialize, Serialize};
 
 use super::connection::ConnectionId;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum QueryHistoryStatus {
+    Success,
+    Failed,
+    Cancelled,
+}
+
+impl QueryHistoryStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Success => "success",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QueryHistory {
     pub id: uuid::Uuid,
@@ -12,11 +29,7 @@ pub struct QueryHistory {
     pub row_count: u64,
     pub database: Option<String>,
     pub schema: Option<String>,
-    /// Whether the statement completed without error (#600).
-    ///
-    /// Failed statements are stored too: history is most valuable exactly when the
-    /// SQL has to be fixed and re-run.
-    pub success: bool,
+    pub status: QueryHistoryStatus,
     /// Server error text for a failed statement, already credential-redacted (#600).
     pub error_message: Option<String>,
 }

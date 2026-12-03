@@ -90,7 +90,12 @@ fn listed_count_cache_returns_legacy_counts_and_only_rescans_on_key_change() {
     let tables = corpus();
     let mut cache = ErMatchCountCache::default();
 
-    let legacy = |query: &str| tables.iter().filter(|t| matches_diagram_search_reference(t, query)).count();
+    let legacy = |query: &str| {
+        tables
+            .iter()
+            .filter(|t| matches_diagram_search_reference(t, query))
+            .count()
+    };
 
     // First frame computes; repeats on the same (generation, count, query) hit.
     let want = legacy("customer").min(6);
@@ -300,7 +305,11 @@ fn er_search_cached_frames_fit_budget_on_issue_fixture() {
         "er_search fixture=1300x30 frames={frames} legacy_per_frame_best={legacy_best:?} cached_cold_first={cold:?} cached_hit_best={cached_hit_best:?}"
     );
     assert_eq!(cache.recomputes(), 1, "steady-state frames must not rescan the catalog");
-    assert_eq!(subset_cache.recomputes(), 1, "steady-state frames must not rescan the graph");
+    assert_eq!(
+        subset_cache.recomputes(),
+        1,
+        "steady-state frames must not rescan the graph"
+    );
 
     if !cfg!(debug_assertions) {
         assert!(

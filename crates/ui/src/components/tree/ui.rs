@@ -66,9 +66,7 @@ impl<'a> DatabaseTreeNode<'a> {
             Some(detail) => format!("{}, {}", self.name, detail),
             None => self.name.to_owned(),
         };
-        response.widget_info(|| {
-            egui::WidgetInfo::selected(egui::WidgetType::Button, true, self.selected, &accessible_label)
-        });
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, self.selected, &accessible_label));
 
         // The UI layer first captures egui input signals, then asks the handler which visual and
         // state outcomes are active. Keeping these decisions centralized prevents row painting and

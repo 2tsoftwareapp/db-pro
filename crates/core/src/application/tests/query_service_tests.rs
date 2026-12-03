@@ -110,7 +110,7 @@ async fn execute_success() {
     connector.expect_query().returning(|_, _, _| Ok(test_result()));
 
     let mut history = MockQueryHistoryRepository::new();
-    history.expect_save().returning(|_, _, _, _, _, _| Ok(()));
+    history.expect_save().returning(|_| Ok(()));
 
     let svc = QueryService::new(
         Box::new(connector),
@@ -168,7 +168,7 @@ async fn execute_ddl_invalidates_schema_cache() {
     });
 
     let mut history = MockQueryHistoryRepository::new();
-    history.expect_save().returning(|_, _, _, _, _, _| Ok(()));
+    history.expect_save().returning(|_| Ok(()));
 
     let mut cache = MockIntrospectionCache::new();
     cache
@@ -245,7 +245,7 @@ async fn execute_trailing_semicolon_ok() {
     connector.expect_query().returning(|_, _, _| Ok(test_result()));
 
     let mut history = MockQueryHistoryRepository::new();
-    history.expect_save().returning(|_, _, _, _, _, _| Ok(()));
+    history.expect_save().returning(|_| Ok(()));
 
     let svc = QueryService::new(
         Box::new(connector),
@@ -270,7 +270,7 @@ async fn execute_semicolon_in_string_ok() {
     connector.expect_query().returning(|_, _, _| Ok(test_result()));
 
     let mut history = MockQueryHistoryRepository::new();
-    history.expect_save().returning(|_, _, _, _, _, _| Ok(()));
+    history.expect_save().returning(|_| Ok(()));
 
     let svc = QueryService::new(
         Box::new(connector),
@@ -297,7 +297,7 @@ async fn execute_history_save_failure_non_fatal() {
     let mut history = MockQueryHistoryRepository::new();
     history
         .expect_save()
-        .returning(|_, _, _, _, _, _| Err(DbError::Internal("disk full".into())));
+        .returning(|_| Err(DbError::Internal("disk full".into())));
 
     let svc = QueryService::new(
         Box::new(connector),
@@ -446,7 +446,7 @@ async fn execute_multi_routes_select_then_update() {
 
     // cc-scan:allow DUPLICATE_BLOCK — coincidental boilerplate, not a real clone
     let mut history = MockQueryHistoryRepository::new();
-    history.expect_save().returning(|_, _, _, _, _, _| Ok(()));
+    history.expect_save().returning(|_| Ok(()));
 
     let svc = QueryService::new(
         Box::new(connector),
@@ -577,7 +577,7 @@ async fn execute_multi_does_not_apply_the_batch_rule_to_a_single_statement() {
     connector.expect_execute_transaction().never();
 
     let mut history = MockQueryHistoryRepository::new();
-    history.expect_save().returning(|_, _, _, _, _, _| Ok(()));
+    history.expect_save().returning(|_| Ok(()));
 
     let svc = QueryService::new(
         Box::new(connector),
@@ -623,7 +623,7 @@ async fn execute_multi_routes_mutating_cte_through_transaction_while_preserving_
         });
 
     let mut history = MockQueryHistoryRepository::new();
-    history.expect_save().returning(|_, _, _, _, _, _| Ok(()));
+    history.expect_save().returning(|_| Ok(()));
 
     let svc = QueryService::new(
         Box::new(connector),
@@ -658,7 +658,7 @@ async fn execute_multi_with_update_routes_to_execute() {
     connector.expect_execute().returning(|_, _, _| Ok(5));
 
     let mut history = MockQueryHistoryRepository::new();
-    history.expect_save().returning(|_, _, _, _, _, _| Ok(()));
+    history.expect_save().returning(|_| Ok(()));
 
     let svc = QueryService::new(
         Box::new(connector),
@@ -696,7 +696,7 @@ async fn execute_multi_routes_update_returning_through_query() {
         .returning(|_, _, _| Ok(test_result()));
 
     let mut history = MockQueryHistoryRepository::new();
-    history.expect_save().returning(|_, _, _, _, _, _| Ok(()));
+    history.expect_save().returning(|_| Ok(()));
 
     let svc = QueryService::new(
         Box::new(connector),
@@ -745,7 +745,7 @@ async fn execute_multi_rejects_malformed_transaction_query_result() {
         Box::new({
             let mut history = MockQueryHistoryRepository::new();
             // #600: the statement ran, so its failure belongs in history.
-            history.expect_save().times(1).returning(|_, _, _, _, _, _| Ok(()));
+            history.expect_save().times(1).returning(|_| Ok(()));
             history
         }),
         Box::new(MockSavedQueryRepository::new()),
@@ -790,7 +790,7 @@ async fn execute_multi_partial_failure_preserves_earlier_results() {
         Box::new({
             let mut history = MockQueryHistoryRepository::new();
             // #600: the statement ran, so its failure belongs in history.
-            history.expect_save().times(1).returning(|_, _, _, _, _, _| Ok(()));
+            history.expect_save().times(1).returning(|_| Ok(()));
             history
         }),
         Box::new(MockSavedQueryRepository::new()),
@@ -843,7 +843,7 @@ async fn execute_multi_commit_failure_reports_unknown_outcome() {
         Box::new({
             let mut history = MockQueryHistoryRepository::new();
             // #600: the statement ran, so its failure belongs in history.
-            history.expect_save().times(1).returning(|_, _, _, _, _, _| Ok(()));
+            history.expect_save().times(1).returning(|_| Ok(()));
             history
         }),
         Box::new(MockSavedQueryRepository::new()),
@@ -962,14 +962,17 @@ async fn failed_statement_is_recorded_in_history_600() {
     let mut history = MockQueryHistoryRepository::new();
     history
         .expect_save()
-        .withf(|_, sql, result, _, _, error| {
-            sql.contains("nope")
-                && result.is_some()
-                && result.is_some_and(|result| result.row_count == 0)
-                && error.as_deref().is_some_and(|error| error.contains("does not exist"))
+        .withf(|entry| {
+            entry.sql.contains("nope")
+                && entry.result.is_some()
+                && entry.result.is_some_and(|result| result.row_count == 0)
+                && entry
+                    .error_message
+                    .as_deref()
+                    .is_some_and(|error| error.contains("does not exist"))
         })
         .times(1)
-        .returning(|_, _, _, _, _, _| Ok(()));
+        .returning(|_| Ok(()));
 
     let svc = QueryService::new(
         Box::new(connector),
@@ -1001,11 +1004,11 @@ async fn failed_statement_history_redacts_credentials_600() {
     let mut history = MockQueryHistoryRepository::new();
     history
         .expect_save()
-        .withf(|_, sql, _, _, _, error| {
-            !sql.contains("supersecret") && !error.as_deref().unwrap_or("").contains("supersecret")
+        .withf(|entry| {
+            !entry.sql.contains("supersecret") && !entry.error_message.as_deref().unwrap_or("").contains("supersecret")
         })
         .times(1)
-        .returning(|_, _, _, _, _, _| Ok(()));
+        .returning(|_| Ok(()));
 
     let svc = QueryService::new(
         Box::new(connector),

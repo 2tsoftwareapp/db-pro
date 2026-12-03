@@ -89,7 +89,7 @@ fn interact_resize_handle(
     cursor: egui::CursorIcon,
     index: usize,
 ) {
-    egui::Area::new(egui::Id::new(("frameless_window_resize", index))) // ui-rules: §5 non-widget paint — invisible OS window-resize hit region (needs Area sense/default_size), not a themed surface a component can express
+    egui::Area::new(egui::Id::unique(("frameless_window_resize", index))) // ui-rules: §5 non-widget paint — invisible OS window-resize hit region (needs Area sense/default_size), not a themed surface a component can express
         .order(egui::Order::Foreground)
         .fixed_pos(rect.min)
         .default_size(rect.size())
@@ -99,10 +99,10 @@ fn interact_resize_handle(
         // draggable.
         .sense(Sense::hover())
         .show(ctx, |ui| {
-            let response = ui.interact(rect, ui.id().with("target"), Sense::click_and_drag());
+            let response = ui.interact(rect, ui.scope_id().with("target"), Sense::click_and_drag());
             response.widget_info(|| {
                 egui::WidgetInfo::labeled(
-                    egui::WidgetType::Button,
+                    egui::Role::Button,
                     ui.is_enabled(),
                     format!("Resize window ({direction:?})"),
                 )
@@ -362,7 +362,7 @@ impl ShellTopbarContext<'_> {
             egui::FontId::new(13.0, egui::FontFamily::Name("lucide".into())),
             icon_color,
         );
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
         let clicked = response.clicked();
         response.on_hover_text(label);
         if clicked {
@@ -457,7 +457,7 @@ impl ShellTopbarContext<'_> {
         );
         response.widget_info(|| {
             egui::WidgetInfo::labeled(
-                egui::WidgetType::Button,
+                egui::Role::Button,
                 ui.is_enabled(),
                 format!("Search commands, tables, schemas ({modifier}P)"),
             )

@@ -31,7 +31,10 @@ pub(super) fn draw_diagram_empty_state(
             ui.add_space(top_space);
             let arranging = search_mode
                 && !no_matches
-                && matches!(ctx.diagram.layout_state, crate::diagram::ErLayoutState::Computing { .. });
+                && matches!(
+                    ctx.diagram.layout_state,
+                    crate::diagram::ErLayoutState::Computing { .. }
+                );
             let (icon, label) = if no_matches {
                 (Icon::Search, t!("diagram.no_matching_tables"))
             } else if arranging {
@@ -52,7 +55,11 @@ pub(super) fn draw_diagram_empty_state(
             ui.add_space(8.0);
             let description = if no_matches {
                 "Try a different table or column name.".to_owned()
-            } else if search_mode && matches!(ctx.diagram.layout_state, crate::diagram::ErLayoutState::Computing { .. })
+            } else if search_mode
+                && matches!(
+                    ctx.diagram.layout_state,
+                    crate::diagram::ErLayoutState::Computing { .. }
+                )
             {
                 format!("Arranging {all_table_count} tables…")
             } else if search_mode {
@@ -95,9 +102,7 @@ pub(super) fn draw_diagram_canvas(
     canvas_frame.show(ui, |ui| {
         let canvas_size = egui::vec2(ui.available_width(), ui.available_height().max(360.0));
         let (response, painter) = ui.allocate_painter(canvas_size, Sense::click_and_drag());
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Other, true, t!("diagram.canvas_label"))
-        });
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, t!("diagram.canvas_label")));
         let viewport_rect = response.rect;
 
         let search_subset = active_filter.is_some_and(|filter| !filter.is_empty());
@@ -145,21 +150,14 @@ pub(super) fn draw_diagram_canvas(
         );
 
         let highlight_node = highlight_node(ctx, &scene);
-        paint_scene_edges(
-            &painter,
-            &ctx.diagram.graph,
-            &scene,
-            &viewport,
-            theme,
-            highlight_node,
-        );
+        paint_scene_edges(&painter, &ctx.diagram.graph, &scene, &viewport, theme, highlight_node);
 
         let selected_table_name = ctx.explorer.selected_table.as_deref();
         for &node_id in &scene.visible_nodes {
             if let Some(node) = ctx.diagram.graph.nodes.get(node_id) {
                 let screen_rect = viewport.world_to_screen_rect(node.world_rect);
-                let selected = selected_table_name == Some(node.table.name.as_str())
-                    || ctx.diagram.selected_node == Some(node_id);
+                let selected =
+                    selected_table_name == Some(node.table.name.as_str()) || ctx.diagram.selected_node == Some(node_id);
                 let hovered = ctx.diagram.hovered_node == Some(node_id);
                 paint_er_node_lod(&painter, node, screen_rect, selected, hovered, scene.lod, theme);
             }
@@ -172,13 +170,7 @@ pub(super) fn draw_diagram_canvas(
         }
         if response.double_clicked() && ctx.diagram.drag_node.is_none() {
             if let Some(node_id) = ctx.diagram.hovered_node {
-                if let Some(name) = ctx
-                    .diagram
-                    .graph
-                    .nodes
-                    .get(node_id)
-                    .map(|node| node.table.name.clone())
-                {
+                if let Some(name) = ctx.diagram.graph.nodes.get(node_id).map(|node| node.table.name.clone()) {
                     action = Some(DiagramAction::OpenTable(name));
                 }
             }
@@ -222,16 +214,23 @@ pub(super) fn draw_diagram_canvas(
                         menu_action = Some(DiagramAction::OpenTable(name.clone()));
                         *close_menu = true;
                     }
-                    if ctx_menu_item(ui, Some(Icon::Copy), "Copy Table Name", None, theme.text_primary, theme)
-                        .clicked()
+                    if ctx_menu_item(ui, Some(Icon::Copy), "Copy Table Name", None, theme.text_primary, theme).clicked()
                     {
-                        ui.ctx().output_mut(|output| output.commands.push(egui::OutputCommand::CopyText(name.clone())));
+                        ui.ctx()
+                            .output_mut(|output| output.commands.push(egui::OutputCommand::CopyText(name.clone())));
                         *close_menu = true;
                     }
                     Separator::horizontal(theme).show(ui);
                 }
-                if ctx_menu_item(ui, Some(Icon::Maximize2), "Fit Diagram to View", None, theme.text_primary, theme)
-                    .clicked()
+                if ctx_menu_item(
+                    ui,
+                    Some(Icon::Maximize2),
+                    "Fit Diagram to View",
+                    None,
+                    theme.text_primary,
+                    theme,
+                )
+                .clicked()
                 {
                     let bounds = if let Some(filter) = active_filter {
                         diagram.graph.active_subset_bounds(filter)
@@ -405,9 +404,8 @@ fn apply_fitted_viewport(
     if let Some(capture_zoom) = ctx.diagram.capture_zoom_override {
         let zoom = capture_zoom.clamp(ER_MIN_ZOOM, ER_MAX_ZOOM);
         ctx.diagram.zoom = zoom;
-        ctx.diagram.pan = viewport_rect.center().to_vec2()
-            - viewport_rect.min.to_vec2()
-            - target_bounds.center().to_vec2() * zoom;
+        ctx.diagram.pan =
+            viewport_rect.center().to_vec2() - viewport_rect.min.to_vec2() - target_bounds.center().to_vec2() * zoom;
     }
     ctx.diagram.auto_fit_viewport = Some((ctx.diagram.zoom, ctx.diagram.pan));
 }
@@ -467,7 +465,9 @@ fn handle_zoom_input(
     if !response.hovered() {
         return;
     }
-    let (scroll_y, pinch) = ui.ctx().input(|input| (input.smooth_scroll_delta.y, input.zoom_delta()));
+    let (scroll_y, pinch) = ui
+        .ctx()
+        .input(|input| (input.smooth_scroll_delta.y, input.zoom_delta()));
     let factor = pinch * (scroll_y * 0.0022).exp();
     if (factor - 1.0).abs() < f32::EPSILON {
         return;
@@ -476,9 +476,7 @@ fn handle_zoom_input(
     if (new_zoom - ctx.diagram.zoom).abs() < f32::EPSILON {
         return;
     }
-    let anchor = response
-        .hover_pos()
-        .unwrap_or_else(|| viewport_rect.center());
+    let anchor = response.hover_pos().unwrap_or_else(|| viewport_rect.center());
     let world_anchor = (anchor - viewport_rect.min - ctx.diagram.pan) / ctx.diagram.zoom;
     ctx.diagram.pan = anchor - viewport_rect.min - world_anchor * new_zoom;
     ctx.diagram.zoom = new_zoom;
@@ -541,10 +539,7 @@ fn handle_drag_input(
                 &ctx.diagram.graph.edges,
                 DEFAULT_SPATIAL_CELL_SIZE,
             );
-            if let (Some(conn), Some(node)) = (
-                ctx.connection_id.as_deref(),
-                ctx.diagram.graph.nodes.get(node_id),
-            ) {
+            if let (Some(conn), Some(node)) = (ctx.connection_id.as_deref(), ctx.diagram.graph.nodes.get(node_id)) {
                 let key = er_table_key(&node.table.schema, &node.table.name);
                 ctx.diagram
                     .saved_layouts
@@ -620,18 +615,14 @@ fn draw_minimap(
         let ui = &mut minimap_ui;
         crate::components::floating_surface(theme, 6.0, egui::Margin::same(5.0 as i8)).show(ui, |ui| {
             let (response, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
-            response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::Other, true, t!("diagram.minimap_label"))
-            });
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, t!("diagram.minimap_label")));
             let map_rect = response.rect;
             let world = ctx.diagram.graph.world_bounds;
             let scale = (map_rect.width() / world.width())
                 .min(map_rect.height() / world.height())
                 .max(f32::EPSILON);
             let map_center = map_rect.center();
-            let to_map = |world_pos: egui::Pos2| -> egui::Pos2 {
-                map_center + (world_pos - world.center()) * scale
-            };
+            let to_map = |world_pos: egui::Pos2| -> egui::Pos2 { map_center + (world_pos - world.center()) * scale };
 
             for node in &ctx.diagram.graph.nodes {
                 let mini = egui::Rect::from_min_max(to_map(node.world_rect.min), to_map(node.world_rect.max));
@@ -657,7 +648,9 @@ fn draw_minimap(
             painter.rect_stroke(
                 view_rect.intersect(map_rect),
                 egui::CornerRadius::same(2.0 as u8),
-                egui::Stroke::new(1.0, theme.accent), egui::StrokeKind::Inside);
+                egui::Stroke::new(1.0, theme.accent),
+                egui::StrokeKind::Inside,
+            );
 
             if (response.dragged() || response.clicked()) && !response.drag_stopped() {
                 if let Some(pointer) = response.interact_pointer_pos() {
@@ -674,4 +667,3 @@ fn draw_minimap(
 #[cfg(test)]
 #[path = "tests/diagram_canvas_view_tests.rs"]
 mod tests;
-

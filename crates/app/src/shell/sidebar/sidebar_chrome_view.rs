@@ -1,8 +1,8 @@
 //! Native sidebar chrome: connection launcher and primary query action.
-use super::*;
 use super::sidebar_constants::{MIN_SELECTOR_W, NEW_QUERY_HEIGHT, PLUS_SLOT_W, SEARCH_SLOT_W, SELECTOR_H};
-use egui::{vec2, Align2, CornerRadius, Pos2, Rect, Sense};
+use super::*;
 use crate::components::feedback::{KBD_COMBO_GAP, KBD_FONT_SIZE, KBD_PAD_X, KBD_PAD_Y};
+use egui::{vec2, Align2, CornerRadius, Pos2, Rect, Sense};
 use lucide_icons::Icon;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,7 +29,6 @@ impl SidebarChromeContext<'_> {
     }
 
     fn draw_connection_launcher(&self, ui: &mut egui::Ui) -> Vec<SidebarChromeAction> {
-
         let mut actions = Vec::new();
         ui.add_space(SPACE_SM);
         ui.horizontal(|ui| {
@@ -39,14 +38,21 @@ impl SidebarChromeContext<'_> {
                 ui.allocate_exact_size(vec2(selector_w, SELECTOR_H), Sense::click());
             selector_response.widget_info(|| {
                 egui::WidgetInfo::labeled(
-                    egui::WidgetType::Button,
+                    egui::Role::Button,
                     ui.is_enabled(),
-                    format!("{} — {}", self.active_name, t!("sidebar.command_palette_tip", key = self.command_palette_shortcut)),
+                    format!(
+                        "{} — {}",
+                        self.active_name,
+                        t!("sidebar.command_palette_tip", key = self.command_palette_shortcut)
+                    ),
                 )
             });
             if selector_response.hovered() {
-                ui.painter()
-                    .rect_filled(selector_rect, CornerRadius::same(RADIUS_SM as u8), self.theme.surface_hover);
+                ui.painter().rect_filled(
+                    selector_rect,
+                    CornerRadius::same(RADIUS_SM as u8),
+                    self.theme.surface_hover,
+                );
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
 
@@ -123,12 +129,12 @@ impl SidebarChromeContext<'_> {
     }
 
     fn draw_new_query(&self, ui: &mut egui::Ui) -> Vec<SidebarChromeAction> {
-                let mut actions = Vec::new();
+        let mut actions = Vec::new();
         let button_rect = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), NEW_QUERY_HEIGHT));
         let response = ui.allocate_rect(button_rect, Sense::click());
         response.widget_info(|| {
             egui::WidgetInfo::labeled(
-                egui::WidgetType::Button,
+                egui::Role::Button,
                 ui.is_enabled(),
                 t!("sidebar.new_query_a11y").into_owned(),
             )
@@ -137,8 +143,8 @@ impl SidebarChromeContext<'_> {
             crate::components::interact::paint_focus_ring(ui, button_rect, RADIUS_MD, self.theme);
         }
         self.paint_new_query_button(ui, button_rect, response.hovered());
-        let keyboard_activated = response.has_focus()
-            && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
+        let keyboard_activated =
+            response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
         if response.clicked() || keyboard_activated {
             actions.push(SidebarChromeAction::NewQuery);
         }

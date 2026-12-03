@@ -19,7 +19,7 @@ pub struct Migration {
 /// 2. Increment `LATEST_VERSION`.
 /// 3. Write the SQL as `ALTER TABLE` / `CREATE TABLE IF NOT EXISTS` etc.
 /// 4. Never modify an already-applied migration — only add new ones.
-pub const LATEST_VERSION: u32 = 4;
+pub const LATEST_VERSION: u32 = 6;
 
 pub static MIGRATIONS: &[Migration] = &[
     // v1 is the baseline schema created by `SCHEMA` constant.
@@ -44,6 +44,21 @@ pub static MIGRATIONS: &[Migration] = &[
         version: 4,
         description: "add error_message column to query_history (#600)",
         sql: "ALTER TABLE query_history ADD COLUMN error_message TEXT",
+    },
+    Migration {
+        version: 5,
+        description: "preserve cancelled query history status",
+        sql: "ALTER TABLE query_history ADD COLUMN status TEXT NOT NULL DEFAULT 'success'",
+    },
+    Migration {
+        version: 6,
+        description: "persist schema diagram layouts",
+        sql: concat!(
+            "CREATE TABLE IF NOT EXISTS schema_diagram_layouts (connection_id TEXT NOT NULL, ",
+            "schema_name TEXT NOT NULL, focus_table TEXT NOT NULL, positions_json TEXT NOT NULL, ",
+            "updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, ",
+            "PRIMARY KEY (connection_id, schema_name, focus_table))",
+        ),
     },
 ];
 
@@ -86,6 +101,14 @@ async fn add_column_if_missing(
     Ok(())
 }
 
+async fn migrate_query_history_status(handle: &SqliteHandle, table_info: &[Vec<String>]) -> Result<(), DbError> {
+    add_column_if_missing(handle, table_info, "status", "TEXT NOT NULL DEFAULT 'success'").await?;
+    handle
+        .execute_statement("UPDATE query_history SET status = 'failed' WHERE status = 'success' AND success = 0".into())
+        .await?;
+    Ok(())
+}
+
 /// Apply all pending migrations to bring the schema up to `LATEST_VERSION`.
 ///
 /// This is idempotent: already-applied versions are skipped.
@@ -105,7 +128,7 @@ pub async fn migrate(handle: &SqliteHandle) -> Result<u32, DbError> {
 
         // Execute migration SQL if non-empty.
         if !migration.sql.is_empty() {
-            if matches!(migration.version, 2..=4) {
+            if matches!(migration.version, 2..=5) {
                 // To avoid duplicate column errors, check each column individually
                 // and only add missing ones. This handles partially applied v2 migrations.
                 let table_info = handle
@@ -133,6 +156,9 @@ pub async fn migrate(handle: &SqliteHandle) -> Result<u32, DbError> {
                 }
                 if migration.version >= 4 {
                     add_column_if_missing(handle, &table_info, "error_message", "TEXT").await?;
+                }
+                if migration.version >= 5 {
+                    migrate_query_history_status(handle, &table_info).await?;
                 }
             } else {
                 handle.execute_statement(migration.sql.into()).await?;

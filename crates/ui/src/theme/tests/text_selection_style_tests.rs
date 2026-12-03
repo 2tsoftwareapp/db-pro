@@ -84,7 +84,7 @@ fn native_text_edit_selection_recolors_only_selected_glyphs_in_both_themes() {
         crate::DbProTheme::install_fonts(&ctx);
         theme.apply(&ctx);
         theme.apply(&ctx); // Installation must not multiply callbacks each frame.
-        let id = egui::Id::new("selected-input");
+        let id = egui::Id::unique("selected-input");
         let mut state = egui::text_edit::TextEditState::default();
         state.cursor.set_char_range(Some(egui::text::CCursorRange::two(
             egui::text::CCursor::new(1),
@@ -163,7 +163,7 @@ fn caret_only_focus_does_not_count_as_a_selection() {
 fn explicit_cursor_range_counts_as_a_selection() {
     let ctx = Context::default();
     crate::DbProTheme::install_fonts(&ctx);
-    let id = egui::Id::new("db-pro-selection-probe");
+    let id = egui::Id::unique("db-pro-selection-probe");
     let mut state = egui::text_edit::TextEditState::default();
     state.cursor.set_char_range(Some(egui::text::CCursorRange::two(
         egui::text::CCursor::new(0),

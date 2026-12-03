@@ -4,7 +4,7 @@
 let mut open = false;
 let (response, body_result) = Collapsible::new(&mut open, theme)
     .title("Advanced connection settings")
-    .id(ui.id().with("advanced-settings"))
+    .id(ui.scope_id().with("advanced-settings"))
     .show(ui, |ui| ui.label("Pool size and TLS options"));
 ```
 

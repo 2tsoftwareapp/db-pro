@@ -26,6 +26,10 @@ pub enum RuntimeCommand {
     ListConnections {
         request_id: RuntimeRequestId,
     },
+    LoadConnectionDraft {
+        request_id: RuntimeRequestId,
+        connection_id: String,
+    },
     IntrospectSchema {
         request_id: RuntimeRequestId,
         connection_id: String,
@@ -68,6 +72,24 @@ pub enum RuntimeCommand {
     ListSavedQueries {
         request_id: RuntimeRequestId,
         connection_id: String,
+    },
+    LoadSchemaDiagramLayout {
+        request_id: RuntimeRequestId,
+        connection_id: String,
+        schema: String,
+        focus_table: String,
+    },
+    SaveSchemaDiagramLayout {
+        request_id: RuntimeRequestId,
+        connection_id: String,
+        schema: String,
+        focus_table: String,
+        positions_json: String,
+    },
+    LoadQueryHistory {
+        request_id: RuntimeRequestId,
+        connection_id: String,
+        limit: u32,
     },
     ListQueryFolders {
         request_id: RuntimeRequestId,
@@ -478,6 +500,11 @@ pub enum RuntimeEvent {
         request_id: RuntimeRequestId,
         connections: Vec<ConnectionSummary>,
     },
+    ConnectionDraftLoaded {
+        request_id: RuntimeRequestId,
+        connection_id: String,
+        config: db_pro_core::domain::connection::ConnectionConfig,
+    },
     SchemaLoaded {
         request_id: RuntimeRequestId,
         schema: crate::SchemaSummary,
@@ -502,6 +529,17 @@ pub enum RuntimeEvent {
     SavedQueriesLoaded {
         request_id: RuntimeRequestId,
         queries: Vec<crate::SavedQuerySummary>,
+    },
+    SchemaDiagramLayoutLoaded {
+        request_id: RuntimeRequestId,
+        positions_json: Option<String>,
+    },
+    SchemaDiagramLayoutSaved {
+        request_id: RuntimeRequestId,
+    },
+    QueryHistoryLoaded {
+        request_id: RuntimeRequestId,
+        entries: Vec<db_pro_core::domain::history::QueryHistory>,
     },
     QueryFoldersLoaded {
         request_id: RuntimeRequestId,
@@ -1146,6 +1184,27 @@ pub fn spawn_worker(
                     };
                     let _ = event_tx.send(event).await;
                 }
+                RuntimeCommand::LoadConnectionDraft {
+                    request_id,
+                    connection_id,
+                } => {
+                    let event = match runtime.connection_api().get(&connection_id).await {
+                        Ok(Some(connection)) => RuntimeEvent::ConnectionDraftLoaded {
+                            request_id,
+                            connection_id,
+                            config: connection.config,
+                        },
+                        Ok(None) => RuntimeEvent::Failed {
+                            request_id,
+                            message: "Connection no longer exists".to_owned(),
+                        },
+                        Err(error) => RuntimeEvent::Failed {
+                            request_id,
+                            message: error.message,
+                        },
+                    };
+                    let _ = event_tx.send(event).await;
+                }
                 RuntimeCommand::IntrospectSchema {
                     request_id,
                     connection_id,
@@ -1321,6 +1380,54 @@ pub fn spawn_worker(
                                 })
                                 .collect(),
                         },
+                        Err(error) => RuntimeEvent::Failed {
+                            request_id,
+                            message: error.message,
+                        },
+                    };
+                    let _ = event_tx.send(event).await;
+                }
+                RuntimeCommand::LoadSchemaDiagramLayout {
+                    request_id,
+                    connection_id,
+                    schema,
+                    focus_table,
+                } => {
+                    let event = crate::schema_diagram_layout_worker::load(
+                        &runtime,
+                        request_id,
+                        &connection_id,
+                        &schema,
+                        &focus_table,
+                    )
+                    .await;
+                    let _ = event_tx.send(event).await;
+                }
+                RuntimeCommand::SaveSchemaDiagramLayout {
+                    request_id,
+                    connection_id,
+                    schema,
+                    focus_table,
+                    positions_json,
+                } => {
+                    let event = crate::schema_diagram_layout_worker::save(
+                        &runtime,
+                        request_id,
+                        &connection_id,
+                        &schema,
+                        &focus_table,
+                        &positions_json,
+                    )
+                    .await;
+                    let _ = event_tx.send(event).await;
+                }
+                RuntimeCommand::LoadQueryHistory {
+                    request_id,
+                    connection_id,
+                    limit,
+                } => {
+                    let event = match runtime.query_api().history(&connection_id, limit).await {
+                        Ok(entries) => RuntimeEvent::QueryHistoryLoaded { request_id, entries },
                         Err(error) => RuntimeEvent::Failed {
                             request_id,
                             message: error.message,

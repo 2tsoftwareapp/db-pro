@@ -52,7 +52,7 @@ impl<'a> HoverCard<'a> {
         content: impl FnOnce(&mut Ui) -> R,
     ) -> (Response, Option<R>) {
         let trigger_resp = trigger(ui);
-        let id = ui.id().with(("hover_card", self.id));
+        let id = ui.scope_id().with(("hover_card", self.id));
 
         let now = ui.input(|i| i.time);
         let hover_start = ui.data(|d| d.get_temp::<f64>(id.with("hover_start")));
@@ -167,7 +167,7 @@ impl<'a> HoverCard<'a> {
                         ui.ctx().request_repaint();
                     }
                     let is_hovered = ui.rect_contains_pointer(card_rect);
-                    let has_focus = ui.memory(|memory| memory.has_focus(ui.id()));
+                    let has_focus = ui.memory(|memory| memory.has_focus(ui.scope_id()));
                     ui.data_mut(|d| {
                         d.insert_temp(id.with("card_hovered"), is_hovered || has_focus);
                     });

@@ -67,8 +67,8 @@ fn named_durations_match_spec_and_helpers_consume_them() {
 
     let ctx = egui::Context::default();
     let _ = crate::test_frame::frame(&ctx, Default::default(), |ctx| {
-        let hover = hover_t(ctx, Id::new("hover"), true);
-        let overlay = overlay_t(ctx, Id::new("overlay"), true);
+        let hover = hover_t(ctx, Id::unique("hover"), true);
+        let overlay = overlay_t(ctx, Id::unique("overlay"), true);
         assert!((0.0..=1.0).contains(&hover));
         assert!((0.0..=1.0).contains(&overlay));
         assert!((0.0..=1.0).contains(&fade_alpha(hover)));
@@ -77,7 +77,7 @@ fn named_durations_match_spec_and_helpers_consume_them() {
         assert_eq!(small_translate(1.0, 8.0), 0.0);
         assert_eq!(small_translate(0.0, 8.0), 8.0);
         assert!((0.120..=0.160).contains(&PRESS_DURATION_SECS));
-        let press = press_t(ctx, Id::new("press"), true);
+        let press = press_t(ctx, Id::unique("press"), true);
         assert!((0.0..=1.0).contains(&press));
         assert_eq!(press_scale(0.0), 1.0);
         assert!((press_scale(1.0) - (1.0 - PRESS_SCALE_DELTA)).abs() < 1e-5);

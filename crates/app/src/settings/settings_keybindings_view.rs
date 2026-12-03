@@ -98,7 +98,7 @@ impl SettingsKeybindingsContext<'_> {
             .show(ui);
         response.widget_info(|| {
             egui::WidgetInfo::labeled(
-                egui::WidgetType::TextEdit,
+                egui::Role::TextInput,
                 ui.is_enabled(),
                 format!("Shortcut for {}", command.title),
             )

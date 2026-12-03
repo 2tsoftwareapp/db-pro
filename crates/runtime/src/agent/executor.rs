@@ -62,7 +62,7 @@ impl AgentConnectionTargetGeneration {
 
     pub(crate) fn mark_mutation_settled(&self) {
         self.mutation_in_flight
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |count| count.checked_sub(1))
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |count| count.checked_sub(1))
             .ok();
     }
 

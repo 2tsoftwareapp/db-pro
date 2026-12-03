@@ -265,7 +265,7 @@ pub fn status_dot(
             0.0
         } else {
             ui.ctx()
-                .animate_value_with_time(egui::Id::new("dbpro.status_dot.phase"), 1.0, STATUS_DOT_PULSE_SECS)
+                .animate_value_with_time(egui::Id::unique("dbpro.status_dot.phase"), 1.0, STATUS_DOT_PULSE_SECS)
         };
         let pulse_r = STATUS_DOT_PULSE_MIN_RADIUS + (STATUS_DOT_PULSE_MAX_RADIUS - STATUS_DOT_PULSE_MIN_RADIUS) * phase;
         let alpha = ((1.0 - phase) * STATUS_DOT_PULSE_MAX_ALPHA) as u8;

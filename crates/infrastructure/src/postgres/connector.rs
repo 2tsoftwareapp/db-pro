@@ -7,12 +7,15 @@ use db_pro_core::ports::{
     DbConnector, ExecutionRevocation, ParameterizedTransactionStatement, SqlDialect, TransactionFailure,
     TransactionFailureOutcome, TransactionFailurePhase, TransactionStatementResult,
 };
-use sqlx::{Connection as _, Executor as _, PgPool};
+use sqlx::{Connection as _, Executor as _, PgPool, SqlSafeStr as _};
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+// SQLx 0.9 requires an explicit audit for owned SQL. Caller-authored statements reach this
+// connector through QueryService's safety-policy validation; data values stay in bind arguments.
 use tokio::sync::RwLock;
 
 /// One desktop connection should not open the driver's default pool (10) against
@@ -101,13 +104,16 @@ async fn fetch_typed_query(
     param_types: &[sqlx::postgres::PgTypeInfo],
     max_rows: u64,
 ) -> Result<QueryResult, DbError> {
-    conn.prepare_with(sql, param_types)
+    conn.prepare_with(sqlx::AssertSqlSafe(sql.to_owned()).into_sql_str(), param_types)
         .await
         .map_err(crate::error::from_sqlx)?;
-    let describe = conn.describe(sql).await.map_err(crate::error::from_sqlx)?;
+    let describe = conn
+        .describe(sqlx::AssertSqlSafe(sql.to_owned()).into_sql_str())
+        .await
+        .map_err(crate::error::from_sqlx)?;
     let columns = super::query_mapper::columns_from_describe(&describe);
     use futures_util::StreamExt;
-    let mut stream = sqlx::query_with(sql, pg_args).fetch(&mut *conn);
+    let mut stream = sqlx::query_with(sqlx::AssertSqlSafe(sql.to_owned()), pg_args).fetch(&mut *conn);
     let mut result_rows = Vec::with_capacity(max_rows.min(1024) as usize);
     while (result_rows.len() as u64) < max_rows {
         let pg_row = match stream.next().await {
@@ -242,7 +248,12 @@ impl PostgresConnector {
                     });
                     break;
                 }
-                match tokio::time::timeout(remaining, sqlx::query(statement).execute(&mut *conn)).await {
+                match tokio::time::timeout(
+                    remaining,
+                    sqlx::query(sqlx::AssertSqlSafe(statement.to_owned())).execute(&mut *conn),
+                )
+                .await
+                {
                     Ok(Ok(result)) => match total_affected.checked_add(result.rows_affected()) {
                         Some(total) => total_affected = total,
                         None => {
@@ -296,7 +307,10 @@ impl PostgresConnector {
                 Err(error) => return Err(boundary_left_open(error)),
             };
             let savepoint = crate::transaction_session::savepoint_name();
-            if let Err(error) = sqlx::query(&format!("SAVEPOINT {savepoint}")).execute(&mut *conn).await {
+            if let Err(error) = sqlx::query(sqlx::AssertSqlSafe(format!("SAVEPOINT {savepoint}")))
+                .execute(&mut *conn)
+                .await
+            {
                 let _ = super::search_path::pop_session_search_path(conn, previous, in_transaction).await;
                 return Err(boundary_left_open(crate::error::from_sqlx(error)));
             }
@@ -318,7 +332,7 @@ impl PostgresConnector {
                 let execution = tokio::time::timeout(remaining, async {
                     let mut args = sqlx::postgres::PgArguments::default();
                     super::query_mapper::bind_params(&statement.params, &mut args)?;
-                    let affected = sqlx::query_with(&statement.sql, args)
+                    let affected = sqlx::query_with(sqlx::AssertSqlSafe(statement.sql.clone()), args)
                         .execute(&mut *conn)
                         .await
                         .map_err(crate::error::from_sqlx)?
@@ -362,7 +376,7 @@ impl PostgresConnector {
                 });
             }
             if let Some(mut failure) = failure {
-                let rollback = sqlx::query(&format!("ROLLBACK TO SAVEPOINT {savepoint}"))
+                let rollback = sqlx::query(sqlx::AssertSqlSafe(format!("ROLLBACK TO SAVEPOINT {savepoint}")))
                     .execute(&mut *conn)
                     .await
                     .map_err(crate::error::from_sqlx);
@@ -382,7 +396,7 @@ impl PostgresConnector {
                 }
                 return Err(failure);
             }
-            if let Err(error) = sqlx::query(&format!("RELEASE SAVEPOINT {savepoint}"))
+            if let Err(error) = sqlx::query(sqlx::AssertSqlSafe(format!("RELEASE SAVEPOINT {savepoint}")))
                 .execute(&mut *conn)
                 .await
             {
@@ -457,10 +471,13 @@ impl PostgresConnector {
                 let started = std::time::Instant::now();
                 let statement_result = match tokio::time::timeout(remaining, async {
                     if *is_read {
-                        let describe = conn.describe(statement).await.map_err(crate::error::from_sqlx)?;
+                        let describe = conn
+                            .describe(sqlx::AssertSqlSafe(statement.to_owned()).into_sql_str())
+                            .await
+                            .map_err(crate::error::from_sqlx)?;
                         let columns = super::query_mapper::columns_from_describe(&describe);
                         use futures_util::StreamExt;
-                        let mut stream = sqlx::query(statement).fetch(&mut *conn);
+                        let mut stream = sqlx::query(sqlx::AssertSqlSafe(statement.to_owned())).fetch(&mut *conn);
                         let mut rows = Vec::new();
                         while (rows.len() as u64) < max_rows {
                             let row = match stream.next().await {
@@ -477,7 +494,7 @@ impl PostgresConnector {
                             duration_ms: started.elapsed().as_millis() as u64,
                         }))
                     } else {
-                        let affected = sqlx::query(statement)
+                        let affected = sqlx::query(sqlx::AssertSqlSafe(statement.to_owned()))
                             .execute(&mut *conn)
                             .await
                             .map_err(crate::error::from_sqlx)?
@@ -558,7 +575,7 @@ impl PostgresConnector {
             };
             let executed = {
                 let conn = std::ops::DerefMut::deref_mut(lease.conn());
-                sqlx::query_with(sql, pg_args)
+                sqlx::query_with(sqlx::AssertSqlSafe(sql.to_owned()), pg_args)
                     .execute(&mut *conn)
                     .await
                     .map(|result| result.rows_affected())
@@ -734,10 +751,13 @@ impl PostgresConnector {
             let statement_result: Result<TransactionStatementResult, DbError> =
                 match tokio::time::timeout(remaining, async {
                     if *is_read {
-                        let describe = tx.describe(statement).await.map_err(crate::error::from_sqlx)?;
+                        let describe = tx
+                            .describe(sqlx::AssertSqlSafe(statement.to_owned()).into_sql_str())
+                            .await
+                            .map_err(crate::error::from_sqlx)?;
                         let columns = super::query_mapper::columns_from_describe(&describe);
                         use futures_util::StreamExt;
-                        let mut stream = sqlx::query(statement).fetch(&mut *tx);
+                        let mut stream = sqlx::query(sqlx::AssertSqlSafe(statement.to_owned())).fetch(&mut *tx);
                         let mut rows = Vec::new();
                         while (rows.len() as u64) < max_rows {
                             let row = match stream.next().await {
@@ -754,7 +774,7 @@ impl PostgresConnector {
                             duration_ms: started.elapsed().as_millis() as u64,
                         }))
                     } else {
-                        let affected = sqlx::query(statement)
+                        let affected = sqlx::query(sqlx::AssertSqlSafe(statement.to_owned()))
                             .execute(&mut *tx)
                             .await
                             .map_err(crate::error::from_sqlx)?
@@ -953,7 +973,7 @@ impl PostgresConnector {
             }
             let explained = {
                 let conn = std::ops::DerefMut::deref_mut(lease.conn());
-                sqlx::query_as_with(&explain_sql, pg_args)
+                sqlx::query_as_with(sqlx::AssertSqlSafe(explain_sql), pg_args)
                     .fetch_one(&mut *conn)
                     .await
                     .map(|(row,): (serde_json::Value,)| row)
@@ -1176,7 +1196,7 @@ impl DbConnector for PostgresConnector {
             }
 
             let result = match tokio::time::timeout(remaining, async {
-                sqlx::query(statement)
+                sqlx::query(sqlx::AssertSqlSafe(statement.to_owned()))
                     .execute(&mut *tx)
                     .await
                     .map_err(crate::error::from_sqlx)
@@ -1306,7 +1326,7 @@ impl DbConnector for PostgresConnector {
             let execution = tokio::time::timeout(remaining, async {
                 let mut args = sqlx::postgres::PgArguments::default();
                 super::query_mapper::bind_params(&statement.params, &mut args)?;
-                let affected = sqlx::query_with(&statement.sql, args)
+                let affected = sqlx::query_with(sqlx::AssertSqlSafe(statement.sql.clone()), args)
                     .execute(&mut *tx)
                     .await
                     .map_err(crate::error::from_sqlx)?

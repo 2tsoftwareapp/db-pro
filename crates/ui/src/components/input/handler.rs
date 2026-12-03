@@ -33,7 +33,7 @@ pub const TEXT_FIELD_REGISTRY_ID: &str = "dbpro.text_field_registry";
 
 /// Remember the rect of a drawn text field for the next frame's pre-pass.
 pub(crate) fn register_text_field(ctx: &egui::Context, id: egui::Id, rect: egui::Rect) {
-    let key = egui::Id::new(TEXT_FIELD_REGISTRY_ID);
+    let key = egui::Id::unique(TEXT_FIELD_REGISTRY_ID);
     ctx.data_mut(|data| {
         let mut fields = data.get_temp::<Vec<(egui::Id, egui::Rect)>>(key).unwrap_or_default();
         fields.push((id, rect));
@@ -45,7 +45,7 @@ pub(crate) fn register_text_field(ctx: &egui::Context, id: egui::Id, rect: egui:
 /// events of this frame. Runs before any widget draws, so every field sees a
 /// consistent focus state when it consumes this frame's text events (#609).
 pub fn focus_text_field_under_pointer(ctx: &egui::Context) {
-    let key = egui::Id::new(TEXT_FIELD_REGISTRY_ID);
+    let key = egui::Id::unique(TEXT_FIELD_REGISTRY_ID);
     let Some(fields) = ctx.data_mut(|data| data.remove_temp::<Vec<(egui::Id, egui::Rect)>>(key)) else {
         return;
     };

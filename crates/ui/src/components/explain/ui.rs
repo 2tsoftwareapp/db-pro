@@ -1,7 +1,7 @@
 // cc-scan:allow-file HUGE_FUNCTION,LONG_FUNCTION,HARD_COMPLEXITY,COMPLEXITY,DEEP_NESTING
 // cc-scan:allow-file HARD_PARAMS,TOO_MANY_PARAMS,DUPLICATE_BLOCK
 // egui painter/view file: fns are linear layout code; branches are per-state paint variants.
-use egui::{CornerRadius, Id, Pos2, Rect, Response, RichText, Sense, Stroke, Ui, Vec2, WidgetInfo, WidgetType};
+use egui::{CornerRadius, Id, Pos2, Rect, Response, RichText, Role, Sense, Stroke, Ui, Vec2, WidgetInfo};
 
 use super::{config::*, handler::*};
 use crate::{tokens::*, DbProTheme};
@@ -217,7 +217,7 @@ impl<'a> ExplainPlanTree<'a> {
                 "Estimated cost share"
             };
             let accessible_bar_label = format!("{metric_label}: {:.0}%", metrics.percentage * 100.0);
-            bar_response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, &accessible_bar_label));
+            bar_response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &accessible_bar_label));
             ui.painter().rect_filled(
                 bar_rect,
                 CornerRadius::same(EXPLAIN_BAR_ROUNDING as u8),
@@ -360,7 +360,7 @@ impl<'a> ExplainPlanTree<'a> {
 fn label_painted_badge(ui: &mut Ui, rect: Rect, id: Id, label: &str) {
     // Painter-only text is not exposed to accessibility, so register a hover-only label on the same bounds.
     ui.interact(rect, id, Sense::hover())
-        .widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, label));
+        .widget_info(|| WidgetInfo::labeled(Role::Label, true, label));
 }
 
 #[cfg(test)]

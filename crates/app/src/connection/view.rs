@@ -31,7 +31,6 @@ pub fn ssl_mode_guidance(mode: UiSslMode) -> std::borrow::Cow<'static, str> {
     }
 }
 
-
 pub(crate) struct ConnectionDialogView<'view, 'bridge> {
     pub(crate) dialog: &'view mut ConnectionDialogState,
     pub(crate) lifecycle: &'view mut ConnectionLifecycleState,
@@ -143,10 +142,8 @@ impl<'view, 'bridge> ConnectionDialogView<'view, 'bridge> {
         }
 
         self.dialog.discard_draft_confirmation = false;
-        self.dialog
-            .transition(super::state::ConnectionDialogAction::Close);
+        self.dialog.transition(super::state::ConnectionDialogAction::Close);
     }
-
 
     pub(crate) fn draw(&mut self, ctx: &egui::Context) {
         let mut open = self.dialog.open;
@@ -168,7 +165,7 @@ impl<'view, 'bridge> ConnectionDialogView<'view, 'bridge> {
             // the footer so the card fits a 752 px window (#609).
             .body_height(460.0)
             .id_salt("connection_form_dialog")
-            .body_scroll_salt(egui::Id::new("connection_form_dialog_body").with(self.dialog.open_generation))
+            .body_scroll_salt(egui::Id::unique("connection_form_dialog_body").with(self.dialog.open_generation))
             .show_framed_ctx(ctx, |frame| {
                 frame.body(|ui| {
                     self.draw_connection_form(ui);
@@ -244,10 +241,7 @@ impl<'view, 'bridge> ConnectionDialogView<'view, 'bridge> {
             .iter()
             .map(|spec| super::driver_icons::texture(ui.ctx(), spec.icon_png))
             .collect();
-        let disabled_flags: Vec<bool> = DRIVER_CARD_SPECS
-            .iter()
-            .map(|spec| spec.is_disabled)
-            .collect();
+        let disabled_flags: Vec<bool> = DRIVER_CARD_SPECS.iter().map(|spec| spec.is_disabled).collect();
         let resp = crate::components::Select::new("db_engine_select", &mut selected_idx, &options)
             .theme(self.theme)
             .label(t!("connection.database_engine"))
@@ -258,7 +252,10 @@ impl<'view, 'bridge> ConnectionDialogView<'view, 'bridge> {
         if std::env::var_os("DB_PRO_DEBUG_SELECT").is_some() {
             let pos = ui.ctx().input(|i| i.pointer.interact_pos());
             let layer = pos.and_then(|p| ui.ctx().layer_id_at(p));
-            let open = ui.ctx().data_mut(|d| d.get_temp::<bool>(egui::Id::new("db_engine_select")).unwrap_or(false));
+            let open = ui.ctx().data_mut(|d| {
+                d.get_temp::<bool>(egui::Id::unique("db_engine_select"))
+                    .unwrap_or(false)
+            });
             tracing::debug!(
                 target: "db_pro::ui::select",
                 ?pos,
@@ -281,7 +278,9 @@ impl<'view, 'bridge> ConnectionDialogView<'view, 'bridge> {
 
         // ── 2. Engine-specific Fields ─────────────────────────────────
         match self.dialog.draft.driver {
-            UiDriver::Postgres | UiDriver::Mysql | UiDriver::SqlServer | UiDriver::Oracle => self.draw_postgres_connection_fields(ui),
+            UiDriver::Postgres | UiDriver::Mysql | UiDriver::SqlServer | UiDriver::Oracle => {
+                self.draw_postgres_connection_fields(ui)
+            }
             UiDriver::Sqlite => self.draw_sqlite_connection_fields(ui),
         }
     }
@@ -326,12 +325,15 @@ impl<'view, 'bridge> ConnectionDialogView<'view, 'bridge> {
                             } else {
                                 ("FAIL", theme.danger)
                             };
-                            ui.add(egui::Label::new(
-                                RichText::new(format!("{mark} · {} · {}", stage.stage.label(), stage.message))
-                                    .small()
-                                    .monospace()
-                                    .color(color),
-                            ).truncate());
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(format!("{mark} · {} · {}", stage.stage.label(), stage.message))
+                                        .small()
+                                        .monospace()
+                                        .color(color),
+                                )
+                                .truncate(),
+                            );
                         }
                     } else {
                         let is_testing = self.lifecycle.pending_operation() == Some(PendingConnectionOperation::Test);
@@ -469,8 +471,7 @@ impl<'view, 'bridge> ConnectionDialogView<'view, 'bridge> {
             ui.vertical(|ui| {
                 ui.set_width(input_w);
                 ui.set_max_width(input_w);
-                let show_database_error =
-                    !self.dialog.error.is_empty() && self.dialog.draft.database.trim().is_empty();
+                let show_database_error = !self.dialog.error.is_empty() && self.dialog.draft.database.trim().is_empty();
                 let mut db_input = Input::new(&mut self.dialog.draft.database, "/path/to/database.db", self.theme)
                     .label(t!("connection.database_file_path"))
                     .required(true)

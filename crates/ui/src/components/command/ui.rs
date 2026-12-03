@@ -2,8 +2,8 @@
 // cc-scan:allow-file HARD_PARAMS,TOO_MANY_PARAMS,DUPLICATE_BLOCK
 // egui painter/view file: fns are linear layout code; branches are per-state paint variants.
 use egui::{
-    Align2, Color32, CornerRadius, FontFamily, FontId, Pos2, Response, Sense, Stroke, Ui, UiBuilder, Vec2, WidgetInfo,
-    WidgetType,
+    Align2, Color32, CornerRadius, FontFamily, FontId, Pos2, Response, Role, Sense, Stroke, Ui, UiBuilder, Vec2,
+    WidgetInfo,
 };
 use lucide_icons::Icon;
 
@@ -155,8 +155,7 @@ impl<'a> CommandItem<'a> {
         };
         let (rect, response) = ui.allocate_exact_size(Vec2::new(width, ITEM_HEIGHT), sense);
         let accessible_label = accessible_item_label(self.title, self.subtitle, self.shortcut);
-        response
-            .widget_info(|| WidgetInfo::selected(WidgetType::Button, !self.disabled, self.selected, &accessible_label));
+        response.widget_info(|| WidgetInfo::selected(Role::Button, !self.disabled, self.selected, &accessible_label));
         let highlight_target = item_highlight_target(response.hovered(), self.selected, self.disabled);
         let hover_amount = hover_t(ui.ctx(), response.id.with("cmd_hover"), highlight_target);
 

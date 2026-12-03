@@ -370,7 +370,7 @@ async fn queued_revoked_transaction_on_caller_open_transaction_reports_left_open
 
 #[test]
 fn revoked_transaction_on_caller_open_transaction_reports_left_open() {
-    let actor = memory_actor();
+    let mut actor = memory_actor();
     actor
         .handle_execute_batch(&["CREATE TABLE victim(x)".to_owned()])
         .expect("victim table should be created");
@@ -404,7 +404,7 @@ fn revoked_transaction_on_caller_open_transaction_reports_left_open() {
 
 #[test]
 fn revoked_single_statement_is_interrupted_before_completion() {
-    let actor = memory_actor();
+    let mut actor = memory_actor();
     actor
         .handle_execute_batch(&["CREATE TABLE log_rows(x)".to_owned()])
         .expect("log table should be created");
@@ -437,7 +437,7 @@ fn revoked_single_statement_is_interrupted_before_completion() {
 
 #[test]
 fn revoked_transaction_interrupts_active_statement_and_rolls_back() {
-    let actor = memory_actor();
+    let mut actor = memory_actor();
     actor
         .handle_execute_batch(&[
             "CREATE TABLE victim(x)".to_owned(),
@@ -489,7 +489,7 @@ fn revoked_transaction_interrupts_active_statement_and_rolls_back() {
 
 #[test]
 fn interrupted_statement_in_caller_open_transaction_reports_actual_transaction_state() {
-    let actor = memory_actor();
+    let mut actor = memory_actor();
     actor
         .handle_execute_batch(&["CREATE TABLE log_rows(x)".to_owned()])
         .expect("log table should be created");

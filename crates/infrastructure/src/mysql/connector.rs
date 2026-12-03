@@ -10,6 +10,9 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
+
+// SQLx 0.9 requires an explicit audit for owned SQL. Caller-authored statements reach this
+// connector through QueryService's safety-policy validation; data values stay in bind arguments.
 use tokio::sync::RwLock;
 
 use super::introspect::MySqlIntrospect;
@@ -116,7 +119,7 @@ impl MySqlConnector {
                 let started = std::time::Instant::now();
                 let statement_result = if *is_read {
                     use futures_util::StreamExt;
-                    let mut stream = sqlx::query(statement).fetch(&mut *conn);
+                    let mut stream = sqlx::query(sqlx::AssertSqlSafe(statement.to_owned())).fetch(&mut *conn);
                     let mut rows = Vec::new();
                     let res = loop {
                         if rows.len() as u64 >= max_rows {
@@ -139,7 +142,10 @@ impl MySqlConnector {
                         Err(error) => Err(error),
                     }
                 } else {
-                    match sqlx::query(statement).execute(&mut *conn).await {
+                    match sqlx::query(sqlx::AssertSqlSafe(statement.to_owned()))
+                        .execute(&mut *conn)
+                        .await
+                    {
                         Ok(result) => Ok(db_pro_core::ports::TransactionStatementResult::Affected {
                             row_count: result.rows_affected(),
                             duration_ms: started.elapsed().as_millis() as u64,
@@ -279,7 +285,7 @@ impl MySqlConnector {
                 let execution = tokio::time::timeout(remaining, async {
                     let mut args = sqlx::mysql::MySqlArguments::default();
                     super::query_mapper::bind_params(&statement.params, &mut args)?;
-                    let affected = sqlx::query_with(&statement.sql, args)
+                    let affected = sqlx::query_with(sqlx::AssertSqlSafe(statement.sql.clone()), args)
                         .execute(&mut *conn)
                         .await
                         .map_err(|e| DbError::QueryFailed(format!("MySQL statement {index} failed: {e}")))?
@@ -492,7 +498,10 @@ impl MySqlConnector {
             }
             let started = std::time::Instant::now();
             if *is_read {
-                match sqlx::query(stmt).fetch_all(&mut *tx).await {
+                match sqlx::query(sqlx::AssertSqlSafe(stmt.to_owned()))
+                    .fetch_all(&mut *tx)
+                    .await
+                {
                     Ok(rows) => match MySqlQueryMapper::map_rows(rows) {
                         Ok(mut query_result) => {
                             query_result.duration_ms = started.elapsed().as_millis() as u64;
@@ -527,7 +536,10 @@ impl MySqlConnector {
                     }
                 }
             } else {
-                match sqlx::query(stmt).execute(&mut *tx).await {
+                match sqlx::query(sqlx::AssertSqlSafe(stmt.to_owned()))
+                    .execute(&mut *tx)
+                    .await
+                {
                     Ok(result) => {
                         results.push(db_pro_core::ports::TransactionStatementResult::Affected {
                             row_count: result.rows_affected(),
@@ -626,7 +638,7 @@ impl MySqlConnector {
             }
 
             use futures_util::StreamExt;
-            let mut stream = sqlx::query_with(sql, args).fetch(&mut *conn);
+            let mut stream = sqlx::query_with(sqlx::AssertSqlSafe(sql.to_owned()), args).fetch(&mut *conn);
             let mut rows = Vec::new();
             let result = loop {
                 if rows.len() as u64 >= max_rows {
@@ -705,7 +717,7 @@ impl MySqlConnector {
                     .map(|result| result.rows_affected())
                     .map_err(|e| DbError::QueryFailed(format!("MySQL execute failed: {}", e)))
             } else {
-                sqlx::query_with(sql, args)
+                sqlx::query_with(sqlx::AssertSqlSafe(sql.to_owned()), args)
                     .execute(&mut *conn)
                     .await
                     .map(|result| result.rows_affected())
@@ -793,7 +805,7 @@ impl MySqlConnector {
         }
         let mut args = sqlx::mysql::MySqlArguments::default();
         super::query_mapper::bind_params(params, &mut args)?;
-        let rows = sqlx::query_with(&explain_sql, args)
+        let rows = sqlx::query_with(sqlx::AssertSqlSafe(explain_sql), args)
             .fetch_all(std::ops::DerefMut::deref_mut(lease.conn()))
             .await
             .map_err(|e| DbError::QueryFailed(format!("MySQL EXPLAIN failed: {}", e)))?;
@@ -876,14 +888,14 @@ async fn validate_mysql_atomic_targets(conn: &mut sqlx::MySqlConnection, targets
         let (_, _, qualified) = mysql_target_parts(table)?;
         // Opening the table holds its metadata lock until the transaction ends,
         // preventing a concurrent ALTER TABLE from changing the validated engine.
-        sqlx::query(&format!("SELECT 1 FROM {qualified} LIMIT 0"))
+        sqlx::query(sqlx::AssertSqlSafe(format!("SELECT 1 FROM {qualified} LIMIT 0")))
             .execute(&mut *conn)
             .await
             .map_err(|error| DbError::QueryFailed(format!("MySQL target lock for {table} failed: {error}")))?;
         let (sql, params) = mysql_engine_lookup(table)?;
         let mut args = sqlx::mysql::MySqlArguments::default();
         super::query_mapper::bind_params(&params, &mut args)?;
-        let row = sqlx::query_with(&sql, args)
+        let row = sqlx::query_with(sqlx::AssertSqlSafe(sql), args)
             .fetch_optional(&mut *conn)
             .await
             .map_err(|error| DbError::QueryFailed(format!("MySQL engine lookup for {table} failed: {error}")))?;
@@ -1002,7 +1014,7 @@ impl DbConnector for MySqlConnector {
         for connection_id in connection_ids {
             // KILL QUERY does not accept a placeholder.
             let statement = format!("KILL QUERY {connection_id}");
-            sqlx::query(&statement)
+            sqlx::query(sqlx::AssertSqlSafe(statement))
                 .execute(&pool)
                 .await
                 .map_err(|error| DbError::QueryFailed(format!("MySQL cancel failed: {error}")))?;
@@ -1178,7 +1190,10 @@ impl DbConnector for MySqlConnector {
                 });
             }
 
-            let affected = match sqlx::query_with(&statement.sql, args).execute(&mut *conn).await {
+            let affected = match sqlx::query_with(sqlx::AssertSqlSafe(statement.sql.clone()), args)
+                .execute(&mut *conn)
+                .await
+            {
                 Ok(result) => result.rows_affected(),
                 Err(error) => {
                     let error = DbError::QueryFailed(format!("MySQL statement {index} failed: {error}"));
@@ -1310,7 +1325,7 @@ fn mysql_text_execute<'c>(
     sql: &'c str,
 ) -> futures_util::future::BoxFuture<'c, Result<sqlx::mysql::MySqlQueryResult, sqlx::Error>> {
     use sqlx::Executor;
-    conn.execute(sqlx::raw_sql(sql))
+    conn.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_owned())))
 }
 
 async fn rollback_mysql_transaction(

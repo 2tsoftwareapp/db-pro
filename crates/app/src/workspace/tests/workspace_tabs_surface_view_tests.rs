@@ -3,8 +3,8 @@ use super::*;
 #[test]
 fn active_tab_scroll_is_requested_only_when_target_changes() {
     let ctx = egui::Context::default();
-    let first_target = egui::Id::new("query-one");
-    let second_target = egui::Id::new("query-two");
+    let first_target = egui::Id::unique("query-one");
+    let second_target = egui::Id::unique("query-two");
     let mut should_scroll = false;
 
     for (target, expected) in [
@@ -29,10 +29,7 @@ fn active_tab_at_end_of_overflowing_strip_is_scrolled_into_view() {
         let _ = crate::test_frame::frame(
             &ctx,
             egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(260.0, 100.0),
-                )),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(260.0, 100.0))),
                 predicted_dt: 1.0 / 60.0,
                 ..Default::default()
             },
@@ -46,17 +43,14 @@ fn active_tab_at_end_of_overflowing_strip_is_scrolled_into_view() {
                             for index in 0..20 {
                                 ui.allocate_exact_size(egui::vec2(90.0, 32.0), egui::Sense::hover());
                                 if index == 19
-                                    && active_tab_target_changed(
-                                        ui.ctx(),
-                                        egui::Id::new("last-query-document"),
-                                    )
+                                    && active_tab_target_changed(ui.ctx(), egui::Id::unique("last-query-document"))
                                 {
                                     ui.scroll_to_cursor(None);
                                 }
                             }
                         });
                     });
-                offset = output.state.offset;
+                offset = output.state.clamped_offset();
             },
         );
     }

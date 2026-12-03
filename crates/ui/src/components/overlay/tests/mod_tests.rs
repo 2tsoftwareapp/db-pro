@@ -71,7 +71,7 @@ struct PopoverFixture {
 /// A clickable victim row with a toggle-button `egui::Popup` anchored above it,
 /// guarded by [`popup_dismiss_scrim`].
 fn popover_fixture(ctx: &egui::Context, input: egui::RawInput, fixture: &mut PopoverFixture) {
-    let popup_id = egui::Id::new("fixture_filter_popover");
+    let popup_id = egui::Id::unique("fixture_filter_popover");
     let _ = crate::test_frame::frame(&ctx, input, |ui| {
         let button = ui.add(egui::Button::new("Filter"));
         if button.clicked() {
@@ -102,7 +102,7 @@ fn popover_fixture(ctx: &egui::Context, input: egui::RawInput, fixture: &mut Pop
 fn dismiss_scrim_consumes_the_outside_click() {
     let ctx = egui::Context::default();
     DbProTheme::install_fonts(&ctx);
-    let popup_id = egui::Id::new("fixture_filter_popover");
+    let popup_id = egui::Id::unique("fixture_filter_popover");
     let mut fx = PopoverFixture {
         victim_rect: egui::Rect::NOTHING,
         inner_rect: egui::Rect::NOTHING,

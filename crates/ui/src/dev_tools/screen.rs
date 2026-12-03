@@ -40,7 +40,7 @@ pub const SCREEN_FIXTURE_ENV: &str = "DB_PRO_AUDIT_SCREEN_FIXTURE";
 
 /// Layer id of the screen fixture Area — the scope filter key.
 pub fn screen_fixture_layer_id() -> egui::LayerId {
-    egui::LayerId::new(egui::Order::Middle, Id::new("dbpro_screen_audit_fixture"))
+    egui::LayerId::new(egui::Order::Middle, Id::unique("dbpro_screen_audit_fixture"))
 }
 
 /// The fixture's own "screen" — its virtual window. Chosen to fit inside the

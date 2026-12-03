@@ -1,7 +1,7 @@
 // cc-scan:allow-file HUGE_FUNCTION,LONG_FUNCTION,HARD_COMPLEXITY,COMPLEXITY,DEEP_NESTING
 // cc-scan:allow-file HARD_PARAMS,TOO_MANY_PARAMS,DUPLICATE_BLOCK
 // egui painter/view file: fns are linear layout code; branches are per-state paint variants.
-use egui::{Align2, CornerRadius, Pos2, Response, RichText, Sense, Stroke, Ui, Vec2, WidgetInfo, WidgetType};
+use egui::{Align2, CornerRadius, Pos2, Response, RichText, Role, Sense, Stroke, Ui, Vec2, WidgetInfo};
 
 use super::{
     config::{
@@ -179,7 +179,7 @@ impl<'a> ConnectionCard<'a> {
                         ssl_galley,
                         self.theme.text_secondary,
                     );
-                    ssl_response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, "SSL enabled"));
+                    ssl_response.widget_info(|| WidgetInfo::labeled(Role::Label, true, "SSL enabled"));
                     ssl_response.on_hover_text("SSL enabled");
                 }
             });
@@ -263,7 +263,7 @@ impl<'a> DatabaseTypeBadge<'a> {
     pub fn show(self, ui: &mut Ui) -> Response {
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(DATABASE_BADGE_WIDTH, DATABASE_BADGE_HEIGHT), Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, self.driver.name()));
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, self.driver.name()));
         ui.painter()
             .rect_filled(rect, CornerRadius::same(RADIUS_SM as u8), self.theme.surface_hover);
         ui.painter().rect_stroke(

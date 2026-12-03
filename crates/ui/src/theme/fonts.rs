@@ -46,7 +46,13 @@ impl FontFace {
             .unwrap_or_else(|| "font".to_owned());
         let stem: String = stem
             .chars()
-            .map(|character| if character.is_ascii_alphanumeric() { character } else { '_' })
+            .map(|character| {
+                if character.is_ascii_alphanumeric() {
+                    character
+                } else {
+                    '_'
+                }
+            })
             .collect();
         format!("{role}_{stem}")
     }
@@ -188,11 +194,8 @@ pub(crate) fn first_existing(candidates: &[&str]) -> Option<FontFace> {
 /// the loop stops as soon as all three are satisfied — which on every desktop
 /// platform happens after a single Noto CJK / PingFang / MS Gothic face.
 pub(crate) fn load_cjk_faces(candidates: &[&str]) -> Vec<FontFace> {
-    let mut wanted: Vec<(&'static str, &[u32])> = vec![
-        ("han", HAN_PROBE),
-        ("kana", KANA_PROBE),
-        ("hangul", HANGUL_PROBE),
-    ];
+    let mut wanted: Vec<(&'static str, &[u32])> =
+        vec![("han", HAN_PROBE), ("kana", KANA_PROBE), ("hangul", HANGUL_PROBE)];
     let mut faces: Vec<FontFace> = Vec::new();
     for candidate in candidates {
         if wanted.is_empty() {
@@ -261,7 +264,7 @@ fn cmap_location<R: Read + Seek>(reader: &mut R) -> Option<(u64, u32)> {
     let (base, table_count) = table_directory(reader)?;
     let mut records = vec![0u8; table_count * 16];
     reader.read_exact(&mut records).ok()?;
-    records.chunks_exact(16).find_map(|record| {
+    records.as_chunks::<16>().0.iter().find_map(|record| {
         if &record[0..4] != b"cmap" {
             return None;
         }

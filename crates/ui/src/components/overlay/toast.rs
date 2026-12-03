@@ -142,7 +142,7 @@ impl<'a> Toast<'a> {
         let screen = screen_rect(ui);
         let (pos, pivot) = self.position.alignment_and_pos(screen);
         let mut response = ToastResponse::default();
-        Area::new(egui::Id::new(("toast", salt)))
+        Area::new(egui::Id::unique(("toast", salt)))
             .order(Order::Tooltip)
             .fixed_pos(pos)
             .pivot(pivot)
@@ -502,7 +502,7 @@ impl ToastManager {
                 }
 
                 let mut resp = ToastResponse::default();
-                Area::new(egui::Id::new(("toast_manager", item.id)))
+                Area::new(egui::Id::unique(("toast_manager", item.id)))
                     .order(Order::Tooltip)
                     .fixed_pos(item_pos)
                     .pivot(pivot)
@@ -511,10 +511,13 @@ impl ToastManager {
                     });
 
                 // Pause the countdown while the toast is hovered (#571).
-                self.set_hovered(item.id, ctx.pointer_hover_pos().is_some_and(|pos| {
-                    ctx.memory(|memory| memory.area_rect(egui::Id::new(("toast_manager", item.id))))
-                        .is_some_and(|rect| rect.contains(pos))
-                }));
+                self.set_hovered(
+                    item.id,
+                    ctx.pointer_hover_pos().is_some_and(|pos| {
+                        ctx.memory(|memory| memory.area_rect(egui::Id::unique(("toast_manager", item.id))))
+                            .is_some_and(|rect| rect.contains(pos))
+                    }),
+                );
 
                 if resp.dismiss_clicked {
                     to_dismiss.push(item.id);

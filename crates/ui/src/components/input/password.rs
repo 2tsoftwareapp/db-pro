@@ -82,7 +82,7 @@ impl<'a> PasswordInput<'a> {
     }
 
     pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = Some(Id::new(id_salt));
+        self.id_salt = Some(Id::unique(id_salt));
         self
     }
 

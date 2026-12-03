@@ -1,0 +1,117 @@
+use std::rc::Rc;
+
+use db_pro_core::domain::transaction_control::TransactionControl;
+use db_pro_protocol::{RequestId, UiQueryExecutionOutput};
+use gpui_kit::component::{input::EditorState, table::TableState};
+use gpui_kit::gpui::Subscription;
+use gpui_kit::{AppContext as _, Context, Entity, Window};
+
+use super::completion::SqlCompletionProvider;
+use super::{PendingQuery, QueryParameters, QuerySchema, keyboard::subscribe_editor, view::QueryResultTable};
+
+pub(super) struct QueryTab {
+    pub(super) id: String,
+    pub(super) title: String,
+    clean_sql: String,
+    pub(super) editor: Entity<EditorState>,
+    pub(super) completion: Rc<SqlCompletionProvider>,
+    _keyboard: Subscription,
+    pub(super) query_parameters: QueryParameters,
+    pub(super) query_schema: QuerySchema,
+    pub(super) running_request: Option<RequestId>,
+    pub(super) output: Option<Rc<UiQueryExecutionOutput>>,
+    pub(super) output_request: Option<RequestId>,
+    pub(super) selected_statement: usize,
+    pub(super) result_table: Option<Entity<TableState<QueryResultTable>>>,
+    pub(super) result_table_key: Option<(RequestId, usize)>,
+    pub(super) error: Option<String>,
+    pub(super) status: String,
+    pub(super) destructive_confirmation: Option<PendingQuery>,
+    pub(super) pending_transaction: Option<(RequestId, Vec<(usize, TransactionControl)>)>,
+    pub(super) in_transaction: bool,
+}
+
+impl QueryTab {
+    pub(super) fn new(
+        id: String,
+        title: String,
+        sql: &str,
+        window: &mut Window,
+        cx: &mut Context<super::QueryWorkbench>,
+    ) -> Self {
+        let completion = Rc::new(SqlCompletionProvider::default());
+        let editor_completion = completion.clone();
+        let editor = cx.new(|cx| {
+            let mut editor = EditorState::new(window, cx)
+                .placeholder("Write SQL. Ctrl/⌘+Space suggests SQL and schema names.")
+                .default_value(sql);
+            editor.lsp_mut().completion_provider = Some(editor_completion);
+            editor
+        });
+        let keyboard = subscribe_editor(&editor, id.clone(), cx);
+        Self {
+            id,
+            title,
+            clean_sql: sql.to_owned(),
+            editor,
+            completion,
+            _keyboard: keyboard,
+            query_parameters: QueryParameters::default(),
+            query_schema: QuerySchema::default(),
+            running_request: None,
+            output: None,
+            output_request: None,
+            selected_statement: 0,
+            result_table: None,
+            result_table_key: None,
+            error: None,
+            status: "Ready".to_owned(),
+            destructive_confirmation: None,
+            pending_transaction: None,
+            in_transaction: false,
+        }
+    }
+
+    pub(super) fn is_dirty(&self, cx: &gpui_kit::App) -> bool {
+        self.editor.read(cx).value() != self.clean_sql
+    }
+
+    pub(super) fn replace_sql(&mut self, sql: &str, window: &mut Window, cx: &mut Context<super::QueryWorkbench>) {
+        self.editor.update(cx, |editor, cx| editor.set_value(sql, window, cx));
+        self.clean_sql = sql.to_owned();
+    }
+
+    pub(super) fn set_clean_sql(&mut self, sql: String) {
+        self.clean_sql = sql;
+    }
+
+    pub(super) fn settle_transaction(
+        &mut self,
+        request_id: RequestId,
+        output: Option<&UiQueryExecutionOutput>,
+        succeeded: bool,
+    ) {
+        let Some((pending_id, controls)) = self.pending_transaction.take() else {
+            return;
+        };
+        if pending_id != request_id {
+            self.pending_transaction = Some((pending_id, controls));
+            return;
+        }
+        for (statement_index, control) in controls {
+            let statement_succeeded = output.map_or(succeeded, |output| {
+                output
+                    .statements
+                    .iter()
+                    .find(|statement| statement.statement_index == statement_index)
+                    .is_some_and(|statement| statement.error.is_none())
+            });
+            if statement_succeeded {
+                self.in_transaction = match control {
+                    TransactionControl::Begin => true,
+                    TransactionControl::Commit | TransactionControl::Rollback => false,
+                };
+            }
+        }
+    }
+}

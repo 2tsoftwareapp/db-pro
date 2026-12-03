@@ -7,6 +7,7 @@ use std::sync::Mutex;
 
 use super::encryption;
 use super::fallback::{self, FallbackStore};
+use super::keyring_entry::Entry as KeyringEntry;
 
 /// A `SecretStore` backed by the OS keyring with optional session/file fallbacks.
 ///
@@ -119,7 +120,7 @@ impl KeyringVault {
         salt
     }
 
-    fn keyring_entry(&self, key: &str) -> Result<keyring::Entry, keyring::Error> {
+    fn keyring_entry(&self, key: &str) -> Result<KeyringEntry, keyring::Error> {
         if self.service_name.is_empty() {
             // An empty service name disables the keyring layer deterministically
             // across platforms (some `keyring` backends accept empty strings).
@@ -128,7 +129,7 @@ impl KeyringVault {
                 "disallowed".into(),
             ));
         }
-        keyring::Entry::new(&self.service_name, key)
+        KeyringEntry::new(&self.service_name, key)
     }
 
     fn store_session_secret(&self, key: &str, value: &str) -> Result<(), DbError> {

@@ -9,7 +9,7 @@
 //! (see the `allocate_exact_size` + `interact` note in `components.rs`).
 
 use super::*;
-use egui::{pos2, vec2, Align2, Color32, FontId, Rect, CornerRadius};
+use egui::{pos2, vec2, Align2, Color32, CornerRadius, FontId, Rect};
 use lucide_icons::Icon;
 
 /// Row height in pixels. Also the height of the chevron hit-box.
@@ -96,9 +96,8 @@ pub(crate) fn draw_codex_tree_row(
     // size after ScrollArea auto-measures the previous frame.
     let width = ui.max_rect().width().max(ui.available_width());
     let (rect, response) = ui.allocate_exact_size(vec2(width, CODEX_ROW_HEIGHT), egui::Sense::click());
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, ui.is_enabled(), row.is_selected, row.label)
-    });
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::Role::TreeItem, ui.is_enabled(), row.is_selected, row.label));
     // Rows activate or expand on click — including dimmed hint/connection rows,
     // which stay clickable — so only a disabled ui drops the hand.
     let response = if ui.is_enabled() {
@@ -294,8 +293,7 @@ fn paint_row_label(
         let detail_x = curr_x + label_w + 6.0;
         let detail_avail = (clip_max_x - detail_x).max(0.0);
         if detail_avail > 8.0 {
-            let detail_galley =
-                layout_truncated_label(painter, detail, font_mono_sm(), theme.text_muted, detail_avail);
+            let detail_galley = layout_truncated_label(painter, detail, font_mono_sm(), theme.text_muted, detail_avail);
             painter.galley(
                 pos2(detail_x, center_y - detail_galley.size().y * 0.5),
                 detail_galley,

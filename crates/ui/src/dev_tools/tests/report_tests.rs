@@ -9,9 +9,9 @@ fn issue(rule: &'static str, widget_bits: u64, other_bits: Option<u64>, sev: Sev
         rule_id: rule,
         severity: sev,
         confidence: Confidence::High,
-        widget_id: egui::Id::new(widget_bits),
-        widget_debug: egui::Id::new(widget_bits).short_debug_format(),
-        other_id: other_bits.map(egui::Id::new),
+        widget_id: egui::Id::unique(widget_bits),
+        widget_debug: egui::Id::unique(widget_bits).short_debug_format(),
+        other_id: other_bits.map(egui::Id::unique),
         evidence: "test evidence".to_owned(),
     }
 }

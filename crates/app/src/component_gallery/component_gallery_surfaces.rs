@@ -53,7 +53,12 @@ impl DbProApp {
             });
 
             ui.add_space(16.0);
-            ui.label(RichText::new("Sizes").size(FONT_SIZE_UI_LABEL).strong().color(theme.text_secondary));
+            ui.label(
+                RichText::new("Sizes")
+                    .size(FONT_SIZE_UI_LABEL)
+                    .strong()
+                    .color(theme.text_secondary),
+            );
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 Button::new(theme).text("Small (Sm)").size(ButtonSize::Sm).show(ui);
@@ -196,11 +201,19 @@ impl DbProApp {
                     .icon(Icon::Terminal)
                     .show(cell),
                 2 => MetricCard::new("Slow query rate", "0.42%", theme)
-                    .trend("−0.15% vs last week", MetricTrendDirection::Down, MetricTrendTone::Positive)
+                    .trend(
+                        "−0.15% vs last week",
+                        MetricTrendDirection::Down,
+                        MetricTrendTone::Positive,
+                    )
                     .icon(Icon::Gauge)
                     .show(cell),
                 _ => MetricCard::new("Staged mutations", "3", theme)
-                    .trend("Needs review", MetricTrendDirection::Unspecified, MetricTrendTone::Warning)
+                    .trend(
+                        "Needs review",
+                        MetricTrendDirection::Unspecified,
+                        MetricTrendTone::Warning,
+                    )
                     .icon(Icon::FileEdit)
                     .show(cell),
             });
@@ -325,13 +338,13 @@ impl DbProApp {
                         .expanded(&mut self.gallery_state.tree_server_expanded)
                         .show(ui);
 
-                    reveal_children(ui, ui.id().with("tree_server"), self.gallery_state.tree_server_expanded, |ui| {
+                    reveal_children(ui, ui.scope_id().with("tree_server"), self.gallery_state.tree_server_expanded, |ui| {
                         DatabaseTreeNode::new("production_db", TreeNodeKind::Database, 1, theme)
                             .detail("UTF-8")
                             .expanded(&mut self.gallery_state.tree_db_expanded)
                             .show(ui);
 
-                        reveal_children(ui, ui.id().with("tree_db"), self.gallery_state.tree_db_expanded, |ui| {
+                        reveal_children(ui, ui.scope_id().with("tree_db"), self.gallery_state.tree_db_expanded, |ui| {
                             DatabaseTreeNode::new("public", TreeNodeKind::Schema, 2, theme)
                                 .detail("12 tables")
                                 .expanded(&mut self.gallery_state.tree_schema_expanded)
@@ -339,7 +352,7 @@ impl DbProApp {
 
                             reveal_children(
                                 ui,
-                                ui.id().with("tree_schema"),
+                                ui.scope_id().with("tree_schema"),
                                 self.gallery_state.tree_schema_expanded,
                                 |ui| {
                                     DatabaseTreeNode::new("users", TreeNodeKind::Table, 3, theme)
@@ -350,7 +363,7 @@ impl DbProApp {
 
                                     reveal_children(
                                         ui,
-                                        ui.id().with("tree_table"),
+                                        ui.scope_id().with("tree_table"),
                                         self.gallery_state.tree_table_expanded,
                                         |ui| {
                                             DatabaseTreeNode::new("id", TreeNodeKind::PrimaryKey, 4, theme)

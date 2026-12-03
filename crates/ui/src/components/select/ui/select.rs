@@ -85,7 +85,7 @@ impl<'a> Select<'a> {
         options: &'a [String],
     ) -> Self {
         Self {
-            id_salt: Id::new(id_salt),
+            id_salt: Id::unique(id_salt),
             label: None,
             selected,
             options,

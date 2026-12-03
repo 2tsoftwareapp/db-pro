@@ -151,7 +151,7 @@ impl<'a> Table<'a> {
     /// share state.
     pub fn resizable(mut self, id_salt: impl egui::AsIdSalt + 'static) -> Self {
         self.resizable = true;
-        self.resizable_id = Some(egui::Id::new(id_salt));
+        self.resizable_id = Some(egui::Id::unique(id_salt));
         self
     }
 

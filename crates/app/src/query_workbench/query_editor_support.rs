@@ -98,7 +98,7 @@ pub(super) fn draw_rich_hover_popup(
         10.0,
     );
 
-    FloatingPopup::new(egui::Id::new(("sql_rich_hover", token_range)), *theme, position)
+    FloatingPopup::new(egui::Id::unique(("sql_rich_hover", token_range)), *theme, position)
         .order(egui::Order::Tooltip)
         .interactable(true) // Allow text selection / copy
         .surface_elevated()
@@ -163,12 +163,9 @@ fn draw_rich_hover_content(ui: &mut egui::Ui, help: &RichHoverHelp, theme: &DbPr
                 }
                 if columns.len() > MAX_HOVER_COLUMN_ROWS {
                     ui.label(
-                        RichText::new(format!(
-                            "… and {} more columns",
-                            columns.len() - MAX_HOVER_COLUMN_ROWS
-                        ))
-                        .small()
-                        .color(theme.text_muted),
+                        RichText::new(format!("… and {} more columns", columns.len() - MAX_HOVER_COLUMN_ROWS))
+                            .small()
+                            .color(theme.text_muted),
                     );
                 }
             }
@@ -376,7 +373,7 @@ pub(super) fn draw_signature_help(
         ctx.content_rect(),
         10.0,
     );
-    FloatingPopup::new(egui::Id::new("sql_signature_help"), *theme, position)
+    FloatingPopup::new(egui::Id::unique("sql_signature_help"), *theme, position)
         .order(egui::Order::Foreground)
         .interactable(false)
         .surface_elevated()
@@ -556,4 +553,3 @@ fn find_named<'a, T>(
 #[cfg(test)]
 #[path = "tests/query_editor_support_tests.rs"]
 mod tests;
-

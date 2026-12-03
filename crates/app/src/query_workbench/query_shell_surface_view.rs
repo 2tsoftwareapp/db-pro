@@ -11,7 +11,7 @@ where
     ui.add_space(SPACE_XS);
     // The disclosure's own expanded state is separate from `open` (which gates the
     // whole section); persist it across frames so collapsing the header sticks.
-    let id = egui::Id::new("query_visual_builder_disclosure");
+    let id = egui::Id::unique("query_visual_builder_disclosure");
     let mut expanded = ui.data(|data| data.get_temp::<bool>(id)).unwrap_or(true);
     let _ = Collapsible::new(&mut expanded, theme)
         .id(id)

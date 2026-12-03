@@ -1,12 +1,4 @@
-//! UI ↔ runtime command/event translation.
-#[path = "translate_cmd.rs"]
-mod translate_cmd;
-#[path = "translate_evt.rs"]
-mod translate_evt;
-#[path = "translate_map.rs"]
-mod translate_map;
-
+//! Compatibility module for the native shell's UI/runtime adapter.
 #[cfg(test)]
-pub(crate) use translate_cmd::draft_to_domain;
-pub(crate) use translate_cmd::translate_command;
-pub(crate) use translate_evt::translate_event;
+pub(crate) use db_pro_ui_adapter::draft_to_domain;
+pub(crate) use db_pro_ui_adapter::translate_command;

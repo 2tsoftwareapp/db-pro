@@ -56,7 +56,7 @@ impl DbProApp {
                 .map(|c| c.name.as_str())
                 .unwrap_or("column");
             egui::WidgetInfo::selected(
-                egui::WidgetType::SelectableLabel,
+                egui::Role::Cell,
                 ui.is_enabled(),
                 cell_selected,
                 format!(

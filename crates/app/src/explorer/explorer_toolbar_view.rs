@@ -67,7 +67,7 @@ impl ExplorerToolbarContext<'_> {
     fn draw_filter_workbench(&mut self, ui: &mut egui::Ui) {
         // Stable id (not `ui.make_persistent_id`) so deterministic captures can open the
         // popover by id without reproducing egui's internal id derivation.
-        let popup_id = egui::Id::new("explorer_object_filter_workbench");
+        let popup_id = egui::Id::unique("explorer_object_filter_workbench");
         let filter_active = !self.filter.is_default();
         let button = Button::new(self.theme)
             .icon(Icon::ListFilter)
@@ -99,43 +99,45 @@ impl ExplorerToolbarContext<'_> {
             .open_memory(None)
             .show(|ui| {
                 crate::components::common::popup_content_frame().show(ui, |ui| {
-                        ui.set_min_width(180.0);
-                        ui.set_max_width(204.0);
-                        ui.spacing_mut().item_spacing.y = SPACE_XXS;
-                        ui.label(
-                            RichText::new("Name match")
-                                .font(font_caption())
-                                .strong()
-                                .color(self.theme.text_secondary),
-                        );
-                        for mode in ExplorerMatchMode::ALL {
-                            if Radio::new(filter.mode == mode, mode.label(), self.theme).show(ui).clicked() {
-                                filter.mode = mode;
-                            }
-                        }
-                        ui.add_space(SPACE_SM);
-                        Separator::horizontal(self.theme).show(ui);
-                        ui.add_space(SPACE_SM);
-                        ui.label(
-                            RichText::new("Object kinds")
-                                .font(font_caption())
-                                .strong()
-                                .color(self.theme.text_secondary),
-                        );
-                        Checkbox::new(&mut filter.tables, "Tables", self.theme).show(ui);
-                        Checkbox::new(&mut filter.views, "Views", self.theme).show(ui);
-                        Checkbox::new(&mut filter.functions, "Functions", self.theme).show(ui);
-                        Checkbox::new(&mut filter.triggers, "Triggers", self.theme).show(ui);
-                        ui.add_space(SPACE_SM);
-                        if ui
-                            .link(RichText::new("Reset").font(font_caption()).color(self.theme.accent))
+                    ui.set_min_width(180.0);
+                    ui.set_max_width(204.0);
+                    ui.spacing_mut().item_spacing.y = SPACE_XXS;
+                    ui.label(
+                        RichText::new("Name match")
+                            .font(font_caption())
+                            .strong()
+                            .color(self.theme.text_secondary),
+                    );
+                    for mode in ExplorerMatchMode::ALL {
+                        if Radio::new(filter.mode == mode, mode.label(), self.theme)
+                            .show(ui)
                             .clicked()
                         {
-                            *filter = ExplorerObjectFilter::default();
+                            filter.mode = mode;
                         }
-                    });
-            },
-        );
+                    }
+                    ui.add_space(SPACE_SM);
+                    Separator::horizontal(self.theme).show(ui);
+                    ui.add_space(SPACE_SM);
+                    ui.label(
+                        RichText::new("Object kinds")
+                            .font(font_caption())
+                            .strong()
+                            .color(self.theme.text_secondary),
+                    );
+                    Checkbox::new(&mut filter.tables, "Tables", self.theme).show(ui);
+                    Checkbox::new(&mut filter.views, "Views", self.theme).show(ui);
+                    Checkbox::new(&mut filter.functions, "Functions", self.theme).show(ui);
+                    Checkbox::new(&mut filter.triggers, "Triggers", self.theme).show(ui);
+                    ui.add_space(SPACE_SM);
+                    if ui
+                        .link(RichText::new("Reset").font(font_caption()).color(self.theme.accent))
+                        .clicked()
+                    {
+                        *filter = ExplorerObjectFilter::default();
+                    }
+                });
+            });
     }
 
     pub(super) fn draw_empty_state(&self, ui: &mut egui::Ui) -> Vec<ExplorerToolbarAction> {
@@ -149,7 +151,11 @@ impl ExplorerToolbarContext<'_> {
                     .color(self.theme.text_muted),
             );
             ui.add_space(8.0);
-            ui.label(RichText::new(t!("explorer.no_connections")).strong().color(self.theme.text_primary));
+            ui.label(
+                RichText::new(t!("explorer.no_connections"))
+                    .strong()
+                    .color(self.theme.text_primary),
+            );
             ui.add_space(3.0);
             ui.label(
                 RichText::new(t!("explorer.no_connections_desc"))

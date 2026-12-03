@@ -1,0 +1,113 @@
+use db_pro_protocol::{UiConnectionDraft, UiDriver};
+use gpui_kit::component::{
+    input::{Input, Textarea},
+    label::Label,
+};
+use gpui_kit::{AnyElement, IntoElement as _, ParentElement as _, Styled as _, div, px};
+
+use crate::connection_editor::{FieldInput, FieldKey, FieldState};
+
+pub(super) fn field_visible(key: FieldKey, draft: &UiConnectionDraft) -> bool {
+    match key {
+        FieldKey::Name | FieldKey::Database | FieldKey::Group | FieldKey::Tags => true,
+        FieldKey::Host | FieldKey::Port | FieldKey::Username | FieldKey::Password => draft.driver != UiDriver::Sqlite,
+        FieldKey::SshHost
+        | FieldKey::SshPort
+        | FieldKey::SshUser
+        | FieldKey::SshPrivateKey
+        | FieldKey::SshProfileId => draft.driver != UiDriver::Sqlite && draft.ssh_tunnel_enabled,
+        FieldKey::SslRootCertPath | FieldKey::SslClientCertPath | FieldKey::SslClientKeyPath => {
+            draft.driver != UiDriver::Sqlite
+        }
+        FieldKey::CloudPreset | FieldKey::CloudSnippet | FieldKey::CloudGuidance => {
+            matches!(draft.driver, UiDriver::Postgres | UiDriver::Mysql)
+        }
+    }
+}
+
+pub(super) fn render_field(field: &FieldInput) -> AnyElement {
+    let control = match &field.state {
+        FieldState::Single(state) => {
+            let input = Input::new(state);
+            if field.key == FieldKey::Password {
+                input.mask_toggle().w_full().into_any_element()
+            } else {
+                input.w_full().into_any_element()
+            }
+        }
+        FieldState::Multi(state) => Textarea::new(state).h(px(88.)).w_full().into_any_element(),
+    };
+
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .w(px(440.))
+        .child(Label::new(field.key.label()))
+        .child(control)
+        .into_any_element()
+}
+
+pub(super) fn render_sqlite_database_field(
+    field: &FieldInput,
+    browse_button: AnyElement,
+    muted_foreground: gpui_kit::gpui::Hsla,
+) -> AnyElement {
+    let FieldState::Single(state) = &field.state else {
+        return render_field(field);
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .w(px(440.))
+        .child(Label::new(field.key.label()))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .w_full()
+                .child(Input::new(state).flex_1())
+                .child(browse_button),
+        )
+        .child(
+            div()
+                .text_size(px(12.))
+                .text_color(muted_foreground)
+                .child(Label::new("Choose an existing file or enter a path to create one.")),
+        )
+        .into_any_element()
+}
+
+pub(super) fn validate_connection_draft(draft: &UiConnectionDraft) -> Result<(), String> {
+    if draft.name.trim().is_empty() {
+        return Err("Connection name is required".to_owned());
+    }
+    if draft.database.trim().is_empty() {
+        return Err("Database name or file path is required".to_owned());
+    }
+    if draft.driver != UiDriver::Sqlite {
+        if draft.host.trim().is_empty() {
+            return Err("Host is required".to_owned());
+        }
+        if draft.username.trim().is_empty() {
+            return Err("Username is required".to_owned());
+        }
+        if !matches!(draft.port.parse::<u16>(), Ok(port) if port > 0) {
+            return Err("Port must be a number from 1 to 65535".to_owned());
+        }
+    }
+    if draft.ssh_tunnel_enabled {
+        if draft.ssh_host.trim().is_empty()
+            || draft.ssh_user.trim().is_empty()
+            || draft.ssh_private_key.trim().is_empty()
+        {
+            return Err("SSH host, user and private key path are required".to_owned());
+        }
+        if !matches!(draft.ssh_port.parse::<u16>(), Ok(port) if port > 0) {
+            return Err("SSH port must be a number from 1 to 65535".to_owned());
+        }
+    }
+    Ok(())
+}

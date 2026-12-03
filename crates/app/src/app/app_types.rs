@@ -6,7 +6,10 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PendingNavigationAction {
     /// `schema` is `None` when the caller means the currently selected schema.
-    OpenTable { schema: Option<String>, table: String },
+    OpenTable {
+        schema: Option<String>,
+        table: String,
+    },
     ChangeSchema(String),
     ChangeConnection(String),
     /// Routed through the staged-changes confirmation: disconnecting wipes
@@ -305,7 +308,7 @@ pub(crate) const AGENT_MIN_WIDTH: f32 = 300.0;
 pub(crate) const AGENT_MAX_WIDTH: f32 = 480.0;
 
 fn agent_panel_rect_key() -> egui::Id {
-    egui::Id::new("agent_panel_screen_rect")
+    egui::Id::unique("agent_panel_screen_rect")
 }
 
 /// Records the agent side panel's screen rect for this pass. Panels share the
@@ -392,20 +395,14 @@ pub(crate) fn is_user_visible_schema(driver: &str, name: &str) -> bool {
         || lower == "pg_toast"
         || lower.starts_with("pg_temp")
         || lower.starts_with("pg_toast_temp");
-    let mysql_system = lower == "mysql"
-        || lower == "performance_schema"
-        || lower == "sys"
-        || lower == "information_schema";
+    let mysql_system =
+        lower == "mysql" || lower == "performance_schema" || lower == "sys" || lower == "information_schema";
     // `db_*` schemas are fixed SQL Server roles, not user schema space.
-    let sqlserver_system = lower == "sys"
-        || lower == "information_schema"
-        || lower == "guest"
-        || lower.starts_with("db_");
+    let sqlserver_system =
+        lower == "sys" || lower == "information_schema" || lower == "guest" || lower.starts_with("db_");
     match driver.to_ascii_lowercase().as_str() {
         d if d.contains("mysql") => !mysql_system,
-        d if d.contains("sql server") || d.contains("sqlserver") || d.contains("mssql") => {
-            !sqlserver_system
-        }
+        d if d.contains("sql server") || d.contains("sqlserver") || d.contains("mssql") => !sqlserver_system,
         // SQLite has no schema drops; `main`/`temp` are the user's data space.
         d if d.contains("sqlite") => true,
         d if d.contains("postgres") || d.is_empty() => !postgres_system,
@@ -533,10 +530,7 @@ pub(crate) fn filtered_explorer_tables(
         .collect();
     // Contains found nothing: fall back to a subsequence so `custid` still
     // finds `customer_id`. Prefix mode stays strict.
-    if matching_count == 0
-        && !query.is_empty()
-        && mode == super::schema_explorer_state::ExplorerMatchMode::Contains
-    {
+    if matching_count == 0 && !query.is_empty() && mode == super::schema_explorer_state::ExplorerMatchMode::Contains {
         let fuzzy = |table: &&String| ascii_subsequence_ignore_case(table, query);
         matching_count = tables.iter().filter(fuzzy).count();
         visible_tables = tables.iter().filter(fuzzy).take(EXPLORER_MAX_TABLES).cloned().collect();

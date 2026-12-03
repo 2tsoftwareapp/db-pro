@@ -55,7 +55,7 @@ pub(super) fn draw_picker(
         .clamp(PICKER_MIN_WIDTH, PICKER_MAX_WIDTH)
         .min(max_available);
 
-    let menu = FloatingPopup::new(egui::Id::new("query_context_picker"), context.theme, menu_position)
+    let menu = FloatingPopup::new(egui::Id::unique("query_context_picker"), context.theme, menu_position)
         .order(egui::Order::Foreground)
         .constrain_to(ctx.content_rect().shrink(4.0))
         .surface_elevated()

@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS query_history (
     schema TEXT,
     -- #600: failed statements are recorded too, with their redacted error text.
     success INTEGER NOT NULL DEFAULT 1,
-    error_message TEXT
+    error_message TEXT,
+    status TEXT NOT NULL DEFAULT 'success'
 );
 
 CREATE INDEX IF NOT EXISTS idx_query_history_conn

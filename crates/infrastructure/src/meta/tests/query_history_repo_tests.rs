@@ -18,7 +18,7 @@ async fn failed_statements_round_trip_through_history_600() {
     use crate::sqlite::actor::SqliteActor;
     use db_pro_core::domain::connection::ConnectionId;
     use db_pro_core::domain::query::QueryResult;
-    use db_pro_core::ports::QueryHistoryRepository;
+    use db_pro_core::ports::{NewQueryHistory, QueryHistoryRepository};
 
     let handle = SqliteActor::spawn(":memory:").unwrap();
     handle.execute_statement(SCHEMA.into()).await.unwrap();
@@ -33,20 +33,24 @@ async fn failed_statements_round_trip_through_history_600() {
         duration_ms: 12,
     };
     store
-        .save(
-            &connection_id,
-            "SELECT * FROM nope",
-            Some(&failed),
-            None,
-            None,
-            Some("relation \"nope\" does not exist".to_owned()),
-        )
+        .save(NewQueryHistory {
+            connection_id: &connection_id,
+            sql: "SELECT * FROM nope",
+            result: Some(&failed),
+            status: db_pro_core::domain::history::QueryHistoryStatus::Failed,
+            database: None,
+            schema: None,
+            error_message: Some("relation \"nope\" does not exist".to_owned()),
+        })
         .await
         .unwrap();
 
     let entries = store.list(&connection_id, 10).await.unwrap();
     assert_eq!(entries.len(), 1);
-    assert!(!entries[0].success);
+    assert_eq!(
+        entries[0].status,
+        db_pro_core::domain::history::QueryHistoryStatus::Failed
+    );
     assert_eq!(
         entries[0].error_message.as_deref(),
         Some("relation \"nope\" does not exist")

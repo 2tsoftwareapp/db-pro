@@ -18,14 +18,12 @@ ORDER BY CASE WHEN OWNER = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') THEN 0 ELSE 
 const TABLES_QUERY: &str = r#"
 SELECT OWNER, TABLE_NAME
 FROM ALL_TABLES
-WHERE OWNER = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')
-ORDER BY TABLE_NAME
+ORDER BY OWNER, TABLE_NAME
 "#;
 const COLUMNS_QUERY: &str = r#"
 SELECT OWNER, TABLE_NAME, COLUMN_NAME, DATA_TYPE, NULLABLE, COLUMN_ID
 FROM ALL_TAB_COLUMNS
-WHERE OWNER = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')
-ORDER BY TABLE_NAME, COLUMN_ID
+ORDER BY OWNER, TABLE_NAME, COLUMN_ID
 "#;
 const PRIMARY_KEYS_QUERY: &str = r#"
 SELECT C.OWNER, C.TABLE_NAME, C.CONSTRAINT_NAME, CC.COLUMN_NAME, CC.POSITION
@@ -35,8 +33,7 @@ JOIN ALL_CONS_COLUMNS CC
  AND CC.CONSTRAINT_NAME = C.CONSTRAINT_NAME
  AND CC.TABLE_NAME = C.TABLE_NAME
 WHERE C.CONSTRAINT_TYPE = 'P'
-  AND C.OWNER = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')
-ORDER BY C.TABLE_NAME, CC.POSITION
+ORDER BY C.OWNER, C.TABLE_NAME, CC.POSITION
 "#;
 
 pub(super) async fn introspect(
@@ -48,6 +45,7 @@ pub(super) async fn introspect(
     result.tables = read_tables(connector, handle).await?;
     result.columns = read_columns(connector, handle).await?;
     result.primary_keys = read_primary_keys(connector, handle).await?;
+    result.foreign_keys = super::schema_foreign_keys::introspect(connector, handle).await?;
     mark_primary_key_columns(&mut result);
     Ok(result)
 }
@@ -134,7 +132,7 @@ fn mark_primary_key_columns(result: &mut IntrospectResult) {
     }
 }
 
-fn value_text(value: &CellValue) -> String {
+pub(super) fn value_text(value: &CellValue) -> String {
     match value {
         CellValue::Text(value) | CellValue::Decimal(value) => value.clone(),
         CellValue::Int64(value) => value.to_string(),

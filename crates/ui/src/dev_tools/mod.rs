@@ -50,7 +50,7 @@ const AUDIT_DUMP_ENV: &str = "DB_PRO_INSPECTOR_DUMP";
 /// The inspector window's [`egui::Id`]; its layer id filters inspector widgets
 /// out of every geometry listing and pick.
 fn inspector_id() -> egui::Id {
-    egui::Id::new("dbpro_dev_tools_inspector")
+    egui::Id::unique("dbpro_dev_tools_inspector")
 }
 
 /// State for the developer-tools inspector.
@@ -400,7 +400,7 @@ fn draw_geometry_detail(
     snapshot: &GeometrySnapshot,
     theme: DbProTheme,
 ) {
-    egui::Grid::new(ui.id().with("geom"))
+    egui::Grid::new(ui.scope_id().with("geom"))
         .num_columns(2)
         .spacing(egui::vec2(8.0, 2.0))
         .show(ui, |ui| {
@@ -594,7 +594,7 @@ pub(crate) fn audit_fixture_enabled() -> bool {
 /// overlap >50% without containment, plus a zero-size interactive widget.
 /// Only painted when [`AUDIT_FIXTURE_ENV`] is set — used for capture runs.
 fn paint_audit_fixture(ctx: &egui::Context) {
-    egui::Area::new(egui::Id::new("dbpro_audit_fixture"))
+    egui::Area::new(egui::Id::unique("dbpro_audit_fixture"))
         .order(egui::Order::Middle)
         .fixed_pos(Pos2::new(600.0, 500.0))
         .show(ctx, |ui| {
@@ -666,7 +666,7 @@ fn paint_screen_fixture(ctx: &egui::Context, mode: &str) {
                 ),
             ];
             for (rect, name) in zones {
-                let mut zone = ui.new_child(egui::UiBuilder::new().id_salt(egui::Id::new(name)).max_rect(rect));
+                let mut zone = ui.new_child(egui::UiBuilder::new().id_salt(egui::Id::unique(name)).max_rect(rect));
                 paint_fixture_zone(&mut zone, rect, name, rail_w, ugly);
             }
             if ugly {
@@ -680,7 +680,7 @@ fn paint_screen_fixture(ctx: &egui::Context, mode: &str) {
 /// anonymous child Ui).
 fn fixture_place(zone: &mut Ui, rect: egui::Rect, name: &str) {
     let resp = zone.allocate_rect(rect, egui::Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name.to_owned()));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name.to_owned()));
 }
 
 fn paint_fixture_zone(zone: &mut Ui, rect: egui::Rect, name: &str, rail_w: f32, ugly: bool) {
@@ -749,9 +749,9 @@ fn fixture_offscreen_widget(ui: &mut Ui, frame: egui::Rect) {
         Pos2::new(frame.max.x + 20.0, frame.min.y + 40.0),
         egui::vec2(80.0, 28.0),
     );
-    let mut stray = ui.new_child(egui::UiBuilder::new().id_salt(egui::Id::new("stray")).max_rect(rect));
+    let mut stray = ui.new_child(egui::UiBuilder::new().id_salt(egui::Id::unique("stray")).max_rect(rect));
     let resp = stray.allocate_rect(rect, egui::Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "offscreen".to_owned()));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "offscreen".to_owned()));
 }
 
 /// Audit results: per-rule PASS/issue tallies + a clickable issue list.

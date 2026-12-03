@@ -2,6 +2,7 @@
 name = "db-pro-native"
 version = "0.1.0"
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [[bin]]
@@ -17,15 +18,16 @@ path = "src/main.rs"
 capture = ["dep:image"]
 
 [dependencies]
+db-pro-ui-adapter = { path = "../ui-adapter" }
 db-pro-core = { path = "../core" }
 db-pro-app = { path = "../app" }
 db-pro-ui = { path = "../ui" }
 db-pro-runtime = { path = "../runtime" }
-eframe = { version = "0.36.2", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "accesskit", "persistence"] }
+eframe = { version = "0.38.0", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "accesskit", "persistence"] }
 # Already in the lock file as an `eframe` dependency, so `--locked --offline` works.
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 tokio.workspace = true
-rfd = "0.15"
+rfd.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 chrono.workspace = true
@@ -35,7 +37,7 @@ rusqlite.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Native macOS menu bar used by the eframe app.
-muda = { version = "0.20", default-features = false }
+muda = { version = "0.22.0", default-features = false }
 # Reads the system clipboard for menu-triggered Paste (already in the lock
 # file as an eframe dependency). default-features off: text only, skips the
 # image-data feature's extra image/graphics crates.

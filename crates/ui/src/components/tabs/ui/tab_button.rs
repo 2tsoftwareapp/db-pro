@@ -28,9 +28,7 @@ pub fn tab_button(ui: &mut Ui, theme: DbProTheme, icon: Option<Icon>, label: &st
     let pad = egui::vec2(TAB_BUTTON_PAD_X, TAB_BUTTON_PAD_Y);
     let probe = ui.fonts_mut(|f| f.layout_job(job(icon, label, theme.text_secondary)));
     let (rect, resp) = ui.allocate_exact_size(probe.size() + pad * 2.0, Sense::click());
-    resp.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, ui.is_enabled(), selected, label)
-    });
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, ui.is_enabled(), selected, label));
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
 
     let color = if selected || resp.hovered() {

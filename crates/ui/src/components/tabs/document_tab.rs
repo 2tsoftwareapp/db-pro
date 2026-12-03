@@ -108,14 +108,7 @@ pub fn draw_document_tab(
     let title_galley = ui.painter().layout_no_wrap(display_title, font_id, text_color);
 
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(item_width, DOCUMENT_TAB_HEIGHT), egui::Sense::click());
-    resp.widget_info(|| {
-        egui::WidgetInfo::selected(
-            egui::WidgetType::SelectableLabel,
-            ui.is_enabled(),
-            item.selected,
-            item.title,
-        )
-    });
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, ui.is_enabled(), item.selected, item.title));
     let resp = resp
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(item.title);

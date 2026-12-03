@@ -23,11 +23,11 @@ struct ModalStack {
 }
 
 fn stack_key() -> Id {
-    Id::new("dbpro_modal_stack")
+    Id::unique("dbpro_modal_stack")
 }
 
 fn prev_key() -> Id {
-    Id::new("dbpro_modal_stack_prev")
+    Id::unique("dbpro_modal_stack_prev")
 }
 
 /// Records `id` as an active modal for this pass and reports whether it is the

@@ -113,6 +113,6 @@ fn rail_button(
         .enabled(enabled)
         .tooltip(tooltip)
         .show(ui);
-    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, enabled, active, label));
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, enabled, active, label));
     response.clicked()
 }

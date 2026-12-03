@@ -31,7 +31,7 @@ fn connections_for(driver: DriverType) -> MockConnectionRepository {
             environment: Default::default(),
             readonly: false,
             create_if_missing: false,
-}))
+        }))
     });
     repo
 }
@@ -215,7 +215,7 @@ async fn introspect_discards_sqlite_cache_when_database_file_is_empty() {
             environment: Default::default(),
             readonly: false,
             create_if_missing: false,
-}))
+        }))
     });
 
     let svc = SchemaService::new(
@@ -781,7 +781,7 @@ async fn get_table_ddl_quotes_special_identifiers_for_each_provider() {
         let (table, order) = match driver {
             DriverType::Mysql => ("`select`", "`order`"),
             DriverType::SqlServer => ("[select]", "[order]"),
-            DriverType::Postgres | DriverType::SQLite => ("\"select\"", "\"order\""),
+            DriverType::Postgres | DriverType::SQLite | DriverType::Oracle => ("\"select\"", "\"order\""),
         };
         let mut introspection = special_identifier_introspection();
         introspection.check_constraints[0].definition = format!("CHECK ({order} > 0 AND {column} > 0)");

@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use egui::{CornerRadius, FontFamily, FontId, Frame, Margin, RichText, Stroke, Ui, Vec2, WidgetInfo, WidgetType};
+use egui::{CornerRadius, FontFamily, FontId, Frame, Margin, RichText, Role, Stroke, Ui, Vec2, WidgetInfo};
 use lucide_icons::Icon;
 
 use super::{
@@ -288,6 +288,6 @@ impl<'a> MetricTrend<'a> {
             }
         });
         row.response
-            .widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, self.text.as_ref()));
+            .widget_info(|| WidgetInfo::labeled(Role::Label, true, self.text.as_ref()));
     }
 }

@@ -96,7 +96,7 @@ impl WidgetGeometry {
             senses_drag: widget.sense.senses_drag(),
             focusable: widget.sense.is_focusable(),
             enabled: widget.enabled,
-            widget_type: info.map(|i| format!("{:?}", i.typ)),
+            widget_type: info.map(|i| format!("{:?}", i.role)),
             label: info.and_then(|i| i.label.clone()),
             hint_text: info.and_then(|i| i.hint_text.clone()),
             current_text_value: info.and_then(|i| i.current_text_value.clone()),

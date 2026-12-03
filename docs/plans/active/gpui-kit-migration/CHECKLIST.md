@@ -1,0 +1,110 @@
+# Checklist
+
+- [x] Xác minh Rust stable mới nhất (`1.100.1`, Rust Blog 2026-11-27) và GPUI Kit mới nhất (`0.12.0`, release 2026-11-30), kiểm tra lại ngày 2026-12-02.
+- [x] Kiểm tra workspace hiện tại bằng Rust `1.100.1` trước khi sửa.
+- [x] Ghim `rust-toolchain.toml`, `rust-version` và compile job macOS ở Rust `1.100.1`.
+- [x] Sửa cảnh báo API atomic deprecated do compiler mới và metadata/dependency warnings phát hiện được.
+- [x] Thêm binary GPUI Kit song song, không thay binary egui mặc định.
+- [x] Tách GPUI shell bootstrap, connection state/dispatch và các view kết nối/query thành module riêng; clean-code scan scoped đạt 100/100.
+- [x] Refresh dependency graph và `Cargo.lock` theo package releases mới nhất được chọn cho workspace ở checkpoint này, bao gồm GPUI Kit; build được xác minh với `--locked`. Các lát cắt sau tiếp tục giữ chính sách nâng package mới nhất và sửa compatibility cho Rust stable mới nhất.
+- [x] `cargo check --workspace --locked` và build binary GPUI với `--locked`.
+- [x] Chạy binary GPUI qua Xvfb và lưu runtime screenshots Light/Dark ở 1280×800, 1440×900, 1920×1080.
+- [x] Tách command/event protocol và `TaskBridge` thành crate framework-neutral `db-pro-protocol`.
+- [x] Tách command/event translator ra crate framework-neutral `db-pro-ui-adapter`; `db-pro-native` gọi qua facade tương thích.
+- [x] Chuyển generic command pump/event pump sang `db-pro-ui-adapter`; native giữ riêng file-picker dispatch.
+- [x] GPUI khởi động runtime bằng cùng data directory, gửi `ListConnections` qua `TaskBridge` và hiển thị loading/error/empty/results.
+- [x] Thêm GPUI form tạo/sửa connection: fields, provider, security/environment options, validation, test/save/cancel và unsaved-change confirmation.
+- [x] Giữ một query workspace cho mỗi connection đang mở; tab bar chuyển workspace và nút Connections quay lại danh sách mà không làm mất SQL/kết quả. Xác nhận SQLite runtime; xem `VERIFICATION.md`.
+- [x] Đóng connection workspace bằng runtime Disconnect; hỏi trước khi bỏ SQL hoặc table edits chưa lưu/đang nhập, chặn khi query/transaction/provider operation còn bận. SQLite runtime xác nhận close/reconnect, giữ workspace và dirty confirmation.
+- [ ] Hoàn thiện giới hạn workspace/khôi phục sau restart, kiểm chứng PostgreSQL/Oracle và chụp trạng thái loading/error/empty cho luồng đóng.
+- [x] Chỉnh sửa connection tải full config từ runtime; blank credential fields và không ghi đè SSH/TLS config chỉ vì summary thiếu dữ liệu.
+- [ ] Runtime-verify test/save/edit trên PostgreSQL và SQLite riêng; xác minh credential handling và lỗi provider.
+- [x] Query workbench cơ bản: connect connection đã lưu, thực thi multi-statement SQL, hủy request, xác nhận destructive SQL và hiển thị kết quả bằng GPUI Kit `DataTable`.
+- [x] Runtime-verify SQLite: mở saved connection, chạy SELECT có 2 hàng; hiển thị lỗi SQL; hủy confirmation của `DROP TABLE` rồi xác nhận SELECT tiếp tục trả dữ liệu; hủy recursive query dài.
+- [x] Saved-query slice: tải/reload theo connection, lưu query mới, mở lại vào editor và chạy trên SQLite.
+- [x] Query history slice: tải theo connection từ runtime metadata, lọc SQL, mở lại hoặc chạy lại qua safety gate; refresh sau kết quả query.
+- [x] Saved-query management: đổi tên inline, xóa có xác nhận tên query và refresh danh sách; SQLite runtime verified.
+- [ ] Runtime-verify query workbench trên PostgreSQL; kiểm tra success/error/cancel/destructive confirmation riêng.
+- [x] Lưu riêng `Success`/`Failed`/`Cancelled` trong persisted query history; migration v5 giữ cột `success` cũ và phân loại các hàng thất bại hiện hữu.
+- [ ] Runtime-verify migration trên metadata DB cũ và cancellation history qua SQLite, PostgreSQL và Oracle.
+- [x] Saved-query folder slice: tải/tạo folder, chọn folder làm đích khi lưu query mới và lọc saved-query list; SQLite runtime verified.
+- [x] Chuyển query đã lưu giữa folders/Unfiled và xóa folder rỗng có xác nhận; repository chặn xóa folder còn query; SQLite runtime verified.
+- [x] Query parameters trong GPUI dùng GPUI Kit `Input`, gửi typed `QueryParam` qua `RunQuery`, giữ `RunQueryMulti` cho scripts không bind, chặn parameterized multi-statement và xử lý `QueryCompleted`; SQLite `SELECT :value` với value `42` đã runtime-verify.
+- [x] GPUI tải schema summary theo connection và hiển thị searchable schema selector cho PostgreSQL/Oracle; Oracle liệt kê accessible owners, chọn mặc định `CURRENT_SCHEMA`, và connector khôi phục schema mặc định sau query. SQLite không mở selector.
+- [ ] Runtime-verify Oracle custom schema query, privilege-denied path, and default-schema restoration after query error/timeout; capture Oracle selector in Light/Dark at 1280×800, 1440×900 and 1920×1080.
+- [x] Thêm table browser có tìm kiếm trong query header; chọn bảng để xem cột, kiểu dữ liệu, khóa chính và nullable/required từ schema summary hiện có.
+- [x] Runtime-verify schema có bảng trên SQLite; picker hiển thị 2 bảng, chọn `main.customers` xem cột/type/PK/nullability; capture Light/Dark ở 1280×800, 1440×900, 1920×1080.
+- [x] Runtime-verify schema rỗng và lỗi introspection trên SQLite; xác nhận `tables=0`, hiển thị thông báo rỗng/lỗi và capture Light/Dark ở ba kích thước.
+- [ ] Runtime-verify schema có bảng/rỗng/lỗi trên PostgreSQL và capture; xác minh loading state của schema browser.
+- [ ] Runtime-verify PostgreSQL schema selection bằng custom schema, xác nhận `search_path` và query unqualified resolve đúng; SQLite `SELECT 1` chạy bằng connection default.
+- [x] Thu gọn Saved queries mặc định để ưu tiên editor/results; mở lại được qua nút hiển thị số query. SQLite `SELECT 1` đã runtime-verify với hàng dữ liệu hiển thị ở 1280×800, 1440×900 và 1920×1080 Light, cùng 1280×800 Dark.
+- [ ] Runtime-verify parameter binding/error handling riêng trên PostgreSQL và Oracle; xác minh empty string và DML affected-row shape.
+- [x] Add platform-native `Ctrl+Enter` / `⌘+Enter` SQL execution from the GPUI Kit Textarea; show the shortcut on the Run action and keep plain Enter for newline input.
+- [x] Runtime-verify `Ctrl+Enter` on SQLite from the focused GPUI Kit Textarea; confirm query history refresh and result rendering.
+- [x] Add active-tab close with dirty-SQL confirmation; block closure while its query or transaction is active; track transaction controls by query tab and block cross-tab execution while a transaction is open/pending.
+- [x] Reset dirty baseline when loading history/saved SQL; after successful Save query, mark only the saved SQL snapshot clean so edits made during the save remain dirty.
+- [x] Cancel the active query with Escape only while its SQL editor is focused; label the Cancel action and runtime-verify on SQLite.
+- [x] Add Format SQL to the GPUI query editor, reuse the shared dialect-aware formatter, preserve selection/caret and undo, and verify formatting plus SQLite execution at all required visual sizes/themes.
+- [x] Replace the query `Textarea` with GPUI Kit `Editor`/`EditorState`, add an accessible label and verify SQLite format/undo/run/cancel behavior; inspect Light/Dark results at all required sizes.
+- [x] Implement SQL/schema completion through GPUI Kit `EditorState` with manual Ctrl/⌘+Space, context-aware table/column suggestions and keyboard acceptance; verify on SQLite.
+- [ ] Runtime-verify PostgreSQL/MySQL begin/commit/rollback and close-session cleanup; verify SQL completion independently on PostgreSQL, MySQL and Oracle.
+- [x] Add a GPUI Kit query TabBar with independent per-tab editor, schema, parameter, execution, error and result-table state; SQLite runtime verified by switching between `SELECT 1` and `SELECT 22` and recovering each tab's own editor/results.
+- [x] Visually verify query tabs and results in Light/Dark at 1280×800, 1440×900 and 1920×1080; reduce editor height to keep the first result row visible at 1280×800.
+- [x] Pass the stable query-tab ID through `RunQuery` and `RunQueryMulti`; SQLite runtime smoke remains successful. PostgreSQL/MySQL transaction begin/commit/rollback and session teardown stay pending.
+- [ ] Nâng các major dependency versions còn bị manifest giới hạn sau `cargo update --dry-run --verbose`; xử lý API/compiler compatibility theo từng lát và build `--locked`.
+  - [x] Nâng lát database access lên SQLx 0.9.1, rusqlite 0.43.0 và ipnetwork 0.21; cập nhật rustls lockfile lên 0.23.47; vá API tương thích và xác nhận `cargo check --workspace --locked` trên Rust 1.100.1.
+  - [x] Nâng `sqlparser` 0.52 lên 0.64; cập nhật AST mapping cho `ORDER BY`, `LIMIT/OFFSET`, object names và projection aliases.
+  - [x] Nâng trực tiếp `aes-gcm` lên 0.11.1, `argon2` lên 0.6.0 và `sha2` lên 0.11.3; vá API `aes-gcm` đã deprecated và cập nhật callers.
+  - [x] Nâng `reqwest` 0.12.28 lên 0.13.5, đổi feature `rustls-tls` sang `rustls`; check, Clippy và GPUI release build đạt.
+  - [x] Nâng `anstyle` 1.0.14 lên 1.0.15; cập nhật các runtime event GPUI-only cho event router egui và xác nhận build toàn workspace.
+  - [x] Xác minh upstream ghim `generic-array` 0.14.7 có chủ đích để xử lý lỗi tương thích; không override riêng patch lên 0.14.9. Thay crypto cohort cũ bằng `aead` 0.6/`hybrid-array` là hướng cần theo dõi.
+  - [x] Nâng patch `pin-project-lite` 0.2.17 lên 0.2.19; check, Clippy và release build GPUI đều qua với `--locked`.
+  - [x] Nâng benchmark dependency `criterion` 0.5.1 lên 0.8.2; thay `criterion::black_box` deprecated bằng `std::hint::black_box`.
+  - [x] Nâng direct `rand` dependency lên 0.10.4; cập nhật API mã hóa nonce sang `SysRng` và truyền lỗi nguồn ngẫu nhiên cho caller.
+  - [x] Nâng test-only `mockall` lên 0.15.0; compile toàn bộ mock/test targets và lint mà không chạy tests.
+  - [x] Nâng bộ egui chuyển tiếp lên `eframe`/`egui`/`egui_kittest` 0.38.0 và macOS menu `muda` 0.22.0; vá API mới, compile capture/release với stable Rust mới nhất, kiểm tra UI Light/Dark ba viewport.
+  - [x] Nâng `tiberius` lên bản mới nhất 0.13.0; giữ app-owned timeout/recovery thay vì để deadline mặc định bên trong Tiberius race session rotation.
+  - [x] Nâng `rust_xlsxwriter` từ 0.80 lên bản mới nhất 0.105.0; kiểm tra các breaking changes và compile/clippy toàn bộ crate đang dùng export Excel.
+  - [x] Nâng `rust-i18n` từ 3.1.5 lên bản mới nhất 4.2.4, dùng chung version mà GPUI Kit đã kéo; compile/clippy app, native UI và GPUI targets.
+  - [x] Cập nhật các bản lockfile tương thích mới nhất theo crates.io: `futures-lite` 2.7.0, `android_system_properties` 0.1.7 và `lucide-icons` 1.86.0; `cargo update --dry-run --verbose` không còn bản tương thích nào bị bỏ sót; workspace check trên Rust 1.100.1 đạt.
+  - [x] Nâng `keyring` 3.6.3 lên 4.2.0; dùng store modules mới và giữ Linux keyutils cache cùng Secret Service persistence; infrastructure check/Clippy, workspace check và native release build đạt. Credential runtime và cross-target build còn pending.
+  - [ ] Runtime-verify SQL Server login/query/error/timeout/cancel/transaction paths sau Tiberius 0.13; không chạy test suite trong lát compile này.
+- [x] Query UI runtime captures cho normal/error/empty/loading/cancelled tại 1280×800, 1440×900, 1920×1080 ở Light/Dark; destructive và dirty-close confirmation đã capture ở cả ba kích thước, Light/Dark.
+- [x] Query-running Cancel/Esc captures at 1280×800, 1440×900 and 1920×1080 in Light/Dark; Escape cancellation and query-history refresh runtime-verified on SQLite.
+- [x] Saved-query management captures: populated/rename/delete-confirm/empty/rename-validation-error ở ba kích thước, Light/Dark.
+- [x] Saved-query folder captures: populated/create/empty-filter/validation-error ở ba kích thước, Light/Dark; create+save-to-folder runtime round-trip ở 1280×800 Light.
+- [x] Folder move/delete captures: danh sách có Move ở ba kích thước, Light/Dark; move, non-empty delete-blocked, delete-confirm và deleted-empty-folder runtime captures ở 1280×800 Light.
+- [ ] Chuyển luồng tạo/sửa kết nối và các màn hình database; xác minh PostgreSQL và SQLite riêng.
+- [x] SQLite connection editor có Browse file database bằng async native picker, cho phép nhập path thủ công và báo lỗi path không biểu diễn được thành UTF-8; form đã capture Light/Dark ở 1280×800, 1440×900 và 1920×1080. Chọn/hủy file runtime còn pending vì môi trường Xvfb không có file-dialog portal.
+- [ ] Mỗi lát cắt database: xác minh PostgreSQL và SQLite riêng, gồm success/error/loading/empty và safety gates.
+- [x] Query workbench table preview: đọc trang 50 hàng bằng `LoadTableData`, giữ nguyên query editor khi quay lại, phân trang bằng tổng số hàng từ runtime.
+- [x] SQLite table preview runtime: trang 1 (1–50/60), trang 2 (51–60/60), bảng rỗng, lỗi bảng bị xóa sau introspection; xem ảnh tại `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-table-browser/table-data-preview/`.
+- [x] Bảng preview không còn vẽ hàng giả để lấp vùng trống; SQLite fixture 2 hàng hiển thị đúng hai hàng, vẫn chọn được cell; kiểm tra Light/Dark tại 1280×800, 1440×900 và 1920×1080.
+- [ ] Table preview: loading capture, PostgreSQL runtime và Light/Dark ở 1920×1080; Oracle vẫn pending theo ma trận provider.
+- [x] Table preview text filter: lọc Contains trên cột văn bản, tổng số hàng và trang được cập nhật theo kết quả; SQLite demo xác nhận 15 kết quả với giá trị `5`, Clear khôi phục 1–50/60.
+- [ ] Table filter: kiểm chứng runtime trên PostgreSQL/Oracle và ma trận Light/Dark/kích thước còn thiếu.
+- [x] Table preview server-side sorting: dùng sort icon có accessibility label của GPUI Kit `DataTable`; SQLite runtime xác nhận descending, ascending và clear sort, kết quả sắp xếp áp dụng qua `LoadTableData` trước pagination.
+- [ ] Table sorting: kiểm chứng runtime trên PostgreSQL/Oracle; xem capture Light/Dark 1280×800, 1440×900, 1920×1080 tại `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-table-browser/table-sort/`.
+- [x] GPUI preview typed edit slice: stage text/bool/number/UUID/date-time/JSON changes by original PK identity; explicit Set NULL; block read-only, no-PK, generated/identity, PK, truncated, unsupported and invalid values; apply/discard explicitly and retain staged values on rollback.
+- [x] GPUI preview binary-cell editor for bytes/BLOB/RAW values: multiline hex input, strict hex validation and a 32 KiB cap; empty bytes remain distinct from NULL.
+- [x] Runtime-verify GPUI binary edits on SQLite: uppercase `BLOB` opens the multiline editor; stage/apply persists bytes and discard leaves persisted bytes unchanged. Inspect Light/Dark editor layout at 1280×800, 1440×900 and 1920×1080.
+- [x] GPUI preview edits: SQLite runtime verified cell selection/editor, stage/apply/discard, and rollback after a conflicting row mutation; direct SQLite reads confirmed persisted/discarded values.
+- [ ] GPUI preview edit UX: inspect Light/Dark at 1280×800, 1440×900, 1920×1080 and loading/error/empty states; editor fit was visually checked at all sizes/themes, while the full state matrix remains open.
+- [ ] GPUI preview edits: verify unknown-outcome recovery and PostgreSQL/Oracle capabilities/runtime independently; binary edits also remain pending.
+- [x] Show selected-table foreign-key column mappings in the GPUI schema preview using existing protocol metadata; keep long relation lists in a bounded scroll area.
+- [x] Oracle schema introspection returns ordered FK mappings for all owner schemas visible through `ALL_TABLES`; Oracle foreign-key DDL remains disabled.
+- [x] Center schema-overview zero-table empty state and inspect SQLite Light/Dark captures at 1280×800, 1440×900 and 1920×1080.
+- [ ] Verify foreign-key mappings and empty/loading/error behavior on SQLite, PostgreSQL and Oracle; inspect Light/Dark at 1280×800, 1440×900 and 1920×1080.
+- [x] Add a GPUI schema overview directory with table/column/relationship counts and a direct View rows action; virtualize rows for large schemas.
+- [ ] Runtime-verify overview navigation and row preview on SQLite and PostgreSQL; inspect Light/Dark at 1280×800, 1440×900 and 1920×1080.
+- [x] Add a focused GPUI ER neighborhood map from the table directory: directed FK connectors, selected table plus up to four related nodes, column summaries and existing guarded View rows action.
+- [x] Add accessible ER zoom controls, 75%–150% bounded zoom, Ctrl/Cmd+wheel and trackpad pinch; regular scroll and scrollbars navigate the canvas.
+- [x] Add bounded middle-drag pan on the ER canvas without intercepting the left-click View rows action.
+- [x] Drag table titles to rearrange nodes within the current GPUI workbench session; FK connectors follow the moved nodes.
+- [x] Persist GPUI ER node positions per connection/schema/focused table through metadata migration v6; restore on open and show save/error feedback.
+- [ ] Runtime-verify the ER map and FK direction on SQLite/PostgreSQL/Oracle; inspect Light/Dark at 1280×800, 1440×900 and 1920×1080.
+- [x] Add a searchable GPUI schema directory with case-insensitive schema/table filtering, match counts, a clear action and an explicit no-match state; keep the filtered rows virtualized.
+- [ ] Runtime-verify persisted layout across reopen and validate directory filtering/selection on a genuinely large schema. The current ER map remains a bounded neighborhood.
+- [x] Import legacy `dbpro.native.er-layouts-v1` node positions into GPUI's fallback layout store; per-focus GPUI positions retain precedence. SQLite ER view visually verified at required sizes/themes.
+- [ ] Preserve or explicitly disposition legacy ER viewport zoom/pan; the old connection-wide viewport and GPUI's neighborhood canvas have different coordinate semantics.
+- [ ] Hoàn tất ma trận luồng sản phẩm, rà soát độc lập, rồi mới cutover và gỡ egui/eframe.

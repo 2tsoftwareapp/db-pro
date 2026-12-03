@@ -1,7 +1,7 @@
 // cc-scan:allow-file HUGE_FUNCTION,LONG_FUNCTION,HARD_COMPLEXITY,COMPLEXITY,DEEP_NESTING
 // cc-scan:allow-file HARD_PARAMS,TOO_MANY_PARAMS,DUPLICATE_BLOCK
 // egui painter/view file: fns are linear layout code; branches are per-state paint variants.
-use egui::{Align2, CornerRadius, FontFamily, FontId, Response, RichText, Sense, Stroke, Ui, WidgetInfo, WidgetType};
+use egui::{Align2, CornerRadius, FontFamily, FontId, Response, RichText, Role, Sense, Stroke, Ui, WidgetInfo};
 use lucide_icons::Icon;
 
 use super::{
@@ -69,7 +69,7 @@ impl<'a> Pagination<'a> {
 /// Helper to render an icon button for pagination steps.
 pub fn page_icon_button(ui: &mut Ui, icon: Icon, enabled: bool, theme: DbProTheme) -> Response {
     let mut response = ui.add_enabled(enabled, egui::Button::new("").frame(false));
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, page_button_accessible_label(icon)));
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, page_button_accessible_label(icon)));
     if !enabled {
         response = response.on_disabled_hover_text("No more pages");
     }

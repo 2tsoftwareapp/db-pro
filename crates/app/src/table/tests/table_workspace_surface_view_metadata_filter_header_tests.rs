@@ -1,19 +1,22 @@
 //! Tests for `../table_workspace_surface_view.rs` (moved out of the source file).
-    use super::*;
+use super::*;
 
-    #[test]
-    fn dependency_filter_tabs_and_total_share_the_header_baseline() {
-        let context = egui::Context::default();
-        DbProTheme::install_fonts(&context);
-        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1024.0, 160.0));
-        let mut search = String::new();
-        let mut tab_rects = Vec::new();
-        let mut total_rect = None;
+#[test]
+fn dependency_filter_tabs_and_total_share_the_header_baseline() {
+    let context = egui::Context::default();
+    DbProTheme::install_fonts(&context);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1024.0, 160.0));
+    let mut search = String::new();
+    let mut tab_rects = Vec::new();
+    let mut total_rect = None;
 
-        let _ = crate::test_frame::frame(&context, egui::RawInput {
+    let _ = crate::test_frame::frame(
+        &context,
+        egui::RawInput {
             screen_rect: Some(screen),
             ..Default::default()
-        }, |ui| {
+        },
+        |ui| {
             egui::CentralPanel::default().show(ui, |ui| {
                 draw_metadata_filter_header_with_trailing(
                     ui,
@@ -33,11 +36,15 @@
                     },
                 );
             });
-        });
+        },
+    );
 
-        let total_rect = total_rect.expect("result count is rendered");
-        assert!(!tab_rects.is_empty(), "filter tabs are rendered");
-        assert!(tab_rects.iter().all(|tab_rect| {
-            (tab_rect.center().y - total_rect.center().y).abs() < 1.0
-        }), "filter tabs and result count should stay on one action row: {tab_rects:?} vs {total_rect:?}");
-    }
+    let total_rect = total_rect.expect("result count is rendered");
+    assert!(!tab_rects.is_empty(), "filter tabs are rendered");
+    assert!(
+        tab_rects
+            .iter()
+            .all(|tab_rect| { (tab_rect.center().y - total_rect.center().y).abs() < 1.0 }),
+        "filter tabs and result count should stay on one action row: {tab_rects:?} vs {total_rect:?}"
+    );
+}

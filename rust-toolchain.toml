@@ -5,5 +5,5 @@
 # v0.1 release evidence was produced on.
 # See docs/release/evidence/v01-06/09-toolchain-pinning.txt.
 [toolchain]
-channel = "1.95.0"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]

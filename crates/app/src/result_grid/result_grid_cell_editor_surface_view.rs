@@ -67,7 +67,7 @@ fn draw_input(context: &mut CellEditorContext<'_>, ui: &mut egui::Ui, cell_rect:
                 theme,
                 context.value,
                 context.error,
-                ui.id().with("bool_select"),
+                ui.scope_id().with("bool_select"),
                 &options,
             )
         }
@@ -78,7 +78,7 @@ fn draw_input(context: &mut CellEditorContext<'_>, ui: &mut egui::Ui, cell_rect:
                 theme,
                 context.value,
                 context.error,
-                ui.id().with("enum_select"),
+                ui.scope_id().with("enum_select"),
                 &options,
             )
         }
@@ -176,7 +176,7 @@ fn draw_temporal(
             .size(ButtonSize::IconSm)
             .access_label("Open date picker")
             .show(ui);
-        let popup_id = ui.id().with("date_picker_popup");
+        let popup_id = ui.scope_id().with("date_picker_popup");
         if button.clicked() {
             egui::Popup::toggle_id(ui.ctx(), popup_id);
         }
@@ -243,4 +243,3 @@ fn keyboard_action(ui: &egui::Ui) -> Option<CellEditorAction> {
 #[cfg(test)]
 #[path = "tests/result_grid_cell_editor_surface_view_tests.rs"]
 mod tests;
-

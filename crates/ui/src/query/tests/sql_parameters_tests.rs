@@ -1,5 +1,6 @@
 //! Tests for `../sql_parameters.rs` (moved out of the source file).
 use super::*;
+use std::collections::HashMap;
 
 #[test]
 fn discovers_numbered_and_named_outside_literals() {

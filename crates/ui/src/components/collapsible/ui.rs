@@ -1,4 +1,4 @@
-use egui::{Align2, CornerRadius, FontId, Id, Pos2, Rect, Response, Sense, Ui, Vec2, WidgetInfo, WidgetType};
+use egui::{Align2, CornerRadius, FontId, Id, Pos2, Rect, Response, Role, Sense, Ui, Vec2, WidgetInfo};
 use lucide_icons::Icon;
 
 use super::{
@@ -95,7 +95,7 @@ impl<'a> Collapsible<'a> {
             disclosure::disclosure_progress(*self.open, self.theme.reduce_motion, || body_state.openness(ui.ctx()));
         response.widget_info(|| {
             WidgetInfo::selected(
-                WidgetType::CollapsingHeader,
+                Role::DisclosureTriangle,
                 !self.disabled,
                 *self.open,
                 self.title.unwrap_or("Collapsible"),

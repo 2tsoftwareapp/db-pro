@@ -1,9 +1,7 @@
 // cc-scan:allow-file HUGE_FUNCTION,LONG_FUNCTION,HARD_COMPLEXITY,COMPLEXITY,DEEP_NESTING
 // cc-scan:allow-file HARD_PARAMS,TOO_MANY_PARAMS,DUPLICATE_BLOCK
 // egui painter/view file: fns are linear layout code; branches are per-state paint variants.
-use egui::{
-    Align2, CornerRadius, FontId, Pos2, Rect, Response, RichText, Sense, Stroke, Ui, Vec2, WidgetInfo, WidgetType,
-};
+use egui::{Align2, CornerRadius, FontId, Pos2, Rect, Response, RichText, Role, Sense, Stroke, Ui, Vec2, WidgetInfo};
 use lucide_icons::Icon;
 
 use super::{config, handler, AgentPlan, AgentSqlActionKind, AgentTaskItem};
@@ -72,9 +70,8 @@ impl<'a> AgentThinking<'a> {
             } else {
                 false
             };
-            header_resp.widget_info(|| {
-                WidgetInfo::selected(WidgetType::CollapsingHeader, true, *self.expanded, &header.title)
-            });
+            header_resp
+                .widget_info(|| WidgetInfo::selected(Role::DisclosureTriangle, true, *self.expanded, &header.title));
             if header_resp.has_focus() {
                 crate::components::interact::paint_focus_ring(
                     ui,

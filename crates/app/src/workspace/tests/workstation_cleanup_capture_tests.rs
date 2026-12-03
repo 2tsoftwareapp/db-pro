@@ -18,12 +18,10 @@ fn destructive_agent_capture_fixture_binds_exact_target_sql_and_hash_without_pro
         pending.kind,
         db_pro_core::domain::agent_workflow::AgentConfirmationKind::RunDestructive
     );
-    assert!(
-        pending
-            .sql
-            .as_deref()
-            .is_some_and(|sql| sql.contains("DROP TABLE IF EXISTS"))
-    );
+    assert!(pending
+        .sql
+        .as_deref()
+        .is_some_and(|sql| sql.contains("DROP TABLE IF EXISTS")));
     assert!(pending.connection_id.is_some());
     assert_eq!(
         pending.schema.as_deref(),
@@ -70,11 +68,10 @@ fn destructive_cross_tab_capture_fixture_selects_a_non_target_tab() {
         .expect("destructive confirmation fixture");
     let active_document = app.query.session.active_document().expect("active query document");
     assert_ne!(active_document.id, pending_document_id);
-    assert!(
-        app.query
-            .session
-            .documents
-            .iter()
-            .any(|document| document.id == pending_document_id)
-    );
+    assert!(app
+        .query
+        .session
+        .documents
+        .iter()
+        .any(|document| document.id == pending_document_id));
 }

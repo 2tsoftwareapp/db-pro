@@ -1,4 +1,4 @@
-use egui::{WidgetInfo, WidgetType};
+use egui::{Role, WidgetInfo};
 
 use super::config::*;
 
@@ -20,7 +20,7 @@ pub(super) fn normalize_progress_height(height: f32) -> f32 {
 
 /// Builds the semantic payload shared by determinate, indeterminate, and spinner indicators.
 pub(super) fn progress_indicator_info(fraction: f32, indeterminate: bool, label: &str, enabled: bool) -> WidgetInfo {
-    let mut info = WidgetInfo::labeled(WidgetType::ProgressIndicator, enabled, label);
+    let mut info = WidgetInfo::labeled(Role::ProgressIndicator, enabled, label);
     if !indeterminate {
         // egui exposes progress indicator values on a 0–100 scale; sanitize even if called outside the UI path.
         info.value = Some(normalize_progress_fraction(fraction) as f64 * 100.0);

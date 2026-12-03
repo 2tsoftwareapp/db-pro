@@ -14,28 +14,25 @@ use tracing;
 
 use super::query_mapper::{extract_columns, map_row_to_cells, to_rusqlite_params};
 
-struct RevocationProgressGuard<'a> {
-    conn: &'a rusqlite::Connection,
-    active: bool,
-}
+mod dispatch;
 
-impl<'a> RevocationProgressGuard<'a> {
-    fn new(conn: &'a rusqlite::Connection, revocation: Option<&ExecutionRevocation>) -> Self {
-        if let Some(revocation) = revocation {
-            let revocation = revocation.clone();
-            conn.progress_handler(32, Some(move || revocation.is_revoked()));
-            return Self { conn, active: true };
-        }
-        Self { conn, active: false }
+fn set_revocation_progress_handler(
+    conn: &mut rusqlite::Connection,
+    revocation: Option<&ExecutionRevocation>,
+) -> Result<bool, DbError> {
+    if let Some(revocation) = revocation {
+        let revocation = revocation.clone();
+        conn.progress_handler(32, Some(move || revocation.is_revoked()))
+            .map_err(crate::error::from_rusqlite)?;
+        Ok(true)
+    } else {
+        Ok(false)
     }
 }
 
-impl Drop for RevocationProgressGuard<'_> {
-    fn drop(&mut self) {
-        if self.active {
-            self.conn.progress_handler(0, None::<fn() -> bool>);
-        }
-    }
+fn clear_revocation_progress_handler(conn: &mut rusqlite::Connection) -> Result<(), DbError> {
+    conn.progress_handler(0, None::<fn() -> bool>)
+        .map_err(crate::error::from_rusqlite)
 }
 
 fn map_revoked_sqlite_error<T>(
@@ -177,6 +174,30 @@ impl SqliteCommand {
             Self::BlockingGate { responder, .. } => {
                 let _ = responder.send(Err(DbError::QueryCancelled));
             }
+        }
+    }
+
+    fn respond_error(self, error: DbError) {
+        match self {
+            Self::Execute { responder, .. } => {
+                let _ = responder.send(Err(error));
+            }
+            Self::Introspect { responder } => {
+                let _ = responder.send(Err(error));
+            }
+            Self::Explain { responder, .. } => {
+                let _ = responder.send(Err(error));
+            }
+            Self::RawQuery { responder, .. } => {
+                let _ = responder.send(Err(error));
+            }
+            Self::ExecuteStatement { responder, .. } | Self::ExecuteStatementParam { responder, .. } => {
+                let _ = responder.send(Err(error));
+            }
+            Self::ExecuteBatch { responder, .. } => {
+                let _ = responder.send(Err(error));
+            }
+            _ => {}
         }
     }
 }
@@ -718,7 +739,7 @@ impl SqliteActor {
 
     // -- main loop ----------------------------------------------------------
 
-    fn run(self, receiver: mpsc::Receiver<SqliteWorkItem>, cancellation_epoch: Arc<AtomicU64>) {
+    fn run(mut self, receiver: mpsc::Receiver<SqliteWorkItem>, cancellation_epoch: Arc<AtomicU64>) {
         for item in receiver {
             let SqliteWorkItem {
                 command,
@@ -737,8 +758,8 @@ impl SqliteActor {
         tracing::info!("sqlite actor thread exiting");
     }
 
-    /// Dispatch one validated work item. Returns false only for shutdown.
-    fn dispatch_command(&self, command: SqliteCommand, revocation: Option<ExecutionRevocation>) -> bool {
+    /// Dispatch one work item. Returns false when shutting down or when hook cleanup makes reuse unsafe.
+    fn dispatch_command(&mut self, command: SqliteCommand, revocation: Option<ExecutionRevocation>) -> bool {
         match command {
             SqliteCommand::Interrupt { responder } => {
                 let _ = responder.send(Ok(()));
@@ -750,86 +771,31 @@ impl SqliteActor {
                 max_rows,
                 responder,
             } => {
-                let _ = responder.send(dispatch_transaction_guarded(self, statements.len(), |actor| {
-                    actor.handle_execute_transaction(&statements, &read_statements, max_rows, revocation)
-                }));
-                true
+                let transaction_revocation = revocation.clone();
+                let (result, keep_running) =
+                    dispatch_transaction_guarded(self, statements.len(), revocation.as_ref(), |actor| {
+                        actor.handle_execute_transaction(
+                            &statements,
+                            &read_statements,
+                            max_rows,
+                            transaction_revocation,
+                        )
+                    });
+                let _ = responder.send(result);
+                keep_running
             }
             SqliteCommand::ExecuteParameterizedTransaction { statements, responder } => {
-                let _ = responder.send(dispatch_transaction_guarded(self, statements.len(), |actor| {
+                let (result, keep_running) = dispatch_transaction_guarded(self, statements.len(), None, |actor| {
                     actor.handle_execute_parameterized_transaction(&statements)
-                }));
-                true
+                });
+                let _ = responder.send(result);
+                keep_running
             }
             SqliteCommand::Shutdown => {
                 tracing::info!("sqlite actor received shutdown command");
                 false
             }
-            operation => {
-                self.dispatch_operation(operation, revocation);
-                true
-            }
-        }
-    }
-
-    // Every handler runs under catch_unwind: a panic inside one command must
-    // not kill the actor thread and strand every queued responder with a bare
-    // SendError (#494).
-    fn dispatch_operation(&self, command: SqliteCommand, revocation: Option<ExecutionRevocation>) {
-        let _progress_guard = RevocationProgressGuard::new(&self.conn, revocation.as_ref());
-        match command {
-            SqliteCommand::Execute {
-                sql,
-                params,
-                max_rows,
-                responder,
-            } => {
-                let result = dispatch_guarded(self, |actor| actor.handle_execute(&sql, &params, max_rows));
-                let _ = responder.send(map_revoked_sqlite_error(result, revocation.as_ref()));
-            }
-            SqliteCommand::Introspect { responder } => {
-                let _ = responder.send(dispatch_guarded(self, Self::handle_introspect));
-            }
-            SqliteCommand::Explain { sql, params, responder } => {
-                let result = dispatch_guarded(self, |actor| actor.handle_explain(&sql, &params));
-                let _ = responder.send(map_revoked_sqlite_error(result, revocation.as_ref()));
-            }
-            SqliteCommand::RawQuery { sql, params, responder } => {
-                let _ = responder.send(dispatch_guarded(self, |actor| actor.handle_raw_query(&sql, &params)));
-            }
-            SqliteCommand::ExecuteStatement { sql, responder } => {
-                let _ = responder.send(dispatch_guarded(self, |actor| actor.handle_execute_statement(&sql)));
-            }
-            SqliteCommand::ExecuteStatementParam { sql, params, responder } => {
-                let result = dispatch_guarded(self, |actor| actor.handle_execute_statement_param(&sql, &params));
-                let _ = responder.send(map_revoked_sqlite_error(result, revocation.as_ref()));
-            }
-            SqliteCommand::ExecuteBatch { statements, responder } => {
-                let _ = responder.send(dispatch_guarded(self, |actor| actor.handle_execute_batch(&statements)));
-            }
-            #[cfg(test)]
-            SqliteCommand::Poison { responder } => {
-                let _ = responder.send(dispatch_guarded(self, |actor| {
-                    let _: &SqliteActor = actor;
-                    panic!("poison command injected for panic-guard test")
-                }));
-            }
-            #[cfg(test)]
-            SqliteCommand::BlockingGate {
-                entered,
-                release,
-                responder,
-            } => {
-                let _ = responder.send(dispatch_guarded(self, move |_| {
-                    let _ = entered.send(());
-                    let _ = release.recv();
-                    Ok(())
-                }));
-            }
-            SqliteCommand::Interrupt { .. }
-            | SqliteCommand::ExecuteTransaction { .. }
-            | SqliteCommand::ExecuteParameterizedTransaction { .. }
-            | SqliteCommand::Shutdown => unreachable!("control and transaction commands are dispatched separately"),
+            operation => self.dispatch_operation(operation, revocation),
         }
     }
 
@@ -960,15 +926,15 @@ impl SqliteActor {
         }
     }
 
-    fn clear_revocation_progress_handler(&self) {
-        self.conn.progress_handler(0, None::<fn() -> bool>);
+    fn clear_revocation_progress_handler(&mut self) -> Result<(), DbError> {
+        clear_revocation_progress_handler(&mut self.conn)
     }
 
     // allow: TransactionFailure must carry per-statement results + outcome; moving the large
     // error struct occurs only on the error path and is outside the execution hot path.
     #[allow(clippy::result_large_err)]
     fn handle_execute_transaction(
-        &self,
+        &mut self,
         statements: &[String],
         read_statements: &[bool],
         max_rows: u64,
@@ -984,7 +950,6 @@ impl SqliteActor {
             });
         }
 
-        let _progress_guard = RevocationProgressGuard::new(&self.conn, revocation.as_ref());
         // A caller-owned transaction is never this operation's to roll back. Even
         // when revocation is already visible at dequeue time, the accurate outcome
         // is LeftOpen rather than NotStarted/Unknown.
@@ -1013,13 +978,28 @@ impl SqliteActor {
 
         for (index, (statement, is_read)) in statements.iter().zip(read_statements).enumerate() {
             if revocation.as_ref().is_some_and(ExecutionRevocation::is_revoked) {
-                self.clear_revocation_progress_handler();
-                let (error, outcome) = match tx.rollback().err().map(crate::error::from_rusqlite) {
-                    Some(rollback_error) => (
+                // rusqlite 0.43 requires `&mut Connection` to change hooks, so the
+                // transaction borrow must end before the cancellation hook is cleared.
+                let rollback_error = tx.rollback().err().map(crate::error::from_rusqlite);
+                let cleanup_error = self.clear_revocation_progress_handler().err();
+                let (error, outcome) = match (cleanup_error, rollback_error) {
+                    (Some(cleanup), Some(rollback)) => (
+                        DbError::Internal(format!(
+                            "execution revoked; clearing cancellation handler failed: {cleanup}; rollback failed: {rollback}"
+                        )),
+                        TransactionFailureOutcome::Unknown,
+                    ),
+                    (Some(cleanup), None) => (
+                        DbError::Internal(format!(
+                            "execution revoked and rolled back, but clearing cancellation handler failed: {cleanup}"
+                        )),
+                        TransactionFailureOutcome::RolledBack,
+                    ),
+                    (None, Some(rollback_error)) => (
                         DbError::Internal(format!("execution revoked; rollback failed: {rollback_error}")),
                         TransactionFailureOutcome::Unknown,
                     ),
-                    None => (DbError::QueryCancelled, TransactionFailureOutcome::RolledBack),
+                    (None, None) => (DbError::QueryCancelled, TransactionFailureOutcome::RolledBack),
                 };
                 return Err(TransactionFailure {
                     phase: TransactionFailurePhase::Statement,
@@ -1046,12 +1026,23 @@ impl SqliteActor {
                 Ok(result) => results.push(result),
                 Err(error) => {
                     let interrupted = matches!(error, DbError::QueryCancelled);
+                    let rollback_error = tx.rollback().err();
                     if revocation.as_ref().is_some_and(ExecutionRevocation::is_revoked) {
-                        self.clear_revocation_progress_handler();
+                        if let Err(cleanup_error) = self.clear_revocation_progress_handler() {
+                            return Err(TransactionFailure {
+                                phase: TransactionFailurePhase::Statement,
+                                statement_index: index,
+                                outcome: TransactionFailureOutcome::Unknown,
+                                results,
+                                error: DbError::Internal(format!(
+                                    "{error}; clearing cancellation handler failed: {cleanup_error}"
+                                )),
+                            });
+                        }
                     }
                     let (error, outcome) = Self::interrupted_rollback_result(
                         error,
-                        tx.rollback().err(),
+                        rollback_error,
                         interrupted && transaction_active_before_statement,
                     );
                     return Err(TransactionFailure {
@@ -1066,15 +1057,28 @@ impl SqliteActor {
         }
 
         if revocation.as_ref().is_some_and(ExecutionRevocation::is_revoked) {
-            self.clear_revocation_progress_handler();
-            let (error, outcome) = match tx.rollback().err().map(crate::error::from_rusqlite) {
-                Some(rollback_error) => (
+            let rollback_error = tx.rollback().err().map(crate::error::from_rusqlite);
+            let cleanup_error = self.clear_revocation_progress_handler().err();
+            let (error, outcome) = match (cleanup_error, rollback_error) {
+                (Some(cleanup), Some(rollback)) => (
+                    DbError::Internal(format!(
+                        "execution revoked before commit; clearing cancellation handler failed: {cleanup}; rollback failed: {rollback}"
+                    )),
+                    TransactionFailureOutcome::Unknown,
+                ),
+                (Some(cleanup), None) => (
+                    DbError::Internal(format!(
+                        "execution revoked and rolled back before commit, but clearing cancellation handler failed: {cleanup}"
+                    )),
+                    TransactionFailureOutcome::RolledBack,
+                ),
+                (None, Some(rollback_error)) => (
                     DbError::Internal(format!(
                         "execution revoked before commit; rollback failed: {rollback_error}"
                     )),
                     TransactionFailureOutcome::Unknown,
                 ),
-                None => (DbError::QueryCancelled, TransactionFailureOutcome::RolledBack),
+                (None, None) => (DbError::QueryCancelled, TransactionFailureOutcome::RolledBack),
             };
             return Err(TransactionFailure {
                 phase: TransactionFailurePhase::Commit,
@@ -1192,7 +1196,7 @@ impl SqliteActor {
         let explain_sql = format!("EXPLAIN QUERY PLAN {sql}");
         let mut stmt = self.conn.prepare(&explain_sql).map_err(crate::error::from_rusqlite)?;
 
-        let col_names: Vec<String> = stmt.column_names().iter().map(|n| n.to_string()).collect();
+        let col_names: Vec<String> = stmt.column_names().map(str::to_owned).collect();
 
         let rusqlite_params = to_rusqlite_params(params);
         let param_refs: Vec<&dyn rusqlite::types::ToSql> = rusqlite_params.iter().map(|param| param.as_ref()).collect();
@@ -1384,11 +1388,27 @@ fn dispatch_guarded<T>(
 /// is reported as `Unknown`.
 #[allow(clippy::result_large_err)]
 fn dispatch_transaction_guarded(
-    actor: &SqliteActor,
+    actor: &mut SqliteActor,
     statement_count: usize,
-    handler: impl FnOnce(&SqliteActor) -> Result<Vec<TransactionStatementResult>, TransactionFailure>,
-) -> Result<Vec<TransactionStatementResult>, TransactionFailure> {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handler(actor))) {
+    revocation: Option<&ExecutionRevocation>,
+    handler: impl FnOnce(&mut SqliteActor) -> Result<Vec<TransactionStatementResult>, TransactionFailure>,
+) -> (Result<Vec<TransactionStatementResult>, TransactionFailure>, bool) {
+    let active = match set_revocation_progress_handler(&mut actor.conn, revocation) {
+        Ok(active) => active,
+        Err(error) => {
+            return (
+                Err(TransactionFailure {
+                    phase: TransactionFailurePhase::Validation,
+                    statement_index: 0,
+                    outcome: TransactionFailureOutcome::NotStarted,
+                    results: Vec::new(),
+                    error,
+                }),
+                true,
+            )
+        }
+    };
+    let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handler(actor))) {
         Ok(result) => result,
         Err(payload) => {
             let message = panic_message(payload);
@@ -1401,7 +1421,24 @@ fn dispatch_transaction_guarded(
                 error: DbError::Internal(format!("sqlite actor handler panicked: {message}")),
             })
         }
+    };
+    if active {
+        if let Err(error) = clear_revocation_progress_handler(&mut actor.conn) {
+            return (
+                Err(TransactionFailure {
+                    phase: TransactionFailurePhase::Commit,
+                    statement_index: statement_count,
+                    outcome: TransactionFailureOutcome::Unknown,
+                    results: Vec::new(),
+                    error: DbError::Internal(format!(
+                        "{error}; SQLite actor stopped after revocation handler cleanup failed"
+                    )),
+                }),
+                false,
+            );
+        }
     }
+    (result, true)
 }
 
 fn query_transaction(

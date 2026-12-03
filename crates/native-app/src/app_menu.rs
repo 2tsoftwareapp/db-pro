@@ -1,4 +1,7 @@
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{
+    mpsc::{self, Receiver, Sender},
+    Arc,
+};
 
 use db_pro_app::DbProApp;
 use eframe::egui;
@@ -151,12 +154,12 @@ impl AppMenu {
     pub(crate) fn connect_to_ui(&self, context: &eframe::egui::Context) {
         let context = context.clone();
         let actions_tx = self.actions_tx.clone();
-        MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+        MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
             if let Some(action) = menu_action_for(&event.id) {
                 let _ = actions_tx.send(action);
                 context.request_repaint();
             }
-        }));
+        })));
     }
 
     pub(crate) fn apply_pending_actions(&self, app: &mut DbProApp, ctx: &egui::Context) {

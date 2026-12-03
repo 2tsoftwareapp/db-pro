@@ -38,5 +38,5 @@ pub(super) fn collect_tab_row(
 }
 
 pub(super) fn track_id(ui: &Ui, salt: &'static str, first_tab: &str) -> egui::Id {
-    ui.id().with(salt).with(first_tab)
+    ui.scope_id().with(salt).with(first_tab)
 }

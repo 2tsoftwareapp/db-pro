@@ -62,7 +62,7 @@ impl<'a> WorkspaceTabsViewContext<'a> {
             WorkspaceTab::SchemaCompare => 7,
             WorkspaceTab::ComponentGallery => 8,
         };
-        let mut active_target = egui::Id::new("workspace-tabs-active-target").with(active_tab_id);
+        let mut active_target = egui::Id::unique("workspace-tabs-active-target").with(active_tab_id);
         if self.workspace.active_tab == WorkspaceTab::Query {
             if let Some(document) = self.query.session.active_document() {
                 active_target = active_target.with(document.id.as_str());
@@ -80,7 +80,10 @@ impl<'a> WorkspaceTabsViewContext<'a> {
         )
         .show(ui, |ui| {
             let inner = ui.max_rect();
-            ui.set_min_size(egui::vec2(inner.width(), ui.min_rect().height().max(DOCUMENT_TAB_HEIGHT)));
+            ui.set_min_size(egui::vec2(
+                inner.width(),
+                ui.min_rect().height().max(DOCUMENT_TAB_HEIGHT),
+            ));
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(SPACE_XS, 0.0);
 
@@ -100,9 +103,24 @@ impl<'a> WorkspaceTabsViewContext<'a> {
                             self.draw_table_tab(ui);
                             self.draw_schema_object_tab(ui);
                             self.draw_static_tab(ui, WorkspaceTab::Results, Icon::Table2, &t!("workspace.tab_results"));
-                            self.draw_static_tab(ui, WorkspaceTab::Diagram, Icon::ArrowRightLeft, &t!("workspace.tab_diagram"));
-                            self.draw_static_tab(ui, WorkspaceTab::SchemaWorkbench, Icon::Boxes, &t!("workspace.tab_schema_workbench"));
-                            self.draw_static_tab(ui, WorkspaceTab::SchemaCompare, Icon::GitCompare, &t!("workspace.tab_schema_compare"));
+                            self.draw_static_tab(
+                                ui,
+                                WorkspaceTab::Diagram,
+                                Icon::ArrowRightLeft,
+                                &t!("workspace.tab_diagram"),
+                            );
+                            self.draw_static_tab(
+                                ui,
+                                WorkspaceTab::SchemaWorkbench,
+                                Icon::Boxes,
+                                &t!("workspace.tab_schema_workbench"),
+                            );
+                            self.draw_static_tab(
+                                ui,
+                                WorkspaceTab::SchemaCompare,
+                                Icon::GitCompare,
+                                &t!("workspace.tab_schema_compare"),
+                            );
                             self.draw_static_tab(
                                 ui,
                                 WorkspaceTab::ComponentGallery,
@@ -680,7 +698,7 @@ impl<'a> WorkspaceTabsViewContext<'a> {
     }
 }
 fn active_tab_target_changed(ctx: &egui::Context, active_target: egui::Id) -> bool {
-    let scroll_key = egui::Id::new("workspace-tabs-last-active-target");
+    let scroll_key = egui::Id::unique("workspace-tabs-last-active-target");
     ctx.data_mut(|data| {
         let previous = data.get_temp::<egui::Id>(scroll_key);
         data.insert_temp(scroll_key, active_target);

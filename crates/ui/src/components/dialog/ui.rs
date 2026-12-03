@@ -85,7 +85,7 @@ impl<'a> Dialog<'a> {
     }
 
     pub fn id_salt(mut self, salt: impl Hash + std::fmt::Debug) -> Self {
-        self.id_salt = Some(Id::new(salt));
+        self.id_salt = Some(Id::unique(salt));
         self
     }
 
@@ -114,7 +114,7 @@ impl<'a> Dialog<'a> {
         ctx: &egui::Context,
         add_frame: impl FnOnce(&mut DialogFrame<'_>) -> R,
     ) -> Option<R> {
-        let id = self.id_salt.unwrap_or_else(|| Id::new("dbpro_dialog_overlay"));
+        let id = self.id_salt.unwrap_or_else(|| Id::unique("dbpro_dialog_overlay"));
         self.show_framed_impl(ctx, id, add_frame)
     }
 
@@ -195,7 +195,7 @@ impl<'a> Dialog<'a> {
                     },
                 );
                 let resp = dim_ui.allocate_response(screen.size(), egui::Sense::click());
-                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Dismiss dialog"));
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Dismiss dialog"));
                 if resp.clicked() {
                     let accesskit_click = dim_ui
                         .ctx()
@@ -313,7 +313,7 @@ fn paint_dialog_card<R>(
         );
         anchor_response.widget_info(|| {
             egui::WidgetInfo::labeled(
-                egui::WidgetType::Window,
+                egui::Role::Window,
                 true,
                 dialog_access_label(title, description, access_label),
             )

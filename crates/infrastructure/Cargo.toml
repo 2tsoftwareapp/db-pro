@@ -2,6 +2,7 @@
 name = "db-pro-infrastructure"
 version = "0.1.0"
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
@@ -25,6 +26,11 @@ aes-gcm.workspace = true
 argon2.workspace = true
 rand.workspace = true
 futures-util.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring-core.workspace = true
+linux-keyutils-keyring-store.workspace = true
+zbus-secret-service-keyring-store.workspace = true
 
 [dev-dependencies]
 mockall.workspace = true

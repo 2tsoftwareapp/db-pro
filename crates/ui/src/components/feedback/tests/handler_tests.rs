@@ -28,7 +28,7 @@ fn reduced_motion_beam_uses_a_static_center_segment() {
 fn progress_indicator_info_exposes_label_and_percentage() {
     let info = progress_indicator_info(0.42, false, "Import progress", true);
 
-    assert_eq!(info.typ, WidgetType::ProgressIndicator);
+    assert_eq!(info.role, Role::ProgressIndicator);
     assert_eq!(info.label.as_deref(), Some("Import progress"));
     assert!(matches!(info.value, Some(value) if (value - 42.0).abs() < 0.001));
     assert!(info.enabled);

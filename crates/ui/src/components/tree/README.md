@@ -13,7 +13,7 @@ DatabaseTreeNode::new("public.users", TreeNodeKind::Table, 1, theme)
     .expanded(&mut expanded)
     .show(ui);
 
-reveal_children(ui, ui.id().with("public.users.children"), expanded, |ui| {
+reveal_children(ui, ui.scope_id().with("public.users.children"), expanded, |ui| {
     DatabaseTreeNode::new("id", TreeNodeKind::PrimaryKey, 2, theme).show(ui);
 });
 ```

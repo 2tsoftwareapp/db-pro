@@ -201,7 +201,7 @@ async fn review_r6_history_persists_only_redacted_credentials() {
     let changes: Vec<_> = history.iter().filter(|row| row.sql.contains("PASSWORD")).collect();
     assert_eq!(changes.len(), 3);
     for row in changes {
-        assert!(row.success);
+        assert_eq!(row.status, db_pro_core::domain::history::QueryHistoryStatus::Success);
         assert!(!row.sql.contains("fake"), "credential leaked: {}", row.sql);
         assert!(row.sql.contains("***"));
     }

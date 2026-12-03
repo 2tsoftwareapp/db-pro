@@ -10,8 +10,16 @@ fn query_context_picker_has_compact_bounds_for_short_lists() {
     let anchor = Rect::from_min_size(Pos2::new(100.0, 50.0), Vec2::new(180.0, 24.0));
 
     let connections = vec![
-        ("sqlite-1".to_string(), "Sample E-Commerce (SQLite)".to_string(), "Development".to_string()),
-        ("pg-1".to_string(), "Xe Lạc Hồng (PostgreSQL)".to_string(), "Production".to_string()),
+        (
+            "sqlite-1".to_string(),
+            "Sample E-Commerce (SQLite)".to_string(),
+            "Development".to_string(),
+        ),
+        (
+            "pg-1".to_string(),
+            "Xe Lạc Hồng (PostgreSQL)".to_string(),
+            "Production".to_string(),
+        ),
     ];
     let schemas = vec!["main".to_string()];
 
@@ -35,7 +43,7 @@ fn query_context_picker_has_compact_bounds_for_short_lists() {
     );
 
     let popup_rect = ctx
-        .memory(|mem| mem.area_rect(egui::Id::new("query_context_picker")))
+        .memory(|mem| mem.area_rect(egui::Id::unique("query_context_picker")))
         .expect("popup area rect should be recorded in egui memory");
 
     // The popup should be comfortably compact:
@@ -68,8 +76,16 @@ fn query_context_picker_caps_to_a_narrow_viewport() {
     let anchor = Rect::from_min_size(Pos2::new(8.0, 8.0), Vec2::new(120.0, 24.0));
 
     let connections = vec![
-        ("sqlite-1".to_string(), "Sample E-Commerce (SQLite)".to_string(), "Development".to_string()),
-        ("pg-1".to_string(), "Xe Lạc Hồng (PostgreSQL)".to_string(), "Production".to_string()),
+        (
+            "sqlite-1".to_string(),
+            "Sample E-Commerce (SQLite)".to_string(),
+            "Development".to_string(),
+        ),
+        (
+            "pg-1".to_string(),
+            "Xe Lạc Hồng (PostgreSQL)".to_string(),
+            "Production".to_string(),
+        ),
     ];
     let schemas = vec!["main".to_string()];
 
@@ -93,7 +109,7 @@ fn query_context_picker_caps_to_a_narrow_viewport() {
     );
 
     let popup_rect = ctx
-        .memory(|mem| mem.area_rect(egui::Id::new("query_context_picker")))
+        .memory(|mem| mem.area_rect(egui::Id::unique("query_context_picker")))
         .expect("popup area rect should be recorded in egui memory");
 
     assert!(
@@ -197,7 +213,7 @@ fn query_context_picker_expands_its_scroll_window_for_long_lists() {
                 let _ = draw_picker(&context, ctx, anchor);
             },
         );
-        ctx.memory(|mem| mem.area_rect(egui::Id::new("query_context_picker")))
+        ctx.memory(|mem| mem.area_rect(egui::Id::unique("query_context_picker")))
             .expect("popup area rect should be recorded")
     };
 

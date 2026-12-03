@@ -6,15 +6,17 @@ use db_pro_infrastructure::oracle::connector::OracleConnector;
 #[tokio::test]
 #[ignore = "requires a live Oracle fixture; set DB_PRO_ORACLE_* and run with --ignored"]
 async fn connects_and_reads_a_bound_value_from_dual() {
-    let mut config = ConnectionConfig::default();
-    config.driver = DriverType::Oracle;
-    config.host = std::env::var("DB_PRO_ORACLE_HOST").expect("DB_PRO_ORACLE_HOST");
-    config.port = std::env::var("DB_PRO_ORACLE_PORT")
-        .expect("DB_PRO_ORACLE_PORT")
-        .parse()
-        .unwrap();
-    config.database = std::env::var("DB_PRO_ORACLE_SERVICE").expect("DB_PRO_ORACLE_SERVICE");
-    config.username = std::env::var("DB_PRO_ORACLE_USER").expect("DB_PRO_ORACLE_USER");
+    let config = ConnectionConfig {
+        driver: DriverType::Oracle,
+        host: std::env::var("DB_PRO_ORACLE_HOST").expect("DB_PRO_ORACLE_HOST"),
+        port: std::env::var("DB_PRO_ORACLE_PORT")
+            .expect("DB_PRO_ORACLE_PORT")
+            .parse()
+            .unwrap(),
+        database: std::env::var("DB_PRO_ORACLE_SERVICE").expect("DB_PRO_ORACLE_SERVICE"),
+        username: std::env::var("DB_PRO_ORACLE_USER").expect("DB_PRO_ORACLE_USER"),
+        ..ConnectionConfig::default()
+    };
     let password = std::env::var("DB_PRO_ORACLE_PASSWORD").expect("DB_PRO_ORACLE_PASSWORD");
 
     let connector = OracleConnector::new();

@@ -232,6 +232,7 @@ fn one_wheel_event_moves_both_panes_by_the_same_offset() {
                 delta: egui::vec2(0.0, -60.0),
                 modifiers: Default::default(),
                 phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
             },
         ],
         ..Default::default()

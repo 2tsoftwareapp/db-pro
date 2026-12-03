@@ -3,8 +3,8 @@
 // egui painter/view file: fns are linear layout code; branches are per-state paint variants.
 use chrono::{Datelike, Local};
 use egui::{
-    Align2, CornerRadius, FontFamily, FontId, Frame, Layout, Margin, Order, Pos2, Rect, Response, RichText, Sense,
-    Stroke, Ui, Vec2, WidgetInfo, WidgetType,
+    Align2, CornerRadius, FontFamily, FontId, Frame, Layout, Margin, Order, Pos2, Rect, Response, RichText, Role,
+    Sense, Stroke, Ui, Vec2, WidgetInfo,
 };
 use lucide_icons::Icon;
 
@@ -208,7 +208,7 @@ impl<'a> Calendar<'a> {
                                     ui.allocate_exact_size(Vec2::splat(config::HEADER_BUTTON_SIZE), Sense::click());
                                 prev_resp
                                     .1
-                                    .widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "Previous month"));
+                                    .widget_info(|| WidgetInfo::labeled(Role::Button, true, "Previous month"));
                                 let prev_keyboard_activation = calendar_keyboard_activation(ui, &prev_resp.1);
                                 if prev_resp.1.has_focus() {
                                     crate::components::interact::paint_focus_ring(
@@ -266,7 +266,7 @@ impl<'a> Calendar<'a> {
                                     ui.allocate_exact_size(Vec2::splat(config::HEADER_BUTTON_SIZE), Sense::click());
                                 next_resp
                                     .1
-                                    .widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "Next month"));
+                                    .widget_info(|| WidgetInfo::labeled(Role::Button, true, "Next month"));
                                 let next_keyboard_activation = calendar_keyboard_activation(ui, &next_resp.1);
                                 if next_resp.1.has_focus() {
                                     crate::components::interact::paint_focus_ring(
@@ -373,7 +373,7 @@ impl<'a> Calendar<'a> {
                                         resp.widget_info(|| {
                                             // cc-scan:allow DUPLICATE_BLOCK — coincidental boilerplate
                                             WidgetInfo::selected(
-                                                WidgetType::Button,
+                                                Role::Button,
                                                 // cc-scan:allow DUPLICATE_BLOCK — coincidental boilerplate
                                                 true,
                                                 selected_date == Some(date),
@@ -409,7 +409,7 @@ impl<'a> Calendar<'a> {
                                         let is_selected = selected_date == Some(this_date);
                                         resp.widget_info(|| {
                                             WidgetInfo::selected(
-                                                WidgetType::Button,
+                                                Role::Button,
                                                 true,
                                                 is_selected,
                                                 this_date.to_iso_string(),
@@ -480,7 +480,7 @@ impl<'a> Calendar<'a> {
                                         }
                                         resp.widget_info(|| {
                                             WidgetInfo::selected(
-                                                WidgetType::Button,
+                                                Role::Button,
                                                 true,
                                                 selected_date == Some(date),
                                                 date.to_iso_string(),
@@ -621,7 +621,7 @@ impl<'a> DatePicker<'a> {
     }
 
     pub fn show(self, ui: &mut Ui) -> Response {
-        let id = ui.id().with(("date_picker", self.id));
+        let id = ui.scope_id().with(("date_picker", self.id));
         let mut is_open = ui.data(|d| d.get_temp::<bool>(id.with("is_open"))).unwrap_or(false);
         let previous_date = *self.date;
 
@@ -777,7 +777,7 @@ impl<'a> DatePicker<'a> {
                 .date
                 .map(|date| date.to_iso_string())
                 .unwrap_or_else(|| self.placeholder.to_owned());
-            WidgetInfo::selected(WidgetType::Button, self.enabled, is_open, &label)
+            WidgetInfo::selected(Role::Button, self.enabled, is_open, &label)
         });
         if response.has_focus() {
             crate::components::interact::paint_focus_ring(ui, rect, config::CONTROL_RADIUS, self.theme);

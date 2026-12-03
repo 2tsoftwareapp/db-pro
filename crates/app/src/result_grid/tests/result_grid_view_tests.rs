@@ -564,7 +564,7 @@ fn sql_insert_and_copy_export_preserve_null_and_quotes() {
     assert!(json.contains("\"name\": null"));
 }
 
-/// #UAT-2: the grid focus claim used one global `Id::new("db-pro-result-grid")`,
+/// #UAT-2: the grid focus claim used one global `Id::unique("db-pro-result-grid")`,
 /// so a table grid and the output-dock grid in the same frame collided on it.
 /// The focus id must be distinct per grid `Ui`.
 #[test]
@@ -596,5 +596,5 @@ fn query_result_grid_focus_id_records_only_query_grids() {
     });
     let recorded = result_grid_keyboard_view::query_result_grid_focus_id(&ctx);
     assert!(recorded.is_some());
-    assert_ne!(recorded, Some(egui::Id::new("db-pro-result-grid")));
+    assert_ne!(recorded, Some(egui::Id::unique("db-pro-result-grid")));
 }

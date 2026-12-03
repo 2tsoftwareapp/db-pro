@@ -2,8 +2,7 @@
 // cc-scan:allow-file HARD_PARAMS,TOO_MANY_PARAMS,DUPLICATE_BLOCK
 // egui painter/view file: fns are linear layout code; branches are per-state paint variants.
 use egui::{
-    Align2, Color32, CornerRadius, FontId, Pos2, Rect, Response, RichText, Sense, Stroke, Ui, Vec2, WidgetInfo,
-    WidgetType,
+    Align2, Color32, CornerRadius, FontId, Pos2, Rect, Response, RichText, Role, Sense, Stroke, Ui, Vec2, WidgetInfo,
 };
 use lucide_icons::Icon;
 
@@ -96,7 +95,7 @@ impl<'a> ContextChip<'a> {
 
         if !self.removable {
             let chip_response = ui.interact(rect, response.id, Sense::click());
-            chip_response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, self.label));
+            chip_response.widget_info(|| WidgetInfo::labeled(Role::Button, true, self.label));
             if chip_response.has_focus() {
                 crate::components::interact::paint_focus_ring(ui, rect, config::CHIP_RADIUS, self.theme);
                 chip_response.show_tooltip_text(self.label);
@@ -111,7 +110,7 @@ impl<'a> ContextChip<'a> {
         let remove_response = ui
             .interact(remove_rect, response.id.with("remove"), Sense::click())
             .on_hover_text(&remove_label);
-        remove_response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &remove_label));
+        remove_response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &remove_label));
         if remove_response.has_focus() {
             crate::components::interact::paint_focus_ring(ui, remove_rect, config::CHIP_RADIUS, self.theme);
             remove_response.show_tooltip_text(&remove_label);
@@ -174,7 +173,7 @@ impl<'a> StatusBadge<'a> {
             Color32::PLACEHOLDER,
         );
 
-        response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, self.text));
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, self.text));
         response
     }
 }
@@ -245,9 +244,8 @@ impl<'a> ToolCall<'a> {
                 } else {
                     false
                 };
-                header_resp.widget_info(|| {
-                    WidgetInfo::selected(WidgetType::CollapsingHeader, true, is_expanded, self.tool_name)
-                });
+                header_resp
+                    .widget_info(|| WidgetInfo::selected(Role::DisclosureTriangle, true, is_expanded, self.tool_name));
                 if header_resp.has_focus() {
                     crate::components::interact::paint_focus_ring(ui, header_rect, RADIUS_MD, self.theme);
                 }

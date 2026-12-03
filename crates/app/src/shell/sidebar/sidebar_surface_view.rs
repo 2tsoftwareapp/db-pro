@@ -112,7 +112,7 @@ fn content_rect(context: &SidebarSurfaceContext<'_>, panel: &SidebarPanel) -> Re
 }
 
 fn sidebar_ui(egui_context: &egui::Context, content_rect: Rect, layer_id: egui::LayerId) -> egui::Ui {
-    let id = egui::Id::new("dbpro_sidebar_content");
+    let id = egui::Id::unique("dbpro_sidebar_content");
     let mut ui = egui::Ui::new(
         egui_context.clone(),
         id,
@@ -137,7 +137,7 @@ fn draw_resize_handle(
         .max(RESIZE_GRIP_MIN);
     let edge_x = panel.left + context.sidebar_width;
     let resize_rect = Rect::from_x_y_ranges((edge_x - grip)..=(edge_x + grip), panel.y_range);
-    let id = egui::Id::new("dbpro_sidebar_resize");
+    let id = egui::Id::unique("dbpro_sidebar_resize");
     let layer_id = egui::LayerId::new(egui::Order::Foreground, id);
     let mut grip_ui = egui::Ui::new(
         egui_context.clone(),

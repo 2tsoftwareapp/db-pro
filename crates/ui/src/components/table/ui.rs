@@ -39,7 +39,7 @@ impl<'a> Table<'a> {
         let available_w = ui.available_width();
         let mut layout = build_column_layout(self.columns, available_w, self.selectable);
         if self.resizable {
-            let key = ui.id().with(("table_col_widths", self.resizable_id));
+            let key = ui.scope_id().with(("table_col_widths", self.resizable_id));
             if let Some(saved) = ui.data_mut(|d| d.get_persisted::<Vec<f32>>(key)) {
                 if saved.len() == layout.widths.len() {
                     layout.widths = saved;
@@ -88,10 +88,10 @@ impl<'a> Table<'a> {
             if self.selectable {
                 let cb_rect = Rect::from_min_size(table_min, Vec2::new(checkbox_w, header_h));
                 let resp = ui
-                    .interact(cb_rect, ui.id().with("select_all"), egui::Sense::click())
+                    .interact(cb_rect, ui.scope_id().with("select_all"), egui::Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
                 resp.widget_info(|| {
-                    egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, self.all_selected, "Select all rows")
+                    egui::WidgetInfo::selected(egui::Role::CheckBox, true, self.all_selected, "Select all rows")
                 });
                 let center = cb_rect.center();
                 let box_rect = Rect::from_center_size(center, Vec2::splat(CHECKBOX_SIZE));
@@ -162,7 +162,7 @@ impl<'a> Table<'a> {
                 let col_rect = Rect::from_min_size(Pos2::new(col_x, table_min.y), Vec2::new(col_w, header_h));
                 let resp = ui.interact(
                     col_rect,
-                    ui.id().with(("header_col", col_idx)),
+                    ui.scope_id().with(("header_col", col_idx)),
                     if col.sortable {
                         egui::Sense::click()
                     } else {
@@ -171,7 +171,7 @@ impl<'a> Table<'a> {
                 );
                 if col.sortable {
                     resp.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Sort by {}", col.title))
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Sort by {}", col.title))
                     });
                 }
 
@@ -271,7 +271,7 @@ impl<'a> Table<'a> {
             // Dragging a boundary resizes the column to its left; the last
             // column's right edge is resizable via the table edge (#363/#335).
             if self.resizable {
-                let resize_key = ui.id().with(("table_col_widths", self.resizable_id));
+                let resize_key = ui.scope_id().with(("table_col_widths", self.resizable_id));
                 let mut resized = false;
                 for col_idx in 0..self.columns.len() {
                     let boundary_x = col_start_x + layout.offsets[col_idx] + layout.widths[col_idx];
@@ -280,11 +280,15 @@ impl<'a> Table<'a> {
                         Vec2::new(RESIZE_HANDLE_HALF_WIDTH * 2.0, header_h),
                     );
                     let resp = ui
-                        .interact(handle_rect, ui.id().with(("col_resize", col_idx)), egui::Sense::drag())
+                        .interact(
+                            handle_rect,
+                            ui.scope_id().with(("col_resize", col_idx)),
+                            egui::Sense::drag(),
+                        )
                         .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
                     resp.widget_info(|| {
                         egui::WidgetInfo::labeled(
-                            egui::WidgetType::Other,
+                            egui::Role::Splitter,
                             true,
                             format!("Resize column {}", self.columns[col_idx].title),
                         )
@@ -358,12 +362,10 @@ impl<'a> Table<'a> {
 
                     let is_selected = is_row_selected(row_idx);
                     let row_resp = ui
-                        .interact(row_rect, ui.id().with(("row", row_idx)), egui::Sense::click())
+                        .interact(row_rect, ui.scope_id().with(("row", row_idx)), egui::Sense::click())
                         .on_hover_cursor(egui::CursorIcon::PointingHand);
                     if let Some(row_label) = self.row_label {
-                        row_resp.widget_info(|| {
-                            egui::WidgetInfo::labeled(egui::WidgetType::Other, true, row_label(row_idx))
-                        });
+                        row_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Row, true, row_label(row_idx)));
                     }
 
                     let hover_t = crate::components::animation::hover_t(
@@ -410,11 +412,11 @@ impl<'a> Table<'a> {
                         let cb_rect =
                             Rect::from_min_size(Pos2::new(table_min.x, row_y), Vec2::new(checkbox_w, self.row_height));
                         let cb_resp = ui
-                            .interact(cb_rect, ui.id().with(("row_cb", row_idx)), egui::Sense::click())
+                            .interact(cb_rect, ui.scope_id().with(("row_cb", row_idx)), egui::Sense::click())
                             .on_hover_cursor(egui::CursorIcon::PointingHand);
                         cb_resp.widget_info(|| {
                             egui::WidgetInfo::selected(
-                                egui::WidgetType::Checkbox,
+                                egui::Role::CheckBox,
                                 true,
                                 is_selected,
                                 format!("Select row {}", row_idx + 1),

@@ -103,7 +103,7 @@ impl<'a> SearchInput<'a> {
                             .text_color(self.theme.text_primary),
                     );
                     edit.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, ui.is_enabled(), self.placeholder)
+                        egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), self.placeholder)
                     });
 
                     if edit.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {

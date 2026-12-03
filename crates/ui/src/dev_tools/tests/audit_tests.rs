@@ -9,12 +9,12 @@ use crate::dev_tools::geometry::GeometryRect;
 pub(crate) fn widget(id: u64, layer_id: u64, rect: Rect, interact: Rect) -> WidgetGeometry {
     let layer = egui::LayerId {
         order: egui::Order::Middle,
-        id: Id::new(layer_id),
+        id: Id::unique(layer_id),
     };
     WidgetGeometry {
-        id: Id::new(id),
-        id_debug: Id::new(id).short_debug_format(),
-        parent_id: Id::new("ui"),
+        id: Id::unique(id),
+        id_debug: Id::unique(id).short_debug_format(),
+        parent_id: Id::unique("ui"),
         parent_debug: "ui".into(),
         layer,
         layer_debug: layer.short_debug_format(),
@@ -170,7 +170,7 @@ fn overlap_flags_sibling_covering_sibling() {
     let issues = issues_for(&report, "overlap.suspicious");
     assert_eq!(issues.len(), 1);
     assert_eq!(issues[0].severity, Severity::Warning);
-    assert_eq!(issues[0].other_id, Some(Id::new(1u64)));
+    assert_eq!(issues[0].other_id, Some(Id::unique(1u64)));
     assert!(issues[0].evidence.contains('%'));
 }
 
@@ -274,11 +274,11 @@ fn sem_tree(
     nodes: Vec<(egui::accesskit::NodeId, egui::accesskit::Node)>,
     focus: egui::accesskit::NodeId,
 ) -> SemanticSnapshot {
-    use egui::accesskit::Tree;
+    use egui::accesskit::TreeInfo;
     let root = egui::accesskit_root_id().accesskit_id();
     SemanticSnapshot::from_update(&egui::accesskit::TreeUpdate {
         nodes,
-        tree: Some(Tree::new(root)),
+        tree: Some(TreeInfo::new(root)),
         focus,
         tree_id: egui::accesskit::TreeId::ROOT,
     })
@@ -289,7 +289,7 @@ fn sem_tree(
 fn missing_name_flags_unlabelled_button() {
     use egui::accesskit::{Action, Node, Role};
     let ctx = egui::Context::default();
-    let nid = egui::Id::new("b").accesskit_id();
+    let nid = egui::Id::unique("b").accesskit_id();
     let root = egui::accesskit_root_id().accesskit_id();
     let mut b = Node::new(Role::Button);
     b.add_action(Action::Click);
@@ -301,15 +301,15 @@ fn missing_name_flags_unlabelled_button() {
     let issues = issues_for(&report, "semantic.missing_name");
     assert_eq!(issues.len(), 1);
     assert_eq!(issues[0].severity, Severity::Error);
-    assert_eq!(issues[0].widget_id, egui::Id::new("b"));
+    assert_eq!(issues[0].widget_id, egui::Id::unique("b"));
 }
 
 #[test]
 fn missing_name_passes_labelled_and_skips_hidden() {
     use egui::accesskit::{Action, Node, Role};
     let ctx = egui::Context::default();
-    let labelled = egui::Id::new("ok").accesskit_id();
-    let hidden = egui::Id::new("hid").accesskit_id();
+    let labelled = egui::Id::unique("ok").accesskit_id();
+    let hidden = egui::Id::unique("hid").accesskit_id();
     let root = egui::accesskit_root_id().accesskit_id();
     let mut b = Node::new(Role::Button);
     b.set_label("OK");
@@ -534,7 +534,7 @@ fn diff_reports_new_and_resolved_by_identity() {
     let (new, resolved) = b.diff(&a).unwrap();
     assert_eq!(new.len(), 1, "widget 2's new issue must appear");
     assert_eq!(resolved.len(), 1, "widget 1's fixed issue must resolve");
-    assert!(new[0].contains(&egui::Id::new(2u64).short_debug_format()));
+    assert!(new[0].contains(&egui::Id::unique(2u64).short_debug_format()));
 }
 
 // ── visual.typography_hierarchy ─────────────────────────────────
@@ -697,7 +697,7 @@ fn drift_flags_off_by_few_px_sibling() {
     let report = run_audit(&ctx, &snapshot(widgets), None);
     let issues = issues_for(&report, "visual.alignment_drift");
     assert_eq!(issues.len(), 1);
-    assert_eq!(issues[0].widget_id, egui::Id::new(4u64));
+    assert_eq!(issues[0].widget_id, egui::Id::unique(4u64));
     assert!(issues[0].evidence.contains("2.0px"));
 }
 
@@ -739,14 +739,14 @@ fn orphan_node_flags_parentless_node() {
     let ctx = egui::Context::default();
     let root = egui::accesskit_root_id().accesskit_id();
     // Node emitted but never listed as anyone's child → orphan.
-    let stray = egui::Id::new("stray").accesskit_id();
+    let stray = egui::Id::unique("stray").accesskit_id();
     let mut n = Node::new(Role::Button);
     n.set_label("Stray");
     let sem = sem_tree(vec![(root, Node::new(Role::Window)), (stray, n)], root);
     let report = run_audit(&ctx, &GeometrySnapshot::default(), Some(&sem));
     let issues = issues_for(&report, "semantic.orphan_node");
     assert_eq!(issues.len(), 1);
-    assert_eq!(issues[0].widget_id, egui::Id::new("stray"));
+    assert_eq!(issues[0].widget_id, egui::Id::unique("stray"));
 }
 
 #[test]
@@ -754,7 +754,7 @@ fn orphan_node_passes_root_and_children() {
     use egui::accesskit::{Node, Role};
     let ctx = egui::Context::default();
     let root = egui::accesskit_root_id().accesskit_id();
-    let child = egui::Id::new("c").accesskit_id();
+    let child = egui::Id::unique("c").accesskit_id();
     let mut r = Node::new(Role::Window);
     r.push_child(child);
     let mut c = Node::new(Role::Button);
@@ -771,7 +771,7 @@ fn focus_unfocusable_flags_focus_on_non_focusable_node() {
     use egui::accesskit::{Node, Role};
     let ctx = egui::Context::default();
     let root = egui::accesskit_root_id().accesskit_id();
-    let id = egui::Id::new("lbl").accesskit_id();
+    let id = egui::Id::unique("lbl").accesskit_id();
     let mut r = Node::new(Role::Window);
     r.push_child(id);
     let mut n = Node::new(Role::Label); // no Focus action
@@ -788,7 +788,7 @@ fn focus_unfocusable_passes_on_root_and_focusable() {
     use egui::accesskit::{Action, Node, Role};
     let ctx = egui::Context::default();
     let root = egui::accesskit_root_id().accesskit_id();
-    let id = egui::Id::new("b").accesskit_id();
+    let id = egui::Id::unique("b").accesskit_id();
     let mut r = Node::new(Role::Window);
     r.push_child(id);
     let mut n = Node::new(Role::Button);

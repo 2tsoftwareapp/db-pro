@@ -707,6 +707,14 @@ fn parse_select_context(before_cursor: &str, after_cursor: &str, is_sqlite: bool
                     context.non_aggregate_names.push(alias.value.clone());
                 }
             }
+            SelectItem::ExprWithAliases { expr, aliases } => {
+                for alias in aliases {
+                    context.aliases.push(alias.value.clone());
+                    if !is_aggregate_expression(expr, is_sqlite) {
+                        context.non_aggregate_names.push(alias.value.clone());
+                    }
+                }
+            }
             SelectItem::UnnamedExpr(Expr::Identifier(identifier)) => {
                 context.non_aggregate_names.push(identifier.value.clone());
             }

@@ -240,7 +240,7 @@ fn foundation_widgets_show_inside_egui_context() {
         let popover_trigger = Button::new(theme).text("Popover").show(ui);
         let popover = Popover::new(&mut popover_open, theme).show(ui, &popover_trigger, |ui| {
             ui.label("Pinned context");
-            ui.id()
+            ui.scope_id()
         });
         assert!(popover.is_some());
 

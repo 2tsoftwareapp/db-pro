@@ -4,7 +4,7 @@ use chrono::{Datelike, Local};
 
 /// Draws the shared calendar and remembers its viewed month for this cell.
 pub(super) fn draw_calendar(ui: &mut egui::Ui, theme: DbProTheme, date_only: bool, value: &mut String) -> bool {
-    let state_id = ui.id().with("viewed_month");
+    let state_id = ui.scope_id().with("viewed_month");
     let today = Local::now().date_naive();
     let selected = value.get(..10).and_then(SimpleDate::parse);
     let mut year = ui

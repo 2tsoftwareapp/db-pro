@@ -3,7 +3,7 @@
 // egui painter/view file: fns are linear layout code; branches are per-state paint variants.
 use egui::{
     text::{LayoutJob, TextFormat},
-    Color32, CornerRadius, FontId, Pos2, Response, RichText, Sense, Stroke, Ui, Vec2, WidgetInfo, WidgetType,
+    Color32, CornerRadius, FontId, Pos2, Response, RichText, Role, Sense, Stroke, Ui, Vec2, WidgetInfo,
 };
 
 use super::{
@@ -160,7 +160,7 @@ impl<'a> DiffViewer<'a> {
                         for (line, (content_galley, visual)) in self.lines.iter().zip(&line_rows) {
                             let (row_rect, row_resp) =
                                 ui.allocate_exact_size(Vec2::new(row_width, DIFF_LINE_HEIGHT), Sense::hover());
-                            row_resp.widget_info(|| WidgetInfo::labeled(WidgetType::Other, true, &line.content));
+                            row_resp.widget_info(|| WidgetInfo::labeled(Role::TextRun, true, &line.content));
 
                             if visual.bg_color != Color32::TRANSPARENT {
                                 ui.painter().rect_filled(row_rect, CornerRadius::ZERO, visual.bg_color);
@@ -229,7 +229,7 @@ impl<'a> DiffViewer<'a> {
             })
             .response;
 
-        response.widget_info(|| WidgetInfo::labeled(WidgetType::Other, true, self.title));
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, self.title));
         response
     }
 }

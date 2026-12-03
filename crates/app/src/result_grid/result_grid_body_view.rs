@@ -99,11 +99,7 @@ pub(super) fn draw_body(
                     ui.set_min_width(content_width.max(grid_width));
                     renderer.draw_header(ui, context.result, context.indexes, context.widths, context.order);
                 });
-            crate::components::scroll_area::name_scroll_bars(
-                ui.ctx(),
-                header_scroll.id,
-                "Result grid columns",
-            );
+            crate::components::scroll_area::name_scroll_bars(ui.ctx(), header_scroll.id, "Result grid columns");
 
             let rows = GridRows {
                 indexes: context.indexes,
@@ -120,7 +116,7 @@ pub(super) fn draw_body(
                 .max_height(body_height)
                 .id_salt("result-grid-rows-scroll")
                 // Scroll left/right with the header so columns never drift apart.
-                .horizontal_scroll_offset(header_scroll.state.offset.x)
+                .horizontal_scroll_offset(header_scroll.state.clamped_offset().x)
                 .show_viewport(ui, |ui, viewport| {
                     ui.spacing_mut().item_spacing = Vec2::ZERO;
                     ui.set_min_size(egui::vec2(
@@ -155,7 +151,6 @@ pub(super) fn draw_body(
             );
         },
     );
-
 }
 
 /// First row index visible at vertical `offset`.

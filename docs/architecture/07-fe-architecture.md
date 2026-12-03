@@ -1,5 +1,11 @@
 # DB Pro — Native UI Architecture
 
+> **Cập nhật 2026-12-02:** Quyết định chuyển mục tiêu UI sang GPUI Kit theo từng lát cắt đã
+> được chấp nhận tại `docs/architecture/09-architecture-decisions.md` §10. Tài liệu này mô tả
+> kiến trúc egui đang phát hành và được giữ làm mốc migration; binary GPUI Kit đầu tiên ở
+> `crates/gpui-app`, chưa thay thế `db-pro-native`. Theo dõi scope và các gate mới tại
+> `docs/plans/active/gpui-kit-migration/`.
+
 Status: ratified; supersedes the archived React/Vite frontend architecture
 Aligned with `docs/architecture/08-technology-decisions.md`, `docs/architecture/09-architecture-decisions.md`, and
 `docs/10-egui-native-migration-plan.md`.

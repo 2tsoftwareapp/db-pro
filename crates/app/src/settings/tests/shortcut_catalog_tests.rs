@@ -50,7 +50,7 @@ fn press(app: &mut DbProApp, ctx: &egui::Context, key: egui::Key, modifiers: egu
         // real editor.
         ui.interact(
             egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(10.0, 10.0)),
-            egui::Id::new("shortcut-test-editor-focus"),
+            egui::Id::unique("shortcut-test-editor-focus"),
             egui::Sense::click(),
         )
         .request_focus();
@@ -108,13 +108,12 @@ fn catalog_shortcuts_win_while_the_editor_is_focused() {
     idle(&mut app);
 
     // A rebound `query.run` keeps working while F5 stays the hardware alias.
-    app.preferences.settings.keybindings.overrides.insert("query.run".into(), "f9".into());
-    let focused = press(
-        &mut app,
-        &ctx,
-        egui::Key::F9,
-        egui::Modifiers::NONE,
-    );
+    app.preferences
+        .settings
+        .keybindings
+        .overrides
+        .insert("query.run".into(), "f9".into());
+    let focused = press(&mut app, &ctx, egui::Key::F9, egui::Modifiers::NONE);
     assert!(focused);
     let UiCommand::RunQuery { .. } = command_rx.try_recv().expect("rebound query.run fires") else {
         panic!("expected RunQuery");
@@ -199,7 +198,10 @@ fn palette_rows_use_resolved_shortcuts() {
 
     let bindings = &app.preferences.settings.keybindings;
     let commands = app.filtered_palette_items(PaletteMode::Commands);
-    assert_eq!(shortcut_named(&commands, "Run query").as_deref(), Some(bindings.resolved("query.run").as_str()));
+    assert_eq!(
+        shortcut_named(&commands, "Run query").as_deref(),
+        Some(bindings.resolved("query.run").as_str())
+    );
     assert_eq!(
         shortcut_named(&commands, "Format SQL").as_deref(),
         Some(bindings.resolved("query.format").as_str())
@@ -370,7 +372,7 @@ fn grid_frame(
             // an egui TextEdit.
             ui.interact(
                 egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(10.0, 10.0)),
-                egui::Id::new("grid-frame-editor-focus"),
+                egui::Id::unique("grid-frame-editor-focus"),
                 egui::Sense::click(),
             )
             .request_focus();
@@ -419,7 +421,9 @@ fn focus_result_grid_enables_copy_discard_and_delete() {
     );
     assert!(app.workspace.bottom_panel_open);
     assert_eq!(
-        app.query.output.active_tab_for_document(app.query.session.active_document().map(|document| document.id.as_str())),
+        app.query
+            .output
+            .active_tab_for_document(app.query.session.active_document().map(|document| document.id.as_str())),
         OutputTab::Results
     );
     assert_eq!(
@@ -531,13 +535,14 @@ fn esc_frame(app: &mut DbProApp, ctx: &egui::Context, focus_text_edit: bool) {
     };
     let _ = crate::test_frame::frame(ctx, input, |ui| {
         if focus_text_edit {
-            ui.ctx().memory_mut(|m| m.request_focus(egui::Id::new("esc-test-text")));
+            ui.ctx()
+                .memory_mut(|m| m.request_focus(egui::Id::unique("esc-test-text")));
         }
         app.handle_shortcuts(ui.ctx());
         if focus_text_edit {
             let mut scratch = String::new();
             egui::TextEdit::singleline(&mut scratch)
-                .id(egui::Id::new("esc-test-text"))
+                .id(egui::Id::unique("esc-test-text"))
                 .show(ui);
         }
     });
@@ -611,14 +616,18 @@ fn catalog_chords_yield_to_focused_text_edit() {
     };
 
     let _ = crate::test_frame::frame(&ctx, input(egui::Key::F), |ui| {
-        ui.ctx().memory_mut(|m| m.request_focus(egui::Id::new("where-test-text")));
+        ui.ctx()
+            .memory_mut(|m| m.request_focus(egui::Id::unique("where-test-text")));
         let mut scratch = String::new();
         egui::TextEdit::singleline(&mut scratch)
-            .id(egui::Id::new("where-test-text"))
+            .id(egui::Id::unique("where-test-text"))
             .show(ui);
         app.handle_shortcuts(ui.ctx());
     });
-    assert!(!app.query.editor.editor_search_open, "mod+f must not fire while a TextEdit is typing");
+    assert!(
+        !app.query.editor.editor_search_open,
+        "mod+f must not fire while a TextEdit is typing"
+    );
 
     // Unfocused: the same chord opens editor search again.
     if let Some(id) = ctx.memory(|m| m.focused()) {
@@ -663,7 +672,7 @@ fn palette_opens_when_a_non_text_widget_holds_focus() {
         // A clicked non-text widget owns egui focus but is not a text field.
         ui.interact(
             egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(10.0, 10.0)),
-            egui::Id::new("shortcut-test-button"),
+            egui::Id::unique("shortcut-test-button"),
             egui::Sense::click(),
         )
         .request_focus();
@@ -749,7 +758,7 @@ fn chord_matches_when_key_release_lands_in_the_same_frame() {
     let _ = crate::test_frame::frame(&ctx, input, |ui| {
         ui.interact(
             egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(10.0, 10.0)),
-            egui::Id::new("shortcut-test-fast-tap"),
+            egui::Id::unique("shortcut-test-fast-tap"),
             egui::Sense::click(),
         )
         .request_focus();

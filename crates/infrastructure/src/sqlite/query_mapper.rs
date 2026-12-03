@@ -42,7 +42,7 @@ pub fn map_row_to_cells(row: &rusqlite::Row) -> Result<Vec<CellValue>, DbError> 
 }
 
 pub fn extract_columns(stmt: &rusqlite::Statement) -> Vec<ColumnMeta> {
-    let columns = stmt.columns();
+    let columns: Vec<_> = stmt.columns().collect();
     (0..stmt.column_count())
         .map(|i| ColumnMeta {
             name: columns[i].name().to_string(),

@@ -68,7 +68,8 @@ impl<'a> StatusBar<'a> {
                 self.paint_status_overflow(ui, x_cursor, center_y, &self.left_items[index..]);
                 break;
             }
-            let item_w = self.paint_status_item(ui, item, x_cursor, center_y, ui.id().with(("left-status", index)));
+            let item_w =
+                self.paint_status_item(ui, item, x_cursor, center_y, ui.scope_id().with(("left-status", index)));
             x_cursor = next_status_item_cursor(x_cursor, item_w);
         }
 
@@ -80,7 +81,13 @@ impl<'a> StatusBar<'a> {
             if r_cursor < rect.left() + SPACE_MD {
                 break;
             }
-            self.paint_status_item(ui, item, r_cursor, center_y, ui.id().with(("right-status", index)));
+            self.paint_status_item(
+                ui,
+                item,
+                r_cursor,
+                center_y,
+                ui.scope_id().with(("right-status", index)),
+            );
             r_cursor -= SPACE_MD;
         }
 
@@ -101,8 +108,8 @@ impl<'a> StatusBar<'a> {
             Pos2::new(x, center_y - STATUS_BAR_HEIGHT * 0.5),
             Vec2::new(width, STATUS_BAR_HEIGHT),
         );
-        let response = ui.interact(hit_rect, ui.id().with("left-status-overflow"), Sense::hover());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, "…"));
+        let response = ui.interact(hit_rect, ui.scope_id().with("left-status-overflow"), Sense::hover());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, "…"));
         let hidden = remaining
             .iter()
             .map(|item| item.text.as_str())
@@ -152,7 +159,7 @@ impl<'a> StatusBar<'a> {
             Vec2::new(width, STATUS_BAR_HEIGHT),
         );
         let response = ui.interact(hit_rect, id, Sense::hover());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &item.text));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &item.text));
         if let Some(tooltip) = &item.tooltip {
             response.on_hover_text(tooltip);
         }
@@ -189,8 +196,8 @@ impl ActivityBar {
         for item in ACTIVITY_BAR_ITEMS {
             let is_selected = self.selected == item.kind;
             let item_rect = activity_item_rect(rect.left(), y);
-            let resp = ui.interact(item_rect, ui.id().with(item.tooltip), Sense::click());
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, item.tooltip));
+            let resp = ui.interact(item_rect, ui.scope_id().with(item.tooltip), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, item.tooltip));
             let has_focus = resp.has_focus();
 
             if (resp.hovered() || has_focus) && !is_selected {
@@ -332,7 +339,7 @@ impl<'a> ConnectionIndicator<'a> {
                 });
             })
             .response;
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &accessible_label));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &accessible_label));
         response
     }
 }

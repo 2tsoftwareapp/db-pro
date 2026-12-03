@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use egui::{CornerRadius, FontFamily, FontId, Pos2, Response, Sense, Stroke, Ui, WidgetInfo, WidgetType};
+use egui::{CornerRadius, FontFamily, FontId, Pos2, Response, Role, Sense, Stroke, Ui, WidgetInfo};
 use lucide_icons::Icon;
 
 use super::handler::{leading_gap, text_position, BadgeMetrics, BadgePalette, BadgeVariant};
@@ -82,7 +82,7 @@ impl<'a> Badge<'a> {
 
         let badge_size = metrics.calculate_size(text_galley.size(), self.dot, self.icon.is_some());
         let (rect, response) = ui.allocate_exact_size(badge_size, Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, &accessible_label));
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &accessible_label));
 
         paint_badge_background(ui, rect, &palette);
         paint_badge_content(ui, rect, &metrics, &palette, self.dot, self.icon, text_galley);

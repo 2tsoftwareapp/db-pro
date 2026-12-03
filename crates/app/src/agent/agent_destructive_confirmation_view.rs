@@ -83,7 +83,7 @@ impl AgentDestructiveConfirmationView {
 
     fn draw(&mut self, ctx: &egui::Context, theme: DbProTheme) -> bool {
         let mut open = true;
-        let focus_key = egui::Id::new((
+        let focus_key = egui::Id::unique((
             "agent-destructive-cancel-focus",
             self.pending.call_id.clone(),
             self.pending.request_hash.clone(),
@@ -342,8 +342,8 @@ fn focus_memory_keys(pending: &AgentUiConfirmation) -> (egui::Id, egui::Id) {
         pending.request_hash.clone(),
     );
     (
-        egui::Id::new(("captured", seed.clone())),
-        egui::Id::new(("widget", seed)),
+        egui::Id::unique(("captured", seed.clone())),
+        egui::Id::unique(("widget", seed)),
     )
 }
 
@@ -380,7 +380,7 @@ fn queue_focus_after_resolution(
     } else if approved {
         app.query.editor.query_focus_editor_on_open = true;
     } else {
-        ctx.memory_mut(|memory| memory.request_focus(egui::Id::new("agent-composer-prompt")));
+        ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("agent-composer-prompt")));
     }
 }
 

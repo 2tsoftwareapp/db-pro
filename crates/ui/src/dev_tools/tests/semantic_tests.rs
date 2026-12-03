@@ -1,5 +1,5 @@
 //! Tests for `../semantic.rs` (moved out of the source file).
-use egui::accesskit::{Node, Tree};
+use egui::accesskit::{Node, TreeInfo};
 
 use super::*;
 
@@ -14,7 +14,7 @@ fn root_with(children: &[NodeId]) -> (NodeId, Node) {
 
 #[test]
 fn snapshot_maps_role_label_disabled_focus_parent() {
-    let btn_id = Id::new("btn").accesskit_id();
+    let btn_id = Id::unique("btn").accesskit_id();
     let (root_id, root) = root_with(&[btn_id]);
     let mut btn = Node::new(Role::Button);
     btn.set_label("Open");
@@ -23,12 +23,12 @@ fn snapshot_maps_role_label_disabled_focus_parent() {
     btn.add_action(Action::Focus);
     let update = accesskit::TreeUpdate {
         nodes: vec![(root_id, root), (btn_id, btn)],
-        tree: Some(Tree::new(root_id)),
+        tree: Some(TreeInfo::new(root_id)),
         focus: btn_id,
         tree_id: accesskit::TreeId::ROOT,
     };
     let snap = SemanticSnapshot::from_update(&update).expect("tree present");
-    let node = snap.find_widget(Id::new("btn")).expect("node by egui id");
+    let node = snap.find_widget(Id::unique("btn")).expect("node by egui id");
     assert_eq!(node.role, Role::Button);
     assert_eq!(node.name.as_deref(), Some("Open"));
     assert!(node.disabled);
@@ -50,15 +50,15 @@ fn empty_update_yields_none_not_empty_snapshot() {
 
 #[test]
 fn unlabelled_node_is_detectable() {
-    let id = Id::new("x").accesskit_id();
+    let id = Id::unique("x").accesskit_id();
     let (root_id, root) = root_with(&[id]);
     let node = Node::new(Role::Button); // no label
     let update = accesskit::TreeUpdate {
         nodes: vec![(root_id, root), (id, node)],
-        tree: Some(Tree::new(root_id)),
+        tree: Some(TreeInfo::new(root_id)),
         focus: root_id,
         tree_id: accesskit::TreeId::ROOT,
     };
     let snap = SemanticSnapshot::from_update(&update).unwrap();
-    assert!(snap.find_widget(Id::new("x")).unwrap().name.is_none());
+    assert!(snap.find_widget(Id::unique("x")).unwrap().name.is_none());
 }

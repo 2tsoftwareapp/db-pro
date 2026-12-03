@@ -1,19 +1,20 @@
 use std::error::Error;
-use std::sync::mpsc::{SyncSender, TrySendError};
 use std::thread;
 
 use db_pro_app::DbProApp;
-use db_pro_core::application::sql_builder::{FilterOp, SortClause, SortDir, TableFilter};
+#[cfg(test)]
 use db_pro_core::domain::query::CellValue;
-use db_pro_runtime::{spawn_worker, DbProRuntime, RuntimeCommand, RuntimeEvent, RuntimeRequestId};
-use db_pro_ui::{
-    DbProTheme, RequestId, TaskBridge, UiCell, UiCheckConstraint, UiColumn, UiCommand, UiConnectionDraft,
-    UiConnectionSummary, UiDependencyDirection, UiDependencyKind, UiDriver, UiEvent, UiFunctionSummary, UiQueryError,
-    UiQueryExecutionOutput, UiQueryFolderSummary, UiQueryResult, UiSavedQuerySummary, UiSchemaColumn,
-    UiSchemaForeignKey, UiSchemaSummary, UiSslMode, UiStatementOutput, UiTableColumn, UiTableDataFilter,
-    UiTableDataSort, UiTableDependency, UiTableFilterOperator, UiTableForeignKey, UiTableIndex, UiTableInfo,
-    UiTableMutation, UiTableSummary, UiTriggerSummary, UiViewSummary,
-};
+#[cfg(test)]
+use db_pro_runtime::choose_data_dir;
+use db_pro_runtime::{resolve_data_dir, spawn_worker, DbProRuntime, RuntimeCommand};
+#[cfg(test)]
+use db_pro_runtime::{RuntimeEvent, RuntimeRequestId};
+use db_pro_ui::{DbProTheme, TaskBridge, UiCommand, UiEvent};
+#[cfg(test)]
+use db_pro_ui::{RequestId, UiConnectionDraft, UiDriver};
+#[cfg(test)]
+use db_pro_ui_adapter::translate_event;
+use db_pro_ui_adapter::{dispatch_command, spawn_event_pump};
 use eframe::egui;
 use tokio::runtime::Builder;
 
@@ -23,6 +24,7 @@ mod app_menu;
 mod capture;
 mod macos_quit;
 mod table_copy_port;
+#[cfg(test)]
 mod translate;
 #[cfg(test)]
 #[path = "tests/translate_tests.rs"]
@@ -32,7 +34,8 @@ mod translate_tests;
 pub(crate) use macos_quit::take_over_macos_close;
 #[cfg(test)]
 pub(crate) use translate::draft_to_domain;
-use translate::{translate_command, translate_event};
+#[cfg(test)]
+use translate::translate_command;
 
 fn main() -> Result<(), Box<dyn Error>> {
     init_tracing();
@@ -145,11 +148,7 @@ fn spawn_command_picker(
                     continue;
                 }
                 command => {
-                    let Some(command) = translate_command(command) else {
-                        continue;
-                    };
-                    let send_result = command_handle.block_on(runtime_tx.send(command));
-                    if send_result.is_err() {
+                    if !dispatch_command(command, &runtime_tx, &command_handle) {
                         break;
                     }
                 }
@@ -166,72 +165,6 @@ fn init_tracing() {
         .try_init();
 }
 
-/// Name of the legacy, working-directory-local state directory.
-const LEGACY_DATA_DIR_NAME: &str = ".db-pro-data";
-/// Application directory name used inside the per-user platform data root.
-const PLATFORM_APP_DIR_NAME: &str = "DB Pro";
-
-/// Resolves the directory holding the application state (`meta.db`, `secrets/`).
-///
-/// Precedence: `DB_PRO_DATA_DIR`, then an *existing* working-directory-local
-/// `.db-pro-data`, then the per-user platform data directory. A bundle launched
-/// through LaunchServices runs with `/` as its working directory, so a legacy
-/// directory that does not already exist is never created there: that failed
-/// with `CreateDataDir(Os { code: 30, kind: ReadOnlyFilesystem })` and the app
-/// quit before it opened a window.
-fn resolve_data_dir() -> std::path::PathBuf {
-    let override_dir = non_empty_env("DB_PRO_DATA_DIR").map(std::path::PathBuf::from);
-    let cwd = std::env::current_dir().ok();
-    let legacy_exists = cwd
-        .as_deref()
-        .is_some_and(|dir| dir.join(LEGACY_DATA_DIR_NAME).is_dir());
-
-    choose_data_dir(override_dir, cwd.as_deref(), legacy_exists, platform_data_dir())
-}
-
-/// The precedence rule behind [`resolve_data_dir`], free of process-global state
-/// so it can be exercised directly.
-fn choose_data_dir(
-    override_dir: Option<std::path::PathBuf>,
-    cwd: Option<&std::path::Path>,
-    legacy_exists: bool,
-    platform_dir: Option<std::path::PathBuf>,
-) -> std::path::PathBuf {
-    if let Some(dir) = override_dir {
-        return dir;
-    }
-    if legacy_exists {
-        if let Some(dir) = cwd {
-            return dir.join(LEGACY_DATA_DIR_NAME);
-        }
-    }
-    if let Some(dir) = platform_dir {
-        return dir;
-    }
-    cwd.map(|dir| dir.join(LEGACY_DATA_DIR_NAME))
-        .unwrap_or_else(|| std::path::PathBuf::from(LEGACY_DATA_DIR_NAME))
-}
-
-/// Per-user state root offered by the platform, if one can be resolved.
-fn platform_data_dir() -> Option<std::path::PathBuf> {
-    if cfg!(target_os = "macos") {
-        non_empty_env("HOME").map(|home| {
-            std::path::PathBuf::from(home)
-                .join("Library")
-                .join("Application Support")
-                .join(PLATFORM_APP_DIR_NAME)
-        })
-    } else if cfg!(target_os = "windows") {
-        non_empty_env("APPDATA").map(|appdata| std::path::PathBuf::from(appdata).join(PLATFORM_APP_DIR_NAME))
-    } else {
-        non_empty_env("XDG_DATA_HOME")
-            .map(std::path::PathBuf::from)
-            .or_else(|| non_empty_env("HOME").map(|home| std::path::PathBuf::from(home).join(".local").join("share")))
-            .map(|data_root| data_root.join("db-pro"))
-    }
-}
-
-/// Reads an environment variable, treating an empty value as unset.
 fn non_empty_env(key: &str) -> Option<std::ffi::OsString> {
     std::env::var_os(key).filter(|value| !value.is_empty())
 }
@@ -506,36 +439,6 @@ async fn seed_default_connection(runtime: &DbProRuntime) {
     }
     if let Err(err) = runtime.connections().create(config, "postgres").await {
         tracing::warn!("{SEED_FAILURE_MESSAGE}: {err}");
-    }
-}
-
-/// Forwards translated runtime events to the UI, stopping when the UI is gone.
-fn spawn_event_pump(
-    mut runtime_rx: tokio::sync::mpsc::Receiver<RuntimeEvent>,
-    event_tx: SyncSender<UiEvent>,
-    event_handle: tokio::runtime::Handle,
-) {
-    event_handle.spawn(async move {
-        while let Some(event) = runtime_rx.recv().await {
-            if let Some(event) = translate_event(event) {
-                if !send_ui_event_with_backpressure(&event_tx, event).await {
-                    break;
-                }
-            }
-        }
-    });
-}
-
-async fn send_ui_event_with_backpressure(event_tx: &SyncSender<UiEvent>, mut event: UiEvent) -> bool {
-    loop {
-        match event_tx.try_send(event) {
-            Ok(()) => return true,
-            Err(TrySendError::Disconnected(_)) => return false,
-            Err(TrySendError::Full(next_event)) => {
-                event = next_event;
-                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-            }
-        }
     }
 }
 

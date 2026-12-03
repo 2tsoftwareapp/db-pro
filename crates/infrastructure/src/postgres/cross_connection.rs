@@ -162,7 +162,8 @@ pub async fn rename_schema_object(
         }
     };
 
-    sqlx::query(&sql)
+    // All interpolated names use quote_ident above before SQLx's owned-SQL audit.
+    sqlx::query(sqlx::AssertSqlSafe(sql))
         .execute(pool)
         .await
         .map_err(|e| DbError::Internal(format!("rename object: {e}")))?;

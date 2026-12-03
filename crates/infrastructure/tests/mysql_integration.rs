@@ -1073,10 +1073,12 @@ async fn assert_interrupted_joined_run_is_discarded(interruption: JoinedRunInter
 
     let pool = connector.get_pool(&handle).await.expect("fixture pool");
     let mut blocker = pool.begin().await.expect("begin blocker");
-    sqlx::query(&format!("UPDATE {table} SET name = 'blocker' WHERE id = 'locked'"))
-        .execute(&mut *blocker)
-        .await
-        .expect("hold a row lock until after the joined future finishes");
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE {table} SET name = 'blocker' WHERE id = 'locked'"
+    )))
+    .execute(&mut *blocker)
+    .await
+    .expect("hold a row lock until after the joined future finishes");
 
     with_query_session(Some("mysql-interrupted-join-tab"), async {
         connector

@@ -10,7 +10,10 @@
 //!
 //! Enabled by `DB_PRO_CAPTURE_TO=<path.png>` together with `DB_PRO_WINDOW_SIZE`.
 
-use std::path::PathBuf;
+use std::{
+    path::PathBuf,
+    sync::mpsc::{self, Receiver, Sender},
+};
 
 use db_pro_app::DbProApp;
 use eframe::egui;
@@ -153,7 +156,7 @@ fn capture_size_from_env() -> Option<egui::Vec2> {
 /// resize landing and the first layout pass settling.
 const SETTLE_FRAMES: u32 = 60;
 
-/// Re-send `ViewportCommand::Screenshot` when no `Event::Screenshot` has arrived
+/// Re-send `ViewportCommand::Screenshot` when its callback has not delivered an image
 /// after this many frames. The request can be dropped when it lands on the same
 /// pass as a viewport resize, so a single-shot send can hang the capture run.
 const SCREENSHOT_RETRY_FRAMES: u32 = 30;
@@ -171,6 +174,7 @@ const AUDIT_ENV: &str = "DB_PRO_AUDIT_JSON";
 
 /// Fallback frame budget for audit mode when the semantic tree never warms up
 /// (e.g. accesskit disabled): emit anyway rather than hang forever.
+#[cfg(debug_assertions)]
 const AUDIT_TIMEOUT_FRAMES: u32 = 180;
 
 /// True when the headless audit run is requested (a non-empty output path).
@@ -194,6 +198,8 @@ pub(super) struct CaptureApp {
     #[cfg(target_os = "macos")]
     menu: super::app_menu::AppMenu,
     path: PathBuf,
+    screenshot_tx: Sender<std::sync::Arc<egui::ColorImage>>,
+    screenshot_rx: Receiver<std::sync::Arc<egui::ColorImage>>,
     settle: u32,
     frames: u32,
     requested_at: Option<u32>,
@@ -201,9 +207,11 @@ pub(super) struct CaptureApp {
     prepared_loading: bool,
     pinned: Option<egui::Vec2>,
     /// Headless audit mode (`DB_PRO_AUDIT_JSON`): emit once warm, then exit.
+    #[cfg(debug_assertions)]
     audit: bool,
     /// Set once the report has been written so a straggler frame can't
     /// double-emit before the process exits.
+    #[cfg(debug_assertions)]
     audit_done: bool,
     /// Audit emission captured but waiting on the bundle screenshot frame —
     /// `Some((report json, verdict code))` while stage 2 runs.
@@ -217,37 +225,51 @@ impl CaptureApp {
     #[cfg(target_os = "macos")]
     pub(super) fn wrap(inner: DbProApp, menu: super::app_menu::AppMenu) -> Box<dyn eframe::App> {
         match std::env::var_os(PATH_ENV).filter(|value| !value.is_empty()) {
-            Some(raw) => Box::new(Self {
-                inner,
-                menu,
-                path: PathBuf::from(raw),
-                settle: settle_frames(),
-                frames: 0,
-                requested_at: None,
-                opened_dialog: false,
-                prepared_loading: false,
-                pinned: capture_size_from_env(),
-                audit: audit_requested(),
-                audit_done: false,
-                #[cfg(debug_assertions)]
-                pending_review: None,
-            }),
-            None if audit_requested() && cfg!(debug_assertions) => Box::new(Self {
-                inner,
-                menu,
-                // Audit mode ignores `path` — no screenshot is taken.
-                path: PathBuf::new(),
-                settle: settle_frames(),
-                frames: 0,
-                requested_at: None,
-                opened_dialog: false,
-                prepared_loading: false,
-                pinned: capture_size_from_env(),
-                audit: true,
-                audit_done: false,
-                #[cfg(debug_assertions)]
-                pending_review: None,
-            }),
+            Some(raw) => {
+                let (screenshot_tx, screenshot_rx) = mpsc::channel();
+                Box::new(Self {
+                    inner,
+                    menu,
+                    path: PathBuf::from(raw),
+                    screenshot_tx,
+                    screenshot_rx,
+                    settle: settle_frames(),
+                    frames: 0,
+                    requested_at: None,
+                    opened_dialog: false,
+                    prepared_loading: false,
+                    pinned: capture_size_from_env(),
+                    #[cfg(debug_assertions)]
+                    audit: audit_requested(),
+                    #[cfg(debug_assertions)]
+                    audit_done: false,
+                    #[cfg(debug_assertions)]
+                    pending_review: None,
+                })
+            }
+            None if audit_requested() && cfg!(debug_assertions) => {
+                let (screenshot_tx, screenshot_rx) = mpsc::channel();
+                Box::new(Self {
+                    inner,
+                    menu,
+                    // Audit mode ignores `path` — no screenshot is taken.
+                    path: PathBuf::new(),
+                    screenshot_tx,
+                    screenshot_rx,
+                    settle: settle_frames(),
+                    frames: 0,
+                    requested_at: None,
+                    opened_dialog: false,
+                    prepared_loading: false,
+                    pinned: capture_size_from_env(),
+                    #[cfg(debug_assertions)]
+                    audit: true,
+                    #[cfg(debug_assertions)]
+                    audit_done: false,
+                    #[cfg(debug_assertions)]
+                    pending_review: None,
+                })
+            }
             None => Box::new(super::NativeMenuApp { inner, menu }),
         }
     }
@@ -255,35 +277,49 @@ impl CaptureApp {
     #[cfg(not(target_os = "macos"))]
     pub(super) fn wrap(inner: DbProApp) -> Box<dyn eframe::App> {
         match std::env::var_os(PATH_ENV).filter(|value| !value.is_empty()) {
-            Some(raw) => Box::new(Self {
-                inner,
-                path: PathBuf::from(raw),
-                settle: settle_frames(),
-                frames: 0,
-                requested_at: None,
-                opened_dialog: false,
-                prepared_loading: false,
-                pinned: capture_size_from_env(),
-                audit: audit_requested(),
-                audit_done: false,
-                #[cfg(debug_assertions)]
-                pending_review: None,
-            }),
-            None if audit_requested() && cfg!(debug_assertions) => Box::new(Self {
-                inner,
-                // Audit mode ignores `path` — no screenshot is taken.
-                path: PathBuf::new(),
-                settle: settle_frames(),
-                frames: 0,
-                requested_at: None,
-                opened_dialog: false,
-                prepared_loading: false,
-                pinned: capture_size_from_env(),
-                audit: true,
-                audit_done: false,
-                #[cfg(debug_assertions)]
-                pending_review: None,
-            }),
+            Some(raw) => {
+                let (screenshot_tx, screenshot_rx) = mpsc::channel();
+                Box::new(Self {
+                    inner,
+                    path: PathBuf::from(raw),
+                    screenshot_tx,
+                    screenshot_rx,
+                    settle: settle_frames(),
+                    frames: 0,
+                    requested_at: None,
+                    opened_dialog: false,
+                    prepared_loading: false,
+                    pinned: capture_size_from_env(),
+                    #[cfg(debug_assertions)]
+                    audit: audit_requested(),
+                    #[cfg(debug_assertions)]
+                    audit_done: false,
+                    #[cfg(debug_assertions)]
+                    pending_review: None,
+                })
+            }
+            None if audit_requested() && cfg!(debug_assertions) => {
+                let (screenshot_tx, screenshot_rx) = mpsc::channel();
+                Box::new(Self {
+                    inner,
+                    // Audit mode ignores `path` — no screenshot is taken.
+                    path: PathBuf::new(),
+                    screenshot_tx,
+                    screenshot_rx,
+                    settle: settle_frames(),
+                    frames: 0,
+                    requested_at: None,
+                    opened_dialog: false,
+                    prepared_loading: false,
+                    pinned: capture_size_from_env(),
+                    #[cfg(debug_assertions)]
+                    audit: true,
+                    #[cfg(debug_assertions)]
+                    audit_done: false,
+                    #[cfg(debug_assertions)]
+                    pending_review: None,
+                })
+            }
             None => Box::new(inner),
         }
     }
@@ -297,7 +333,7 @@ impl CaptureApp {
     /// PNG write to an explicit path — the review bundle's screenshot lands
     /// in `DB_PRO_REVIEW_DIR`, separate from the capture output path.
     fn write_png_to(&self, path: &std::path::Path, image: &egui::ColorImage) -> bool {
-        let [width, height] = image.size;
+        let [width, height] = image.resolution();
         let Ok(width) = u32::try_from(width) else {
             tracing::error!(path = %path.display(), width, "capture: framebuffer width exceeds PNG limits");
             return false;
@@ -306,7 +342,7 @@ impl CaptureApp {
             tracing::error!(path = %path.display(), height, "capture: framebuffer height exceeds PNG limits");
             return false;
         };
-        let rgba: Vec<u8> = image.pixels.iter().flat_map(|pixel| pixel.to_array()).collect();
+        let rgba: Vec<u8> = image.pixels().iter().flat_map(|pixel| pixel.to_array()).collect();
         match image::save_buffer(path, &rgba, width, height, image::ColorType::Rgba8) {
             Ok(()) => {
                 tracing::info!(path = %path.display(), width, height, "capture: wrote framebuffer");
@@ -318,17 +354,6 @@ impl CaptureApp {
             }
         }
     }
-}
-
-/// The reply to `ViewportCommand::Screenshot` — shared by the capture path
-/// and the audit-review stage.
-fn take_screenshot(ctx: &egui::Context) -> Option<std::sync::Arc<egui::ColorImage>> {
-    ctx.input(|input| {
-        input.events.iter().find_map(|event| match event {
-            egui::Event::Screenshot { image, .. } => Some(image.clone()),
-            _ => None,
-        })
-    })
 }
 
 impl eframe::App for CaptureApp {
@@ -365,7 +390,7 @@ impl eframe::App for CaptureApp {
         eframe::App::ui(&mut self.inner, ui, frame);
         self.open_requested_surface(&ctx);
         if std::env::var_os("DB_PRO_CAPTURE_EXPLORER_FILTER_POPOVER").is_some() {
-            egui::Popup::open_id(&ctx, egui::Id::new("explorer_object_filter_workbench"));
+            egui::Popup::open_id(&ctx, egui::Id::unique("explorer_object_filter_workbench"));
         }
         self.pin_viewport(&ctx);
         #[cfg(debug_assertions)]
@@ -466,7 +491,7 @@ impl CaptureApp {
         if std::env::var_os("DB_PRO_CAPTURE_QUERY_LIMIT").is_some() {
             // Select stores its open flag in temp data, not egui's Popup memory;
             // opening the Popup id left the menu closed in every capture.
-            ctx.data_mut(|d| d.insert_temp(egui::Id::new("query_row_limit"), true));
+            ctx.data_mut(|d| d.insert_temp(egui::Id::unique("query_row_limit"), true));
         }
         if std::env::var_os("DB_PRO_CAPTURE_QUERY_CONTEXT_PICKER").is_some() {
             self.inner.open_query_context_picker_for_capture();
@@ -590,7 +615,8 @@ impl CaptureApp {
         self.frames += 1;
         // Stage 2: emission captured, waiting on the screenshot frame.
         if let Some((json, code)) = self.pending_review.take() {
-            let shot_ok = take_screenshot(ctx)
+            let shot_ok = self
+                .take_screenshot()
                 .map(|image| {
                     let target = std::env::var_os("DB_PRO_REVIEW_DIR")
                         .map(std::path::PathBuf::from)
@@ -611,7 +637,7 @@ impl CaptureApp {
         if let Some((json, code)) = self.inner.take_audit_emission() {
             if std::env::var_os("DB_PRO_REVIEW_DIR").is_some_and(|v| !v.is_empty()) {
                 self.pending_review = Some((json, code));
-                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
+                self.request_screenshot(ctx);
                 ctx.request_repaint();
                 return;
             }
@@ -644,7 +670,7 @@ impl CaptureApp {
     }
 
     fn capture_screenshot(&self, ctx: &egui::Context) -> bool {
-        if let Some(image) = take_screenshot(ctx) {
+        if let Some(image) = self.take_screenshot() {
             self.write_png(&image);
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             true
@@ -661,7 +687,7 @@ impl CaptureApp {
                 .is_none_or(|at| self.frames - at >= SCREENSHOT_RETRY_FRAMES);
             if retry_due {
                 self.requested_at = Some(self.frames);
-                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
+                self.request_screenshot(ctx);
             }
             if self.frames - self.settle > CAPTURE_TIMEOUT_FRAMES {
                 tracing::error!(
@@ -675,6 +701,19 @@ impl CaptureApp {
         // on an idle frame and the screenshot would never be requested.
         ctx.request_repaint();
     }
+
+    fn take_screenshot(&self) -> Option<std::sync::Arc<egui::ColorImage>> {
+        self.screenshot_rx.try_recv().ok()
+    }
+
+    fn request_screenshot(&self, ctx: &egui::Context) {
+        let screenshot_tx = self.screenshot_tx.clone();
+        ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::ScreenshotCallback::new(
+            move |image| {
+                let _ = screenshot_tx.send(image);
+            },
+        )));
+    }
 }
 
 #[cfg(test)]
@@ -682,55 +721,5 @@ impl CaptureApp {
 mod capture_pointer_tests;
 
 #[cfg(all(test, not(target_os = "macos")))]
-mod capture_save_tests {
-    use super::*;
-    use std::collections::HashMap;
-
-    #[derive(Default)]
-    struct MemoryStorage(HashMap<String, String>);
-
-    impl eframe::Storage for MemoryStorage {
-        fn get_string(&self, key: &str) -> Option<String> {
-            self.0.get(key).cloned()
-        }
-        fn set_string(&mut self, key: &str, value: String) {
-            self.0.insert(key.to_owned(), value);
-        }
-        fn remove_string(&mut self, key: &str) {
-            self.0.remove(key);
-        }
-        fn flush(&mut self) {}
-    }
-
-    fn capture_app() -> CaptureApp {
-        CaptureApp {
-            inner: DbProApp::default(),
-            path: PathBuf::new(),
-            settle: 0,
-            frames: 0,
-            requested_at: None,
-            opened_dialog: false,
-            prepared_loading: false,
-            pinned: None,
-            audit: false,
-            audit_done: false,
-            #[cfg(debug_assertions)]
-            pending_review: None,
-        }
-    }
-
-    #[test]
-    fn capture_app_save_forwards_theme_and_query_history() {
-        let mut app = capture_app();
-        let mut storage = MemoryStorage::default();
-        eframe::App::save(&mut app, &mut storage);
-        assert!(
-            storage.0.contains_key("dbpro.native.dark-mode"),
-            "CaptureApp::save must forward to DbProApp so capture Close persists theme"
-        );
-        assert!(
-            storage.0.contains_key("dbpro.native.query-history-v1"),
-            "CaptureApp::save must forward query history"
-        );
-    }
-}
+#[path = "tests/capture_save_tests.rs"]
+mod capture_save_tests;

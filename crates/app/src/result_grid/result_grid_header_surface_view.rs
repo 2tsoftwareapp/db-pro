@@ -1,5 +1,5 @@
 use super::*;
-use egui::{Align2, Pos2, Rect, CornerRadius, Stroke, Vec2};
+use egui::{Align2, CornerRadius, Pos2, Rect, Stroke, Vec2};
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum GridHeaderAction {
@@ -97,9 +97,8 @@ impl<'a> GridHeaderViewContext<'a> {
                 };
                 let width = widths.get(col_idx).copied().unwrap_or(180.0);
                 let (col_rect, col_resp) = ui.allocate_exact_size(egui::vec2(width, 28.0), Sense::click());
-                col_resp.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::SelectableLabel, ui.is_enabled(), &column.name)
-                });
+                col_resp
+                    .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ColumnHeader, ui.is_enabled(), &column.name));
 
                 // Check PK / FK indicators
                 let is_pk = self
@@ -120,11 +119,11 @@ impl<'a> GridHeaderViewContext<'a> {
                     Pos2::new(col_rect.right() - 4.0, col_rect.top()),
                     Pos2::new(col_rect.right() + 4.0, col_rect.bottom()),
                 );
-                let divider_id = ui.id().with(("grid_col_resize", col_idx));
+                let divider_id = ui.scope_id().with(("grid_col_resize", col_idx));
                 let divider = ui.interact(divider_rect, divider_id, Sense::drag());
                 divider.widget_info(|| {
                     egui::WidgetInfo::labeled(
-                        egui::WidgetType::ResizeHandle,
+                        egui::Role::Splitter,
                         ui.is_enabled(),
                         format!("Resize column {}", column.name),
                     )

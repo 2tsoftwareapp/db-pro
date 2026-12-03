@@ -3703,7 +3703,7 @@ fn inspector_toggles_with_mod_shift_i() {
 #[test]
 fn native_text_edit_maps_linux_ctrl_to_command_shortcuts() {
     let ctx = egui::Context::default();
-    let id = egui::Id::new("native-text-edit-shortcuts");
+    let id = egui::Id::unique("native-text-edit-shortcuts");
     let mut value = "select me".to_owned();
     let screen_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1024.0, 640.0));
 
@@ -3770,7 +3770,7 @@ fn global_panel_shortcuts_do_not_steal_text_input_combinations() {
     let (bridge, _command_rx, _event_tx) = TaskBridge::with_channels();
     let mut app = DbProApp::with_task_bridge(bridge);
     let ctx = egui::Context::default();
-    let id = egui::Id::new("shortcut-routing-input");
+    let id = egui::Id::unique("shortcut-routing-input");
     let screen_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1024.0, 640.0));
     let mut value = String::new();
 
@@ -3819,7 +3819,7 @@ fn global_palette_shortcuts_do_not_steal_text_input_combinations() {
     let (bridge, _command_rx, _event_tx) = TaskBridge::with_channels();
     let mut app = DbProApp::with_task_bridge(bridge);
     let ctx = egui::Context::default();
-    let id = egui::Id::new("palette-shortcut-input");
+    let id = egui::Id::unique("palette-shortcut-input");
     let screen_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1024.0, 640.0));
     let mut value = String::new();
 
@@ -7658,6 +7658,7 @@ fn navigator_tree_scrolls_with_the_mouse_wheel() {
             unit: egui::MouseWheelUnit::Point,
             delta: egui::vec2(0.0, -120.0),
             phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
             modifiers: egui::Modifiers::default(),
         }]),
         |ctx| {
@@ -7667,11 +7668,11 @@ fn navigator_tree_scrolls_with_the_mouse_wheel() {
         },
     );
 
-    let sidebar_ui_id = egui::Id::new("dbpro_sidebar_content");
+    let sidebar_ui_id = egui::Id::unique("dbpro_sidebar_content");
     let scroll_id = sidebar_ui_id.with(egui::IdSalt::new("codex_navigator_scroll"));
     let offset = egui::scroll_area::State::load(&ctx, scroll_id)
         .expect("navigator ScrollArea state was not stored")
-        .offset
+        .clamped_offset()
         .y;
     assert!(offset > 0.0, "mouse wheel did not advance tree offset: {offset}");
 }

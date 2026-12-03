@@ -49,10 +49,22 @@ where
                 let is_pinned = context.pinned_results.contains(&context.active_result_index);
                 if Button::new(context.theme)
                     .icon(if is_pinned { Icon::PinOff } else { Icon::Pin })
-                    .variant(if is_pinned { ButtonVariant::Secondary } else { ButtonVariant::Ghost })
+                    .variant(if is_pinned {
+                        ButtonVariant::Secondary
+                    } else {
+                        ButtonVariant::Ghost
+                    })
                     .size(ButtonSize::IconSm)
-                    .access_label(if is_pinned { "Unpin result tab" } else { "Pin result tab" })
-                    .tooltip(if is_pinned { "Unpin result tab" } else { "Pin result tab" })
+                    .access_label(if is_pinned {
+                        "Unpin result tab"
+                    } else {
+                        "Pin result tab"
+                    })
+                    .tooltip(if is_pinned {
+                        "Unpin result tab"
+                    } else {
+                        "Pin result tab"
+                    })
                     .show(ui)
                     .clicked()
                 {
@@ -65,13 +77,14 @@ where
                     // Sampled/truncated result — disclose the load count so
                     // Export/Copy-as on the visible subset isn't mistaken for
                     // the full result.
-                    format!("{loaded} of {} rows{limit_note} · {} ms", result.row_count, result.duration_ms)
+                    format!(
+                        "{loaded} of {} rows{limit_note} · {} ms",
+                        result.row_count, result.duration_ms
+                    )
                 } else {
                     format!("{} rows{limit_note} · {} ms", result.row_count, result.duration_ms)
                 };
-                ui.label(
-                    RichText::new(row_label).small().color(context.theme.text_muted),
-                );
+                ui.label(RichText::new(row_label).small().color(context.theme.text_muted));
                 if Button::new(context.theme)
                     .text(t!("common.export"))
                     .variant(ButtonVariant::Secondary)
@@ -126,10 +139,7 @@ fn draw_stale_results_banner(context: &QueryResultsSurfaceContext<'_>, ui: &mut 
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(char::from(Icon::TriangleAlert).to_string())
-                        .font(egui::FontId::new(
-                            12.0,
-                            egui::FontFamily::Name("lucide".into()),
-                        ))
+                        .font(egui::FontId::new(12.0, egui::FontFamily::Name("lucide".into())))
                         .color(context.theme.warning),
                 );
                 ui.label(RichText::new(text).small().color(context.theme.warning));
@@ -161,7 +171,11 @@ fn draw_result_selector(
 
             let btn = Button::new(context.theme)
                 .text(label)
-                .variant(if is_active { ButtonVariant::Secondary } else { ButtonVariant::Ghost })
+                .variant(if is_active {
+                    ButtonVariant::Secondary
+                } else {
+                    ButtonVariant::Ghost
+                })
                 .size(ButtonSize::Sm)
                 .show(ui);
 

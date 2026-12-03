@@ -4,9 +4,12 @@ members = [
     "crates/core",
     "crates/infrastructure",
     "crates/runtime",
+    "crates/protocol",
+    "crates/ui-adapter",
     "crates/ui",
     "crates/app",
     "crates/native-app",
+    "crates/gpui-app",
 ]
 
 # target/debug/deps grew past 100 GB: every source hash leaves a stale rlib
@@ -26,12 +29,13 @@ strip = "symbols"
 
 [workspace.package]
 edition = "2021"
-rust-version = "1.95"
+rust-version = "1.100"
 license = "MIT"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+ron = "0.12.3"
 thiserror = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
@@ -39,30 +43,29 @@ tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 async-trait = "0.1"
-sqlx = { version = "0.8", features = ["postgres", "mysql", "runtime-tokio-rustls", "chrono", "uuid", "json", "bigdecimal", "ipnetwork"] }
-tiberius = { version = "0.12", default-features = false, features = ["tds73", "rustls", "chrono", "bigdecimal"] }
+sqlx = { version = "0.9", default-features = false, features = ["postgres", "mysql", "runtime-tokio", "tls-rustls-ring-webpki", "chrono", "uuid", "json", "bigdecimal", "ipnetwork", "macros"] }
+tiberius = { version = "0.13.0", default-features = false, features = ["tds73", "rustls", "chrono", "bigdecimal"] }
 tokio-util = { version = "0.7", features = ["compat"] }
-ipnetwork = "0.20"
-rusqlite = { version = "0.32", features = ["bundled", "column_decltype", "functions", "hooks"] }
-keyring = { version = "3", features = [
-    "apple-native",
-    "linux-native-sync-persistent",
-    "windows-native",
-    "vendored",
-] }
-aes-gcm = "0.10"
-argon2 = "0.5"
-rand = "0.8"
+ipnetwork = "0.21"
+rusqlite = { version = "0.43", features = ["bundled", "column_decltype", "functions", "hooks"] }
+lsp-types = "0.97.0"
+keyring = { version = "4.2", default-features = false, features = ["v1"] }
+keyring-core = "1.1.0"
+linux-keyutils-keyring-store = "1.0.0"
+zbus-secret-service-keyring-store = { version = "1.0.1", features = ["crypto-rust"] }
+rfd = "0.18.0"
+aes-gcm = "0.11"
+argon2 = "0.6"
+rand = "0.10.4"
 futures-util = "0.3"
-mockall = "0.13"
+mockall = "0.15.0"
 csv = "1"
-rust_xlsxwriter = "0.80"
-base64 = "0.22"
-sha2 = "0.10"
+rust_xlsxwriter = "0.105"
+sha2 = "0.11"
 hex = "0.4"
-criterion = "0.5"
+criterion = "0.8.2"
 lucide-icons = "1.39"
 bigdecimal = "0.4"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-rust-i18n = "3.1"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+rust-i18n = "4.2"
 unicode-segmentation = "1"

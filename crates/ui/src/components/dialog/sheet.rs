@@ -43,7 +43,7 @@ impl<'a> Sheet<'a> {
     }
 
     pub fn id_salt(mut self, salt: impl Hash + std::fmt::Debug) -> Self {
-        self.id_salt = Some(Id::new(salt));
+        self.id_salt = Some(Id::unique(salt));
         self
     }
 

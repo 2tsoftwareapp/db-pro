@@ -99,12 +99,7 @@ pub fn paint_option(ui: &mut Ui, option: SelectOption<'_>) -> Response {
     // Rows are hand-painted, so publish their name/role/state explicitly for
     // assistive technology instead of relying on egui to derive them.
     response.widget_info(|| {
-        egui::WidgetInfo::selected(
-            egui::WidgetType::SelectableLabel,
-            !disabled && ui.is_enabled(),
-            selected,
-            label,
-        )
+        egui::WidgetInfo::selected(egui::Role::ListBoxOption, !disabled && ui.is_enabled(), selected, label)
     });
     let response = response.on_hover_cursor(if disabled {
         egui::CursorIcon::NotAllowed

@@ -11,10 +11,11 @@
 //!   serialize 10k rows      < 150ms
 //!   cancel acknowledgement  < 200ms (measured in execution registry, not here)
 
-use criterion::{black_box, criterion_group, criterion_main, Criterion, Throughput};
+use criterion::{criterion_group, criterion_main, Criterion, Throughput};
 use db_pro_core::domain::connection::{ConnectionConfig, DriverType, SslMode};
 use db_pro_core::ports::DbConnector;
 use db_pro_infrastructure::sqlite::connector::SQLiteConnector;
+use std::hint::black_box;
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 

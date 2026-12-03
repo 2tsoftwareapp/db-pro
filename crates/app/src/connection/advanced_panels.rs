@@ -222,8 +222,7 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
                 // Host 38% / Port 14% / User 20% / Key 28%
                 let widths = row_widths(ui.available_width(), gap, &[38.0, 14.0, 20.0, 28.0]);
                 let key_w = widths[3];
-                let show_ssh_host_error =
-                    !self.dialog.error.is_empty() && self.dialog.draft.ssh_host.trim().is_empty();
+                let show_ssh_host_error = !self.dialog.error.is_empty() && self.dialog.draft.ssh_host.trim().is_empty();
                 let show_ssh_port_error =
                     !self.dialog.error.is_empty() && !super::logic::is_valid_port(&self.dialog.draft.ssh_port);
                 let ssh_port_error_key: &'static str = if self.dialog.draft.ssh_port.trim().is_empty() {
@@ -231,10 +230,9 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
                 } else {
                     "connection.validation_ssh_port_invalid"
                 };
-                let show_ssh_user_error =
-                    !self.dialog.error.is_empty() && self.dialog.draft.ssh_user.trim().is_empty();
-                let show_ssh_key_error = !self.dialog.error.is_empty()
-                    && self.dialog.draft.ssh_private_key.trim().is_empty();
+                let show_ssh_user_error = !self.dialog.error.is_empty() && self.dialog.draft.ssh_user.trim().is_empty();
+                let show_ssh_key_error =
+                    !self.dialog.error.is_empty() && self.dialog.draft.ssh_private_key.trim().is_empty();
                 let mut browse_key_clicked = false;
 
                 form_row(
@@ -249,8 +247,7 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
                                     .width(widths[0])
                                     .leading_icon(Icon::Server);
                             if show_ssh_host_error {
-                                ssh_host =
-                                    ssh_host.error_text(t!("connection.validation_ssh_host_required"));
+                                ssh_host = ssh_host.error_text(t!("connection.validation_ssh_host_required"));
                             }
                             ssh_host.show(ui);
                         }),
@@ -266,15 +263,13 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
                             ssh_port.show(ui);
                         }),
                         Box::new(|ui| {
-                            let mut ssh_user =
-                                Input::new(&mut self.dialog.draft.ssh_user, "ubuntu", self.theme)
-                                    .label(t!("connection.ssh_user"))
-                                    .required(true)
-                                    .width(widths[2])
-                                    .leading_icon(Icon::User);
+                            let mut ssh_user = Input::new(&mut self.dialog.draft.ssh_user, "ubuntu", self.theme)
+                                .label(t!("connection.ssh_user"))
+                                .required(true)
+                                .width(widths[2])
+                                .leading_icon(Icon::User);
                             if show_ssh_user_error {
-                                ssh_user =
-                                    ssh_user.error_text(t!("connection.validation_ssh_user_required"));
+                                ssh_user = ssh_user.error_text(t!("connection.validation_ssh_user_required"));
                             }
                             ssh_user.show(ui);
                         }),
@@ -313,8 +308,7 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
                                 .color(self.theme.text_muted),
                         );
                         let profiles = self.dialog.ssh_profiles.clone();
-                        let profile_labels: Vec<String> =
-                            profiles.iter().map(|profile| profile.name.clone()).collect();
+                        let profile_labels: Vec<String> = profiles.iter().map(|profile| profile.name.clone()).collect();
                         let mut profile_idx = profiles
                             .iter()
                             .position(|profile| self.dialog.draft.ssh_profile_id == profile.id)

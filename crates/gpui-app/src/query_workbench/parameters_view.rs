@@ -1,0 +1,56 @@
+use super::QueryWorkbench;
+use gpui_kit::component::{ActiveTheme as _, input::Input, label::Label, scroll::ScrollableElement as _};
+use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, Window, div, px};
+
+impl QueryWorkbench {
+    pub(super) fn sync_query_parameters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let tab = self.active_tab();
+        let tab_id = tab.id.clone();
+        let sql = tab.editor.read(cx).value().to_string();
+        let driver = self.connection.driver.clone();
+        self.active_tab_mut()
+            .query_parameters
+            .sync(&sql, &driver, tab_id, window, cx);
+    }
+
+    pub(super) fn render_query_parameters(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let parameters = &self.active_tab().query_parameters;
+        if parameters.discovered().is_empty() {
+            return div().into_any_element();
+        }
+        let mut rows = div().flex().flex_col().gap_2().max_h(px(96.)).overflow_y_scrollbar();
+        for parameter in parameters.discovered() {
+            let Some(state) = parameters.input(&parameter.name).cloned() else {
+                continue;
+            };
+            let name = parameter.name.clone();
+            rows = rows.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(div().w(px(180.)).child(Label::new(name.clone())))
+                    .child(div().w(px(320.)).child(Input::new(&state))),
+            );
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(Label::new("Parameters"))
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(cx.theme().muted_foreground)
+                            .child(Label::new("Values are bound as text.")),
+                    ),
+            )
+            .child(rows)
+            .into_any_element()
+    }
+}

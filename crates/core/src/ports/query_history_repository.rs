@@ -2,26 +2,24 @@ use async_trait::async_trait;
 
 use crate::domain::connection::ConnectionId;
 use crate::domain::error::DbError;
-use crate::domain::history::QueryHistory;
+use crate::domain::history::{QueryHistory, QueryHistoryStatus};
 use crate::domain::query::QueryResult;
+
+pub struct NewQueryHistory<'a> {
+    pub connection_id: &'a ConnectionId,
+    pub sql: &'a str,
+    pub result: Option<&'a QueryResult>,
+    pub status: QueryHistoryStatus,
+    pub database: Option<String>,
+    pub schema: Option<String>,
+    pub error_message: Option<String>,
+}
 
 #[cfg_attr(test, mockall::automock)]
 #[async_trait]
 pub trait QueryHistoryRepository: Send + Sync {
-    /// Persist one history entry.
-    ///
-    /// `result` is `None` when the statement failed before producing a result set
-    /// (#600) — failed statements are recorded with `success = false` and the error
-    /// text, because that is when the SQL is most worth keeping.
-    async fn save<'a>(
-        &self,
-        connection_id: &ConnectionId,
-        sql: &str,
-        result: Option<&'a QueryResult>,
-        database: Option<String>,
-        schema: Option<String>,
-        error_message: Option<String>,
-    ) -> Result<(), DbError>;
+    /// Persist one entry, including failed and cancelled statements.
+    async fn save<'a>(&self, entry: NewQueryHistory<'a>) -> Result<(), DbError>;
 
     async fn list(&self, connection_id: &ConnectionId, limit: u32) -> Result<Vec<QueryHistory>, DbError>;
 }

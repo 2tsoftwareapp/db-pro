@@ -39,7 +39,7 @@ fn welcome_items(ctx: &egui::Context) -> [WelcomeItem; 4] {
     let locale = rust_i18n::locale().to_string();
     ctx.data_mut(|data| {
         let cached = data
-            .get_temp::<(Cow<'static, str>, [WelcomeItem; 4])>(egui::Id::new(ITEMS_CACHE_ID))
+            .get_temp::<(Cow<'static, str>, [WelcomeItem; 4])>(egui::Id::unique(ITEMS_CACHE_ID))
             .filter(|(cached_locale, _)| *cached_locale == locale);
         match cached {
             Some((_, items)) => items,
@@ -70,7 +70,7 @@ fn welcome_items(ctx: &egui::Context) -> [WelcomeItem; 4] {
                         action: WelcomeAction::OpenDiagram,
                     },
                 ];
-                data.insert_temp(egui::Id::new(ITEMS_CACHE_ID), (locale.clone(), items.clone()));
+                data.insert_temp(egui::Id::unique(ITEMS_CACHE_ID), (locale.clone(), items.clone()));
                 items
             }
         }
@@ -196,8 +196,7 @@ fn draw_card_item(
     response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     let title = item.title.as_ref();
     // Screen-reader name: "Title — description"; mirrors the visual card text.
-    response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{title} — {}", item.desc)));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{title} — {}", item.desc)));
     // Keyboard activation: egui focus + Enter/Space behaves like a click.
     let keyboard_activated =
         response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));

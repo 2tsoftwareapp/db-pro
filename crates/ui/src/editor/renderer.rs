@@ -16,11 +16,7 @@ use super::{
     selection::SelectionRange,
     syntax::{CachedSqlTokens, SqlDialect, SqlHighlighter, SyntaxToken, SyntaxTokenKind},
 };
-use crate::{
-    components::interact::text_input_info,
-    tokens::STROKE_THIN,
-    DbProTheme,
-};
+use crate::{components::interact::text_input_info, tokens::STROKE_THIN, DbProTheme};
 
 const DEFAULT_LINE_HEIGHT: f32 = 20.0;
 const LINE_HEIGHT_MULT: f32 = 1.48;
@@ -108,7 +104,10 @@ struct ImePreedit {
 impl ImePreedit {
     fn from_event(event: &egui::ImeEvent) -> Option<Self> {
         match event {
-            egui::ImeEvent::Preedit { text, active_range_chars } => Some(Self {
+            egui::ImeEvent::Preedit {
+                text,
+                active_range_chars,
+            } => Some(Self {
                 text: text.clone(),
                 // egui 0.36 renamed the composition span to `active_range_chars`
                 // and made it a `Range`; keep the ordering guard so a reversed
@@ -870,7 +869,7 @@ impl<'a> SqlEditor<'a> {
                         let _ = egui::Tooltip::always_open(
                             ui.ctx().clone(),
                             ui.layer_id(),
-                            egui::Id::new("diag_hover"),
+                            egui::Id::unique("diag_hover"),
                             egui::PopupAnchor::Pointer,
                         )
                         .show(|ui| {
@@ -974,17 +973,14 @@ impl<'a> SqlEditor<'a> {
         }
         // Composition text is drawn where the commit will land, with the
         // underline every IME shows while a composition is active.
-        let galley =
-            ui.painter()
-                .layout_no_wrap(preedit.text.clone(), frame.font_id.clone(), self.theme.text_primary);
+        let galley = ui
+            .painter()
+            .layout_no_wrap(preedit.text.clone(), frame.font_id.clone(), self.theme.text_primary);
         let origin = cursor_screen;
         let rect = Rect::from_min_size(origin, galley.size());
         ui.painter().galley(origin, galley, self.theme.text_primary);
         ui.painter().line_segment(
-            [
-                Pos2::new(rect.min.x, rect.max.y),
-                Pos2::new(rect.max.x, rect.max.y),
-            ],
+            [Pos2::new(rect.min.x, rect.max.y), Pos2::new(rect.max.x, rect.max.y)],
             Stroke::new(STROKE_THIN, self.theme.accent),
         );
         // Caret sits inside the composition string, at the IME's caret index.
@@ -1190,13 +1186,7 @@ impl<'a> SqlEditor<'a> {
     /// `Preedit` updates the composition state that the paint pass draws;
     /// `Commit` inserts the text and clears it; every other IME event (blur,
     /// cancellation, `Enabled`/`Disabled`) clears it so nothing lingers.
-    fn apply_ime_event(
-        &mut self,
-        event: &egui::ImeEvent,
-        ui: &Ui,
-        editor_id: Id,
-        response: &mut SqlEditorResponse,
-    ) {
+    fn apply_ime_event(&mut self, event: &egui::ImeEvent, ui: &Ui, editor_id: Id, response: &mut SqlEditorResponse) {
         let key = ime_preedit_key(editor_id);
         if let egui::ImeEvent::Commit(text) = event {
             if !text.is_empty() {
@@ -1207,8 +1197,7 @@ impl<'a> SqlEditor<'a> {
                     response.wants_completion = true;
                 }
             }
-            ui.ctx()
-                .data_mut(|data| data.insert_temp(key, ImePreedit::default()));
+            ui.ctx().data_mut(|data| data.insert_temp(key, ImePreedit::default()));
             return;
         }
         let preedit = ImePreedit::from_event(event).unwrap_or_default();

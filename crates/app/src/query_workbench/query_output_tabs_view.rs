@@ -163,9 +163,7 @@ pub(super) fn draw_output_tabs(context: &mut QueryOutputTabsContext<'_>, ui: &mu
                 });
 
                 let response = response.response.interact(egui::Sense::click());
-                response.widget_info(|| {
-                    egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, ui.is_enabled(), selected, label)
-                });
+                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, ui.is_enabled(), selected, label));
                 let response = if icon_only {
                     response.on_hover_text(label)
                 } else {

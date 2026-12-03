@@ -24,7 +24,7 @@ pub use dialect::SqlDialect;
 pub use introspection_cache::IntrospectionCache;
 pub use monitoring::MonitoringPort;
 pub use provider_factory::ProviderFactory;
-pub use query_history_repository::QueryHistoryRepository;
+pub use query_history_repository::{NewQueryHistory, QueryHistoryRepository};
 pub use rls_manager::RlsManager;
 pub use run_config_repository::RunConfigRepository;
 pub use saved_query_repository::SavedQueryRepository;

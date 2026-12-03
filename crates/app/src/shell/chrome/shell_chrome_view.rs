@@ -157,8 +157,7 @@ impl DbProApp {
         let schema = if doc_bound {
             self.query.session.active_schema().map(|s| s.to_owned())
         } else {
-            self.active_connection()
-                .map(|_| self.active_schema().to_owned())
+            self.active_connection().map(|_| self.active_schema().to_owned())
         };
         let shown_name: &str = shown_connection
             .map(|c| c.name.as_str())
@@ -244,7 +243,7 @@ impl DbProApp {
         // drag handle (id = panel id + "__resize") — name it so AT can
         // announce "resize output panel" instead of nothing.
         ui.ctx()
-            .accesskit_node_builder(egui::Id::new("output_panel").with("__resize"), |b| {
+            .accesskit_node_builder(egui::Id::unique("output_panel").with("__resize"), |b| {
                 b.set_label(t!("shell.resize_output"));
             });
         self.workspace.set_bottom_panel_height(response.response.rect.height());

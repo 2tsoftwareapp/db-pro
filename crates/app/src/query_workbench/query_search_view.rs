@@ -25,7 +25,7 @@ pub(super) fn draw_editor_search_overlay(context: &mut QuerySearchContext<'_>, c
     let mut goto_range = None;
     let mut close_search = false;
 
-    FloatingPopup::new(egui::Id::new("query_find_overlay"), context.theme, pos)
+    FloatingPopup::new(egui::Id::unique("query_find_overlay"), context.theme, pos)
         .order(egui::Order::Foreground)
         .surface_elevated()
         .radius(RADIUS_SM)

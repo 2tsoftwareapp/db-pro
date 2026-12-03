@@ -1,7 +1,7 @@
 //! Pure visual rendering for a result-grid column header.
 
 use super::*;
-use egui::{Color32, FontId, Pos2, Rect, CornerRadius, Stroke, Vec2};
+use egui::{Color32, CornerRadius, FontId, Pos2, Rect, Stroke, Vec2};
 
 pub(super) struct GridHeaderContentContext<'a> {
     pub(super) column: &'a crate::UiColumn,

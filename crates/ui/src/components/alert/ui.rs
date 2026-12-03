@@ -171,7 +171,7 @@ pub struct AlertDialog<'a> {
 impl<'a> AlertDialog<'a> {
     pub fn new(title: impl Into<Cow<'a, str>>, description: impl Into<Cow<'a, str>>, theme: DbProTheme) -> Self {
         let title = title.into();
-        let id_salt = egui::Id::new(("alert_dialog", title.as_ref()));
+        let id_salt = egui::Id::unique(("alert_dialog", title.as_ref()));
         Self {
             title,
             description: description.into(),
@@ -200,7 +200,7 @@ impl<'a> AlertDialog<'a> {
 
     /// Supplies a stable identity when more than one alert dialog can be rendered.
     pub fn id_salt(mut self, salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = egui::Id::new(("alert_dialog", salt));
+        self.id_salt = egui::Id::unique(("alert_dialog", salt));
         self
     }
 

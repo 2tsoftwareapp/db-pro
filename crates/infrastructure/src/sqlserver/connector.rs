@@ -10,8 +10,8 @@ use db_pro_core::ports::{
 use futures_util::TryStreamExt;
 use std::collections::HashMap;
 use std::future::Future;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use tiberius::{AuthMethod, Client, Config, EncryptionLevel, QueryItem};
 use tokio::net::TcpStream;
@@ -433,7 +433,7 @@ impl SqlServerConnector {
                     .map_err(|error| DbError::QueryFailed(format!("SQL Server execute failed: {error}")))?;
                 Ok(result.total())
             }
-            // The raw batch stream in tiberius 0.12 does not surface DONE row
+            // The raw batch stream does not surface DONE row
             // counts, and only control/DDL/script text is routed here, where an
             // affected-row total of 0 is the honest answer.
             SqlExecutionPath::SimpleBatch => {
@@ -654,6 +654,10 @@ impl Default for SqlServerConnector {
 
 fn sql_server_config(config: &ConnectionConfig, password: &str) -> Result<Config, DbError> {
     let mut server = Config::new();
+    // These deadlines are enforced around the connection and statement paths;
+    // disabling Tiberius' defaults avoids racing a timeout before session recovery.
+    server.handshake_timeout(None);
+    server.command_timeout(None);
     server.host(&config.host);
     server.port(config.port);
     server.database(&config.database);

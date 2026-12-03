@@ -487,3 +487,9 @@ Mỗi PR phải có: scope/known gaps, tests, screenshot hoặc video ngắn c�
 6. Native UI sẽ giữ dark-first visual language hiện tại hay cho phép visual redesign nhỏ trong lúc migrate?
 
 Nếu các câu hỏi trên chưa được chốt, nên chỉ bắt đầu Phase 0/1 và không bắt đầu port hàng loạt màn hình.
+# Trạng thái tài liệu
+
+> **Superseded 2026-12-02:** Kế hoạch này là mốc lịch sử cho lần chuyển từ React/Tauri sang
+> egui. Mục tiêu UI hiện tại là GPUI Kit, migration từng bước; theo dõi công việc mới tại
+> `docs/plans/active/gpui-kit-migration/`. Không dùng các gate trong tài liệu này làm tiêu chí
+> cutover GPUI.

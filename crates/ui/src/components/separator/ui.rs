@@ -1,7 +1,7 @@
 // cc-scan:allow-file HUGE_FUNCTION,LONG_FUNCTION,HARD_COMPLEXITY,COMPLEXITY,DEEP_NESTING
 // cc-scan:allow-file HARD_PARAMS,TOO_MANY_PARAMS,DUPLICATE_BLOCK
 // egui painter/view file: fns are linear layout code; branches are per-state paint variants.
-use egui::{FontId, Response, Sense, Stroke, Ui, WidgetInfo, WidgetType};
+use egui::{FontId, Response, Role, Sense, Stroke, Ui, WidgetInfo};
 
 use super::{
     config::{DEFAULT_THICKNESS, DEFAULT_VERTICAL_MARGIN, LABEL_FONT_SIZE},
@@ -100,7 +100,7 @@ impl<'a> Separator<'a> {
                 let center_y = rect.center().y;
 
                 if let Some(lbl) = self.label.filter(|label| !label.is_empty()) {
-                    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, lbl));
+                    resp.widget_info(|| WidgetInfo::labeled(Role::Label, true, lbl));
                     // 4a. If labeled, measure label galley text size.
                     let galley = ui.painter().layout_no_wrap(
                         lbl.to_string(),

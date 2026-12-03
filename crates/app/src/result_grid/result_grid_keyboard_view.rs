@@ -47,7 +47,7 @@ pub(super) fn grid_accepts_keyboard(ui: &egui::Ui) -> bool {
 /// each frame the docked query grid draws. Lets `handle_shortcuts` request
 /// focus without access to that grid's `Ui`.
 fn query_result_grid_focus_key() -> egui::Id {
-    egui::Id::new("db-pro-query-result-grid-focus")
+    egui::Id::unique("db-pro-query-result-grid-focus")
 }
 
 pub(super) fn record_query_result_grid_focus_id(ui: &egui::Ui) {

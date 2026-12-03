@@ -1,9 +1,10 @@
 // cc-scan:allow-file HUGE_FUNCTION,LONG_FUNCTION,HARD_COMPLEXITY,COMPLEXITY,DEEP_NESTING
 // cc-scan:allow-file HARD_PARAMS,TOO_MANY_PARAMS,DUPLICATE_BLOCK
 // egui painter/view file: fns are linear layout code; branches are per-state paint variants.
-use criterion::{black_box, criterion_group, criterion_main, Criterion, Throughput};
+use criterion::{criterion_group, criterion_main, Criterion, Throughput};
 use db_pro_app::{filtered_sorted_indexes, GridSelectionLookup};
 use db_pro_ui::{UiCell, UiColumn, UiQueryResult};
+use std::hint::black_box;
 
 fn million_row_result() -> UiQueryResult {
     UiQueryResult {

@@ -4,6 +4,9 @@ mod agent_executor;
 #[path = "agent/orchestrator.rs"]
 mod agent_orchestrator;
 mod api;
+mod data_dir;
+mod schema_diagram_layout_api;
+mod schema_diagram_layout_worker;
 mod worker;
 
 pub use agent::{AgentContext, AgentDraft, CodexProvider, CodexProviderError, SqlPredictionContext};
@@ -15,7 +18,9 @@ pub use api::{
     RoutineParameterSummary, SavedQuerySummary, SchemaApi, SchemaSummary, TableDataApi, TableMutationFailure,
     TableSummary, TriggerSummary, UserApi, ViewSummary,
 };
+pub use data_dir::{choose_data_dir, resolve_data_dir};
 pub use db_pro_core::domain::agent_workflow::AgentExecutionContext;
+pub use schema_diagram_layout_api::SchemaDiagramLayoutApi;
 pub use worker::{spawn_worker, RuntimeCommand, RuntimeEvent, RuntimeRequestId};
 
 use std::path::{Path, PathBuf};
@@ -326,6 +331,10 @@ impl DbProRuntime {
 
     pub fn query_api(&self) -> QueryApi {
         QueryApi::new(self.queries())
+    }
+
+    pub fn schema_diagram_layout_api(&self) -> SchemaDiagramLayoutApi {
+        SchemaDiagramLayoutApi::new(self.meta_store.clone())
     }
 
     pub fn schema(&self) -> Arc<SchemaService> {

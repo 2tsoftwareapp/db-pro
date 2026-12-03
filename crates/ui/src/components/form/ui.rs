@@ -101,7 +101,7 @@ impl<'a> FormField<'a> {
     }
     /// Sets a stable unique ID salt for repeated labels; labels remain the default.
     pub fn id_salt(mut self, salt: impl Hash + std::fmt::Debug) -> Self {
-        self.id_salt = Some(Id::new(salt));
+        self.id_salt = Some(Id::unique(salt));
         self
     }
     pub fn helper_text(mut self, text: impl Into<Cow<'a, str>>) -> Self {
@@ -138,7 +138,7 @@ impl<'a> FormField<'a> {
                 .show(ui);
             ui.add_space(LABEL_HELPER_GAP);
             let mut field = Input::new(self.value, self.placeholder.as_ref(), self.theme)
-                .id_salt(self.id_salt.unwrap_or_else(|| Id::new(self.label.as_ref())))
+                .id_salt(self.id_salt.unwrap_or_else(|| Id::unique(self.label.as_ref())))
                 .access_label(access_label)
                 .enabled(self.enabled);
             if let Some(error) = self.error_text.as_deref() {

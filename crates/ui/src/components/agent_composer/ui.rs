@@ -1,7 +1,7 @@
 // cc-scan:allow-file HUGE_FUNCTION,LONG_FUNCTION,HARD_COMPLEXITY,COMPLEXITY,DEEP_NESTING
 // cc-scan:allow-file HARD_PARAMS,TOO_MANY_PARAMS,DUPLICATE_BLOCK
 // egui painter/view file: fns are linear layout code; branches are per-state paint variants.
-use egui::{Color32, CornerRadius, Rect, RichText, Stroke, Ui, WidgetInfo, WidgetType};
+use egui::{Color32, CornerRadius, Rect, RichText, Role, Stroke, Ui, WidgetInfo};
 use lucide_icons::Icon;
 
 use super::{handler, AgentComposerAction, AgentMode};
@@ -64,7 +64,7 @@ impl<'a> AgentComposer<'a> {
             // Enter submits, Shift+Enter stays a newline, Esc surrenders focus
             // (a second Esc then reaches the global handler), and Ctrl/Cmd+Enter
             // also submits so the app-level run chord never steals it (#358).
-            let composer_id = egui::Id::new("agent-composer-prompt");
+            let composer_id = egui::Id::unique("agent-composer-prompt");
             let composer_focused = ui.memory(|memory| memory.has_focus(composer_id));
             let mut submit = false;
             if composer_focused && !self.is_generating {
@@ -91,7 +91,7 @@ impl<'a> AgentComposer<'a> {
                 .frame(egui::Frame::NONE)
                 .hint_text(hint);
             let edit_resp = ui.add_enabled_ui(!self.is_generating, |ui| ui.add(text_edit)).inner;
-            edit_resp.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, true, "Prompt"));
+            edit_resp.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, "Prompt"));
             if let Some(action) = handler::keyboard_action(submit, self.prompt) {
                 triggered = Some(action);
             }

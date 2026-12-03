@@ -24,7 +24,10 @@ impl<'a> DialogFrame<'a> {
         let area = egui::ScrollArea::vertical()
             // Stable per-dialog salt via the caller's ui — never a shared constant,
             // which would let two dialogs fight over one scroll offset (#609).
-            .id_salt(self.body_scroll_salt.unwrap_or_else(|| self.ui.id().with("body_scroll")))
+            .id_salt(
+                self.body_scroll_salt
+                    .unwrap_or_else(|| self.ui.scope_id().with("body_scroll")),
+            )
             .max_width(inner_w)
             // A body that overflows must advertise its scrollability; hiding the
             // bar made long dialogs look truncated with no way to discover more.

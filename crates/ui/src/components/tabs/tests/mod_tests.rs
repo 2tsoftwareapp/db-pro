@@ -139,7 +139,7 @@ fn underline_tabs_render_without_panic() {
 #[test]
 fn track_animation_stays_put_when_parent_shifts() {
     let ctx = egui::Context::default();
-    let track_id = egui::Id::new("tabs_track_test");
+    let track_id = egui::Id::unique("tabs_track_test");
 
     // Selected item is 20px into a track that starts at x=100.
     let target = egui::Rect::from_min_size(egui::pos2(120.0, 10.0), egui::vec2(40.0, 28.0));
@@ -160,7 +160,12 @@ fn track_animation_stays_put_when_parent_shifts() {
 fn reduced_motion_places_the_indicator_at_its_target_without_animation() {
     let ctx = egui::Context::default();
     let target = egui::Rect::from_min_size(egui::pos2(120.0, 10.0), egui::vec2(40.0, 28.0));
-    let (x, width) =
-        track::TabTrackerAnimation::animate_indicator(&ctx, egui::Id::new("reduced_motion_track"), 100.0, target, true);
+    let (x, width) = track::TabTrackerAnimation::animate_indicator(
+        &ctx,
+        egui::Id::unique("reduced_motion_track"),
+        100.0,
+        target,
+        true,
+    );
     assert_eq!((x, width), (120.0, 40.0));
 }

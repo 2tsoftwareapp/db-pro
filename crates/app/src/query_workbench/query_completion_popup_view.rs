@@ -73,7 +73,7 @@ pub(super) fn draw_floating_completion_popup(
 
     let mut clicked_item = None;
 
-    let area_resp = FloatingPopup::new(egui::Id::new("floating_completion_popup"), theme, popup_pos)
+    let area_resp = FloatingPopup::new(egui::Id::unique("floating_completion_popup"), theme, popup_pos)
         .order(egui::Order::Foreground)
         .surface_elevated()
         .radius(10.0)
@@ -86,7 +86,8 @@ pub(super) fn draw_floating_completion_popup(
             let count = doc.completion.items.len();
             let sel_idx = doc.completion.selected_index.min(count.saturating_sub(1));
             // cc-scan:allow LINE_TOO_LONG — literal must not wrap
-            let list_height = (count.min(COMPLETION_VISIBLE_ROWS) as f32 * COMPLETION_ROW_HEIGHT).max(COMPLETION_ROW_HEIGHT);
+            let list_height =
+                (count.min(COMPLETION_VISIBLE_ROWS) as f32 * COMPLETION_ROW_HEIGHT).max(COMPLETION_ROW_HEIGHT);
             let click_idx = ScrollArea::new(theme)
                 .max_height(list_height)
                 .show_viewport(ui, |ui, viewport| {
@@ -104,17 +105,9 @@ pub(super) fn draw_floating_completion_popup(
                     let left = ui.max_rect().left();
                     let width = ui.max_rect().width();
                     let mut clicked = None;
-                    for idx in start..end {
+                    for (idx, item) in doc.completion.items.iter().enumerate().take(end).skip(start) {
                         let rect = completion_row_rect(left, top, width, idx);
-                        if draw_completion_row(
-                            ui,
-                            rect,
-                            idx,
-                            &doc.completion.items[idx],
-                            idx == sel_idx,
-                            &prefix,
-                            theme,
-                        ) {
+                        if draw_completion_row(ui, rect, idx, item, idx == sel_idx, &prefix, theme) {
                             clicked = Some(idx);
                         }
                     }
@@ -122,15 +115,8 @@ pub(super) fn draw_floating_completion_popup(
                     // one row so scroll_to_me can bring it back; hover does not move it.
                     if !(start..end).contains(&sel_idx) {
                         let rect = completion_row_rect(left, top, width, sel_idx);
-                        if draw_completion_row(
-                            ui,
-                            rect,
-                            sel_idx,
-                            &doc.completion.items[sel_idx],
-                            true,
-                            &prefix,
-                            theme,
-                        ) {
+                        if draw_completion_row(ui, rect, sel_idx, &doc.completion.items[sel_idx], true, &prefix, theme)
+                        {
                             clicked = Some(sel_idx);
                         }
                     }
@@ -142,9 +128,7 @@ pub(super) fn draw_floating_completion_popup(
             }
             if let Some(note) = doc.completion.current_item().and_then(completion_note) {
                 ui.add_space(2.0);
-                ui.add(
-                    egui::Label::new(RichText::new(note).font(font_caption()).color(theme.text_muted)).truncate(),
-                );
+                ui.add(egui::Label::new(RichText::new(note).font(font_caption()).color(theme.text_muted)).truncate());
             }
         });
 
@@ -197,7 +181,11 @@ fn draw_completion_row(
             ui.add_sized(
                 [COMPLETION_KIND_WIDTH, content.height()],
                 // cc-scan:allow LINE_TOO_LONG — literal must not wrap
-                egui::Label::new(RichText::new(completion_kind_label(item.kind)).font(font_caption()).color(theme.text_muted)),
+                egui::Label::new(
+                    RichText::new(completion_kind_label(item.kind))
+                        .font(font_caption())
+                        .color(theme.text_muted),
+                ),
             );
             let detail = completion_row_detail(item);
             let available = ui.available_width().max(0.0);
@@ -210,7 +198,13 @@ fn draw_completion_row(
             ui.add_sized(
                 [label_budget, content.height()],
                 // cc-scan:allow LINE_TOO_LONG — literal must not wrap
-                egui::Label::new(completion_label_job(&item.label, prefix, theme.text_primary, theme.accent)).truncate(),
+                egui::Label::new(completion_label_job(
+                    &item.label,
+                    prefix,
+                    theme.text_primary,
+                    theme.accent,
+                ))
+                .truncate(),
             );
             if !detail.is_empty() {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -224,7 +218,7 @@ fn draw_completion_row(
     );
 
     // Hover must not change selected_index. Click applies; scroll_to_me keeps the key selection in view.
-    let response = ui.interact(rect, ui.id().with(("completion_row", idx)), egui::Sense::click());
+    let response = ui.interact(rect, ui.scope_id().with(("completion_row", idx)), egui::Sense::click());
     if selected {
         response.scroll_to_me(Some(egui::Align::Center));
     }

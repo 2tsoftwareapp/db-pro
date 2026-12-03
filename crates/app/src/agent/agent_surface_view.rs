@@ -42,7 +42,7 @@ impl AgentPanelSurfaceContext {
         // drag handle (id = panel id + "__resize") — name it so AT can
         // announce "resize agent panel" instead of nothing.
         ui.ctx()
-            .accesskit_node_builder(egui::Id::new("agent_panel").with("__resize"), |b| {
+            .accesskit_node_builder(egui::Id::unique("agent_panel").with("__resize"), |b| {
                 b.set_label("Resize agent panel");
             });
         response.response.rect.width()
@@ -157,7 +157,7 @@ impl AgentPanelContent<'_> {
     /// reserve exactly the space it needs before the composer draws.
     fn composer_height(&self, ui: &egui::Ui) -> f32 {
         ui.ctx()
-            .data(|d| d.get_temp::<f32>(egui::Id::new("agent_composer_height")))
+            .data(|d| d.get_temp::<f32>(egui::Id::unique("agent_composer_height")))
             .unwrap_or(112.0)
     }
 
@@ -240,8 +240,12 @@ impl AgentPanelContent<'_> {
         }
         // Publish the real painted height so the thread reserves exactly this
         // space next pass (bottom-up `min_rect` measures the drawn block).
-        ui.ctx()
-            .data_mut(|d| d.insert_temp(egui::Id::new("agent_composer_height"), ui.min_rect().height().max(1.0)));
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(
+                egui::Id::unique("agent_composer_height"),
+                ui.min_rect().height().max(1.0),
+            )
+        });
     }
 }
 

@@ -153,6 +153,7 @@ fn mutation_output_outcome_unknown_distinguishes_transport_and_confirmed_errors(
                 position: None,
                 detail: None,
                 hint: None,
+                was_cancelled: false,
             },
         )),
     };

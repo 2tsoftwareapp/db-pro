@@ -1,7 +1,7 @@
 // cc-scan:allow-file HUGE_FUNCTION,LONG_FUNCTION,HARD_COMPLEXITY,COMPLEXITY,DEEP_NESTING
 // cc-scan:allow-file HARD_PARAMS,TOO_MANY_PARAMS,DUPLICATE_BLOCK
 // egui painter/view file: fns are linear layout code; branches are per-state paint variants.
-use egui::{Response, Ui, WidgetInfo, WidgetType};
+use egui::{Response, Role, Ui, WidgetInfo};
 
 use super::handler::{handle_radio_option_click, next_enabled_option_index, radio_group_item_spacing};
 use crate::{components::selection::Radio, DbProTheme};
@@ -115,7 +115,7 @@ impl<'a, T: Clone + PartialEq> RadioGroup<'a, T> {
             })
             .response;
         if let Some(label) = label {
-            group_response.widget_info(|| WidgetInfo::labeled(WidgetType::RadioGroup, true, label));
+            group_response.widget_info(|| WidgetInfo::labeled(Role::RadioGroup, true, label));
         }
 
         // Resolve navigation after all responses exist so focus can move to any enabled sibling.

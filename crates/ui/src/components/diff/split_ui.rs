@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use egui::{Color32, CornerRadius, FontId, Pos2, Rect, Response, Stroke, Ui, Vec2, WidgetInfo, WidgetType};
+use egui::{Color32, CornerRadius, FontId, Pos2, Rect, Response, Role, Stroke, Ui, Vec2, WidgetInfo};
 
 use super::{
     config::{
@@ -108,7 +108,7 @@ impl<'a> SplitDiffViewer<'a> {
                 show_split_rows(ui, &split, self.language, jump_to, self.theme);
             })
             .response;
-        response.widget_info(|| WidgetInfo::labeled(WidgetType::Other, true, self.title));
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, self.title));
         response
     }
 }
@@ -161,7 +161,7 @@ fn show_split_status(ui: &mut Ui, title: &str, message: &str, status: DiffStatus
         galley,
         Color32::PLACEHOLDER,
     );
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Other, true, message));
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, message));
 }
 
 fn show_split_header(
@@ -327,7 +327,7 @@ fn show_split_rows(
         for (index, prepared) in rows.iter().enumerate() {
             let (row_rect, response) =
                 ui.allocate_exact_size(Vec2::new(row_width, DIFF_LINE_HEIGHT), egui::Sense::hover());
-            response.widget_info(|| WidgetInfo::labeled(WidgetType::Other, true, split_row_label(&prepared.row)));
+            response.widget_info(|| WidgetInfo::labeled(Role::TextRun, true, split_row_label(&prepared.row)));
             if index > 0 && split.hunk_row_starts.contains(&index) {
                 ui.painter().hline(
                     row_rect.x_range(),

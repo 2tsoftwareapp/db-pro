@@ -1,0 +1,109 @@
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::{Context, IntoElement, PathBuilder, Styled as _, Window, canvas, point, px};
+
+use super::super::QueryWorkbench;
+use super::layout::{DiagramLayout, NODE_HEIGHT, NODE_WIDTH};
+
+type CanvasPoint = (f32, f32);
+
+struct EdgePath {
+    start: CanvasPoint,
+    end: CanvasPoint,
+    control_a: CanvasPoint,
+    control_b: CanvasPoint,
+}
+
+pub(super) fn render_relation_edges(
+    layout: &DiagramLayout,
+    zoom: f32,
+    pan: (f32, f32),
+    cx: &mut Context<QueryWorkbench>,
+) -> impl IntoElement {
+    let paths = layout
+        .edges
+        .iter()
+        .filter_map(|edge| edge_path(layout, edge))
+        .collect::<Vec<_>>();
+    let color = cx.theme().border;
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window: &mut Window, _| paint_edges(&paths, color, bounds.origin, zoom, pan, window),
+    )
+    .absolute()
+    .left(px(0.))
+    .top(px(0.))
+    .w(px(1100. * zoom + pan.0.max(0.)))
+    .h(px(830. * zoom + pan.1.max(0.)))
+}
+
+fn edge_path(layout: &DiagramLayout, edge: &super::layout::RelationEdge) -> Option<EdgePath> {
+    let source = layout.node(edge.source_index)?;
+    let target = layout.node(edge.target_index)?;
+    if edge.source_index == edge.target_index {
+        return Some(EdgePath {
+            start: (source.x + NODE_WIDTH, source.y + NODE_HEIGHT * 0.35),
+            end: (target.x + NODE_WIDTH, target.y + NODE_HEIGHT * 0.65),
+            control_a: (source.x + NODE_WIDTH + 44., source.y + NODE_HEIGHT * 0.35),
+            control_b: (target.x + NODE_WIDTH + 44., target.y + NODE_HEIGHT * 0.65),
+        });
+    }
+    let (start, end) = if edge.source_index == layout.focus_index {
+        (
+            (source.x + NODE_WIDTH / 2., source.y + NODE_HEIGHT),
+            (target.x + NODE_WIDTH / 2., target.y),
+        )
+    } else {
+        (
+            (source.x + NODE_WIDTH / 2., source.y),
+            (target.x + NODE_WIDTH / 2., target.y + NODE_HEIGHT),
+        )
+    };
+    let middle_y = (start.1 + end.1) / 2.;
+    Some(EdgePath {
+        start,
+        end,
+        control_a: (start.0, middle_y),
+        control_b: (end.0, middle_y),
+    })
+}
+
+fn paint_edges(
+    paths: &[EdgePath],
+    color: gpui_kit::Hsla,
+    origin: gpui_kit::Point<gpui_kit::Pixels>,
+    zoom: f32,
+    pan: (f32, f32),
+    window: &mut Window,
+) {
+    let mut path = PathBuilder::stroke(px(1.5 * zoom));
+    for edge in paths {
+        let start = origin + point(px(edge.start.0 * zoom + pan.0), px(edge.start.1 * zoom + pan.1));
+        let end = origin + point(px(edge.end.0 * zoom + pan.0), px(edge.end.1 * zoom + pan.1));
+        path.move_to(start);
+        path.cubic_bezier_to(
+            end,
+            origin + point(px(edge.control_a.0 * zoom + pan.0), px(edge.control_a.1 * zoom + pan.1)),
+            origin + point(px(edge.control_b.0 * zoom + pan.0), px(edge.control_b.1 * zoom + pan.1)),
+        );
+        paint_arrow_head(&mut path, origin, edge.start, edge.end, zoom, pan);
+    }
+    if let Ok(path) = path.build() {
+        window.paint_path(path, color);
+    }
+}
+
+fn paint_arrow_head(
+    path: &mut PathBuilder,
+    origin: gpui_kit::Point<gpui_kit::Pixels>,
+    start: CanvasPoint,
+    end: CanvasPoint,
+    zoom: f32,
+    pan: (f32, f32),
+) {
+    let wing_y = if end.1 >= start.1 { -7. } else { 7. };
+    let tip = origin + point(px(end.0 * zoom + pan.0), px(end.1 * zoom + pan.1));
+    for offset in [-5., 5.] {
+        path.move_to(tip);
+        path.line_to(origin + point(px((end.0 + offset) * zoom + pan.0), px((end.1 + wing_y) * zoom + pan.1)));
+    }
+}

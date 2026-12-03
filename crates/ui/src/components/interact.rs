@@ -1,4 +1,4 @@
-use egui::{CornerRadius, Id, Rect, Stroke, Ui, WidgetInfo, WidgetType};
+use egui::{CornerRadius, Id, Rect, Role, Stroke, Ui, WidgetInfo};
 
 use crate::{tokens::STROKE_THICK, DbProTheme};
 
@@ -31,7 +31,7 @@ pub fn update_focus_visible(ctx: &egui::Context) {
         )
     });
     let visible = next_focus_visible(pointer_used, focus_key, focus_visible(ctx));
-    ctx.data_mut(|d| d.insert_temp(Id::new(FOCUS_VISIBLE_ID), visible));
+    ctx.data_mut(|d| d.insert_temp(Id::unique(FOCUS_VISIBLE_ID), visible));
 }
 
 /// Focus-visible state transition: pointer input clears it, focus keys set
@@ -49,7 +49,7 @@ fn next_focus_visible(pointer_used: bool, focus_key: bool, was_visible: bool) ->
 /// Whether the focus ring should render this frame (keyboard-driven focus).
 /// False by default and after pointer interaction.
 pub fn focus_visible(ctx: &egui::Context) -> bool {
-    ctx.data(|d| d.get_temp(Id::new(FOCUS_VISIBLE_ID)).unwrap_or(false))
+    ctx.data(|d| d.get_temp(Id::unique(FOCUS_VISIBLE_ID)).unwrap_or(false))
 }
 
 /// Shared focus ring: `border.focus` drawn at `STROKE_THICK`, expanded by the
@@ -68,23 +68,23 @@ pub fn paint_focus_ring(ui: &Ui, rect: Rect, corner_radius: f32, theme: DbProThe
 }
 
 pub fn button_info(enabled: bool, label: &str) -> WidgetInfo {
-    WidgetInfo::labeled(WidgetType::Button, enabled, label)
+    WidgetInfo::labeled(Role::Button, enabled, label)
 }
 
 pub fn checkbox_info(enabled: bool, checked: bool, label: &str) -> WidgetInfo {
-    WidgetInfo::selected(WidgetType::Checkbox, enabled, checked, label)
+    WidgetInfo::selected(Role::CheckBox, enabled, checked, label)
 }
 
 pub fn radio_info(enabled: bool, selected: bool, label: &str) -> WidgetInfo {
-    WidgetInfo::selected(WidgetType::RadioButton, enabled, selected, label)
+    WidgetInfo::selected(Role::RadioButton, enabled, selected, label)
 }
 
 pub fn text_input_info(enabled: bool, label: &str) -> WidgetInfo {
-    WidgetInfo::labeled(WidgetType::TextEdit, enabled, label)
+    WidgetInfo::labeled(Role::TextInput, enabled, label)
 }
 
 pub fn combo_box_info(enabled: bool, label: &str) -> WidgetInfo {
-    WidgetInfo::labeled(WidgetType::ComboBox, enabled, label)
+    WidgetInfo::labeled(Role::ComboBox, enabled, label)
 }
 
 #[cfg(test)]

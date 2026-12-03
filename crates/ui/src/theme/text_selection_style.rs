@@ -9,7 +9,7 @@ use std::sync::Arc;
 use egui::{epaint::TextShape, Color32, Context, Shape};
 
 pub(crate) fn install(ctx: &Context) {
-    let id = egui::Id::new("db-pro-text-selection-style");
+    let id = egui::Id::unique("db-pro-text-selection-style");
     let installed = ctx.data_mut(|data| {
         let installed = data.get_temp::<bool>(id).unwrap_or(false);
         data.insert_temp(id, true);

@@ -8,7 +8,8 @@
 use sqlparser::{
     ast::{
         BinaryOperator, Expr, FunctionArg, FunctionArgExpr, FunctionArguments, GroupByExpr, JoinConstraint,
-        JoinOperator, ObjectName, Query, Select, SelectItem, SetExpr, Statement, TableFactor, TableWithJoins,
+        JoinOperator, LimitClause, ObjectName, OrderByKind, OrderBySort, Query, Select, SelectItem, SetExpr, Statement,
+        TableFactor, TableWithJoins,
     },
     dialect::{GenericDialect, PostgreSqlDialect, SQLiteDialect},
     parser::Parser,
@@ -299,16 +300,44 @@ fn import_query(query: &Query) -> Result<VisualQueryModel, String> {
         model.having = import_and_predicates(having)?;
     }
     if let Some(order_by) = &query.order_by {
-        for order in &order_by.exprs {
+        let OrderByKind::Expressions(expressions) = &order_by.kind else {
+            return Err("ORDER BY ALL is not supported by the visual builder".into());
+        };
+        for order in expressions {
+            if order.with_fill.is_some()
+                || order.options.nulls_first.is_some()
+                || matches!(order.options.sort, Some(OrderBySort::Using(_)))
+            {
+                return Err("unsupported ORDER BY options".into());
+            }
             let (alias, col) = import_column_ref(&order.expr)?;
-            model.order_by.push((alias, col, order.asc == Some(false)));
+            model
+                .order_by
+                .push((alias, col, matches!(order.options.sort, Some(OrderBySort::Desc))));
         }
     }
-    if let Some(limit) = &query.limit {
-        model.limit = Some(import_u64(limit)?);
-    }
-    if let Some(offset) = &query.offset {
-        model.offset = Some(import_u64(&offset.value)?);
+    if let Some(limit_clause) = &query.limit_clause {
+        match limit_clause {
+            LimitClause::LimitOffset {
+                limit,
+                offset,
+                limit_by,
+            } => {
+                if !limit_by.is_empty() {
+                    return Err("LIMIT BY is not supported by the visual builder".into());
+                }
+                if let Some(limit) = limit {
+                    model.limit = Some(import_u64(limit)?);
+                }
+                if let Some(offset) = offset {
+                    model.offset = Some(import_u64(&offset.value)?);
+                }
+            }
+            LimitClause::OffsetCommaLimit { offset, limit } => {
+                model.offset = Some(import_u64(offset)?);
+                model.limit = Some(import_u64(limit)?);
+            }
+        }
     }
     Ok(model)
 }
@@ -366,6 +395,9 @@ fn import_projection(model: &mut VisualQueryModel, select: &Select) -> Result<()
             }
             SelectItem::ExprWithAlias { expr, alias } => {
                 model.columns.push(import_select_expr(expr, Some(alias.value.clone()))?);
+            }
+            SelectItem::ExprWithAliases { .. } => {
+                return Err("multiple projection aliases are not supported by the visual builder".into());
             }
             SelectItem::Wildcard(_) | SelectItem::QualifiedWildcard(_, _) => {
                 return Err("mixed * projection is not supported".into());
@@ -554,16 +586,26 @@ fn import_table_factor(factor: &TableFactor) -> Result<BuilderTable, String> {
 
 fn split_object_name(name: &ObjectName) -> Result<(String, String), String> {
     match name.0.as_slice() {
-        [table] => Ok((String::new(), table.value.clone())),
-        [schema, table] => Ok((schema.value.clone(), table.value.clone())),
+        [table] => Ok((String::new(), object_name_part_identifier(table)?)),
+        [schema, table] => Ok((
+            object_name_part_identifier(schema)?,
+            object_name_part_identifier(table)?,
+        )),
         _ => Err("table name must be table or schema.table".into()),
     }
+}
+
+fn object_name_part_identifier(part: &sqlparser::ast::ObjectNamePart) -> Result<String, String> {
+    part.as_ident()
+        .map(|identifier| identifier.value.clone())
+        .ok_or_else(|| "table names must use plain identifiers".into())
 }
 
 fn object_name_last(name: &ObjectName) -> Result<String, String> {
     name.0
         .last()
-        .map(|p| p.value.clone())
+        .and_then(|part| part.as_ident())
+        .map(|identifier| identifier.value.clone())
         .ok_or_else(|| "empty function name".into())
 }
 

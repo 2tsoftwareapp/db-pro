@@ -1,6 +1,6 @@
 use egui::{
-    Align2, CornerRadius, FontFamily, FontId, Frame, Margin, Response, RichText, Sense, Stroke, Ui, Vec2, WidgetInfo,
-    WidgetType,
+    Align2, CornerRadius, FontFamily, FontId, Frame, Margin, Response, RichText, Role, Sense, Stroke, Ui, Vec2,
+    WidgetInfo,
 };
 use lucide_icons::Icon;
 
@@ -87,7 +87,7 @@ impl<'a> Avatar<'a> {
             .filter(|label| !label.trim().is_empty())
             .or(self.initials)
             .unwrap_or("Avatar");
-        response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, accessible_label));
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, accessible_label));
         let rounding = CornerRadius::same(avatar_rounding_radius(self.size, self.shape) as u8);
 
         ui.painter().rect_filled(rect, rounding, self.theme.surface_hover);

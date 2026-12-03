@@ -25,6 +25,7 @@ This document closes the nine architecture decisions required before Phase 0 imp
 | 7 | ~~Tauri 2 `Channel<T>` is used for result streaming; events are reserved for lifecycle notifications~~ — **superseded**: the typed `UiCommand`/`UiEvent` task bridge carries bounded, request-scoped batches | Superseded |
 | 8 | Query/result contract uses typed cells, bounded pages, request IDs, and stable error envelopes | Ratified |
 | 9 | The first implementation is a vertical slice with PostgreSQL read-only execution before SQLite, CRUD grid, exports, or SSH | Ratified |
+| 10 | GPUI Kit is the target UI and migration proceeds by parallel native binaries until product-flow cutover | Ratified |
 
 ## 1. UI system
 
@@ -44,6 +45,22 @@ native SQL editor + native virtualized grid
 
 All UI code lives in `crates/ui` and is owned by the product. Widgets read semantic tokens
 from `DbProTheme` instead of hard-coding colors. See `docs/architecture/07-fe-architecture.md`.
+
+## 10. GPUI Kit migration
+
+**Ratified 2026-12-02.** GPUI Kit is the target component/UI framework. Migration proceeds
+incrementally by product surface while the existing egui binary remains available. A separate
+GPUI binary is used during transition because the two render/event models cannot share a component
+tree. Database operations remain in the current runtime and providers; the UI command/event
+protocol must be framework-neutral before GPUI owns database workflows. Once all supported product
+flows have been ported and verified, GPUI becomes the shipped UI and egui/eframe are removed.
+
+Use the latest stable GPUI Kit release and latest verified stable Rust toolchain at each qualified
+update. Keep `Cargo.lock` committed and release builds locked so “latest” is a deliberate,
+reviewable update rather than a different dependency graph on every build. Initial versions:
+GPUI Kit `0.12.0`, Rust `1.100.1`.
+
+Migration plan and gates: `docs/plans/active/gpui-kit-migration/`.
 
 ## 2. PostgreSQL driver
 

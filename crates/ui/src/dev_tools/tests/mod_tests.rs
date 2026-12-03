@@ -384,7 +384,7 @@ fn foreground_popup_wins_over_background_widget() {
             egui::Rect::from_min_size(Pos2::new(50.0, 50.0), egui::vec2(200.0, 200.0)),
             egui::Button::new("background"),
         );
-        egui::Area::new(egui::Id::new("test_popup"))
+        egui::Area::new(egui::Id::unique("test_popup"))
             .order(egui::Order::Foreground)
             .fixed_pos(Pos2::new(100.0, 100.0))
             .show(ui.ctx(), |ui| {
@@ -472,6 +472,7 @@ fn selection_follows_the_widget_after_scrolling() {
                 delta: egui::vec2(0.0, -60.0),
                 modifiers: egui::Modifiers::NONE,
                 phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
             }],
             ..Default::default()
         },

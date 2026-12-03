@@ -1,0 +1,11 @@
+[package]
+name = "db-pro-protocol"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+db-pro-core = { path = "../core" }
+serde.workspace = true
+tracing.workspace = true

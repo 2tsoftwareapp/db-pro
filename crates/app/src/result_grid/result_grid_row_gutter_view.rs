@@ -11,7 +11,7 @@ pub(super) fn draw_row_gutter(ui: &mut egui::Ui, context: GridRowGutterContext) 
     let (gutter_rect, response) = ui.allocate_exact_size(egui::vec2(GRID_ROW_NUMBER_WIDTH, 28.0), Sense::click());
     response.widget_info(|| {
         egui::WidgetInfo::selected(
-            egui::WidgetType::SelectableLabel,
+            egui::Role::RowHeader,
             ui.is_enabled(),
             context.selected,
             format!("Row {}", context.row_number),

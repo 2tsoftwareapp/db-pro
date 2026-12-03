@@ -249,10 +249,10 @@ fn destructive_resolution_queues_a_visible_keyboard_focus_target() {
     queue_focus_after_resolution(&mut rejected_app, &ctx, false, None);
     assert_eq!(
         ctx.memory(|memory| memory.focused()),
-        Some(egui::Id::new("agent-composer-prompt"))
+        Some(egui::Id::unique("agent-composer-prompt"))
     );
 
-    let original_focus = egui::Id::new("original-query-editor");
+    let original_focus = egui::Id::unique("original-query-editor");
     let mut restored_app = fixture_app();
     restored_app.query.editor.query_focus_editor_on_open = false;
     queue_focus_after_resolution(&mut restored_app, &ctx, true, Some(original_focus));
@@ -270,12 +270,12 @@ fn destructive_modal_captures_the_pre_modal_focus_only_once() {
         .values()
         .find_map(|session| session.pending_confirmation.clone())
         .expect("fixture seeds a destructive confirmation");
-    let original_focus = egui::Id::new("original-query-editor");
+    let original_focus = egui::Id::unique("original-query-editor");
     ctx.memory_mut(|memory| memory.request_focus(original_focus));
 
     assert_eq!(capture_focus_before_modal(&ctx, &pending), Some(original_focus));
 
-    let modal_focus = egui::Id::new("modal-cancel-button");
+    let modal_focus = egui::Id::unique("modal-cancel-button");
     ctx.memory_mut(|memory| memory.request_focus(modal_focus));
     assert_eq!(capture_focus_before_modal(&ctx, &pending), Some(original_focus));
 }

@@ -169,7 +169,7 @@ impl TableDataToolbarContext<'_> {
     }
 
     fn draw_sql_query_input(&mut self, ui: &mut egui::Ui) -> Option<TableDataToolbarAction> {
-        let editor_id = egui::Id::new(("table-data-sql-condition", self.table_name));
+        let editor_id = egui::Id::unique(("table-data-sql-condition", self.table_name));
         let popup_was_open =
             self.data_query.sql_condition_suggestions_open && ui.memory(|memory| memory.has_focus(editor_id));
         let previous_cursor = condition_cursor_char(ui.ctx(), editor_id, &self.data_query.sql_condition_draft);
@@ -233,7 +233,7 @@ impl TableDataToolbarContext<'_> {
             ui.allocate_exact_size(egui::vec2(editor_width, control_height), egui::Sense::click());
         editor_response.widget_info(|| {
             egui::WidgetInfo::labeled(
-                egui::WidgetType::Button,
+                egui::Role::Button,
                 ui.is_enabled(),
                 t!("table.edit_where_condition").into_owned(),
             )
@@ -302,7 +302,7 @@ impl TableDataToolbarContext<'_> {
                     .show(ui);
                 cond_edit.response.widget_info(|| {
                     egui::WidgetInfo::labeled(
-                        egui::WidgetType::TextEdit,
+                        egui::Role::TextInput,
                         ui.is_enabled(),
                         t!("table.where_condition").into_owned(),
                     )
@@ -573,7 +573,7 @@ fn draw_column_suggestion_popup(
         8.0,
     );
     let mut clicked = None;
-    FloatingPopup::new(egui::Id::new("table_data_column_suggestions"), theme, position)
+    FloatingPopup::new(egui::Id::unique("table_data_column_suggestions"), theme, position)
         .surface_elevated()
         .radius(RADIUS_SM)
         .margin(egui::Margin::same(SPACE_XS as i8))
@@ -602,15 +602,11 @@ fn draw_column_suggestion_popup(
                         });
                         let row_response = ui.interact(
                             row.response.rect,
-                            egui::Id::new(("table_data_column_suggestion", index)),
+                            egui::Id::unique(("table_data_column_suggestion", index)),
                             egui::Sense::click(),
                         );
                         row_response.widget_info(|| {
-                            egui::WidgetInfo::labeled(
-                                egui::WidgetType::Button,
-                                ui.is_enabled(),
-                                column.name.as_str(),
-                            )
+                            egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), column.name.as_str())
                         });
                         let row_response = if ui.is_enabled() {
                             row_response.on_hover_cursor(egui::CursorIcon::PointingHand)

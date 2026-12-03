@@ -86,7 +86,7 @@ fn area_keeps_the_calculated_position_after_its_size_is_known() {
             },
             |ctx| {
                 CentralPanel::default().show(ctx, |ui| {
-                    *area_id = Some(ui.id().with(("hover_card", "height_test")).with("area"));
+                    *area_id = Some(ui.scope_id().with(("hover_card", "height_test")).with("area"));
                     let _ = HoverCard::new("height_test", DbProTheme::light()).open_delay(0.0).show(
                         ui,
                         |ui| ui.put(trigger_rect, Button::new("Trigger")),

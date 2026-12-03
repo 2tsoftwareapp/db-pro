@@ -2,16 +2,16 @@ use std::sync::Arc;
 
 use crate::domain::connection::{ConnectionHandle, ConnectionId, DriverType};
 use crate::domain::error::DbError;
-use crate::domain::history::{QueryHistory, SavedQuery, SavedQueryFolder};
+use crate::domain::history::{QueryHistory, QueryHistoryStatus, SavedQuery, SavedQueryFolder};
 use crate::domain::query::{QueryParam, QueryResult};
 use crate::domain::run_config::RunConfig;
 use crate::domain::safety::{
     classify_statement_safety_for_driver, validate_against_policy, ConnectionSafetyPolicy, StatementSafety,
 };
 use crate::ports::{
-    ConnectionRepository, DbConnector, ExecutionRevocation, IntrospectionCache, QueryHistoryRepository,
-    RunConfigRepository, SavedQueryRepository, TransactionFailureOutcome, TransactionFailurePhase,
-    TransactionStatementResult,
+    ConnectionRepository, DbConnector, ExecutionRevocation, IntrospectionCache, NewQueryHistory,
+    QueryHistoryRepository, RunConfigRepository, SavedQueryRepository, TransactionFailureOutcome,
+    TransactionFailurePhase, TransactionStatementResult,
 };
 
 use super::registry::ConnectionRegistry;
@@ -37,6 +37,7 @@ pub struct MultiQueryError {
     pub position: Option<usize>,
     pub detail: Option<String>,
     pub hint: Option<String>,
+    pub was_cancelled: bool,
 }
 
 impl MultiQueryError {
@@ -47,6 +48,7 @@ impl MultiQueryError {
             position: None,
             detail: None,
             hint: None,
+            was_cancelled: false,
         }
     }
 
@@ -58,12 +60,14 @@ impl MultiQueryError {
 
 impl From<DbError> for MultiQueryError {
     fn from(error: DbError) -> Self {
+        let was_cancelled = matches!(&error, DbError::QueryCancelled);
         Self {
             code: error.code().to_owned(),
             message: error.to_string(),
             position: error.position(),
             detail: None,
             hint: None,
+            was_cancelled,
         }
     }
 }
@@ -186,35 +190,51 @@ impl QueryService {
             Ok(result) => {
                 if let Err(error) = result.validate() {
                     // #600: an invalid result set is still a failed run worth keeping.
-                    self.record_failed_statement(
+                    let failed = failed_history_result(started.elapsed());
+                    self.record_history(NewQueryHistory {
                         connection_id,
                         sql,
-                        started.elapsed(),
-                        database,
-                        schema,
-                        &error.to_string(),
-                    )
+                        result: Some(&failed),
+                        status: QueryHistoryStatus::Failed,
+                        database: database.map(str::to_owned),
+                        schema: schema.map(str::to_owned),
+                        error_message: Some(error.to_string()),
+                    })
                     .await;
                     return Err(DbError::QueryFailed(error));
                 }
                 result
             }
             Err(error) => {
-                self.record_failed_statement(
+                let failed = failed_history_result(started.elapsed());
+                self.record_history(NewQueryHistory {
                     connection_id,
                     sql,
-                    started.elapsed(),
-                    database,
-                    schema,
-                    &error.to_string(),
-                )
+                    result: Some(&failed),
+                    status: if matches!(&error, DbError::QueryCancelled) {
+                        QueryHistoryStatus::Cancelled
+                    } else {
+                        QueryHistoryStatus::Failed
+                    },
+                    database: database.map(str::to_owned),
+                    schema: schema.map(str::to_owned),
+                    error_message: Some(error.to_string()),
+                })
                 .await;
                 return Err(error);
             }
         };
         self.invalidate_schema_cache_if_ddl(connection_id, sql, driver).await;
-        self.record_history(connection_id, sql, Some(&result), database, schema)
-            .await;
+        self.record_history(NewQueryHistory {
+            connection_id,
+            sql,
+            result: Some(&result),
+            status: QueryHistoryStatus::Success,
+            database: database.map(str::to_owned),
+            schema: schema.map(str::to_owned),
+            error_message: None,
+        })
+        .await;
 
         Ok(result)
     }
@@ -329,14 +349,20 @@ impl QueryService {
         // #600: failed scripts go to history too, and a successful multi-statement run records
         // the whole script's duration and row total rather than the first statement's metrics.
         if let Some((_, failure)) = result.error.as_ref() {
-            self.record_failed_statement(
+            let failed = failed_history_result(execution.started_at.elapsed());
+            self.record_history(NewQueryHistory {
                 connection_id,
                 sql,
-                execution.started_at.elapsed(),
-                database,
-                schema,
-                &failure.message,
-            )
+                result: Some(&failed),
+                status: if failure.was_cancelled {
+                    QueryHistoryStatus::Cancelled
+                } else {
+                    QueryHistoryStatus::Failed
+                },
+                database: database.map(str::to_owned),
+                schema: schema.map(str::to_owned),
+                error_message: Some(failure.message.clone()),
+            })
             .await;
             return Ok(result);
         }
@@ -345,8 +371,16 @@ impl QueryService {
             self.invalidate_schema_cache(connection_id).await;
         }
         let script_result = script_history_result(&result);
-        self.record_history(connection_id, sql, Some(&script_result), database, schema)
-            .await;
+        self.record_history(NewQueryHistory {
+            connection_id,
+            sql,
+            result: Some(&script_result),
+            status: QueryHistoryStatus::Success,
+            database: database.map(str::to_owned),
+            schema: schema.map(str::to_owned),
+            error_message: None,
+        })
+        .await;
 
         Ok(result)
     }
@@ -570,57 +604,29 @@ fn transaction_result_to_query_result(
 
 impl QueryService {
     /// Persist one history entry, masking credentials (#599) and never failing the query.
-    async fn record_history(
-        &self,
-        connection_id: &ConnectionId,
-        sql: &str,
-        result: Option<&QueryResult>,
-        database: Option<&str>,
-        schema: Option<&str>,
-    ) {
+    async fn record_history(&self, entry: NewQueryHistory<'_>) {
+        let NewQueryHistory {
+            connection_id,
+            sql,
+            result,
+            status,
+            database,
+            schema,
+            error_message,
+        } = entry;
         let redacted_sql = history_sql(sql);
-        if let Err(error) = self
-            .history
-            .save(
-                connection_id,
-                &redacted_sql,
-                result,
-                database.map(str::to_owned),
-                schema.map(str::to_owned),
-                None,
-            )
-            .await
-        {
+        let error_message = error_message.map(|message| crate::domain::audit::redact_secrets(&message).0);
+        let entry = NewQueryHistory {
+            connection_id,
+            sql: &redacted_sql,
+            result,
+            status,
+            database,
+            schema,
+            error_message,
+        };
+        if let Err(error) = self.history.save(entry).await {
             tracing::warn!("failed to save query history: {error}");
-        }
-    }
-
-    /// Persist a statement that failed, with its redacted error text (#600).
-    async fn record_failed_statement(
-        &self,
-        connection_id: &ConnectionId,
-        sql: &str,
-        elapsed: std::time::Duration,
-        database: Option<&str>,
-        schema: Option<&str>,
-        error: &str,
-    ) {
-        let redacted_sql = history_sql(sql);
-        let (redacted_error, _) = crate::domain::audit::redact_secrets(error);
-        let failed = failed_history_result(elapsed);
-        if let Err(save_error) = self
-            .history
-            .save(
-                connection_id,
-                &redacted_sql,
-                Some(&failed),
-                database.map(str::to_owned),
-                schema.map(str::to_owned),
-                Some(redacted_error),
-            )
-            .await
-        {
-            tracing::warn!("failed to save failed query to history: {save_error}");
         }
     }
 }

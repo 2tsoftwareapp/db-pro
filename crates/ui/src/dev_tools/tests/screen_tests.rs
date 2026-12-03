@@ -9,10 +9,10 @@ use crate::dev_tools::geometry::GeometryRect;
 fn widget_at(id: u64, _layer: u64, parent: u64, rect: Rect) -> WidgetGeometry {
     let l = scope_layer(1);
     WidgetGeometry {
-        id: Id::new(id),
-        id_debug: Id::new(id).short_debug_format(),
-        parent_id: Id::new(parent),
-        parent_debug: Id::new(parent).short_debug_format(),
+        id: Id::unique(id),
+        id_debug: Id::unique(id).short_debug_format(),
+        parent_id: Id::unique(parent),
+        parent_debug: Id::unique(parent).short_debug_format(),
         layer: l,
         layer_debug: l.short_debug_format(),
         rect: GeometryRect::from_egui(rect),
@@ -45,7 +45,7 @@ fn snapshot(widgets: Vec<WidgetGeometry>) -> GeometrySnapshot {
 /// The scope layer all fixture widgets live on — one layer id, so the
 /// fixture filter keeps them in scope.
 fn scope_layer(salt: u64) -> egui::LayerId {
-    egui::LayerId::new(egui::Order::Middle, Id::new(("scr", salt)))
+    egui::LayerId::new(egui::Order::Middle, Id::unique(("scr", salt)))
 }
 
 /// A virtual 800×600 screen — the fixture scope used by every test.
@@ -154,14 +154,14 @@ fn empty_scope_is_insufficient_not_clean() {
 
 #[test]
 fn semantic_tree_fills_hierarchy() {
-    use egui::accesskit::{Node, Role, Tree};
+    use egui::accesskit::{Node, Role, TreeInfo};
     let root = egui::accesskit_root_id().accesskit_id();
-    let child = Id::new("c").accesskit_id();
+    let child = Id::unique("c").accesskit_id();
     let mut r = Node::new(Role::Window);
     r.push_child(child);
     let sem = SemanticSnapshot::from_update(&egui::accesskit::TreeUpdate {
         nodes: vec![(root, r), (child, Node::new(Role::Button))],
-        tree: Some(Tree::new(root)),
+        tree: Some(TreeInfo::new(root)),
         focus: root,
         tree_id: egui::accesskit::TreeId::ROOT,
     })

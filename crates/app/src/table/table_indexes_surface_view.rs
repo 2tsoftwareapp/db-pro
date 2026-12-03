@@ -73,15 +73,18 @@ impl TableIndexesContext<'_> {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 let columns = index_columns(ui.available_width());
-                Table::new(&columns, self.theme).resizable("indexes-table").row_height(34.0).show(
-                    ui,
-                    indexes.len(),
-                    |_| false,
-                    |_| {},
-                    |_| {},
-                    |_| {},
-                    |ui, row_idx, col_idx| self.draw_cell(ui, indexes[row_idx], col_idx),
-                );
+                Table::new(&columns, self.theme)
+                    .resizable("indexes-table")
+                    .row_height(34.0)
+                    .show(
+                        ui,
+                        indexes.len(),
+                        |_| false,
+                        |_| {},
+                        |_| {},
+                        |_| {},
+                        |ui, row_idx, col_idx| self.draw_cell(ui, indexes[row_idx], col_idx),
+                    );
             });
     }
 
@@ -114,8 +117,16 @@ impl TableIndexesContext<'_> {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = SPACE_SM;
             let icon = if index.unique { Icon::BadgeCheck } else { Icon::List };
-            let color = if index.unique { self.theme.accent } else { self.theme.text_muted };
-            ui.label(RichText::new(char::from(icon).to_string()).font(font_icon(ICON_DEFAULT)).color(color));
+            let color = if index.unique {
+                self.theme.accent
+            } else {
+                self.theme.text_muted
+            };
+            ui.label(
+                RichText::new(char::from(icon).to_string())
+                    .font(font_icon(ICON_DEFAULT))
+                    .color(color),
+            );
             index_name_label(ui, index, self.theme);
         });
     }
@@ -149,7 +160,7 @@ fn index_name_label(ui: &mut egui::Ui, index: &UiTableIndex, theme: DbProTheme) 
                 .selectable(false),
         )
         .on_hover_text(format!("{}\n{}", index.name, index.definition));
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, ui.is_enabled(), &index.name));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), &index.name));
     response
 }
 
@@ -168,4 +179,3 @@ fn index_columns(available_width: f32) -> [TableColumn<'static>; 6] {
 #[cfg(test)]
 #[path = "tests/table_indexes_surface_view_tests.rs"]
 mod tests;
-

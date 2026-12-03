@@ -2,25 +2,24 @@
 name = "db-pro-ui"
 version = "0.1.0"
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
 db-pro-core = { path = "../core" }
-eframe = { version = "0.36.2", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "accesskit"] }
-egui = "0.36.2"
+db-pro-protocol = { path = "../protocol" }
+egui = "0.38.0"
 serde.workspace = true
 serde_json.workspace = true
-sqlparser = "0.52"
+sqlparser = "0.64"
 lucide-icons.workspace = true
 bigdecimal.workspace = true
 uuid.workspace = true
 chrono.workspace = true
-rand.workspace = true
 tracing.workspace = true
 rust-i18n.workspace = true
 unicode-segmentation.workspace = true
 rust_xlsxwriter.workspace = true
-image = { version = "0.25", default-features = false, features = ["png"] }
 
 [dev-dependencies]
-egui_kittest = "0.37.0"
+egui_kittest = "0.38.0"

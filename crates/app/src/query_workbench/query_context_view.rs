@@ -257,7 +257,7 @@ fn draw_context_chip(context: &QueryContextViewContext<'_>, ui: &mut egui::Ui, m
         .on_hover_text(tooltip)
         .interact(egui::Sense::click());
     // The chip is clickable but painted manually — egui can't derive a name.
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), chip_text.as_str()));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), chip_text.as_str()));
     response
 }
 

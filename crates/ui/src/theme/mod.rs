@@ -42,9 +42,10 @@ fn install_face(fonts: &mut egui::FontDefinitions, face: &fonts::FontFace, role:
     if fonts.font_data.contains_key(&key) {
         return;
     }
-    fonts
-        .font_data
-        .insert(key.clone(), std::sync::Arc::new(egui::FontData::from_owned(face.bytes.clone())));
+    fonts.font_data.insert(
+        key.clone(),
+        std::sync::Arc::new(egui::FontData::from_owned(face.bytes.clone())),
+    );
     for family in families {
         let stack = fonts.families.entry(family.clone()).or_default();
         if !stack.contains(&key) {
@@ -388,8 +389,6 @@ impl DbProTheme {
         ctx.set_fonts(fonts);
     }
 
-
-
     pub fn apply(self, ctx: &egui::Context) {
         text_selection_style::install(ctx);
         // In egui 0.36 visuals alone do not select the active light/dark style.
@@ -409,7 +408,7 @@ impl DbProTheme {
         visuals.window_fill = self.surface_floating;
         visuals.faint_bg_color = self.surface_app;
         visuals.extreme_bg_color = self.surface_editor;
-        visuals.code_bg_color = self.surface_editor;
+        visuals.code.bg_color = self.surface_editor;
         visuals.hyperlink_color = self.accent;
         visuals.warn_fg_color = self.warning;
         visuals.error_fg_color = self.danger;
@@ -430,7 +429,8 @@ impl DbProTheme {
         // read as actions in the workspace, not as a wall of outlined fields.
         visuals.button_frame = false;
         visuals.collapsing_header_frame = false;
-        visuals.striped = true;
+        visuals.grid.striped = true;
+        visuals.table.striped = true;
         visuals.widgets.noninteractive.bg_fill = self.surface_panel;
         visuals.widgets.noninteractive.bg_stroke = Stroke::NONE;
         visuals.widgets.noninteractive.fg_stroke = Stroke::new(STROKE_THIN, self.text_secondary);

@@ -31,9 +31,17 @@ pub(super) fn draw_placeholder(theme: DbProTheme, error: Option<&str>, ui: &mut 
         ui.vertical_centered(|ui| {
             ui.add_space(28.0);
             let failed = error.is_some();
-            let icon = if failed { Icon::TriangleAlert } else { Icon::LoaderCircle };
+            let icon = if failed {
+                Icon::TriangleAlert
+            } else {
+                Icon::LoaderCircle
+            };
             let color = if failed { theme.warning } else { theme.accent };
-            ui.label(RichText::new(char::from(icon).to_string()).font(font_icon(ICON_XL)).color(color));
+            ui.label(
+                RichText::new(char::from(icon).to_string())
+                    .font(font_icon(ICON_XL))
+                    .color(color),
+            );
             ui.add_space(8.0);
             ui.label(
                 RichText::new(if failed {
@@ -159,7 +167,11 @@ impl TableStructureContext<'_> {
             .collect()
     }
 
-    fn draw_column_table(&self, ui: &mut egui::Ui, matching_columns: &[&UiTableColumn]) -> Option<TableStructureAction> {
+    fn draw_column_table(
+        &self,
+        ui: &mut egui::Ui,
+        matching_columns: &[&UiTableColumn],
+    ) -> Option<TableStructureAction> {
         let columns = [
             TableColumn::fixed("#", 46.0),
             TableColumn::new("Column Name").width(220.0),
@@ -176,25 +188,28 @@ impl TableStructureContext<'_> {
             .id_salt("structure-cols-scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                Table::new(&columns, self.theme).resizable("structure-table").row_height(34.0).show(
-                    ui,
-                    matching_columns.len(),
-                    |_| false,
-                    |_| {},
-                    |_| {},
-                    |_| {},
-                    |ui, row_idx, col_idx| {
-                        let column = matching_columns[row_idx];
-                        let is_fk = self
-                            .info
-                            .foreign_keys
-                            .iter()
-                            .any(|foreign_key| foreign_key.from_columns.contains(&column.name));
-                        if let Some(cell_action) = self.draw_column_cell(ui, column, col_idx, is_fk) {
-                            action = Some(cell_action);
-                        }
-                    },
-                );
+                Table::new(&columns, self.theme)
+                    .resizable("structure-table")
+                    .row_height(34.0)
+                    .show(
+                        ui,
+                        matching_columns.len(),
+                        |_| false,
+                        |_| {},
+                        |_| {},
+                        |_| {},
+                        |ui, row_idx, col_idx| {
+                            let column = matching_columns[row_idx];
+                            let is_fk = self
+                                .info
+                                .foreign_keys
+                                .iter()
+                                .any(|foreign_key| foreign_key.from_columns.contains(&column.name));
+                            if let Some(cell_action) = self.draw_column_cell(ui, column, col_idx, is_fk) {
+                                action = Some(cell_action);
+                            }
+                        },
+                    );
             });
         action
     }

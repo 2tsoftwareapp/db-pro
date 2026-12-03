@@ -1,8 +1,7 @@
-use std::hash::{Hash, Hasher};
-
 use serde::{Deserialize, Serialize};
 
 use crate::runtime::RequestId;
+pub use db_pro_protocol::AiSqlContext;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum PredictionMode {
@@ -29,43 +28,6 @@ pub const MAX_COLUMNS_PER_TABLE: usize = 30;
 pub const MAX_FK_NEIGHBORS: usize = 15;
 pub const MAX_CTES: usize = 20;
 pub const MAX_PREDICTION_CHARS: usize = 4000;
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AiSqlContext {
-    pub sql_before_cursor: String,
-    pub sql_after_cursor: String,
-    pub current_statement: String,
-    pub active_schema: String,
-    pub dialect: String,
-    pub referenced_tables: Vec<String>,
-    pub table_aliases: std::collections::HashMap<String, String>,
-    pub relevant_columns: Vec<String>,
-    pub fk_neighbors: Vec<String>,
-    pub cte_names: Vec<String>,
-}
-
-impl AiSqlContext {
-    /// A process-local, deterministic fingerprint for request deduplication.
-    /// HashMap iteration is sorted so equivalent contexts hash identically.
-    pub fn fingerprint(&self, document_version: u64, anchor: usize) -> u64 {
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        document_version.hash(&mut hasher);
-        anchor.hash(&mut hasher);
-        self.sql_before_cursor.hash(&mut hasher);
-        self.sql_after_cursor.hash(&mut hasher);
-        self.current_statement.hash(&mut hasher);
-        self.active_schema.hash(&mut hasher);
-        self.dialect.hash(&mut hasher);
-        self.referenced_tables.hash(&mut hasher);
-        let mut aliases: Vec<_> = self.table_aliases.iter().collect();
-        aliases.sort_unstable_by(|left, right| left.0.cmp(right.0).then_with(|| left.1.cmp(right.1)));
-        aliases.hash(&mut hasher);
-        self.relevant_columns.hash(&mut hasher);
-        self.fk_neighbors.hash(&mut hasher);
-        self.cte_names.hash(&mut hasher);
-        hasher.finish()
-    }
-}
 
 /// Removes text already present immediately around the caret without trimming
 /// meaningful indentation or whitespace inside the provider response.
