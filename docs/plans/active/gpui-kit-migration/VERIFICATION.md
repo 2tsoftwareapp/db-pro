@@ -700,5 +700,5 @@ Không dùng compile spike làm bằng chứng runtime; chưa kết luận lát 
 - Reworked the no-output area into a labeled Results region with a bordered, theme-token surface and direct next-step copy; constrained Schema overview to 180 px so it no longer spans the schema column.
 - PASS: `LIBRARY_PATH=/tmp/db-pro-gpui-link cargo +1.100.1 build --locked -p db-pro-gpui`; per-file `rustfmt +nightly --check --edition 2024 --config skip_children=true crates/gpui-app/src/query_workbench/view.rs crates/gpui-app/src/query_workbench/schema_view.rs`; `git diff --check`.
 - Not run: tests. `cargo +1.100.1 fmt` unavailable because rustfmt is not installed for that toolchain; package-wide `cargo +nightly fmt -p db-pro-gpui -- --check` reports pre-existing formatting differences in other package files.
-- Runtime visual capture: Light/Dark, 1280×800. Artifacts: `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-query-feedback/query-light-1280x800.png` and `query-dark-1280x800.png`.
-- Scope limit: this is a focused clarity adjustment, not a full visual redesign. Expanded states, larger viewports, other screens, and the complete provider matrix remain open.
+- Runtime visual capture: Light/Dark at 1280×800, 1440×900 and 1920×1080. Artifacts are under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-query-feedback/` (`query-{light,dark}-{1280x800,1440x900,1920x1080}.png`).
+- Scope limit: this is a focused clarity adjustment, not a full visual redesign. Expanded states, other screens, and the complete provider matrix remain open.

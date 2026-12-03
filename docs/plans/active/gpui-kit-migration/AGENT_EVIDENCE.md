@@ -4000,8 +4000,8 @@
 ## 2. Progress checkpoint
 
 - Current HEAD: `ab1a231c550101bf3a9966a14131a2e64981b736`.
-- Completed acceptance rows: `[x]` labeled Results empty state with theme surface; `[x]` constrain Schema overview to 180 px; `[x]` runtime visual review Light/Dark at 1280×800.
-- Remaining acceptance rows: `[ ]` broader design-system review and other viewports/states; `[ ]` provider and cutover gates.
+- Completed acceptance rows: `[x]` labeled Results empty state with theme surface; `[x]` constrain Schema overview to 180 px; `[x]` runtime visual review Light/Dark at 1280×800, 1440×900 and 1920×1080.
+- Remaining acceptance rows: `[ ]` broader design-system review and other interaction states; `[ ]` provider and cutover gates.
 - Findings / risks: P2 — this focused change improves empty-state hierarchy but does not resolve the overall GPUI visual-quality gap.
 - Tests already run: no tests run.
 - Dependency / blocker changes: none.
@@ -4016,7 +4016,7 @@
 | Acceptance mapping | User complaint on visual quality → clear section label and contextual empty state; oversized secondary action → bounded width; evidence → captures below. |
 | Commands and counts | locked GPUI build exit 0; changed-file rustfmt check exit 0; `git diff --check` exit 0. `cargo +1.100.1 fmt` unavailable (component absent); package-wide nightly fmt has existing diffs outside these files. No tests run. |
 | CI run IDs / status | not run |
-| Known limitations | Light/Dark only at 1280×800; broader visual direction remains under review. |
+| Known limitations | Only the empty query state was reviewed; broader visual direction remains under review. |
 | Migrations / config implications | none |
 | Out-of-scope changes | provider behavior and final egui removal |
 
@@ -4034,7 +4034,7 @@
 ## 5. Research / audit handoff
 
 - Source date: 2026-12-03.
-- Source URLs / references: changed source at SHA above; `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-query-feedback/query-light-1280x800.png`; `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-query-feedback/query-dark-1280x800.png`.
+- Source URLs / references: changed source at SHA above; artifacts under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-query-feedback/` at 1280×800, 1440×900 and 1920×1080 in both themes.
 - Factual findings: the query screen now shows a Results heading, bordered empty panel and bounded Schema overview action in both captured themes.
 - Inference: the labeled panel makes the unused lower workbench area read as a deliberate results surface; no usability behavior was inferred from the screenshots.
 - Decision / recommendation: keep migration `IMPLEMENTING`; do not treat this local polish as full UI sign-off.
@@ -4043,4 +4043,4 @@
 
 ## 6. Tổng kết (Vietnamese summary)
 
-Đã làm vùng Results trống có tiêu đề, nền/viền theo theme và hướng dẫn thao tác; nút Schema overview không còn kéo hết chiều ngang. Build và ảnh Light/Dark 1280×800 đạt. Đây là chỉnh sửa nhỏ; chất lượng tổng thể, viewport lớn và ma trận provider vẫn còn mở.
+Đã làm vùng Results trống có tiêu đề, nền/viền theo theme và hướng dẫn thao tác; nút Schema overview không còn kéo hết chiều ngang. Build và ảnh Light/Dark ở ba kích thước đạt. Đây là chỉnh sửa nhỏ; chất lượng tổng thể, các trạng thái tương tác và ma trận provider vẫn còn mở.
