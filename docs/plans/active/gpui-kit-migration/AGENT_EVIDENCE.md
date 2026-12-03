@@ -3576,8 +3576,8 @@
 
 | Field | Value |
 |---|---|
-| Exact SHA | baseline `ec509cc706970fd577d6f4cc541b9ef59b75eb55`; plan-only updates pending commit |
-| Commit list | this handoff is included in the requested commit; final SHA is reported in the completion message |
+| Exact SHA | baseline `ec509cc706970fd577d6f4cc541b9ef59b75eb55`; plan update commit `a61a5c74` |
+| Commit list | `a61a5c74 docs(gpui): record PostgreSQL schema runtime check` |
 | File / surface inventory | `CHECKLIST.md` splits runtime API verification from pending visible UI/SQLite checks; `VERIFICATION.md` records live evidence and limits; `AGENT_EVIDENCE.md` records this checkpoint. |
 | Acceptance mapping | PostgreSQL schema runtime row → temporary runtime smoke using duplicate table names and distinct values in `public` and `analytics`. |
 | Commands and counts | temporary `cargo +stable run --locked -p db-pro-runtime --example pg_schema_smoke` → exit 0; no test suite run. |
