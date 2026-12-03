@@ -4,8 +4,10 @@ use db_pro_core::domain::connection::{ConnectionConfig, ConnectionHandle, SslMod
 use db_pro_core::domain::error::DbError;
 use db_pro_core::domain::query::{QueryParam, QueryResult};
 use db_pro_core::domain::schema::IntrospectResult;
-use db_pro_core::ports::{DbConnector, SqlDialect, TransactionFailure};
-use oracle_rs::{Config, Connection};
+use db_pro_core::ports::{
+    DbConnector, ParameterizedTransactionStatement, SqlDialect, TransactionFailure, TransactionStatementResult,
+};
+use oracle_rs::{Config, Connection, Statement};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -48,9 +50,9 @@ pub struct OracleConnector {
 }
 
 #[derive(Clone)]
-struct OracleSession {
-    connection: std::sync::Arc<Mutex<OracleSessionConnection>>,
-    timeout: Duration,
+pub(super) struct OracleSession {
+    pub(super) connection: std::sync::Arc<Mutex<OracleSessionConnection>>,
+    pub(super) timeout: Duration,
     max_rows: u64,
 }
 
@@ -105,13 +107,73 @@ impl OracleConnector {
         }
     }
 
-    async fn connection(&self, handle: &ConnectionHandle) -> Result<OracleSession, DbError> {
+    pub(super) async fn connection(&self, handle: &ConnectionHandle) -> Result<OracleSession, DbError> {
         self.connections
             .read()
             .await
             .get(&handle.0)
             .cloned()
             .ok_or_else(|| DbError::ConnectionFailed("Oracle connection handle not found".into()))
+    }
+
+    pub(super) async fn discard(&self, handle: &ConnectionHandle) {
+        self.connections.write().await.remove(&handle.0);
+    }
+
+    pub(super) async fn discard_and_close(
+        &self,
+        handle: &ConnectionHandle,
+        connection: &mut OracleSessionConnection,
+        timeout: Duration,
+    ) {
+        self.discard(handle).await;
+        // The handle is already unusable; closing is best-effort after an unknown outcome.
+        let _ = tokio::time::timeout(timeout, connection.connection.close()).await;
+    }
+
+    async fn finish_dml_query(
+        &self,
+        handle: &ConnectionHandle,
+        connection: &mut OracleSessionConnection,
+        timeout: Duration,
+        result: Result<QueryResult, DbError>,
+    ) -> Result<QueryResult, DbError> {
+        match result {
+            Ok(query_result) => match tokio::time::timeout(timeout, connection.connection.commit()).await {
+                Ok(Ok(())) => Ok(query_result),
+                Ok(Err(error)) => {
+                    self.discard_and_close(handle, connection, timeout).await;
+                    Err(DbError::Internal(format!(
+                        "Oracle DML commit outcome is unknown: {error}; connection discarded, reconnect before retrying"
+                    )))
+                }
+                Err(_) => {
+                    self.discard_and_close(handle, connection, timeout).await;
+                    Err(DbError::Internal(format!(
+                        "Oracle DML commit timed out after {} ms; outcome is unknown, connection discarded",
+                        timeout.as_millis()
+                    )))
+                }
+            },
+            Err(query_error) => match tokio::time::timeout(timeout, connection.connection.rollback()).await {
+                Ok(Ok(())) => Err(query_error),
+                Ok(Err(rollback_error)) => {
+                    self.discard_and_close(handle, connection, timeout).await;
+                    Err(DbError::Internal(format!(
+                        "Oracle DML failed ({query_error}); rollback failed ({rollback_error}); \
+                         outcome unknown, connection discarded"
+                    )))
+                }
+                Err(_) => {
+                    self.discard_and_close(handle, connection, timeout).await;
+                    Err(DbError::Internal(format!(
+                        "Oracle DML failed ({query_error}); rollback timed out after {} ms; \
+                         outcome unknown, connection discarded",
+                        timeout.as_millis()
+                    )))
+                }
+            },
+        }
     }
 }
 
@@ -164,7 +226,8 @@ impl DbConnector for OracleConnector {
         let session = self.connection(handle).await?;
         let mut connection = session.connection.lock().await;
         let requested_schema = db_pro_core::application::active_query_schema();
-        super::query::execute(
+        let is_dml = Statement::new(sql).is_dml();
+        let result = super::query::execute(
             &mut connection,
             requested_schema.as_deref(),
             sql,
@@ -172,13 +235,27 @@ impl DbConnector for OracleConnector {
             session.timeout,
             session.max_rows,
         )
-        .await
+        .await;
+        if is_dml {
+            self.finish_dml_query(handle, &mut connection, session.timeout, result)
+                .await
+        } else {
+            result
+        }
     }
 
     async fn execute(&self, _handle: &ConnectionHandle, _sql: &str, _params: &[QueryParam]) -> Result<u64, DbError> {
         Err(DbError::Unsupported(
             "Oracle data mutations are not enabled until transaction semantics are verified".into(),
         ))
+    }
+
+    async fn execute_parameterized_transaction(
+        &self,
+        handle: &ConnectionHandle,
+        statements: &[ParameterizedTransactionStatement],
+    ) -> Result<Vec<TransactionStatementResult>, TransactionFailure> {
+        super::transaction::execute(self, handle, statements).await
     }
 
     async fn cancel(&self, _handle: &ConnectionHandle) -> Result<(), DbError> {

@@ -3672,3 +3672,65 @@
 ### 6. Tổng kết (Vietnamese summary)
 
 Đã xác minh selector PostgreSQL trực tiếp trong GPUI, chọn `analytics` và thấy kết quả query tương ứng. Editor tự co theo viewport để hàng đầu tiên không bị khuất; success Light/Dark và empty/error/loading đã có ảnh tại ba kích thước. PostgreSQL cancel/destructive, SQLite, Oracle và cutover vẫn mở.
+
+## Oracle atomic row-edit provider slice — 2026-12-03
+
+### 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · Oracle provider implementation |
+| Issue(s) | F50 |
+| Task state | Done for Oracle backend mutation gate; GPUI migration remains In Progress |
+| Baseline SHA | `251723df044cb5c493b2e101aee950a696c5c036` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Enable and live-verify atomic Oracle single-primary-key scalar row mutations with optimistic same-field conflict detection. |
+| Out of scope | Composite keys, JSON/LOB edits, schema DDL, explicit/multi-statement transactions, Oracle UI visual qualification, full GPUI cutover. |
+
+### 2. Progress checkpoint
+
+- Current implementation: `OracleConnector::execute_parameterized_transaction` serializes DML, applies one deadline, checks affected-row bounds, commits on success, rolls back completed failures/conflicts, and discards the session when commit/timeout/rollback outcome is unknown. Direct single-statement DML from the query runner commits before returning because explicit transaction UI remains unsupported.
+- Capability scope: Oracle insert/update/delete enabled for supported single-column primary-key scalar edits. Composite PK, no-PK, JSON, UUID, BLOB/LOB, arrays, generated columns and schema DDL stay disabled.
+- Runtime evidence: `gvenzl/oracle-free:23-slim-faststart`, disposable container without a volume. Two independent Oracle sessions verified auto-commit visibility, stale-field conflict rollback, prior-statement rollback, statement-error rollback, and successful update/insert/delete.
+- Findings / risks: F50 Oracle backend gate resolved. Oracle 19c, failure injection for unknown commit/rollback, selector restoration on query error/timeout, table preview/filter/sort and visual matrices remain open.
+- Commands and counts: Oracle live tests 2 passed / 0 failed; scoped `cargo check` PASS; Clippy `-D warnings` PASS; locked GPUI release build PASS; rustfmt/diff checks PASS; changed-source `cc-scan` 100/100, 0 findings; clean-code diff ratchet 10 pass / 0 fail / 6 existing repository heuristic warnings outside changed paths.
+- Dependency / blocker changes: no dependency changes. Existing `oracle-rs` local patch and Rust stable toolchain were used as locked.
+
+### 3. Implementation handoff
+
+| Field | Value |
+|---|---|
+| Exact SHA | baseline `251723df044cb5c493b2e101aee950a696c5c036`; source blob IDs are recorded in `VERIFICATION.md` under this slice. |
+| Commit list | report commit SHA in the completion message |
+| File / surface inventory | Oracle connector/query/capability preset; focused transaction and failure modules; ignored Oracle live integration test; plan, checklist, findings, status and release limitation updated. |
+| Acceptance mapping | F50 → same-field predicate returns zero rows and rolls back full batch; DML → commit visible through second Oracle connection; statement failure → earlier write absent after rollback. |
+| Commands and counts | `oracle_live` + `oracle_transactions`: 2/2; stable package check, scoped Clippy, locked GPUI release build, stable rustfmt, `git diff --check`, `cc-scan` PASS. |
+| CI run IDs / status | not run |
+| Known limitations | commit-timeout/rollback-failure session discard was not fault-injected; Oracle UI screenshots and broader provider states are pending. |
+| Migrations / config implications | no persisted schema/config migration; runtime behavior now auto-commits successful Oracle single-statement DML. |
+| Out-of-scope changes | no dependency refresh in this slice. |
+
+### 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — no independent review |
+| Verdict | n/a — self-reviewed implementation |
+| P0 / P1 / P2 counts | introduced 0 / 0 / 0; F50 provider issue resolved |
+| Findings | no remaining finding in this slice; provider/UI qualification remains open |
+| CI disposition | not run |
+| Next task(s) unblocked | Oracle row-preview and selector runtime/visual qualification |
+
+### 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source references: local `oracle-rs` commit/patch API; live Oracle fixture `gvenzl/oracle-free:23-slim-faststart`; ignored integration test listed above.
+- Factual findings: Oracle DML statements are transactional through `oracle-rs`; Oracle Free confirmed commit visibility and rollback of an earlier statement after a zero-row conflict or server SQL error.
+- Inference: autocommitting query-runner DML avoids leaving a DB Pro-owned Oracle write transaction open before staged row edits, consistent with Oracle's explicit/multi-statement transaction capability remaining disabled.
+- Decision / recommendation: retain conservative datatype/key gates; proceed with Oracle table-preview and UI state qualification independently.
+- Unresolved questions: exact Oracle 19c behavior and injected network failure outcomes.
+- Downstream tasks activated: Oracle query-schema and table-preview provider gates.
+
+### 6. Tổng kết (Vietnamese summary)
+
+Đã bật insert/update/delete cho hàng Oracle có khóa chính đơn và kiểu scalar được hỗ trợ. Live Oracle xác nhận cập nhật đồng thời trả conflict và rollback nguyên batch, lỗi SQL cũng rollback, còn thao tác thành công commit và đọc được từ session khác. DML đơn trong query runner được commit trước khi trả kết quả. Composite key, JSON/LOB, DDL, transaction nhiều câu lệnh và kiểm chứng hình ảnh Oracle vẫn mở.

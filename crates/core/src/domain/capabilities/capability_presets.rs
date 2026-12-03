@@ -16,59 +16,74 @@ impl DatabaseCapabilities {
     pub fn oracle() -> Self {
         Self {
             driver: DriverType::Oracle,
-            query: QueryCapabilities {
-                multi_statement: false,
-                explain: false,
-                cancel: false,
-                parameters: true,
-                numbered_parameters: true,
-                positional_parameters: false,
-                ilike: false,
-                glob: false,
-                max_rows_limit: None,
-            },
-            schema: SchemaCapabilities {
-                // Oracle query schema selection is served via ALL_TABLES and
-                // ALTER SESSION SET CURRENT_SCHEMA in the Oracle connector.
-                schemas: true,
-                alter_column_type: false,
-                add_column: false,
-                drop_column: false,
-                rename_column: false,
-                transactional_ddl: false,
-                foreign_keys: false,
-                indexes: false,
-                triggers: false,
-                trigger_enable_disable: false,
-                views: false,
-                functions: false,
-                sequences: false,
-                enum_types: false,
-                rename_objects: false,
-                routine_debug: false,
-            },
-            data: DataCapabilities {
-                insert: false,
-                update: false,
-                delete: false,
-                composite_pk: false,
-                no_pk_tables: false,
-                json_type: false,
-                uuid_type: false,
-                blob_type: false,
-                array_types: false,
-                generated_columns: false,
-            },
-            features: FeatureCapabilities {
-                server_sessions: false,
-                partitions: false,
-                tablespaces: false,
-                object_dependencies: false,
-                ssh_tunnel: false,
-                backup: false,
-                schema_diff: false,
-                data_diff: false,
-            },
+            query: Self::oracle_query(),
+            schema: Self::oracle_schema(),
+            data: Self::oracle_data(),
+            features: Self::oracle_features(),
+        }
+    }
+
+    fn oracle_query() -> QueryCapabilities {
+        QueryCapabilities {
+            multi_statement: false,
+            explain: false,
+            cancel: false,
+            parameters: true,
+            numbered_parameters: true,
+            positional_parameters: false,
+            ilike: false,
+            glob: false,
+            max_rows_limit: None,
+        }
+    }
+
+    fn oracle_schema() -> SchemaCapabilities {
+        SchemaCapabilities {
+            // Oracle query schema selection uses ALL_TABLES and CURRENT_SCHEMA.
+            schemas: true,
+            alter_column_type: false,
+            add_column: false,
+            drop_column: false,
+            rename_column: false,
+            transactional_ddl: false,
+            foreign_keys: false,
+            indexes: false,
+            triggers: false,
+            trigger_enable_disable: false,
+            views: false,
+            functions: false,
+            sequences: false,
+            enum_types: false,
+            rename_objects: false,
+            routine_debug: false,
+        }
+    }
+
+    fn oracle_data() -> DataCapabilities {
+        DataCapabilities {
+            insert: true,
+            update: true,
+            delete: true,
+            composite_pk: false,
+            no_pk_tables: false,
+            json_type: false,
+            uuid_type: false,
+            blob_type: false,
+            array_types: false,
+            generated_columns: false,
+        }
+    }
+
+    fn oracle_features() -> FeatureCapabilities {
+        FeatureCapabilities {
+            server_sessions: false,
+            partitions: false,
+            tablespaces: false,
+            object_dependencies: false,
+            ssh_tunnel: false,
+            backup: false,
+            schema_diff: false,
+            data_diff: false,
         }
     }
 

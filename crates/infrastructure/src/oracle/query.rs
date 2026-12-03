@@ -112,7 +112,7 @@ fn map_result(result: OracleQueryResult, started: Instant) -> Result<QueryResult
     })
 }
 
-fn bind_values(params: &[QueryParam]) -> Vec<Value> {
+pub(super) fn bind_values(params: &[QueryParam]) -> Vec<Value> {
     params
         .iter()
         .map(|param| match param {

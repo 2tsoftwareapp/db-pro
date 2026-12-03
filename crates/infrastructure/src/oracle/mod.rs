@@ -6,3 +6,5 @@ mod schema_check_constraints;
 mod schema_foreign_keys;
 mod schema_indexes;
 mod schema_session;
+mod transaction;
+mod transaction_failure;
