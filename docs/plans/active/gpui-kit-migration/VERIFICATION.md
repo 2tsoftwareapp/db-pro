@@ -806,3 +806,12 @@ Không dùng compile spike làm bằng chứng runtime; chưa kết luận lát 
 - Runtime evidence: Light at 1280×800: `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-oracle-table-preview-states/oracle-loading-light-1280x800.png` and `oracle-loaded-after-pending-light-1280x800.png`.
 - No automated tests or builds were run; this was Oracle provider runtime and visual verification only. The temporary Oracle container, policy, schema data and isolated app-data were removed.
 - Limits: Oracle loading/completion was captured only in Light at 1280×800. Oracle filter/sort matrix and other provider/theme/viewport combinations remain open; migration remains `IMPLEMENTING`.
+
+## GPUI Oracle table preview filter/sort theme and viewport matrix — 2026-12-03
+
+- Runtime source SHA: `44e941ea635c5beae253b035ce2487b9660b17bd`; source was unchanged at documentation baseline `b520bf5d7d9086b19c371340cb6fc3100a9f07b2`.
+- A disposable Oracle 26ai fixture exposed `DBPROMETA.PREVIEW_FIXTURE` with `(1, alpha)`, `(2, beta)`, `(3, gamma)`. Runtime screenshots cover Light and Dark at 1280×800, 1440×900 and 1920×1080.
+- PASS: `LABEL contains amm` returned only `gamma` in all six theme/viewport combinations; Clear restored all three rows at 1280×800 Light. One ID sort click returned `3, 2, 1` in all six combinations.
+- Evidence: the new Light/Dark 1440×900 and 1920×1080 captures plus Dark 1280×800 are under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-oracle-table-preview-states/` as `oracle-filter-amm-{light,dark}-{1440x900,1920x1080}.png`, `oracle-sort-desc-{light,dark}-{1440x900,1920x1080}.png`, `oracle-filter-amm-dark-1280x800.png` and `oracle-sort-desc-dark-1280x800.png`. Existing Light 1280×800 captures are `gpui-oracle-connection/table-filter-amm-fixed-1280x800-light.png`, `table-sort-id-1-1280x800-light.png` and `table-preview-after-filter-fix-1280x800-light.png`.
+- No automated tests or builds were run; this was Oracle provider runtime and visual verification only. The disposable container and isolated app-data were removed.
+- Limits: this closes the Oracle filter/sort matrix only. Other provider/state combinations and remaining database screens remain open; migration stays `IMPLEMENTING`.

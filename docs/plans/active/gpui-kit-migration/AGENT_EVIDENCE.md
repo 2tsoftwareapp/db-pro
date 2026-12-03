@@ -4785,3 +4785,65 @@
 ### 6. Tổng kết
 
 Đã chụp được Oracle Table Preview khi request còn pending: Spinner hiện, Reload và phân trang bị khóa; sau đó cùng request trả đủ ba hàng. Fixture Oracle đã được dọn. Ma trận theme/kích thước và các provider khác vẫn còn mở.
+
+## Agent evidence — GPUI Oracle table preview filter/sort matrix
+
+### 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · provider runtime lane |
+| Issue(s) | n/a |
+| Task state | Done (Oracle filter/sort theme and viewport matrix) |
+| Baseline SHA | `b520bf5d7d9086b19c371340cb6fc3100a9f07b2` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Verify Oracle-backed text filtering, Clear and descending ID sort in Light/Dark at 1280×800, 1440×900 and 1920×1080. |
+| Out of scope | Other Oracle states, provider/screens beyond Table Preview, and final egui cutover. |
+
+### 2. Progress checkpoint
+
+- Current HEAD at verification: `b520bf5d7d9086b19c371340cb6fc3100a9f07b2`.
+- Completed acceptance rows: `[x]` Oracle `LABEL contains amm` returns only `gamma` across all six theme/viewport combinations; `[x]` Clear restores three rows at 1280×800 Light; `[x]` descending ID order is `3, 2, 1` across all six combinations.
+- Remaining acceptance rows: `[ ]` broader Oracle loading/error/empty/edit matrix; `[ ]` remaining provider and database-screen states.
+- Findings / risks: P2 — broader provider/theme/state coverage remains open; no source defect was found in this slice.
+- Tests already run: no automated tests or builds; provider runtime screenshots were inspected manually.
+- Dependency / blocker changes: the disposable Oracle container and isolated app-data were removed.
+
+### 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | Runtime source `44e941ea635c5beae253b035ce2487b9660b17bd`; verification baseline `b520bf5d7d9086b19c371340cb6fc3100a9f07b2`. |
+| Commit list | No source commit; documentation-only update pending commit. |
+| File / surface inventory | `CHECKLIST.md`, `VERIFICATION.md` and this handoff; captures are outside the worktree under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-oracle-table-preview-states/` and `gpui-oracle-connection/`. |
+| Acceptance mapping | Filter `amm` → one `gamma` row; Clear → three rows at 1280×800 Light; one sort click → IDs `3, 2, 1`. |
+| Commands and counts | Six filter captures, six descending-sort captures, and one Clear capture. No automated tests/builds run. |
+| CI run IDs / status | not run |
+| Known limitations | Other Oracle preview states and broader provider/theme/viewport gates remain open. |
+| Migrations / config implications | none; fixture and app-data were disposable. |
+| Out-of-scope changes | no source code, provider implementation or UI layout changed. |
+
+### 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — runtime verification handoff; no code review performed |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced: 0 / 0 / 0; inherited: not assessed; open acceptance gap: P2 |
+| Findings | P2 — broader Oracle/provider/theme/state matrix remains incomplete. |
+| CI disposition | not run; no code changed |
+| Next task(s) unblocked | Continue Oracle preview states and remaining provider/theme checks. |
+
+### 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source URLs / references: runtime source SHA `44e941ea635c5beae253b035ce2487b9660b17bd`; baseline `b520bf5d7d9086b19c371340cb6fc3100a9f07b2`; screenshots in the artifact directories listed above.
+- Factual findings: Oracle 26ai returned only `gamma` for `LABEL contains amm`; Clear restored three rows; one sort click ordered IDs `3, 2, 1` across Light/Dark at three sizes.
+- Inference: the Table Preview filter and sort paths remain usable in the captured Oracle/theme/viewport combinations; this does not establish the remaining provider parity gates.
+- Decision / recommendation: keep migration `IMPLEMENTING`; proceed with remaining Oracle preview and provider checks.
+- Unresolved questions: Oracle error/empty/edit visual matrix; remaining provider and database-screen runtime gates.
+- Downstream tasks activated: none.
+
+### 6. Tổng kết
+
+Đã xác minh Oracle filter và sort ở Light/Dark tại 1280×800, 1440×900 và 1920×1080; Clear khôi phục ba hàng ở 1280×800 Light. Fixture đã được dọn. Các trạng thái Oracle và các provider/màn hình khác vẫn còn mở.
