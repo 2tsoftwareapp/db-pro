@@ -736,3 +736,11 @@ Không dùng compile spike làm bằng chứng runtime; chưa kết luận lát 
 - PASS: `LIBRARY_PATH=/tmp/db-pro-gpui-link cargo +1.100.1 build --locked -p db-pro-gpui`; `rustfmt +nightly --edition 2024 --check crates/gpui-app/src/app/connection_list_view.rs`; `python3 tools/cc-scan.py crates/gpui-app/src/app/connection_list_view.rs` (100/100, 0 findings); `git diff --check`.
 - Runtime: a fresh `DB_PRO_DATA_DIR` reached the empty state after the real `ListConnections` round-trip. Light/Dark screenshots at 1280×800, 1440×900 and 1920×1080 were inspected: `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-connections-empty-followup/connections-empty-{light,dark}-{1280x800,1440x900,1920x1080}.png`.
 - Limits: loading/error, hover/focus and native desktop compositor states were not captured; no tests were run. Overall GPUI migration remains `IMPLEMENTING`.
+
+## GPUI table preview empty/error states — 2026-12-03
+
+- Source SHA: `db2d0c3369b06216df40f2605d8acc2d6503ea89`.
+- Replaced plain centered messages for empty results and load errors with GPUI Kit `Empty` and `Alert`. Filtered-empty copy points to the existing Clear action; errors retain the provider message inside an alert titled `Could not load table rows`.
+- PASS: `LIBRARY_PATH=/tmp/db-pro-gpui-link cargo +1.100.1 build --locked -p db-pro-gpui`; `rustfmt +nightly --edition 2024 --check crates/gpui-app/src/query_workbench/table_data_preview_view.rs`; `python3 tools/cc-scan.py crates/gpui-app/src/query_workbench/table_data_preview_view.rs` (100/100, 0 findings); `git diff --check`. No tests were run.
+- Runtime: an isolated SQLite fixture completed a saved-connection open, schema lookup and table preview. Empty and dropped-table error states were inspected in Light/Dark at 1280×800, 1440×900 and 1920×1080. Filtered-empty (`name contains no-match`) was inspected in both themes at 1280×800. Artifacts: `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-table-preview-empty-followup/`.
+- Limits: loading state and PostgreSQL/Oracle table-preview behavior remain unverified. The query/results screen's other states were not changed. Overall GPUI migration remains `IMPLEMENTING`.

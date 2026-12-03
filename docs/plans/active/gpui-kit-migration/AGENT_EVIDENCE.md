@@ -4178,7 +4178,7 @@
 | Agent | Codex · dependency compatibility |
 | Issue | n/a |
 | Task state | Done |
-| Baseline SHA | `126bddfe8333514c04a240a6bd76eb0d8017e854` |
+| Baseline SHA | `4a85fe7c44ee21c5e0392092f8a569c838b6e530` |
 | Branch / PR | `main`, chưa có PR |
 | Phạm vi | Dùng generic-array mới nhất còn tương thích với crypto-common 0.1 consumers đang trong dependency graph. |
 | Ngoài phạm vi | Nâng crypto stack sang generic-array 1.x / hybrid-array. |
@@ -4239,7 +4239,7 @@
 | Agent identity | Codex · GPUI UI lane |
 | Issue(s) | n/a |
 | Task state | Done (focused visual slice) |
-| Baseline SHA | `4a85fe7c44ee21c5e0392092f8a569c838b6e530` |
+| Baseline SHA | `126bddfe8333514c04a240a6bd76eb0d8017e854` |
 | Branch / PR | `main` / no PR |
 | Scope interpretation | Replace the ad-hoc loaded empty Connections state with GPUI Kit components and remove the duplicate create action. |
 | Out of scope | Full GPUI parity, provider runtime verification, loading/error/hover states and egui cutover. |
@@ -4291,3 +4291,64 @@
 ### 6. Tổng kết
 
 Đã thay empty state Connections bằng GPUI Kit, căn giữa trong vùng nội dung và giữ một nút tạo connection. Build, format, clean-code và sáu ảnh Light/Dark đã đạt; loading/error/hover/focus còn mở, toàn bộ migration vẫn tiếp tục.
+## Agent evidence — GPUI table preview empty/error state polish
+
+### 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · GPUI UI lane |
+| Issue(s) | n/a |
+| Task state | Done (focused visual slice) |
+| Baseline SHA | `7d0669e1cb3fcc4d1e1dab457cfb89129718764f` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Replace plain empty and table-load-error messages with the matching GPUI Kit components while preserving table navigation and the backend error detail. |
+| Out of scope | Loading-state redesign, PostgreSQL/Oracle runtime qualification, table editing and final egui cutover. |
+
+### 2. Progress checkpoint
+
+- Current HEAD: `db2d0c3369b06216df40f2605d8acc2d6503ea89`.
+- Completed acceptance rows: `[x]` GPUI Kit `Empty` for zero-row and filtered-zero-row results; `[x]` GPUI Kit `Alert` for table-load errors; `[x]` inspect empty/error at six size/theme combinations; `[x]` inspect filtered-empty in both themes at 1280×800.
+- Remaining acceptance rows: `[ ]` loading visual capture; `[ ]` PostgreSQL/Oracle table-preview matrix.
+- Findings / risks: P2 — loading and non-SQLite provider runtime remain unverified.
+- Tests already run: no tests run; locked package build, targeted format check and clean-code scan passed.
+- Dependency / blocker changes: none.
+
+### 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | `db2d0c3369b06216df40f2605d8acc2d6503ea89` |
+| Commit list | `db2d0c33 Polish GPUI table preview empty states` |
+| File / surface inventory | `crates/gpui-app/src/query_workbench/table_data_preview_view.rs` — GPUI Kit Empty/Alert rendering; `CHECKLIST.md`, `VERIFICATION.md`, this handoff — verification record. |
+| Acceptance mapping | Empty, filtered-empty and missing-table error → isolated SQLite screenshots under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-table-preview-empty-followup/`. |
+| Commands and counts | Locked GPUI build PASS; targeted rustfmt PASS; scoped clean-code 100/100, 0 findings; `git diff --check` PASS; no tests run. |
+| CI run IDs / status | not run |
+| Known limitations | Loading-state capture and PostgreSQL/Oracle table-preview behavior remain open. |
+| Migrations / config implications | none |
+| Out-of-scope changes | backend table query, editing, other query/results states |
+
+### 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — independent review not performed |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced: 0 / 0 / 1; inherited: not assessed |
+| Findings | P2 — loading and non-SQLite provider evidence remain open. |
+| CI disposition | not run |
+| Next task(s) unblocked | Continue table-preview and other database-screen parity gates. |
+
+### 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source URLs / references: source commit `db2d0c3369b06216df40f2605d8acc2d6503ea89`; screenshot artifact directory above.
+- Factual findings: an isolated SQLite connection opened `main.empty_preview`; `main.vanishing` was introspected and then dropped before loading to produce a real provider error; filtering `main.customers.name` by `no-match` produced zero rows.
+- Inference: GPUI Kit Empty/Alert gives the zero-row/error states clearer hierarchy and retains a recovery hint for filtered results.
+- Decision / recommendation: keep the migration `IMPLEMENTING`; collect the remaining loading and provider evidence incrementally.
+- Unresolved questions: loading capture, PostgreSQL/Oracle table preview and broader visual matrix.
+- Downstream tasks activated: none.
+
+### 6. Tổng kết
+
+Đã thay thông báo rỗng/lỗi của Table Preview bằng GPUI Kit `Empty`/`Alert`, giữ nội dung lỗi provider và hướng dẫn xóa filter. SQLite đã được chụp đủ sáu ảnh cho empty/error và hai ảnh filtered-empty; loading, PostgreSQL, Oracle cùng các màn hình khác vẫn còn mở.
