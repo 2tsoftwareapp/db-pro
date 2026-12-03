@@ -11,6 +11,7 @@ use super::{
     table_data_edit_view::{prepare_editor, render_controls},
     table_data_filter_view::render_table_data_filter,
     table_data_preview,
+    table_data_structure_view::render_table_structure,
 };
 
 impl QueryWorkbench {
@@ -60,10 +61,27 @@ impl QueryWorkbench {
                             .items_center()
                             .gap_2()
                             .child(
+                                Button::new("toggle-table-structure")
+                                    .secondary()
+                                    .label(if preview.show_structure {
+                                        "Hide structure"
+                                    } else {
+                                        "Structure"
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.toggle_table_structure();
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
                                 Button::new("reload-table-preview")
                                     .secondary()
                                     .label("Reload")
-                                    .disabled(preview.request_id.is_some() || preview.edit.is_pending())
+                                    .disabled(
+                                        preview.request_id.is_some()
+                                            || preview.table_info_request.is_some()
+                                            || preview.edit.is_pending(),
+                                    )
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.reload_table_preview();
                                         cx.notify();
@@ -81,6 +99,11 @@ impl QueryWorkbench {
                     ),
             )
             .child(filter_bar)
+            .child(if preview.show_structure {
+                render_table_structure(preview, cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
             .child(edit_controls)
             .child(status)
             .child(content)

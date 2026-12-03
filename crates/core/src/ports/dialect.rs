@@ -13,4 +13,14 @@ pub trait SqlDialect: Send + Sync {
     fn text_like(&self, column: &str, placeholder: &str) -> String {
         format!("CAST({column} AS TEXT) LIKE {placeholder} ESCAPE '\\'")
     }
+
+    /// SQL predicate that compares an editable value against the value originally loaded.
+    fn update_value_matches(&self, column: &str, placeholder: &str, _data_type: &str) -> String {
+        format!("{column} = {placeholder}")
+    }
+
+    /// SQL expression that assigns a bound value to an editable column.
+    fn update_value_expression(&self, placeholder: &str, _data_type: &str) -> String {
+        placeholder.to_owned()
+    }
 }

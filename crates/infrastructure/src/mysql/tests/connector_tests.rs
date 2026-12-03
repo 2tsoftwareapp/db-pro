@@ -303,3 +303,8 @@ async fn execute_transaction_reports_begin_failure_on_unknown_handle() {
     );
     assert_eq!(failure.outcome, TransactionFailureOutcome::NotStarted);
 }
+#[test]
+fn mysql_update_uses_bound_original_value_predicate() {
+    let dialect = super::MySqlDialect;
+    assert_eq!(dialect.update_value_matches("`label`", "?", "varchar"), "`label` = ?");
+}

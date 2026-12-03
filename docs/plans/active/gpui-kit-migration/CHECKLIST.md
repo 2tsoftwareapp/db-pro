@@ -79,8 +79,11 @@
 - [ ] Mỗi lát cắt database: xác minh PostgreSQL và SQLite riêng, gồm success/error/loading/empty và safety gates.
 - [x] Query workbench table preview: đọc trang 50 hàng bằng `LoadTableData`, giữ nguyên query editor khi quay lại, phân trang bằng tổng số hàng từ runtime.
 - [x] SQLite table preview runtime: trang 1 (1–50/60), trang 2 (51–60/60), bảng rỗng, lỗi bảng bị xóa sau introspection; xem ảnh tại `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-table-browser/table-data-preview/`.
+- [x] GPUI table preview có disclosure `Structure` đóng mặc định, hiển thị columns, primary key, indexes, foreign keys và check constraints trong vùng cuộn giới hạn; SQLite normal view được capture Light/Dark tại ba kích thước, empty/error được capture ở 1280×800 Light.
+- [x] Oracle schema catalog của table Structure lấy indexes, unique/check constraints và phân trang vượt mốc 100 dòng; live Oracle test xác nhận index columns có thứ tự, unique origin, check definition và cột C150. FK catalog implementation remains covered by F44/F45; this live test does not assert FK mapping.
+- [x] Oracle live query đọc đủ 250 dòng qua ranh giới prefetch 100, gồm cột lặp tại ranh giới batch; local patched `oracle-rs` preserves the existing async provider API. Đã chạy trên Oracle 26ai và XE 21c; Oracle 19c và broader query/runtime states remain pending.
 - [x] Bảng preview không còn vẽ hàng giả để lấp vùng trống; SQLite fixture 2 hàng hiển thị đúng hai hàng, vẫn chọn được cell; kiểm tra Light/Dark tại 1280×800, 1440×900 và 1920×1080.
-- [ ] Table preview: loading capture, PostgreSQL runtime và Light/Dark ở 1920×1080; Oracle vẫn pending theo ma trận provider.
+- [ ] Table preview: loading capture, PostgreSQL runtime và Light/Dark ở 1920×1080; Oracle row-preview/provider matrix còn pending. Oracle Structure metadata (columns/PK/indexes/checks) and 250-row query fetching were runtime-verified on Oracle 26ai and XE 21c; FK has source evidence but no new live assertion in this slice.
 - [x] Table preview text filter: lọc Contains trên cột văn bản, tổng số hàng và trang được cập nhật theo kết quả; SQLite demo xác nhận 15 kết quả với giá trị `5`, Clear khôi phục 1–50/60.
 - [ ] Table filter: kiểm chứng runtime trên PostgreSQL/Oracle và ma trận Light/Dark/kích thước còn thiếu.
 - [x] Table preview server-side sorting: dùng sort icon có accessibility label của GPUI Kit `DataTable`; SQLite runtime xác nhận descending, ascending và clear sort, kết quả sắp xếp áp dụng qua `LoadTableData` trước pagination.
@@ -89,6 +92,10 @@
 - [x] GPUI preview binary-cell editor for bytes/BLOB/RAW values: multiline hex input, strict hex validation and a 32 KiB cap; empty bytes remain distinct from NULL.
 - [x] Runtime-verify GPUI binary edits on SQLite: uppercase `BLOB` opens the multiline editor; stage/apply persists bytes and discard leaves persisted bytes unchanged. Inspect Light/Dark editor layout at 1280×800, 1440×900 and 1920×1080.
 - [x] GPUI preview edits: SQLite runtime verified cell selection/editor, stage/apply/discard, and rollback after a conflicting row mutation; direct SQLite reads confirmed persisted/discarded values.
+- [x] On a rolled-back `CONFLICT`, disable repeated Apply and further cell editing, retain Discard, and show the discard/reload recovery instruction; screenshot verifies the state at 1280×800 Light.
+- [x] Runtime-verify table edit conflict recovery through Discard → Reload on SQLite; broader edit error/empty/loading plus Light/Dark viewport matrix remains open.
+- [x] Fix and independently verify concurrent same-field update detection for SQLite and PostgreSQL (F50); both preserve the external value and report a rolled-back conflict.
+- [ ] Implement and runtime-verify Oracle table mutation conflict detection (F50), or remove Oracle edits from the supported edit matrix; Oracle mutations are currently capability-gated as unsupported.
 - [ ] GPUI preview edit UX: inspect Light/Dark at 1280×800, 1440×900, 1920×1080 and loading/error/empty states; editor fit was visually checked at all sizes/themes, while the full state matrix remains open.
 - [ ] GPUI preview edits: verify unknown-outcome recovery and PostgreSQL/Oracle capabilities/runtime independently; binary edits also remain pending.
 - [x] Show selected-table foreign-key column mappings in the GPUI schema preview using existing protocol metadata; keep long relation lists in a bounded scroll area.

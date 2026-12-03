@@ -160,6 +160,7 @@ pub enum UiTableMutation {
         columns: Vec<String>,
         data_types: Vec<String>,
         values: Vec<UiCell>,
+        original_values: Vec<UiCell>,
         pk_columns: Vec<String>,
         pk_values: Vec<UiCell>,
         /// Column types parallel to `pk_columns` (#587). The WHERE clause has to

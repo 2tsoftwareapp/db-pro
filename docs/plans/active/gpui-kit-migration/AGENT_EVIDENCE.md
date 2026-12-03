@@ -3181,3 +3181,308 @@
 
 ### 6. Tổng kết (Vietnamese summary)
 Đã nâng egui/eframe/egui_kittest lên 0.38.0, muda lên 0.22.0 và vá API tương thích với Rust 1.100.1; check, Clippy, release build và ma trận Welcome Light/Dark đạt. Chưa chạy test, chưa cross-compile macOS, chưa xác minh Oracle/PostgreSQL runtime; GPUI migration vẫn `IMPLEMENTING`.
+
+## 1. Claim — GPUI table structure disclosure
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · GPUI UI slice |
+| Issue(s) | GPUI Kit UI Migration |
+| Task state | In Progress |
+| Baseline SHA | `8fb95b86d2c50594e819d83ddfe0860ffecc2bd2` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Expose table metadata already loaded for preview editing through an optional compact disclosure. |
+| Out of scope | Oracle/PostgreSQL provider qualification; full table-preview state matrix; GPUI cutover. |
+
+## 2. Progress checkpoint
+
+- Current HEAD: `8fb95b86d2c50594e819d83ddfe0860ffecc2bd2` (working tree contains this uncommitted slice).
+- Completed acceptance rows: `[x]` collapsed Structure disclosure; `[x]` columns, primary key, indexes, foreign keys and checks; `[x]` SQLite normal Light/Dark captures at three sizes and empty/error captures at 1280×800 Light.
+- Remaining acceptance rows: `[ ]` table-info loading/error capture; `[ ]` PostgreSQL and Oracle runtime; `[ ]` remaining preview state/provider matrix.
+- Findings / risks: P2 usability gap F47 addressed in this slice; no P0/P1 identified. Provider behavior is unqualified.
+- Tests already run: no test runner run; targeted all-target `check` and Clippy commands are recorded in §3.
+- Dependency / blocker changes: none.
+
+## 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | Baseline HEAD `8fb95b86d2c50594e819d83ddfe0860ffecc2bd2`; working source blobs: `query_workbench.rs` `daa7bd650fa4d4c3f6200cfd1444c069e6fb923b`, `table_data_preview.rs` `5e9b595ab1cbcfc55c655d5a9b235b49b5538f2f`, `table_data_preview_view.rs` `4c7bd4b97f6ee0be6925f03b36e88c67af0a57ed`, `table_data_structure_view.rs` `b0b975d7159f62290cf088e1bcac38c10540d5d7`. |
+| Commit list | No commit in this slice. |
+| File / surface inventory | `query_workbench.rs`, `table_data_preview.rs`, `table_data_preview_view.rs` and new `table_data_structure_view.rs` add structure state, disclosure/reload behavior and a separate 144-line metadata renderer; `CHECKLIST.md`, `FINDINGS.md`, `VERIFICATION.md`, `STATUS.md` and this handoff record scope/evidence. |
+| Acceptance mapping | GPUI preview metadata → collapsed disclosure and bounded scroll; SQLite normal/empty/error fixture captures → visual evidence path in VERIFICATION. |
+| Commands and counts | PASS: `cargo +stable check --locked --all-targets -p db-pro-gpui`; Clippy `-D warnings`; locked debug/release package builds; targeted rustfmt. Clean-code scan: 0 fail / 7 inherited heuristic warnings. No tests run. |
+| CI run IDs / status | Not run. |
+| Known limitations | No loading capture; error capture is row-load failure with cached structure; no PostgreSQL/Oracle runtime. |
+| Migrations / config implications | None. |
+| Out-of-scope changes | No database/provider behavior or dependency versions changed. |
+
+## 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — self-implementation; no independent review. |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | 0 / 0 / 1 addressed in this slice; provider qualification remains open. |
+| Findings | F47 addressed for SQLite preview UX; provider qualification remains a separate open gate. |
+| CI disposition | Not run. |
+| Next task(s) unblocked | Continue incremental preview/provider matrix and remaining GPUI migration. |
+
+## 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source URLs / references: `crates/gpui-app/src/query_workbench/table_data_preview.rs`; `table_data_preview_view.rs`; `table_data_structure_view.rs`; `.cursor/skills/frontend-design/SKILL.md`; `docs/plans/active/gpui-kit-migration/VERIFICATION.md`.
+- Factual findings: metadata was already present in `UiTableInfo`; SQLite normal structure, empty table and row-query-error views were visually inspected as recorded in VERIFICATION.
+- Inference: a closed-by-default disclosure keeps rows primary while making schema details available in place.
+- Decision / recommendation: retain this small GPUI Kit-based disclosure; continue provider and loading/error qualification.
+- Unresolved questions: Oracle/PostgreSQL preview metadata fidelity and the `LoadTableInfo` failure/loading visual states.
+- Downstream tasks activated: none.
+
+## 6. Tổng kết (Vietnamese summary)
+
+Đã thêm disclosure `Structure` đóng mặc định, renderer riêng 144 dòng và kiểm tra UI với fixture SQLite. Check, Clippy, debug/release build, rustfmt và clean-code scan đạt; không chạy tests. PostgreSQL/Oracle và capture lỗi tải metadata còn pending; migration tiếp tục ở trạng thái `IMPLEMENTING`.
+
+
+# Agent evidence — Oracle table Structure metadata increment
+
+## 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · implementation |
+| Issue(s) | n/a |
+| Task state | In Progress |
+| Baseline SHA | `8fb95b86d2c50594e819d83ddfe0860ffecc2bd2` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Populate Oracle indexes and check constraints for the existing GPUI table Structure panel and make Oracle catalog reads page safely beyond the driver's 100-row prefetch. |
+| Out of scope | Arbitrary Oracle query pagination/driver repair, PostgreSQL runtime, Oracle table row preview/filter/sort/edit, final GPUI migration/cutover. |
+
+## 2. Progress checkpoint
+
+- Current HEAD: `8fb95b86d2c50594e819d83ddfe0860ffecc2bd2` (working tree contains this uncommitted increment).
+- Completed acceptance rows: Oracle metadata catalog returns PK, index, unique/check constraint, FK, and >100 catalog rows; live runtime evidence is recorded in `VERIFICATION.md`.
+- Remaining acceptance rows: Oracle general query >100 rows (P1 F48); PostgreSQL/Oracle row preview, filters, sorting, edits and provider visual matrix.
+- Findings / risks: inherited P1 F48, Oracle general queries silently stop at 100 rows with `oracle-rs 0.1.7`; no new P0/P1 introduced in the metadata slice.
+- Tests already run: `DB_PRO_ORACLE_HOST=127.0.0.1 DB_PRO_ORACLE_PORT=15219 DB_PRO_ORACLE_SERVICE=FREEPDB1 DB_PRO_ORACLE_USER=DBPRO_META DB_PRO_ORACLE_PASSWORD=<ephemeral> cargo +stable test --locked -p db-pro-infrastructure --test oracle_live -- --ignored --nocapture` → 1 passed / 0 failed / 0 ignored, exit 0.
+- Dependency / blocker changes: no package update available/needed for catalog metadata; `oracle-rs 0.1.7` was the latest published version checked. Catalog-specific SQL pagination avoids its row-fetch limitation only for these catalog reads.
+
+## 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | Baseline HEAD `8fb95b86d2c50594e819d83ddfe0860ffecc2bd2`; source blobs: `schema.rs` `5409e99c60de927dae89988b077a8aa0087f6b54`, `schema_catalog.rs` `9fea54a864309817a26b51e2d7567a969d8211e7`, `schema_indexes.rs` `a6201351a5ebd2b3168bb562b7eee9e0f36a3f24`, `schema_check_constraints.rs` `95f850641b6b7d27a7f9ab5d99327ef1b2e3574f`, `schema_foreign_keys.rs` `d6dfd5c3309a93ab0ae4f0f12cff71a6b867eb8b`, `oracle_live.rs` `4a043b31f8301656ade5f61d6c08cb5991f8a019`. |
+| Commit list | none |
+| File / surface inventory | `oracle/schema.rs` wires catalog metadata into introspection; `schema_catalog.rs` pages catalog queries and fails on product row-limit overflow; `schema_indexes.rs` maps Oracle indexes and origins; `schema_check_constraints.rs` maps check definitions; `schema_foreign_keys.rs` shares the catalog paging helper; `oracle_live.rs` exercises Oracle constraints/indexes and a 150-column table. Plan/checklist/findings/verification/status/evidence record scope and remaining P1. |
+| Acceptance mapping | Structure metadata fields → Oracle `IntrospectResult`; >100 catalog rows → C150 assertion; unique/index/check/PK behavior → assertions in `oracle_live.rs`. |
+| Commands and counts | `cargo +stable test --locked -p db-pro-infrastructure --test oracle_live -- --ignored --nocapture` → 1/1 passed; `cargo +stable check --locked --all-targets -p db-pro-infrastructure` → exit 0; `cargo +stable clippy --locked --all-targets -p db-pro-infrastructure -- -D warnings` → exit 0; targeted rustfmt → exit 0; `git diff --check HEAD` → exit 0 before plan updates. |
+| CI run IDs / status | not run |
+| Known limitations | Oracle arbitrary query results >100 remain broken in the dependency (inherited P1 F48); no Oracle-specific UI screenshots or PostgreSQL provider run. |
+| Migrations / config implications | None. Disposable Oracle container and test user were removed with the container. |
+| Out-of-scope changes | GPUI provider row preview, filtering/sorting/editing, and non-Oracle workbench surfaces. |
+
+## 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — no independent review performed |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced: 0 / 0 / 1 addressed; inherited: 0 / 1 / 0 |
+| Findings | F48 remains an open inherited P1 (`crates/infrastructure/src/oracle/query.rs:60-75`); F49 metadata gap is addressed (`schema_catalog.rs:8-45`, `schema_indexes.rs:10-70`, `schema_check_constraints.rs:8-25`). |
+| CI disposition | not run |
+| Next task(s) unblocked | Resolve Oracle driver row fetching or add safe general-query pagination, then continue independent provider runtime qualification. |
+
+## 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source URLs / references: `crates/infrastructure/src/oracle/schema_catalog.rs`; Oracle [`ALL_INDEXES`](https://docs.oracle.com/en/database/oracle/oracle-database/26/refrn/ALL_INDEXES.html), [`ALL_IND_COLUMNS`](https://docs.oracle.com/en/database/oracle/oracle-database/26/refrn/ALL_IND_COLUMNS.html), [`ALL_CONSTRAINTS`](https://docs.oracle.com/en/database/oracle/oracle-database/26/refrn/ALL_CONSTRAINTS.html); [`oracle-rs` upstream](https://github.com/stiang/oracle-rs), [`connection.rs`](https://raw.githubusercontent.com/stiang/oracle-rs/main/src/connection.rs).
+- Factual findings: live Oracle test verified catalog results, including C150; a separate 250-row query returned only 100 and `fetch_more` returned empty.
+- Inference: limiting catalog columns by joining `ALL_TABLES` keeps introspection aligned to the browser's visible table scope; the live user fixture confirms intended table metadata, not every privilege/catalog shape.
+- Decision / recommendation: keep feature `IMPLEMENTING`; explicitly track general query truncation as P1 and do not qualify Oracle query support based on catalog test success.
+- Unresolved questions: whether upstream will publish a fix; whether DB Pro should own a safe general query pagination approach.
+- Downstream tasks activated: n/a.
+
+## 6. Tổng kết (Vietnamese summary)
+
+Đã bổ sung Oracle indexes/check constraints và phân trang catalog; test Oracle thật xác nhận metadata, thứ tự cột index và bảng 150 cột. Query Oracle thông thường vẫn bị giới hạn 100 dòng bởi driver (`oracle-rs 0.1.7`), đã ghi thành P1 kế thừa; cần xử lý trước khi kết luận Oracle support hoàn chỉnh.
+
+# Agent evidence — Oracle multi-batch query correctness increment
+
+## 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · implementation |
+| Issue(s) | n/a |
+| Task state | In Progress |
+| Baseline SHA | `8fb95b86d2c50594e819d83ddfe0860ffecc2bd2` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Fix silent Oracle result truncation at the driver's 100-row prefetch while preserving the existing async adapter and row cap. |
+| Out of scope | Oracle version matrix, broader timeout/cancel/error recovery, other provider row preview, full GPUI cutover. |
+
+## 2. Progress checkpoint
+
+- Current HEAD: `8fb95b86d2c50594e819d83ddfe0860ffecc2bd2`; all changes are in the uncommitted working tree.
+- Completed acceptance rows: local `oracle-rs 0.1.7` protocol patch; DB Pro passes prior-batch row to `fetch_more_after`; open cursor is queued for close when row cap ends iteration; live 250-row boundary regression passes.
+- Remaining acceptance rows: Oracle 19c/21c, error/cancel/row-cap recovery; PostgreSQL provider runtime; Oracle table preview/filter/sort/edit and the rest of the GPUI migration.
+- Findings / risks: F48's concrete P1 reproduction passes locally on Oracle 26ai and XE 21c; upstream release is still pending. Oracle 19c and full provider qualification remain open.
+- Tests already run: vendored driver unit tests 310 passed / 0 failed / 0 ignored; Oracle `oracle_live` 1 passed / 0 failed / 0 ignored, both exit 0.
+- Dependency / blocker changes: crates.io `oracle-rs 0.1.7` remains latest within its package. A newer Oracle-maintained synchronous `oracledb 26.0.0-beta.6` was evaluated but not substituted because the current provider depends on async query cancellation/timeouts.
+
+## 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | Baseline HEAD `8fb95b86d2c50594e819d83ddfe0860ffecc2bd2`; source blob IDs are in `VERIFICATION.md` under “Oracle multi-batch query correctness”. |
+| Commit list | none |
+| File / surface inventory | Root `Cargo.toml` and `Cargo.lock` path-patch the driver; `vendor/oracle-rs/` carries the pinned upstream fork patch and licenses; `oracle/query.rs` fetches with prior-row context and releases a capped cursor; `oracle_live.rs` asserts 250 rows and repeated boundary values; plan/status/evidence record provenance and remaining provider gates. |
+| Acceptance mapping | Rows >100 → live `oracle_live` 250-row assertion; repeated cross-batch column → row 100/101 assertions; product row cap → `release_cursor` on early stop; preserved async call contract → affected infrastructure check/Clippy. |
+| Commands and counts | `cargo +stable test --manifest-path vendor/oracle-rs/Cargo.toml --locked --lib` → 310/310 passed; Oracle live integration → 1/1 passed; `cargo +stable check --locked --all-targets -p db-pro-infrastructure` → exit 0; Clippy `-D warnings` → exit 0; targeted rustfmt → exit 0; diff-ratchet clean-code scan → 0 fail / 6 inherited warnings. |
+| CI run IDs / status | not run |
+| Known limitations | Oracle 26ai and XE 21c are verified live; 19c and cancellation/error/row-cap recovery are pending. The vendored patch needs review against future upstream releases. |
+| Migrations / config implications | No persisted schema/config change. Root Cargo lock now resolves patched `oracle-rs` from local path. |
+| Out-of-scope changes | No provider capability flags or UI layout changes in this increment. |
+
+## 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — independent review not performed |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced: 0 / 0 / 0; F48 reproduction fixed locally, compatibility matrix remains open |
+| Findings | F48 local 100-row truncation reproduction passes on Oracle 26ai and XE 21c; broader Oracle provider qualification remains pending. |
+| CI disposition | not run |
+| Next task(s) unblocked | Complete provider-specific Oracle query failure/cancellation and row-cap cleanup verification; continue remaining GPUI parity gates. |
+
+## 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source URLs / references: pinned patch provenance `https://github.com/irodori-table/irodori-extension-oracle/tree/e4bde2100a67d34a2272c66ea68759a24326982b/vendor/oracle-rs-0.1.7-patched`; upstream async driver `https://github.com/stiang/oracle-rs`; Oracle-maintained beta driver `https://github.com/oracle/rust-oracledb`.
+- Factual findings: the 250-row Oracle 26ai and XE 21c live queries passed after patching; 310 vendored unit tests passed; the current async adapter still applies its configured row cap. Oracle 21c evidence and fixture digest are recorded in `VERIFICATION.md`.
+- Inference: retaining the async API is the smallest migration step while cancellation semantics remain unverified on a synchronous replacement.
+- Decision / recommendation: keep the local patch temporarily, monitor upstream release, and do not mark Oracle provider qualification complete until version/error/cancellation checks pass.
+- Unresolved questions: Oracle 19c compatibility and graceful recovery after timeout/cancellation/cap.
+- Downstream tasks activated: n/a.
+
+## 6. Tổng kết (Vietnamese summary)
+
+Đã vá `oracle-rs 0.1.7` theo nguồn đã ghim, giữ API async hiện tại; Oracle 26ai và XE 21c đều trả đủ 250 dòng, kể cả cột lặp ở ranh giới batch. 310 unit tests của driver và integration test Oracle đều qua trên hai phiên bản. Cần kiểm tra thêm Oracle 19c, timeout/cancel và các provider gate trước khi hoàn tất migration.
+
+## Agent evidence — GPUI table-edit conflict recovery increment
+
+### 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · implementation |
+| Issue(s) | n/a |
+| Task state | In Progress |
+| Baseline SHA | `8fb95b86d2c50594e819d83ddfe0860ffecc2bd2` |
+| Branch / PR | `main` / no PR; local changes uncommitted |
+| Scope interpretation | Prevent futile retry/edit actions after a known rolled-back table mutation conflict and record the runtime data-integrity defect found during concurrency verification. |
+| Out of scope | Shared optimistic-concurrency contract fix; PostgreSQL/Oracle edit runtime; completing the GPUI migration. |
+
+### 2. Progress checkpoint
+
+- Completed: known rolled-back `CONFLICT` locks Apply and further cell editing, keeps Discard available, and tells the user to discard and reload; SQLite deleted-row scenario captured at 1280×800 Light.
+- Remaining: runtime Discard → Reload; complete edit-state/theme/viewport matrix; fix F50 and independently qualify SQLite/PostgreSQL/Oracle mutation behavior.
+- Open finding: P1 F50, SQLite same-field concurrent update is overwritten without conflict. The UI change only handles a conflict when the backend reports one.
+- Tests: no tests added or run. Check/build, targeted formatting and clean-code scan are listed in §3.
+- Dependency changes: none in this UI increment; GPUI modules remain split into focused files.
+
+### 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | Baseline `8fb95b86d2c50594e819d83ddfe0860ffecc2bd2`; UI blobs: `table_data_edit.rs` `b1e4b2f54f81fac8b4e4e674778762c7dfae3315`, `table_data_edit_actions.rs` `2d045c57602be9f8900d7563850a7a82f76388de`, `table_data_edit_view.rs` `c301e986f25f86a83cfc2583a379300df951f2dd`, `table_data_preview.rs` `67c9f09f9561619c794048581fc6e0b0281f02ff`; update-path blobs are recorded in FINDINGS.md F50. |
+| Commit list | none |
+| File / surface inventory | Four focused `crates/gpui-app/src/query_workbench/table_data_*` files hold edit state, action gating, view gating and conflict messaging. Active plan checklist/findings/verification record the UI slice and open P1. |
+| Acceptance mapping | Rolled-back deleted-row conflict → disabled Apply/editing, visible recovery text and enabled Discard; screenshot at `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-table-browser/edit-conflict/deleted-row-conflict-1280x800-light.png`. |
+| Commands and counts | `cargo +stable check --locked -p db-pro-gpui` PASS; `LIBRARY_PATH=/tmp/dbpro-gpui-link cargo +stable build --release --locked -p db-pro-gpui` PASS; targeted rustfmt and `git diff --check` PASS; clean-code diff ratchet 10 pass / 0 fail / 6 heuristic warnings. No tests run. |
+| CI run IDs / status | not run |
+| Known limitations | Discard → Reload and broader visual matrix not verified. SQLite concurrent same-field update is a reproduced P1 lost-update defect; PostgreSQL and Oracle are unverified. |
+| Migrations / config implications | none |
+| Out-of-scope changes | This handoff covers only UI conflict recovery; it does not claim F50 is fixed. |
+
+### 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — no independent review |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced 0 / 0 / 1; open migration gates 0 / 1 / 1 |
+| Findings | F50 is an open P1 SQLite lost-update reproduction; F51 addresses the futile retry UX as P2. |
+| CI disposition | not run |
+| Next task(s) unblocked | Design and implement shared expected-value concurrency checks, then independently verify provider semantics. |
+
+### 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source references: F50/F51 in `docs/plans/active/gpui-kit-migration/FINDINGS.md`; runtime capture above.
+- Factual finding: SQLite accepted a staged replacement after an external same-field update; a deleted-row conflict is separately surfaced as rolled back and now requires discard before retry.
+- Limits: no PostgreSQL or Oracle concurrency inference; Discard → Reload remains unverified.
+
+### 6. Tổng kết (Vietnamese summary)
+
+Đã khóa nút Apply và thao tác sửa tiếp sau lỗi `CONFLICT` đã rollback, đồng thời hướng dẫn bỏ thay đổi rồi tải lại. Runtime SQLite xác nhận trạng thái UI. Khi kiểm tra đồng thời phát hiện P1 riêng: sửa cùng cột từ kết nối khác bị ghi đè âm thầm; đã ghi nhận nhưng chưa sửa. Các module UI vẫn tách nhỏ; migration và kiểm chứng PostgreSQL/Oracle còn mở.
+
+## Agent evidence — GPUI table-edit optimistic concurrency increment
+
+### 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · GPUI/database mutation lane |
+| Issue(s) | GPUI Kit migration F50/F51 |
+| Task state | In Progress |
+| Baseline SHA | `8fb95b86d2c50594e819d83ddfe0860ffecc2bd2` |
+| Branch / PR | `main`; PR state Draft (no PR opened) |
+| Scope interpretation | Carry staged original cell values through protocol and generate expected-value predicates so concurrent updates return rolled-back `CONFLICT`; verify SQLite/PostgreSQL and recovery UX. |
+| Out of scope | Enabling Oracle mutations before transaction semantics are verified; completing GPUI migration or broad visual/provider qualification. |
+
+### 2. Progress checkpoint
+
+- Verification baseline: `8fb95b86d2c50594e819d83ddfe0860ffecc2bd2`; the code and evidence below are included in the commit named in §3. Exact source blob IDs are in VERIFICATION.md.
+- Completed acceptance rows: [x] SQLite same-field external change is preserved and reported as conflict; [x] PostgreSQL 18.7 same-field external change is preserved and reported as conflict; [x] SQLite Discard → Reload shows the external value.
+- Remaining acceptance rows: [ ] Oracle mutation is capability-gated pending explicit support decision and runtime semantics; [ ] complete error/empty/loading and Light/Dark/viewport matrix.
+- Findings / risks: P1 F50 remains open for Oracle edit support/provider qualification; Oracle connector rejects mutations. See `oracle/connector.rs` blob `4d391cb83aa89be0c6c75810c9e9061f9f8b00ed4`. P2 broader UI visual matrix remains open; current conflict UX source blob is `34f699987c815137ae9803ca9b1305b3d33b2db3`.
+- Tests already run: targeted core, adapter, app tests each 1 passed / 0 failed / 0 ignored; infrastructure `update_` filter had 6 unit tests + 1 update integration + 1 SQLite concurrency test passed / 0 failed, with the PostgreSQL live test ignored by this filter; PostgreSQL live conflict test 1 passed / 0 failed / 0 ignored (disposable PostgreSQL 18.7). Workspace suite attempt stopped at `db-pro-app`: 809 passed / 1 failed / 0 ignored. `app::ide_workspace::tests::shell_tasks_stream_and_cancel_579` reproducibly failed in isolation at unchanged `crates/app/src/files/tests/ide_workspace_tests.rs:343`; baseline status is unknown.
+- Dependency / blocker changes: no dependency changes in this increment. Oracle transaction support remains the provider blocker.
+
+### 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | Baseline `8fb95b86d2c50594e819d83ddfe0860ffecc2bd2`; source blob IDs listed in `VERIFICATION.md`, “GPUI table-edit optimistic concurrency”. |
+| Commit list | `feat(gpui): expand Oracle support and guard table edits` (created for this handoff; commit SHA is reported in the completion message) |
+| File / surface inventory | `crates/app/src/table/table_mutation_state.rs` carries original values in grouped update plans; `crates/core/src/application/sql_builder/mutation.rs`, `table_data_service.rs`, `table_mutation_execution.rs`, `crates/core/src/ports/dialect.rs` build and execute expected-value predicates; `crates/protocol/src/runtime_schema_types.rs`, focused `crates/ui-adapter/src/translate/table_mutation.rs` and its dispatch keep original typed values across the UI/runtime boundary without adding mapper logic to the existing large command file; SQLite, PostgreSQL and Oracle connectors supply provider comparisons; `crates/infrastructure/tests/table_edit_concurrency.rs` and `pg_integration.rs` cover regressions; `crates/gpui-app/src/query_workbench/table_data_preview.rs` reports actionable conflict recovery. |
+| Acceptance mapping | Staged same-field update conflict → SQLite integration regression and PostgreSQL live regression; user recovery → isolated GPUI SQLite runtime plus Discard/Reload captures. Oracle is explicitly pending and not represented as supported. |
+| Commands and counts | `cargo +stable check --locked --workspace` PASS; `cargo +stable clippy --locked --workspace --all-targets -- -D warnings` PASS; focused core, adapter and app tests 1/1 each; `cargo +stable test --locked -p db-pro-infrastructure update_` PASS: 6 unit tests + 1 update integration test + 1 SQLite concurrency test, 0 failures (PostgreSQL live test ignored by this filter); clean-code scan 10 pass / 0 fail / 6 heuristic warnings; `git diff --check` PASS. `LIBRARY_PATH=/tmp/db-pro-gpui-link cargo +stable test --locked --workspace` FAILED: app lib 809 passed / 1 failed / 0 ignored at unchanged shell-task cancellation test; its isolated rerun also fails. |
+| CI run IDs / status | not run |
+| Known limitations | Oracle mutation is rejected by an explicit transaction-semantics gate; its dialect predicate has unit/source coverage only. Broader UI error/empty/loading and theme/viewport coverage remains pending. The workspace test gate is incomplete due the reproducible unrelated shell-task test failure; baseline status is unknown. |
+| Migrations / config implications | none |
+| Out-of-scope changes | no Oracle mutation enablement, schema migration, or GPUI cutover |
+
+### 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — no independent review |
+| Verdict | n/a — self-implementation, not an approval |
+| P0 / P1 / P2 counts | introduced 0 / 0 / 0; open migration gates 0 / 1 / 1; unrelated reproducible test failure has unknown baseline status |
+| Findings | F50 is resolved for SQLite and PostgreSQL; Oracle edit support remains an open P1 provider gate. Broader conflict UX visual verification remains P2. The unchanged shell-task cancellation test failure prevents a green workspace test gate. |
+| CI disposition | not run; local workspace check and Clippy passed at the listed source state |
+| Next task(s) unblocked | Decide whether Oracle table edits are supported; if yes, verify connector transaction semantics and run live same-field conflict regression before enabling. |
+
+### 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source URLs / references: source blob inventory and runtime commands in `docs/plans/active/gpui-kit-migration/VERIFICATION.md`; artifacts under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-table-browser/edit-conflict/`.
+- Factual findings: SQLite and PostgreSQL live regressions preserve the concurrent external value and return a rolled-back conflict. The Oracle connector explicitly rejects mutations; the Oracle live test in this work covered query/catalog behavior, not mutations.
+- Inference: keeping Oracle edits disabled is the safe behavior until its transaction semantics are verified.
+- Decision / recommendation: retain the explicit Oracle capability gate; do not infer support from SQL predicate unit tests.
+- Unresolved questions: whether Oracle table mutation should become supported and what rollback/recovery contract it must satisfy.
+- Downstream tasks activated: none.
+
+### 6. Tổng kết (Vietnamese summary)
+
+Đã truyền giá trị gốc của ô qua protocol và dùng nó trong điều kiện `UPDATE`; SQLite và PostgreSQL live test đều phát hiện cập nhật đồng thời, giữ nguyên giá trị bên ngoài và rollback với `CONFLICT`. GPUI đã chạy luồng bỏ thay đổi rồi tải lại trên SQLite. Oracle vẫn khóa mutation vì chưa xác minh transaction semantics; migration tiếp tục `IMPLEMENTING`, chưa commit.

@@ -34,6 +34,7 @@ mod table_data_filter;
 mod table_data_filter_view;
 mod table_data_preview;
 mod table_data_preview_view;
+mod table_data_structure_view;
 mod table_data_table;
 mod tabs;
 mod tabs_view;

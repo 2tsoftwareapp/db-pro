@@ -1,12 +1,12 @@
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     input::Input,
     label::Label,
+    ActiveTheme as _, Disableable as _,
 };
-use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, Window, div, px};
+use gpui_kit::{div, px, Context, IntoElement, ParentElement as _, Styled as _, Window};
 
-use super::{QueryWorkbench, table_data_preview::TableDataPreview};
+use super::{table_data_preview::TableDataPreview, QueryWorkbench};
 
 mod actions;
 mod binary_editor;
@@ -34,7 +34,11 @@ pub(super) fn render_controls(
         .as_ref()
         .and_then(|info| info.primary_key.as_ref())
         .is_some_and(|columns| !columns.is_empty());
-    let writable = !read_only && table_has_key && metadata_ready && !preview.edit.outcome_unknown;
+    let writable = !read_only
+        && table_has_key
+        && metadata_ready
+        && !preview.edit.outcome_unknown
+        && !preview.edit.conflict_requires_discard;
     let mut controls = div().flex().flex_col().gap_2();
 
     if let Some((row, column)) = editing_cell {

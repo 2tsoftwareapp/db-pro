@@ -424,7 +424,10 @@ pub(crate) fn translate_table_command(command: UiCommand) -> Option<RuntimeComma
 ///
 /// Older/partial callers send an empty or short `data_types` slice; those cells
 /// keep the historical content-based inference rather than failing the mutation.
-fn map_typed_cells(values: Vec<UiCell>, data_types: &[String]) -> Option<Vec<db_pro_core::domain::query::CellValue>> {
+pub(super) fn map_typed_cells(
+    values: Vec<UiCell>,
+    data_types: &[String],
+) -> Option<Vec<db_pro_core::domain::query::CellValue>> {
     if data_types.len() != values.len() {
         return values.into_iter().map(ui_cell_to_domain).collect();
     }
@@ -437,27 +440,8 @@ fn map_typed_cells(values: Vec<UiCell>, data_types: &[String]) -> Option<Vec<db_
 
 pub(crate) fn map_table_mutation(mutation: UiTableMutation) -> Option<db_pro_core::application::TableDataMutation> {
     match mutation {
-        UiTableMutation::Update {
-            columns,
-            data_types,
-            values,
-            pk_columns,
-            pk_values,
-            pk_data_types,
-        } => {
-            if columns.len() != data_types.len() || columns.len() != values.len() {
-                return None;
-            }
-            Some(db_pro_core::application::TableDataMutation::Update {
-                columns,
-                values: values
-                    .into_iter()
-                    .zip(data_types)
-                    .map(|(value, data_type)| ui_cell_to_domain_typed(value, &data_type))
-                    .collect::<Option<Vec<_>>>()?,
-                pk_columns,
-                pk_values: map_typed_cells(pk_values, &pk_data_types)?,
-            })
+        update @ UiTableMutation::Update { .. } => {
+            super::table_mutation::map_update_mutation(update)
         }
         UiTableMutation::Delete {
             pk_columns,

@@ -19,6 +19,8 @@ pub(super) struct TableDataPreview {
     pub(super) sort: Option<UiTableDataSort>,
     pub(super) table_info_request: Option<RequestId>,
     pub(super) table_info: Option<UiTableInfo>,
+    pub(super) table_info_error: Option<String>,
+    pub(super) show_structure: bool,
     pub(super) edit: super::table_data_edit::TableDataEdit,
     pub(super) table_subscription: Option<Subscription>,
 }
@@ -38,6 +40,8 @@ impl TableDataPreview {
             sort: None,
             table_info_request: None,
             table_info: None,
+            table_info_error: None,
+            show_structure: false,
             edit: super::table_data_edit::TableDataEdit::new(),
             table_subscription: None,
         }
@@ -96,6 +100,7 @@ impl QueryWorkbench {
         let Some(preview) = &mut self.table_preview else {
             return;
         };
+        preview.table_info_error = None;
         let request_id = self.bridge.next_request_id();
         let command = UiCommand::LoadTableInfo {
             request_id,
@@ -105,7 +110,7 @@ impl QueryWorkbench {
         };
         match self.bridge.send(command) {
             Ok(()) => preview.table_info_request = Some(request_id),
-            Err(_) => preview.edit.error = Some("Runtime command channel is closed".to_owned()),
+            Err(_) => preview.table_info_error = Some("Runtime command channel is closed".to_owned()),
         }
     }
 
@@ -117,7 +122,14 @@ impl QueryWorkbench {
         {
             return;
         }
+        self.load_table_preview_info();
         self.load_table_preview_page();
+    }
+
+    pub(super) fn toggle_table_structure(&mut self) {
+        if let Some(preview) = &mut self.table_preview {
+            preview.show_structure = !preview.show_structure;
+        }
     }
 
     pub(super) fn sort_table_preview(&mut self, sort: Option<UiTableDataSort>) {
@@ -208,6 +220,7 @@ impl QueryWorkbench {
             UiEvent::TableInfoLoaded { request_id, table_info } if preview.table_info_request == Some(*request_id) => {
                 preview.table_info_request = None;
                 preview.table_info = Some(table_info.clone());
+                preview.table_info_error = None;
                 true
             }
             UiEvent::TableDataLoaded {
@@ -227,7 +240,7 @@ impl QueryWorkbench {
             }
             UiEvent::QueryFailed { request_id, message } if preview.table_info_request == Some(*request_id) => {
                 preview.table_info_request = None;
-                preview.edit.error = Some(message.clone());
+                preview.table_info_error = Some(message.clone());
                 true
             }
             UiEvent::QueryFailed { request_id, message } if preview.request_id == Some(*request_id) => {
@@ -259,6 +272,7 @@ impl QueryWorkbench {
     fn handle_table_changes_failed(&mut self, event: &UiEvent) -> bool {
         let UiEvent::TableChangesFailed {
             request_id,
+            code,
             message,
             rolled_back,
             ..
@@ -275,7 +289,11 @@ impl QueryWorkbench {
         preview.edit.apply_request = None;
         preview.edit.outcome_unknown = !rolled_back;
         preview.edit.refreshed_after_unknown = false;
-        preview.edit.error = Some(if *rolled_back {
+        preview.edit.conflict_requires_discard = *rolled_back && code == "CONFLICT";
+        preview.edit.error = Some(if preview.edit.conflict_requires_discard {
+            "This row changed or was deleted since it was loaded. Discard staged edits, then reload live rows before editing again."
+                .to_owned()
+        } else if *rolled_back {
             message.clone()
         } else {
             format!("{message}. Reload the live rows before discarding these staged values.")

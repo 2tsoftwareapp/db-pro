@@ -107,15 +107,19 @@ impl<'a> TableMutationExecution<'a> {
                 let (sql, params) = match mutation {
                     TableDataMutation::Update {
                         columns,
+                        data_types,
                         values,
+                        original_values,
                         pk_columns,
                         pk_values,
-                    } => super::sql_builder::build_update(
+                    } => super::sql_builder::build_update_with_original(
                         dialect,
                         self.schema,
                         self.table,
                         columns,
                         values,
+                        original_values,
+                        data_types,
                         pk_columns,
                         pk_values,
                     ),

@@ -69,3 +69,7 @@ bigdecimal = "0.4"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 rust-i18n = "4.2"
 unicode-segmentation = "1"
+
+# Keep oracle-rs async while carrying verified upstream protocol fixes until a release lands.
+[patch.crates-io]
+oracle-rs = { path = "vendor/oracle-rs" }

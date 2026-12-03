@@ -347,3 +347,51 @@
 - UX review: no layout changes were intended. Runtime captures of the existing Welcome screen were inspected in Light/Dark at 1280×800, 1440×900 and 1920×1080; hierarchy, card wrapping, theme contrast and alignment remained usable. This is legacy-egui visual evidence, not GPUI migration acceptance.
 - `cargo +stable update --dry-run --verbose` reports zero compatible upgrades; only `generic-array` 0.14.9 is newer, while upstream `crypto-common` consumers constrain the graph to 0.14.7 (see F20). GPUI Kit 0.12.0 has no newer registry release at this checkpoint.
 - Workspace check/Clippy, capture-feature check/Clippy, native capture release build, GPUI release build, targeted rustfmt and clean-code diff-ratchet pass. No tests were run. `muda` macOS code was not cross-compiled because only the Linux target is installed.
+
+## F47 — Table preview hid metadata already loaded for editing (P2, UI slice implemented; provider qualification pending)
+
+- Evidence at baseline `8fb95b86d2c50594e819d83ddfe0860ffecc2bd2`: `TableDataPreview` loaded `UiTableInfo` for edit eligibility, but the table preview exposed only rows and edit controls; index/constraint/relationship metadata was not visible to users.
+- Failure scenario: a user inspecting an unfamiliar table had to leave the preview and use another workflow to discover its columns, indexes, keys and constraints, despite the metadata already being available.
+- Scope: add a collapsed-by-default `Structure` disclosure, with a bounded scroll area and explicit metadata loading/error/empty fallbacks; preserve the existing data grid as the primary surface.
+- Severity: P2 usability gap; no database mutation or provider capability changed.
+- Evidence: SQLite fixture captures cover normal, empty and row-query-error states; Light/Dark normal captures at 1280×800, 1440×900 and 1920×1080. PostgreSQL/Oracle runtime and a table-info loading/error capture remain pending.
+
+
+## F48 — Oracle query results silently stopped at 100 rows (P1, fixed locally; upstream release pending)
+
+- Exact source baseline: HEAD `8fb95b86d2c50594e819d83ddfe0860ffecc2bd2`; unchanged adapter source blob `crates/infrastructure/src/oracle/query.rs:60-75` `3bd010d9e1698ec55591b1f59caf246affa9837d` continues only while the dependency reports `has_more_rows`.
+- Reproduction: a live `SELECT LEVEL AS N FROM DUAL CONNECT BY LEVEL <= 250` returns exactly 100 rows through `oracle-rs 0.1.7`; calling the library's `fetch_more` on the returned cursor gives no additional rows. The same behavior was reproduced through the DB Pro adapter and directly against the dependency.
+- Severity: P1 provider correctness. Results are silently incomplete whenever an Oracle query produces more rows than the driver's initial prefetch; this affects ordinary user queries and means Oracle query/table-preview qualification is not complete.
+- Package evidence: `cargo +stable info oracle-rs` reports published version `0.1.7`; upstream source still sets `has_more_rows` false in `parse_query_response_with_columns`: https://github.com/stiang/oracle-rs and https://raw.githubusercontent.com/stiang/oracle-rs/main/src/connection.rs.
+- Local fix: vendor the current published async `oracle-rs 0.1.7` with reviewed protocol corrections from `irodori-table/irodori-extension-oracle` commit `e4bde2100a67d34a2272c66ea68759a24326982b`; `has_more_rows`, fetch framing/sequence, repeated values across batch boundaries, and multi-packet responses are corrected. DB Pro now passes the preceding row to `fetch_more_after` and closes a cursor when the app row cap ends iteration. See `vendor/oracle-rs/PATCHES.md`.
+- Verification: vendored driver tests 310/310 passed; Oracle live integration passed on 26ai and XE 21c (1/1 each), asserting 250 rows including the repeated value on both sides of row 100/101. The existing 150-column and metadata assertions also pass on 21c.
+- Package choice: the newest Oracle-maintained `oracledb 26.0.0-beta.6` was evaluated. Its cursor is synchronous and replacing the existing async driver would change cancellation/timeout behavior; this increment keeps the async contract and patches the latest published `oracle-rs` release. Reassess when upstream publishes a fix or the async/runtime tradeoff can be verified end-to-end.
+- Remaining: the local P1 reproduction is fixed on Oracle 26ai and XE 21c; Oracle 19c compatibility and broader query errors, cancellation and row-cap recovery are not yet independently runtime-verified. Overall Oracle qualification remains open.
+
+## F49 — Oracle table Structure omitted index and check metadata (P2, addressed; provider matrix pending)
+
+- Baseline: `8fb95b86d2c50594e819d83ddfe0860ffecc2bd2`; source blobs `schema.rs` `5409e99c60de927dae89988b077a8aa0087f6b54`, `schema_catalog.rs` `9fea54a864309817a26b51e2d7567a969d8211e7`, `schema_indexes.rs` `a6201351a5ebd2b3168bb562b7eee9e0f36a3f24`, `schema_check_constraints.rs` `95f850641b6b7d27a7f9ab5d99327ef1b2e3574f`, `schema_foreign_keys.rs` `d6dfd5c3309a93ab0ae4f0f12cff71a6b867eb8b`.
+- Failure scenario: the existing Structure panel displayed no indexes/checks for Oracle because catalog introspection did not populate those protocol fields, making the metadata view incomplete.
+- Change: add focused Oracle catalog modules for indexes and checks (`schema_indexes.rs:10-70`, `schema_check_constraints.rs:8-25`); distinguish user indexes from unique-constraint backing indexes, omit PK backing indexes, preserve ordered index columns, and page catalog queries at 100 rows with an explicit product-limit error instead of silently truncating (`schema_catalog.rs:8-45`).
+- Error handling: malformed Oracle column ordinals now return a query error instead of silently becoming ordinal `0`; current source blob `schema.rs` is `44d915cee11debe8a27c83858dddac7ad6e83563`.
+- UX: the existing collapsed `Structure` disclosure remains the single place for table facts; no provider-specific UI was added. Its bounded scroll area keeps the row grid primary and avoids long schemas taking over the preview.
+- Runtime evidence: `cargo +stable test --locked -p db-pro-infrastructure --test oracle_live -- --ignored --nocapture` → 1 passed / 0 failed / 0 ignored, exit 0, against a disposable Oracle 26ai container. It verifies PK, unique/check constraints, ordered user-index columns and the 150th column across catalog pages. The container was stopped after the run.
+- Limits: this proves schema catalog behavior only. Structure metadata and F48's general 250-row fetch path pass on Oracle 26ai and XE 21c; PostgreSQL/Oracle row preview, filtering/sorting/editing and the visual provider matrix remain pending.
+
+## F50 — Concurrent field update can be overwritten by staged table edit (P1, provider gate open)
+
+- Original baseline: HEAD `8fb95b86d2c50594e819d83ddfe0860ffecc2bd2`; the initial defect reproduction and old source blobs are historical evidence below. Current implementation and blob IDs are in the 2026-12-03 verification entry.
+- Failure scenario: stage a cell edit, change that same database field through another SQLite connection, then Apply. The staged value overwrites the intervening update without a conflict.
+- Reproduction: isolated SQLite fixture, externally changed row `name` to `external` after staging `alpha staged`; Apply succeeded and the stored value became `alpha staged`. This is runtime evidence for SQLite only.
+- Root cause fixed for enabled mutation providers: updates now carry each changed field's original value through UI protocol and adapter to the SQL builder, and compare it together with primary-key identity. A mismatch returns rolled-back `CONFLICT`. JSON and large-object comparisons use provider-specific dialect expressions.
+- Verification: SQLite runtime regression and PostgreSQL 18.7 live regression both preserve the external value and return a rolled-back conflict. SQLite JSON and PostgreSQL JSON/JSONB comparison/assignment paths also pass focused tests.
+- Remaining provider gate: Oracle table mutations are explicitly unsupported by the connector's transaction gate. Oracle predicate SQL has source/unit coverage only; no Oracle mutation is claimed or runtime-tested. Keep this P1 open until Oracle edits are either implemented and independently verified or explicitly removed from the supported edit matrix.
+- Coverage: regression test `crates/infrastructure/tests/table_edit_concurrency.rs` covers SQLite; ignored live test `pg_staged_update_conflicts_after_an_external_same_field_change` covers PostgreSQL when a disposable server is provided.
+
+## F51 — Rolled-back row conflict allowed a futile retry (P2, fixed locally)
+
+- Failure scenario: after the backend reports a rolled-back `CONFLICT`, the staged edit remained actionable and the user could repeat Apply without resolving the stale row.
+- Change: on a known rolled-back `CONFLICT`, keep Discard available, disable Apply and further cell editing, and explain that the user must discard staged edits and reload live rows. The change is split across the existing focused table-edit modules; no new large module was added.
+- Runtime evidence: current release UI on an isolated SQLite fixture deleted the edited row externally, received `CONFLICT`, and displayed the recovery message with Apply disabled and Discard enabled. Screenshot: `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-table-browser/edit-conflict/deleted-row-conflict-1280x800-light.png`.
+- Runtime recovery: after the same-field conflict, Discard → Reload displayed the externally written value in an isolated SQLite fixture. Captures are recorded in the 2026-12-03 verification entry.
+- Limits: broader loading/empty/error and Light/Dark/viewport matrix remains open. This UX depends on the provider reporting a conflict; see F50 for provider status.

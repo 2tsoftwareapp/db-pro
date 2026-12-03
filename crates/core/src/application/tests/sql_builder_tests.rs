@@ -59,6 +59,36 @@ fn empty_schema_omits_schema_prefix() {
 }
 
 #[test]
+fn update_predicates_compare_staged_values_and_handle_null_without_binding_it() {
+    let (sql, params) = build_update_with_original(
+        &DollarNDialect,
+        "public",
+        "users",
+        &["name".into(), "nickname".into()],
+        &[CellValue::Text("new".into()), CellValue::Text("alias".into())],
+        &[CellValue::Text("old".into()), CellValue::Null],
+        &["text".into(), "text".into()],
+        &["id".into()],
+        &[CellValue::Int64(7)],
+    )
+    .unwrap();
+
+    assert_eq!(
+        sql,
+        r#"UPDATE "public"."users" SET "name" = $1, "nickname" = $2 WHERE "id" = $3 AND "name" = $4 AND "nickname" IS NULL"#
+    );
+    assert!(matches!(
+        params.as_slice(),
+        [
+            QueryParam::Text(new),
+            QueryParam::Text(alias),
+            QueryParam::Int64(7),
+            QueryParam::Text(old)
+        ] if new == "new" && alias == "alias" && old == "old"
+    ));
+}
+
+#[test]
 fn select_no_filters_no_sorts() {
     let (sql, params) = build_select(&QuestionDialect, "public", "users", &[], &[], 50, 0).unwrap();
     assert_eq!(sql, r#"SELECT * FROM "public"."users" LIMIT ? OFFSET ?"#);

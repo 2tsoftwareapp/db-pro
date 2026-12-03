@@ -2,7 +2,7 @@ use crate::domain::error::DbError;
 use crate::domain::query::{CellValue, QueryParam};
 use crate::ports::SqlDialect;
 
-use super::{qualify, PlaceholderWriter};
+use super::{PlaceholderWriter, qualify};
 
 pub fn build_insert(
     dialect: &dyn SqlDialect,
@@ -48,27 +48,100 @@ pub fn build_update(
     pk_columns: &[String],
     pk_values: &[CellValue],
 ) -> Result<(String, Vec<QueryParam>), DbError> {
+    build_update_inner(dialect, schema, table, columns, values, None, pk_columns, pk_values)
+}
+
+// allow: each slice is a positional SQL clause group; bundling them would hide the parameter order.
+#[allow(clippy::too_many_arguments)]
+pub fn build_update_with_original(
+    dialect: &dyn SqlDialect,
+    schema: &str,
+    table: &str,
+    columns: &[String],
+    values: &[CellValue],
+    original_values: &[CellValue],
+    data_types: &[String],
+    pk_columns: &[String],
+    pk_values: &[CellValue],
+) -> Result<(String, Vec<QueryParam>), DbError> {
+    if data_types.len() != columns.len() {
+        return Err(DbError::Validation(format!(
+            "column type count ({}) does not match update column count ({})",
+            data_types.len(),
+            columns.len()
+        )));
+    }
+    build_update_inner(
+        dialect,
+        schema,
+        table,
+        columns,
+        values,
+        Some((original_values, data_types)),
+        pk_columns,
+        pk_values,
+    )
+}
+
+// allow: inputs map directly to UPDATE SET, expected-value WHERE, and primary-key WHERE groups.
+#[allow(clippy::too_many_arguments)]
+fn build_update_inner(
+    dialect: &dyn SqlDialect,
+    schema: &str,
+    table: &str,
+    columns: &[String],
+    values: &[CellValue],
+    original: Option<(&[CellValue], &[String])>,
+    pk_columns: &[String],
+    pk_values: &[CellValue],
+) -> Result<(String, Vec<QueryParam>), DbError> {
     validate_parallel_values(columns, values, "update")?;
     validate_primary_key(pk_columns, pk_values)?;
+    if let Some((original_values, _)) = original {
+        validate_parallel_values(columns, original_values, "optimistic update")?;
+    }
 
     let mut placeholders = PlaceholderWriter::new(dialect);
+    let data_types = original.map(|(_, data_types)| data_types);
     let set_parts = columns
         .iter()
-        .map(|column| format!("{} = {}", dialect.quote_identifier(column), placeholders.next()))
+        .enumerate()
+        .map(|(index, column)| {
+            let data_type = data_types.map_or("", |types| types[index].as_str());
+            let expression = dialect.update_value_expression(&placeholders.next(), data_type);
+            format!("{} = {expression}", dialect.quote_identifier(column))
+        })
         .collect::<Vec<_>>();
     let pk_where = pk_columns
         .iter()
         .map(|column| format!("{} = {}", dialect.quote_identifier(column), placeholders.next()))
         .collect::<Vec<_>>();
+    let mut original_where = Vec::new();
+    let mut original_params = Vec::new();
+    if let Some((original_values, data_types)) = original {
+        for ((column, value), data_type) in columns.iter().zip(original_values).zip(data_types) {
+            let quoted_column = dialect.quote_identifier(column);
+            if matches!(value, CellValue::Null) {
+                original_where.push(format!("{quoted_column} IS NULL"));
+            } else {
+                let placeholder = placeholders.next();
+                original_where.push(dialect.update_value_matches(&quoted_column, &placeholder, data_type));
+                original_params.push(super::cell_to_param(value));
+            }
+        }
+    }
+    let mut where_parts = pk_where;
+    where_parts.extend(original_where);
     let target = qualify(dialect, schema, table);
     let sql = format!(
         "UPDATE {target} SET {} WHERE {}",
         set_parts.join(", "),
-        pk_where.join(" AND ")
+        where_parts.join(" AND ")
     );
 
     let mut params = values.iter().map(super::cell_to_param).collect::<Vec<_>>();
     params.extend(pk_values.iter().map(super::cell_to_param));
+    params.extend(original_params);
     Ok((sql, params))
 }
 

@@ -41,6 +41,7 @@ pub(super) struct TableDataEdit {
     pub(super) apply_request: Option<RequestId>,
     pub(super) outcome_unknown: bool,
     pub(super) refreshed_after_unknown: bool,
+    pub(super) conflict_requires_discard: bool,
     pub(super) error: Option<String>,
 }
 
@@ -54,6 +55,7 @@ impl TableDataEdit {
             apply_request: None,
             outcome_unknown: false,
             refreshed_after_unknown: false,
+            conflict_requires_discard: false,
             error: None,
         }
     }
@@ -318,6 +320,7 @@ impl TableDataEdit {
                 columns: row.cells.iter().map(|cell| cell.column.clone()).collect(),
                 data_types: row.cells.iter().map(|cell| cell.data_type.clone()).collect(),
                 values: row.cells.iter().map(|cell| cell.value.clone()).collect(),
+                original_values: row.cells.iter().map(|cell| cell.original.clone()).collect(),
                 pk_columns: row.key.columns.clone(),
                 pk_values: row.key.values.clone(),
                 pk_data_types: row.key.data_types.clone(),
@@ -329,6 +332,7 @@ impl TableDataEdit {
         self.staged.clear();
         self.outcome_unknown = false;
         self.refreshed_after_unknown = false;
+        self.conflict_requires_discard = false;
         self.apply_request = None;
         self.error = None;
         self.cancel_edit();

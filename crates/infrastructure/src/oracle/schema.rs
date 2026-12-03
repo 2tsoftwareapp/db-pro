@@ -3,7 +3,6 @@ use db_pro_core::domain::connection::ConnectionHandle;
 use db_pro_core::domain::error::DbError;
 use db_pro_core::domain::query::CellValue;
 use db_pro_core::domain::schema::{Column, IntrospectResult, PrimaryKey, Schema, Table};
-use db_pro_core::ports::DbConnector;
 use std::collections::BTreeMap;
 
 const ACCESSIBLE_SCHEMAS_QUERY: &str = r#"
@@ -21,9 +20,10 @@ FROM ALL_TABLES
 ORDER BY OWNER, TABLE_NAME
 "#;
 const COLUMNS_QUERY: &str = r#"
-SELECT OWNER, TABLE_NAME, COLUMN_NAME, DATA_TYPE, NULLABLE, COLUMN_ID
-FROM ALL_TAB_COLUMNS
-ORDER BY OWNER, TABLE_NAME, COLUMN_ID
+SELECT C.OWNER, C.TABLE_NAME, C.COLUMN_NAME, C.DATA_TYPE, C.NULLABLE, C.COLUMN_ID
+FROM ALL_TAB_COLUMNS C
+JOIN ALL_TABLES T ON T.OWNER = C.OWNER AND T.TABLE_NAME = C.TABLE_NAME
+ORDER BY C.OWNER, C.TABLE_NAME, C.COLUMN_ID
 "#;
 const PRIMARY_KEYS_QUERY: &str = r#"
 SELECT C.OWNER, C.TABLE_NAME, C.CONSTRAINT_NAME, CC.COLUMN_NAME, CC.POSITION
@@ -45,26 +45,28 @@ pub(super) async fn introspect(
     result.tables = read_tables(connector, handle).await?;
     result.columns = read_columns(connector, handle).await?;
     result.primary_keys = read_primary_keys(connector, handle).await?;
+    result.indexes = super::schema_indexes::introspect(connector, handle).await?;
     result.foreign_keys = super::schema_foreign_keys::introspect(connector, handle).await?;
+    result.check_constraints = super::schema_check_constraints::introspect(connector, handle).await?;
     mark_primary_key_columns(&mut result);
     Ok(result)
 }
 
 async fn read_schemas(connector: &OracleConnector, handle: &ConnectionHandle) -> Result<Vec<Schema>, DbError> {
-    Ok(connector
-        .query(handle, ACCESSIBLE_SCHEMAS_QUERY, &[])
-        .await?
-        .rows
-        .into_iter()
-        .map(|row| Schema {
-            name: value_text(&row.0[0]),
-        })
-        .collect())
+    Ok(
+        super::schema_catalog::query(connector, handle, ACCESSIBLE_SCHEMAS_QUERY)
+            .await?
+            .rows
+            .into_iter()
+            .map(|row| Schema {
+                name: value_text(&row.0[0]),
+            })
+            .collect(),
+    )
 }
 
 async fn read_tables(connector: &OracleConnector, handle: &ConnectionHandle) -> Result<Vec<Table>, DbError> {
-    Ok(connector
-        .query(handle, TABLES_QUERY, &[])
+    Ok(super::schema_catalog::query(connector, handle, TABLES_QUERY)
         .await?
         .rows
         .into_iter()
@@ -77,32 +79,39 @@ async fn read_tables(connector: &OracleConnector, handle: &ConnectionHandle) -> 
 }
 
 async fn read_columns(connector: &OracleConnector, handle: &ConnectionHandle) -> Result<Vec<Column>, DbError> {
-    Ok(connector
-        .query(handle, COLUMNS_QUERY, &[])
+    super::schema_catalog::query(connector, handle, COLUMNS_QUERY)
         .await?
         .rows
         .into_iter()
-        .map(|row| Column {
-            name: value_text(&row.0[2]),
-            data_type: value_text(&row.0[3]),
-            nullable: value_text(&row.0[4]).eq_ignore_ascii_case("Y"),
-            ordinal: value_text(&row.0[5]).parse().unwrap_or_default(),
-            default: None,
-            is_primary_key: false,
-            is_unique: false,
-            is_identity: false,
-            is_generated: false,
-            collation: None,
-            enum_labels: Vec::new(),
-            table_name: value_text(&row.0[1]),
-            schema: value_text(&row.0[0]),
+        .map(|row| {
+            let ordinal = value_text(&row.0[5])
+                .parse::<usize>()
+                .map_err(|error| DbError::QueryFailed(format!("Oracle returned an invalid column ordinal: {error}")))?;
+            Ok(Column {
+                name: value_text(&row.0[2]),
+                data_type: value_text(&row.0[3]),
+                nullable: value_text(&row.0[4]).eq_ignore_ascii_case("Y"),
+                ordinal,
+                default: None,
+                is_primary_key: false,
+                is_unique: false,
+                is_identity: false,
+                is_generated: false,
+                collation: None,
+                enum_labels: Vec::new(),
+                table_name: value_text(&row.0[1]),
+                schema: value_text(&row.0[0]),
+            })
         })
-        .collect())
+        .collect()
 }
 
 async fn read_primary_keys(connector: &OracleConnector, handle: &ConnectionHandle) -> Result<Vec<PrimaryKey>, DbError> {
     let mut grouped = BTreeMap::<(String, String, String), Vec<String>>::new();
-    for row in connector.query(handle, PRIMARY_KEYS_QUERY, &[]).await?.rows {
+    for row in super::schema_catalog::query(connector, handle, PRIMARY_KEYS_QUERY)
+        .await?
+        .rows
+    {
         grouped
             .entry((value_text(&row.0[0]), value_text(&row.0[1]), value_text(&row.0[2])))
             .or_default()

@@ -12,12 +12,14 @@
 
 use db_pro_core::application::query_service::QueryService;
 use db_pro_core::application::registry::ConnectionRegistry;
-use db_pro_core::application::sql_builder::{build_count, FilterOp, TableFilter};
+use db_pro_core::application::sql_builder::{FilterOp, TableFilter, build_count, build_update_with_original};
 use db_pro_core::application::with_query_session;
 use db_pro_core::domain::connection::{Connection, ConnectionConfig, ConnectionHandle, DriverType, SslMode};
+use db_pro_core::domain::error::DbError;
 use db_pro_core::domain::query::{CellValue, QueryParam, QueryResult};
 use db_pro_core::ports::{
-    ConnectionRepository, DbConnector, TransactionFailureOutcome, TransactionFailurePhase, TransactionStatementResult,
+    ConnectionRepository, DbConnector, ParameterizedTransactionStatement, TransactionFailureOutcome,
+    TransactionFailurePhase, TransactionStatementResult,
 };
 use db_pro_infrastructure::meta::store::SQLiteMetaStore;
 use db_pro_infrastructure::postgres::connector::PostgresConnector;
@@ -97,6 +99,120 @@ async fn setup() -> (PostgresConnector, db_pro_core::domain::connection::Connect
     let connector = PostgresConnector::new();
     let handle = connector.connect(&config, &password).await.expect("PG connect failed");
     (connector, handle)
+}
+
+#[tokio::test]
+#[ignore = "requires the disposable PostgreSQL integration fixture"]
+async fn pg_staged_update_conflicts_after_an_external_same_field_change() {
+    let (connector, handle) = setup().await;
+    let table = format!("dbpro_edit_{}", uuid::Uuid::new_v4().simple());
+    connector
+        .execute(
+            &handle,
+            &format!("CREATE TABLE public.{table} (id BIGINT PRIMARY KEY, name TEXT, payload JSON)"),
+            &[],
+        )
+        .await
+        .expect("create fixture table");
+    connector
+        .execute(
+            &handle,
+            &format!("INSERT INTO public.{table} (id, name, payload) VALUES ($1, $2, $3::json)"),
+            &[
+                QueryParam::Int64(1),
+                QueryParam::Text("before".into()),
+                QueryParam::Text("{ \"a\" : 1 }".into()),
+            ],
+        )
+        .await
+        .expect("seed row");
+
+    let dialect = connector.dialect(&handle).expect("dialect");
+    let (sql, params) = build_update_with_original(
+        dialect.as_ref(),
+        "public",
+        &table,
+        &["name".into()],
+        &[CellValue::Text("staged".into())],
+        &[CellValue::Text("before".into())],
+        &["text".into()],
+        &["id".into()],
+        &[CellValue::Int64(1)],
+    )
+    .expect("build optimistic update");
+    connector
+        .execute(
+            &handle,
+            &format!("UPDATE public.{table} SET name = $1 WHERE id = $2"),
+            &[QueryParam::Text("external".into()), QueryParam::Int64(1)],
+        )
+        .await
+        .expect("simulate external update");
+
+    let failure = connector
+        .execute_parameterized_transaction(
+            &handle,
+            &[ParameterizedTransactionStatement {
+                sql,
+                params,
+                expect_affected_rows: true,
+                max_affected_rows: Some(1),
+            }],
+        )
+        .await
+        .expect_err("stale staged update must conflict");
+    assert_eq!(failure.phase, TransactionFailurePhase::Statement);
+    assert_eq!(failure.outcome, TransactionFailureOutcome::RolledBack);
+    assert!(matches!(failure.error, DbError::Conflict(_)));
+
+    let row = connector
+        .query(
+            &handle,
+            &format!("SELECT name FROM public.{table} WHERE id = $1"),
+            &[QueryParam::Int64(1)],
+        )
+        .await
+        .expect("read preserved external update");
+    assert!(matches!(&row.rows[0].0[0], CellValue::Text(value) if value == "external"));
+
+    let (json_sql, json_params) = build_update_with_original(
+        dialect.as_ref(),
+        "public",
+        &table,
+        &["payload".into()],
+        &[CellValue::Text(r#"{"a":2}"#.into())],
+        &[CellValue::Text(r#"{"a":1}"#.into())],
+        &["json".into()],
+        &["id".into()],
+        &[CellValue::Int64(1)],
+    )
+    .expect("build JSON optimistic update");
+    connector
+        .execute_parameterized_transaction(
+            &handle,
+            &[ParameterizedTransactionStatement {
+                sql: json_sql,
+                params: json_params,
+                expect_affected_rows: true,
+                max_affected_rows: Some(1),
+            }],
+        )
+        .await
+        .expect("JSON update must compare semantic values");
+    let row = connector
+        .query(
+            &handle,
+            &format!("SELECT payload FROM public.{table} WHERE id = $1"),
+            &[QueryParam::Int64(1)],
+        )
+        .await
+        .expect("read JSON update");
+    assert!(matches!(&row.rows[0].0[0], CellValue::Text(value) if value == r#"{"a":2}"#));
+    connector
+        .execute(&handle, &format!("DROP TABLE public.{table}"), &[])
+        .await
+        .expect("drop fixture table");
+    connector.disconnect(&handle).await.expect("disconnect");
 }
 
 #[tokio::test]
@@ -487,12 +603,16 @@ async fn pg_introspect_foreign_keys() {
         .filter(|fk| fk.from_table == "order_items")
         .collect();
     assert!(oi_fks.len() >= 2, "order_items should have at least 2 FKs");
-    assert!(oi_fks
-        .iter()
-        .any(|fk| fk.from_columns.contains(&"order_id".to_string()) && fk.to_table == "orders"));
-    assert!(oi_fks
-        .iter()
-        .any(|fk| fk.from_columns.contains(&"product_id".to_string()) && fk.to_table == "products"));
+    assert!(
+        oi_fks
+            .iter()
+            .any(|fk| fk.from_columns.contains(&"order_id".to_string()) && fk.to_table == "orders")
+    );
+    assert!(
+        oi_fks
+            .iter()
+            .any(|fk| fk.from_columns.contains(&"product_id".to_string()) && fk.to_table == "products")
+    );
 
     connector.disconnect(&handle).await.unwrap();
 }
@@ -687,10 +807,12 @@ async fn pg_typed_temporal_and_network_parameters_bind_without_casts() {
         .await
         .unwrap();
 
-    assert!(result.rows[0]
-        .0
-        .iter()
-        .all(|cell| matches!(cell, CellValue::Bool(true))));
+    assert!(
+        result.rows[0]
+            .0
+            .iter()
+            .all(|cell| matches!(cell, CellValue::Bool(true)))
+    );
     connector.disconnect(&handle).await.unwrap();
 }
 
@@ -1500,7 +1622,7 @@ async fn pg_enum_and_domain_values_decode_to_canonical_values() {
 /// is proven to survive a NULL.
 #[tokio::test]
 #[ignore] // Requires DATABASE_URL
-          // cc-scan:allow HARD_COMPLEXITY — decoder matrix test: one assertion per value class, table-flat by design
+// cc-scan:allow HARD_COMPLEXITY — decoder matrix test: one assertion per value class, table-flat by design
 async fn pg_decoder_matrix_covers_every_value_class() {
     let (connector, handle) = setup().await;
     let result = connector

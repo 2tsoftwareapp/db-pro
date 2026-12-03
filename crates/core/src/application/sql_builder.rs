@@ -1,7 +1,7 @@
 use crate::domain::query::{CellValue, QueryParam};
 use crate::ports::SqlDialect;
 
-pub use mutation::{build_delete, build_insert, build_select_by_pk, build_update};
+pub use mutation::{build_delete, build_insert, build_select_by_pk, build_update, build_update_with_original};
 pub use read::{build_count, build_select};
 
 #[path = "sql_builder/mutation.rs"]

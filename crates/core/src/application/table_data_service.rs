@@ -17,7 +17,9 @@ mod table_mutation_execution;
 pub enum TableDataMutation {
     Update {
         columns: Vec<String>,
+        data_types: Vec<String>,
         values: Vec<CellValue>,
+        original_values: Vec<CellValue>,
         pk_columns: Vec<String>,
         pk_values: Vec<CellValue>,
     },

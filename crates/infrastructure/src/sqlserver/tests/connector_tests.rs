@@ -211,3 +211,11 @@ async fn query_on_unknown_handle_fails_fast_instead_of_hanging() {
         .expect_err("unknown handle must fail fast");
     assert!(matches!(error, DbError::ConnectionFailed(_)), "got {error:?}");
 }
+#[test]
+fn sqlserver_update_uses_bound_original_value_predicate() {
+    let dialect = super::SqlServerDialect;
+    assert_eq!(
+        dialect.update_value_matches("[label]", "@p1", "nvarchar"),
+        "[label] = @p1"
+    );
+}

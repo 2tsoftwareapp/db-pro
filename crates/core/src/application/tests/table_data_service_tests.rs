@@ -52,7 +52,7 @@ fn mock_connections() -> MockConnectionRepository {
             environment: Default::default(),
             readonly: false,
             create_if_missing: false,
-}))
+        }))
     });
     repo
 }
@@ -400,7 +400,9 @@ async fn apply_mutations_builds_one_atomic_parameterized_batch_in_safe_order() {
                 },
                 TableDataMutation::Update {
                     columns: vec!["name".into()],
+                    data_types: vec!["text".into()],
                     values: vec![CellValue::Text("changed".into())],
+                    original_values: vec![CellValue::Text("old".into())],
                     pk_columns: vec!["id".into()],
                     pk_values: vec![CellValue::Int64(1)],
                 },
@@ -555,7 +557,9 @@ async fn apply_mutations_detailed_maps_statement_index_complex_reordering() {
                 },
                 TableDataMutation::Update {
                     columns: vec!["name".into()],
+                    data_types: vec!["text".into()],
                     values: vec![CellValue::Text("update 1".into())],
+                    original_values: vec![CellValue::Text("old 1".into())],
                     pk_columns: vec!["id".into()],
                     pk_values: vec![CellValue::Int64(10)],
                 },
@@ -703,7 +707,7 @@ async fn apply_mutations_detailed_retains_zero_statement_index_on_validation_fai
             // Read-only connection triggers validation failure
             readonly: true,
             create_if_missing: false,
-}))
+        }))
     });
 
     let service = TableDataService::new(Box::new(connector), registry, Box::new(repo));
@@ -877,7 +881,7 @@ async fn insert_row_blocked_on_readonly() {
             environment: Default::default(),
             readonly: true,
             create_if_missing: false,
-}))
+        }))
     });
     let svc = TableDataService::new(Box::new(connector), registry, Box::new(repo));
     let result = svc

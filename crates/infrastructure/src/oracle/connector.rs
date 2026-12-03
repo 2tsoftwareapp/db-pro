@@ -21,7 +21,26 @@ impl SqlDialect for OracleDialect {
     fn quote_identifier(&self, name: &str) -> String {
         format!("\"{}\"", name.replace('"', "\"\""))
     }
+
+    fn update_value_matches(&self, column: &str, placeholder: &str, data_type: &str) -> String {
+        let kind = data_type.to_ascii_uppercase();
+        if kind.contains("NCLOB") {
+            format!("DBMS_LOB.COMPARE({column}, TO_NCLOB({placeholder})) = 0")
+        } else if kind.contains("CLOB") {
+            format!("DBMS_LOB.COMPARE({column}, TO_CLOB({placeholder})) = 0")
+        } else if kind.contains("BLOB") {
+            format!("DBMS_LOB.COMPARE({column}, TO_BLOB({placeholder})) = 0")
+        } else if kind == "JSON" {
+            format!("JSON_EQUAL({column}, {placeholder})")
+        } else {
+            format!("{column} = {placeholder}")
+        }
+    }
 }
+
+#[cfg(test)]
+#[path = "tests/connector_tests.rs"]
+mod tests;
 
 pub struct OracleConnector {
     connections: RwLock<HashMap<u64, OracleSession>>,

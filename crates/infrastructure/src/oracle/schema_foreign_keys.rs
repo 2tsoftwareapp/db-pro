@@ -3,7 +3,6 @@ use super::schema::value_text;
 use db_pro_core::domain::connection::ConnectionHandle;
 use db_pro_core::domain::error::DbError;
 use db_pro_core::domain::schema::ForeignKey;
-use db_pro_core::ports::DbConnector;
 
 const FOREIGN_KEYS_QUERY: &str = r#"
 SELECT C.OWNER, C.TABLE_NAME, C.CONSTRAINT_NAME, CC.COLUMN_NAME,
@@ -30,7 +29,9 @@ pub(super) async fn introspect(
     connector: &OracleConnector,
     handle: &ConnectionHandle,
 ) -> Result<Vec<ForeignKey>, DbError> {
-    let rows = connector.query(handle, FOREIGN_KEYS_QUERY, &[]).await?.rows;
+    let rows = super::schema_catalog::query(connector, handle, FOREIGN_KEYS_QUERY)
+        .await?
+        .rows;
     let mut foreign_keys: Vec<ForeignKey> = Vec::new();
 
     for row in rows {

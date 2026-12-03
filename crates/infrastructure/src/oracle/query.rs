@@ -61,9 +61,12 @@ async fn fetch_pages(
         let remaining = max_rows - result.rows.len() as u64;
         let page = tokio::time::timeout(
             timeout,
-            connection
-                .connection
-                .fetch_more(result.cursor_id, &result.columns, remaining.min(1000) as u32),
+            connection.connection.fetch_more_after(
+                result.cursor_id,
+                &result.columns,
+                remaining.min(1000) as u32,
+                result.rows.last(),
+            ),
         )
         .await
         .map_err(|_| DbError::QueryTimeout {
@@ -72,6 +75,9 @@ async fn fetch_pages(
         .map_err(|error| DbError::QueryFailed(format!("Oracle fetch failed: {error}")))?;
         result.has_more_rows = page.has_more_rows;
         result.rows.extend(page.rows);
+    }
+    if result.has_more_rows {
+        connection.connection.release_cursor(result.cursor_id);
     }
     Ok(result)
 }

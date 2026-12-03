@@ -210,7 +210,18 @@ struct PendingUpdate {
     columns: Vec<String>,
     data_types: Vec<String>,
     values: Vec<UiCell>,
+    original_values: Vec<UiCell>,
     column_indexes: Vec<usize>,
+}
+
+struct UpdateCell {
+    identity: RowIdentity,
+    current_row_index: Option<usize>,
+    column_index: usize,
+    column: String,
+    data_type: String,
+    original: UiCell,
+    value: UiCell,
 }
 
 impl ApplyPlanBuilder {
@@ -222,9 +233,18 @@ impl ApplyPlanBuilder {
                 column_index,
                 column,
                 data_type,
+                original,
                 value,
                 ..
-            } => self.add_update(identity, *current_row_index, *column_index, column, data_type, value),
+            } => self.add_update(UpdateCell {
+                identity: identity.clone(),
+                current_row_index: *current_row_index,
+                column_index: *column_index,
+                column: column.clone(),
+                data_type: data_type.clone(),
+                original: original.clone(),
+                value: value.clone(),
+            }),
             StagedChange::Delete {
                 identity,
                 current_row_index,
@@ -255,29 +275,23 @@ impl ApplyPlanBuilder {
         }
     }
 
-    fn add_update(
-        &mut self,
-        identity: &RowIdentity,
-        current_row_index: Option<usize>,
-        column_index: usize,
-        column: &str,
-        data_type: &str,
-        value: &UiCell,
-    ) {
-        if let Some(entry) = self.updates.iter_mut().find(|entry| entry.identity == *identity) {
-            entry.columns.push(column.to_owned());
-            entry.data_types.push(data_type.to_owned());
-            entry.values.push(value.clone());
-            entry.column_indexes.push(column_index);
+    fn add_update(&mut self, cell: UpdateCell) {
+        if let Some(entry) = self.updates.iter_mut().find(|entry| entry.identity == cell.identity) {
+            entry.columns.push(cell.column);
+            entry.data_types.push(cell.data_type);
+            entry.values.push(cell.value);
+            entry.original_values.push(cell.original);
+            entry.column_indexes.push(cell.column_index);
             return;
         }
         self.updates.push(PendingUpdate {
-            identity: identity.clone(),
-            current_row_index,
-            columns: vec![column.to_owned()],
-            data_types: vec![data_type.to_owned()],
-            values: vec![value.clone()],
-            column_indexes: vec![column_index],
+            identity: cell.identity,
+            current_row_index: cell.current_row_index,
+            columns: vec![cell.column],
+            data_types: vec![cell.data_type],
+            values: vec![cell.value],
+            original_values: vec![cell.original],
+            column_indexes: vec![cell.column_index],
         });
     }
 
@@ -296,6 +310,7 @@ impl ApplyPlanBuilder {
                 columns: update.columns,
                 data_types: update.data_types,
                 values: update.values,
+                original_values: update.original_values,
                 pk_columns: update.identity.original_pk_columns,
                 pk_values: update.identity.original_pk_values,
                 pk_data_types: update.identity.original_pk_data_types,
@@ -381,4 +396,3 @@ fn change_matches_target(change: &StagedChange, target: &MutationTarget) -> bool
 #[cfg(test)]
 #[path = "tests/table_mutation_state_tests.rs"]
 mod tests;
-

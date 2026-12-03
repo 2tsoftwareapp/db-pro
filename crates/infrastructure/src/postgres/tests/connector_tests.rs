@@ -1,8 +1,9 @@
 //! Tests for `../connector.rs` (moved out of the source file).
-use super::{with_query_timeout, PostgresConnector, PostgresDialect};
-use db_pro_core::application::sql_builder::{build_select, SortClause, SortDir};
+use super::{PostgresConnector, PostgresDialect, with_query_timeout};
+use db_pro_core::application::sql_builder::{SortClause, SortDir, build_select};
 use db_pro_core::domain::connection::{ConnectionConfig, ConnectionHandle, DriverType, SslMode};
 use db_pro_core::domain::error::DbError;
+use db_pro_core::ports::SqlDialect;
 use db_pro_core::ports::{DbConnector, ExecutionRevocation};
 use std::time::Duration;
 
@@ -937,4 +938,13 @@ async fn postgres_editor_cancel_leaves_revocable_backend_running_live() {
         revocable_result.is_ok(),
         "agent-owned backend must survive editor cancellation: {revocable_result:?}"
     );
+}
+#[test]
+fn postgres_json_update_compares_json_semantics() {
+    let dialect = super::PostgresDialect;
+    assert_eq!(
+        dialect.update_value_matches("\"payload\"", "$1", "json"),
+        "(\"payload\")::jsonb = ($1)::jsonb"
+    );
+    assert_eq!(dialect.update_value_expression("$1", "json"), "($1)::json");
 }

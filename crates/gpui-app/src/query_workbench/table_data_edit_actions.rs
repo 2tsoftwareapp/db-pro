@@ -14,7 +14,11 @@ impl QueryWorkbench {
             return;
         }
         if let Some(preview) = &mut self.table_preview {
-            if preview.request_id.is_some() || preview.edit.is_pending() || preview.edit.outcome_unknown {
+            if preview.request_id.is_some()
+                || preview.edit.is_pending()
+                || preview.edit.outcome_unknown
+                || preview.edit.conflict_requires_discard
+            {
                 return;
             }
             preview.edit.begin_edit(row, column);
@@ -31,7 +35,11 @@ impl QueryWorkbench {
         let Some((row, column)) = preview.edit.selected_cell() else {
             return;
         };
-        if preview.request_id.is_some() || preview.edit.is_pending() || preview.edit.outcome_unknown {
+        if preview.request_id.is_some()
+            || preview.edit.is_pending()
+            || preview.edit.outcome_unknown
+            || preview.edit.conflict_requires_discard
+        {
             return;
         }
         if preview.table_info.is_none() {
@@ -144,6 +152,7 @@ fn preview_can_apply(preview: &super::table_data_preview::TableDataPreview) -> b
     preview.request_id.is_none()
         && !preview.edit.is_pending()
         && !preview.edit.outcome_unknown
+        && !preview.edit.conflict_requires_discard
         && preview.table_info.is_some()
         && preview.edit.staged_count() > 0
 }

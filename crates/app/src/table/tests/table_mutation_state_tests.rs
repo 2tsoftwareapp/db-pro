@@ -76,6 +76,10 @@
         assert!(matches!(plan.changes[0], UiTableMutation::Delete { .. }));
         assert!(matches!(plan.changes[1], UiTableMutation::Update { .. }));
         assert!(matches!(plan.changes[2], UiTableMutation::Insert { .. }));
+        let UiTableMutation::Update { original_values, .. } = &plan.changes[1] else {
+            panic!("expected update");
+        };
+        assert_eq!(original_values, &[UiCell::Text("old".to_owned())]);
     }
 
     #[test]

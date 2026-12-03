@@ -31,6 +31,25 @@ impl SqlDialect for PostgresDialect {
         let escaped = name.replace('"', "\"\"");
         format!("\"{escaped}\"")
     }
+
+    fn update_value_matches(&self, column: &str, placeholder: &str, data_type: &str) -> String {
+        if data_type.eq_ignore_ascii_case("json") || data_type.eq_ignore_ascii_case("jsonb") {
+            format!("({column})::jsonb = ({placeholder})::jsonb")
+        } else {
+            format!("{column} = {placeholder}")
+        }
+    }
+
+    fn update_value_expression(&self, placeholder: &str, data_type: &str) -> String {
+        let cast = if data_type.eq_ignore_ascii_case("json") {
+            "json"
+        } else if data_type.eq_ignore_ascii_case("jsonb") {
+            "jsonb"
+        } else {
+            return placeholder.to_owned();
+        };
+        format!("({placeholder})::{cast}")
+    }
 }
 
 pub struct PoolEntry {

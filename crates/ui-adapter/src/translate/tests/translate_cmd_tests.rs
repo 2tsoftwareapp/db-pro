@@ -148,3 +148,35 @@ fn table_mutations_type_pk_and_insert_values_587() {
     };
     assert_eq!(values[0], CellValue::Int64(42));
 }
+
+#[test]
+fn table_update_maps_original_values_with_declared_types() {
+    use db_pro_core::application::TableDataMutation;
+    use db_pro_core::domain::query::CellValue;
+
+    let update = map_table_mutation(UiTableMutation::Update {
+        columns: vec!["payload".to_owned()],
+        data_types: vec!["JSON".to_owned()],
+        values: vec![UiCell::Json("{\"new\":true}".to_owned())],
+        original_values: vec![UiCell::Json("{\"old\":true}".to_owned())],
+        pk_columns: vec!["id".to_owned()],
+        pk_values: vec![UiCell::Number("7".to_owned())],
+        pk_data_types: vec!["integer".to_owned()],
+    })
+    .expect("update maps");
+
+    let TableDataMutation::Update {
+        data_types,
+        values,
+        original_values,
+        pk_values,
+        ..
+    } = update
+    else {
+        panic!("expected update");
+    };
+    assert_eq!(data_types, ["JSON"]);
+    assert_eq!(values, [CellValue::Text("{\"new\":true}".to_owned())]);
+    assert_eq!(original_values, [CellValue::Text("{\"old\":true}".to_owned())]);
+    assert_eq!(pk_values, [CellValue::Int64(7)]);
+}

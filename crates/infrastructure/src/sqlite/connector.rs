@@ -22,6 +22,14 @@ impl SqlDialect for SqliteDialect {
         let escaped = name.replace('"', "\"\"");
         format!("\"{escaped}\"")
     }
+
+    fn update_value_matches(&self, column: &str, placeholder: &str, data_type: &str) -> String {
+        if data_type.to_ascii_lowercase().contains("json") {
+            format!("json({column}) = json({placeholder})")
+        } else {
+            format!("{column} = {placeholder}")
+        }
+    }
 }
 
 pub struct ActorEntry {

@@ -1,8 +1,9 @@
 //! Tests for `../connector.rs` (moved out of the source file).
 use super::super::actor::SqliteOpenMode;
-use super::{sqlite_target, SqliteDialect};
-use db_pro_core::application::sql_builder::{build_select, SortClause, SortDir};
+use super::{SqliteDialect, sqlite_target};
+use db_pro_core::application::sql_builder::{SortClause, SortDir, build_select};
 use db_pro_core::domain::connection::ConnectionConfig;
+use db_pro_core::ports::SqlDialect;
 
 #[test]
 fn table_pagination_uses_sqlite_placeholders() {
@@ -75,4 +76,12 @@ fn readonly_wins_over_create_if_missing() {
     // #588: a read-only connection must never create the file as a side effect.
     let (_, mode) = sqlite_target(&config("/tmp/dbpro.db", true, true)).expect("target");
     assert_eq!(mode, SqliteOpenMode::ReadOnly);
+}
+#[test]
+fn sqlite_json_update_compares_canonical_json() {
+    let dialect = super::SqliteDialect;
+    assert_eq!(
+        dialect.update_value_matches("\"payload\"", "?", "JSON"),
+        "json(\"payload\") = json(?)"
+    );
 }

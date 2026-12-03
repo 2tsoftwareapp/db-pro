@@ -1,5 +1,6 @@
 //! UI ↔ runtime command/event translation.
 mod schema_diagram_layout;
+mod table_mutation;
 #[path = "translate_cmd.rs"]
 mod translate_cmd;
 #[path = "translate_evt.rs"]
