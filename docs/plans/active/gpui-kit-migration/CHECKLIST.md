@@ -36,7 +36,8 @@
 - [x] Runtime-verify schema có bảng trên SQLite; picker hiển thị 2 bảng, chọn `main.customers` xem cột/type/PK/nullability; capture Light/Dark ở 1280×800, 1440×900, 1920×1080.
 - [x] Runtime-verify schema rỗng và lỗi introspection trên SQLite; xác nhận `tables=0`, hiển thị thông báo rỗng/lỗi và capture Light/Dark ở ba kích thước.
 - [ ] Runtime-verify schema có bảng/rỗng/lỗi trên PostgreSQL và capture; xác minh loading state của schema browser.
-- [ ] Runtime-verify PostgreSQL schema selection bằng custom schema, xác nhận `search_path` và query unqualified resolve đúng; SQLite `SELECT 1` chạy bằng connection default.
+- [x] Runtime-verify PostgreSQL schema context với runtime API: introspection thấy `analytics`, query unqualified trả dữ liệu từ `analytics`, và truy vấn kế tiếp xác nhận `search_path` mặc định được khôi phục.
+- [ ] Runtime-verify cùng luồng qua GPUI schema selector đang hiển thị; SQLite `SELECT 1` chạy bằng connection default.
 - [x] Thu gọn Saved queries mặc định để ưu tiên editor/results; mở lại được qua nút hiển thị số query. SQLite `SELECT 1` đã runtime-verify với hàng dữ liệu hiển thị ở 1280×800, 1440×900 và 1920×1080 Light, cùng 1280×800 Dark.
 - [ ] Runtime-verify parameter binding/error handling riêng trên PostgreSQL và Oracle; xác minh empty string và DML affected-row shape.
 - [x] Add platform-native `Ctrl+Enter` / `⌘+Enter` SQL execution from the GPUI Kit Textarea; show the shortcut on the Run action and keep plain Enter for newline input.

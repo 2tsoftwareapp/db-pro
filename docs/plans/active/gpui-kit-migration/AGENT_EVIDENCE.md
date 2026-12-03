@@ -3548,3 +3548,65 @@
 ### 6. Tổng kết (Vietnamese summary)
 
 Đã cập nhật `muda` lên bản registry mới nhất 0.22.1; check và Clippy native Linux đạt, crate `muda` standalone cũng check được cho macOS trên Rust 1.100.1. Cross-check toàn app dừng ở `ring` do thiếu Apple C toolchain, chưa được coi là đạt. `generic-array` còn bị upstream ghim; dependency migration vẫn tiếp tục.
+
+## PostgreSQL schema runtime handoff — 2026-12-03
+
+### 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · GPUI migration provider verification |
+| Issue(s) | n/a |
+| Task state | In Progress |
+| Baseline SHA | `ec509cc706970fd577d6f4cc541b9ef59b75eb55` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Verify the selected PostgreSQL query schema through runtime API against two same-named tables. |
+| Out of scope | Visible GPUI selector interaction, SQLite default query, Oracle provider behavior. |
+
+### 2. Progress checkpoint
+
+- Current source behavior references: `schema.rs` blob `8c0ae7502092a700cc08591cff9d3681056016b1`; `query_schema.rs` blob `5fd01427be444246ffb814ed93c3a2964c83463c`; `postgres/search_path.rs` blob `5a4cdb0bcf10e8647ed1ca52ce8a9cb2759bbc9e`.
+- Completed acceptance rows: PostgreSQL introspection exposes `analytics`; runtime query with selected `analytics` resolves unqualified `schema_probe` there; following query restores default `"$user", public` search path.
+- Remaining acceptance rows: visible GPUI selector interaction/captures; SQLite default connection query. Oracle selector/provider runtime remains open under its existing row.
+- Findings / risks: P2 — actual GPUI selector path remains visually/runtime unverified because Xvfb created no window.
+- Tests already run: no repository tests. Temporary `cargo +stable run --locked -p db-pro-runtime --example pg_schema_smoke` smoke harness exited 0; its source was removed after execution.
+- Dependency / blocker changes: disposable PostgreSQL 18 container was stopped after the run.
+
+### 3. Implementation handoff
+
+| Field | Value |
+|---|---|
+| Exact SHA | baseline `ec509cc706970fd577d6f4cc541b9ef59b75eb55`; plan-only updates pending commit |
+| Commit list | this handoff is included in the requested commit; final SHA is reported in the completion message |
+| File / surface inventory | `CHECKLIST.md` splits runtime API verification from pending visible UI/SQLite checks; `VERIFICATION.md` records live evidence and limits; `AGENT_EVIDENCE.md` records this checkpoint. |
+| Acceptance mapping | PostgreSQL schema runtime row → temporary runtime smoke using duplicate table names and distinct values in `public` and `analytics`. |
+| Commands and counts | temporary `cargo +stable run --locked -p db-pro-runtime --example pg_schema_smoke` → exit 0; no test suite run. |
+| CI run IDs / status | not run |
+| Known limitations | GPUI window did not appear under Xvfb; no UI selection, screenshot, SQLite, or Oracle evidence in this slice. |
+| Migrations / config implications | no persisted migration or product configuration change |
+| Out-of-scope changes | no provider implementation changes; temporary smoke source removed |
+
+### 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — no independent review |
+| Verdict | n/a — self-verified runtime slice |
+| P0 / P1 / P2 counts | introduced 0 / 0 / 1 open verification limit |
+| Findings | visible GPUI schema selection remains pending; no source defect inferred from the headless display failure |
+| CI disposition | not run |
+| Next task(s) unblocked | continue visible GPUI PostgreSQL schema selector verification; keep SQLite and Oracle provider gates separate |
+
+### 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source URLs / references: source blob IDs above; disposable PostgreSQL fixture `db-pro-pg-schema-check`.
+- Factual findings: API introspection returned `analytics` and `public`; selected-schema query returned `analytics`; next default-context query returned `"$user", public`.
+- Inference: none beyond the runtime values observed.
+- Decision / recommendation: keep visible GPUI selector verification open; do not infer UI behavior from the runtime API call.
+- Unresolved questions: why the GPUI app did not create a window under Xvfb `:96`.
+- Downstream tasks activated: none.
+
+### 6. Tổng kết (Vietnamese summary)
+
+Đã xác nhận runtime PostgreSQL resolve query không ghi schema vào `analytics` và khôi phục `search_path` mặc định sau đó. Chưa thao tác được selector trên UI vì app không tạo cửa sổ dưới Xvfb; checklist giữ phần GPUI UI, SQLite và Oracle ở trạng thái riêng.
