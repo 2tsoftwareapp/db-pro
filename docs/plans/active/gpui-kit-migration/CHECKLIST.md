@@ -106,7 +106,7 @@
 - [x] Enable Oracle single-primary-key scalar row insert/update/delete with per-batch commit, rollback on error/conflict, and same-field optimistic conflict detection; Oracle Free live verification covers conflict rollback, statement-error rollback, commit visibility, and CRUD.
 - [x] Runtime-verify that successful Oracle single-statement DML through the query runner is committed before return; a separate connection observed the external update without an explicit COMMIT.
 - [ ] GPUI preview edit UX: inspect Light/Dark at 1280×800, 1440×900, 1920×1080 and loading/error/empty states; editor fit was visually checked at all sizes/themes, while the full state matrix remains open.
-- [ ] GPUI preview edits: verify unknown-outcome recovery and PostgreSQL/Oracle capabilities/runtime independently; binary edits also remain pending.
+- [ ] GPUI preview edits: Oracle 26ai scalar `VARCHAR2` update/discard was runtime-verified through the UI and direct database reads at 1280×800 Light. Unknown-outcome recovery, PostgreSQL GPUI edit runtime, other Oracle mutation paths through the UI, and PostgreSQL/Oracle binary cells remain pending.
 - [x] Show selected-table foreign-key column mappings in the GPUI schema preview using existing protocol metadata; keep long relation lists in a bounded scroll area.
 - [x] Oracle schema introspection returns ordered FK mappings for all owner schemas visible through `ALL_TABLES`; Oracle foreign-key DDL remains disabled.
 - [x] Center schema-overview zero-table empty state and inspect SQLite Light/Dark captures at 1280×800, 1440×900 and 1920×1080.

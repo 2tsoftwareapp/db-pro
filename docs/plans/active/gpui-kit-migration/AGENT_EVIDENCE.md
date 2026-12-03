@@ -4847,3 +4847,65 @@
 ### 6. Tổng kết
 
 Đã xác minh Oracle filter và sort ở Light/Dark tại 1280×800, 1440×900 và 1920×1080; Clear khôi phục ba hàng ở 1280×800 Light. Fixture đã được dọn. Các trạng thái Oracle và các provider/màn hình khác vẫn còn mở.
+
+## Agent evidence — GPUI Oracle table preview scalar edit
+
+### 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · provider runtime lane |
+| Issue(s) | n/a |
+| Task state | Done (Oracle scalar edit/apply/discard runtime slice) |
+| Baseline SHA | `303c76738371c3072e42c607e3a272f66e7cf5b7` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Verify GPUI Table Preview can stage, discard and apply a scalar row update against Oracle 26ai, with direct reads confirming persistence. |
+| Out of scope | Oracle insert/delete UI, conflict/unknown-outcome handling, PostgreSQL GPUI edits, binary cells and the full visual/state matrix. |
+
+### 2. Progress checkpoint
+
+- Current HEAD at verification: `303c76738371c3072e42c607e3a272f66e7cf5b7`.
+- Completed acceptance rows: `[x]` GPUI staged `discarded` and discarded it; direct Oracle read remained `original`; `[x]` GPUI staged and applied `applied`; refreshed UI and separate SQLPlus read both showed the new value while row 2 remained unchanged.
+- Remaining acceptance rows: `[ ]` Oracle insert/delete and recovery paths through GPUI; `[ ]` PostgreSQL GPUI edit runtime; `[ ]` PostgreSQL/Oracle binary edit capability and remaining visual/state matrix.
+- Findings / risks: P2 — provider and recovery coverage remains open; no source defect was found in this scalar update slice.
+- Tests already run: no automated tests or builds; the Oracle fixture and GPUI runtime were exercised manually.
+- Dependency / blocker changes: the disposable Oracle container and isolated app-data were removed.
+
+### 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | Runtime snapshot `303c76738371c3072e42c607e3a272f66e7cf5b7`; `table_data_edit_actions.rs` source blob `f4215c48035e5fe3b11f81659ef079df953291a7`. |
+| Commit list | No source commit; documentation-only update pending commit. |
+| File / surface inventory | `CHECKLIST.md`, `VERIFICATION.md` and this handoff; four screenshots are under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-oracle-table-preview-states/`. |
+| Acceptance mapping | `LABEL` row 1 → stage/discard preserves `original`; stage/Apply changes value to `applied`, independently confirmed in Oracle. |
+| Commands and counts | One two-row Oracle fixture; two direct SQL reads; four UI captures. No automated tests/builds run. |
+| CI run IDs / status | not run |
+| Known limitations | Only Oracle 26ai scalar `VARCHAR2` update at Light 1280×800; no other mutation type or recovery branch exercised. |
+| Migrations / config implications | none; the fixture and app-data were disposable. |
+| Out-of-scope changes | no source code, provider implementation or UI layout changed. |
+
+### 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — runtime verification handoff; no code review performed |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced: 0 / 0 / 0; inherited: not assessed; open acceptance gap: P2 |
+| Findings | P2 — Oracle mutation/recovery paths and provider edit matrix remain incomplete. |
+| CI disposition | not run; no code changed |
+| Next task(s) unblocked | Verify PostgreSQL Table Preview edit runtime and continue Oracle mutation/recovery UI paths. |
+
+### 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source URLs / references: runtime snapshot `303c76738371c3072e42c607e3a272f66e7cf5b7`; edit action source blob `f4215c48035e5fe3b11f81659ef079df953291a7`; four captures in `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-oracle-table-preview-states/`.
+- Factual findings: after Discard, a direct Oracle read returned `(1, original)`; after Apply changes, the GPUI preview and independent SQLPlus read showed `(1, applied)` and row 2 stayed `untouched`.
+- Inference: the GPUI scalar update path completed through the runtime worker and persisted in Oracle; this does not establish other mutation types or failure/recovery paths.
+- Decision / recommendation: keep migration `IMPLEMENTING`; verify PostgreSQL Table Preview editing and remaining Oracle edit paths.
+- Unresolved questions: provider conflict/unknown-outcome behavior; Oracle insert/delete UI; PostgreSQL edit runtime; binary cell capability boundaries.
+- Downstream tasks activated: none.
+
+### 6. Tổng kết
+
+Đã xác minh GPUI Oracle Table Preview: Discard giữ nguyên `original`; Apply đổi thành `applied` và SQLPlus đọc lại được giá trị mới, hàng thứ hai không đổi. Fixture đã được dọn. Các kiểu mutation và recovery khác vẫn còn mở.

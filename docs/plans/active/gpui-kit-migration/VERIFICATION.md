@@ -815,3 +815,12 @@ Không dùng compile spike làm bằng chứng runtime; chưa kết luận lát 
 - Evidence: the new Light/Dark 1440×900 and 1920×1080 captures plus Dark 1280×800 are under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-oracle-table-preview-states/` as `oracle-filter-amm-{light,dark}-{1440x900,1920x1080}.png`, `oracle-sort-desc-{light,dark}-{1440x900,1920x1080}.png`, `oracle-filter-amm-dark-1280x800.png` and `oracle-sort-desc-dark-1280x800.png`. Existing Light 1280×800 captures are `gpui-oracle-connection/table-filter-amm-fixed-1280x800-light.png`, `table-sort-id-1-1280x800-light.png` and `table-preview-after-filter-fix-1280x800-light.png`.
 - No automated tests or builds were run; this was Oracle provider runtime and visual verification only. The disposable container and isolated app-data were removed.
 - Limits: this closes the Oracle filter/sort matrix only. Other provider/state combinations and remaining database screens remain open; migration stays `IMPLEMENTING`.
+
+## GPUI Oracle table preview scalar edit runtime — 2026-12-03
+
+- Runtime source snapshot: `303c76738371c3072e42c607e3a272f66e7cf5b7`; `table_data_edit_actions.rs` source blob last changed at `f4215c48035e5fe3b11f81659ef079df953291a7`.
+- A disposable Oracle 26ai fixture contained `DBPROMETA.EDIT_PREVIEW` with primary key `ID` and rows `(1, original)`, `(2, untouched)`. In GPUI, `LABEL` on row 1 was staged as `discarded` and discarded; a direct SQL read remained `(1, original)`. A second edit staged `applied`, used Apply changes, and refreshed the preview.
+- PASS: a separate Oracle SQLPlus read after Apply returned `(1, applied)`, `(2, untouched)`. This exercises the GPUI `ApplyTableChanges` command through the runtime worker and table-data service to Oracle; Discard left persisted data unchanged.
+- Runtime evidence: Light at 1280×800 under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-oracle-table-preview-states/`: `oracle-edit-discard-staged-light-1280x800.png`, `oracle-edit-discarded-light-1280x800.png`, `oracle-edit-apply-staged-light-1280x800.png`, `oracle-edit-applied-light-1280x800.png`.
+- No automated tests or builds were run; this was Oracle provider runtime verification. The disposable container, table and isolated app-data were removed.
+- Limits: only scalar `VARCHAR2` update/discard was verified through GPUI at Light 1280×800. Oracle insert/delete UI paths, conflict/unknown-outcome recovery, PostgreSQL GPUI edit runtime, binary edits for PostgreSQL/Oracle, and the remaining visual/state matrix stay open.
