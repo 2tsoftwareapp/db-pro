@@ -824,3 +824,12 @@ Không dùng compile spike làm bằng chứng runtime; chưa kết luận lát 
 - Runtime evidence: Light at 1280×800 under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-oracle-table-preview-states/`: `oracle-edit-discard-staged-light-1280x800.png`, `oracle-edit-discarded-light-1280x800.png`, `oracle-edit-apply-staged-light-1280x800.png`, `oracle-edit-applied-light-1280x800.png`.
 - No automated tests or builds were run; this was Oracle provider runtime verification. The disposable container, table and isolated app-data were removed.
 - Limits: only scalar `VARCHAR2` update/discard was verified through GPUI at Light 1280×800. Oracle insert/delete UI paths, conflict/unknown-outcome recovery, PostgreSQL GPUI edit runtime, binary edits for PostgreSQL/Oracle, and the remaining visual/state matrix stay open.
+
+## GPUI PostgreSQL table preview scalar edit runtime — 2026-12-03
+
+- Runtime source snapshot: `8f9cdc2d7cabf646184dcb5e6e58cf70e2e79603`; `table_data_edit_actions.rs` source blob last changed at `f4215c48035e5fe3b11f81659ef079df953291a7`.
+- A disposable PostgreSQL 18 fixture contained `public.edit_preview` with primary key `id` and rows `(1, original)`, `(2, untouched)`. GPUI staged `discarded` for row 1 and discarded it; an independent `psql` query still returned `original`. GPUI then staged and applied `applied`; the preview refreshed.
+- PASS: a separate `psql` query after Apply returned `(1, applied)`, `(2, untouched)`. The operation followed `ApplyTableChanges` through the runtime worker and table-data service to PostgreSQL; Discard did not mutate persisted data.
+- Runtime evidence: Light at 1280×800 under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-postgres-table-preview-states/`: `pg-edit-discard-staged-light-1280x800.png`, `pg-edit-discarded-light-1280x800.png`, `pg-edit-apply-staged-light-1280x800.png`, `pg-edit-applied-light-1280x800.png`.
+- No automated tests or builds were run; this was PostgreSQL provider runtime verification. The disposable container, anonymous data volume and isolated app-data were removed.
+- Limits: only scalar `TEXT` update/discard was verified through GPUI at Light 1280×800. Unknown-outcome/conflict recovery, insert/delete UI paths, PostgreSQL/Oracle binary cells and the remaining visual/state matrix stay open.

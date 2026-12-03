@@ -4909,3 +4909,65 @@
 ### 6. Tổng kết
 
 Đã xác minh GPUI Oracle Table Preview: Discard giữ nguyên `original`; Apply đổi thành `applied` và SQLPlus đọc lại được giá trị mới, hàng thứ hai không đổi. Fixture đã được dọn. Các kiểu mutation và recovery khác vẫn còn mở.
+
+## Agent evidence — GPUI PostgreSQL table preview scalar edit
+
+### 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · provider runtime lane |
+| Issue(s) | n/a |
+| Task state | Done (PostgreSQL scalar edit/apply/discard runtime slice) |
+| Baseline SHA | `8f9cdc2d7cabf646184dcb5e6e58cf70e2e79603` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Verify GPUI Table Preview can stage, discard and apply a scalar row update against PostgreSQL 18, with direct reads confirming persistence. |
+| Out of scope | PostgreSQL insert/delete UI, conflict/unknown-outcome handling, binary cells and the full visual/state matrix. |
+
+### 2. Progress checkpoint
+
+- Current HEAD at verification: `8f9cdc2d7cabf646184dcb5e6e58cf70e2e79603`.
+- Completed acceptance rows: `[x]` GPUI staged `discarded` and discarded it; direct PostgreSQL read remained `original`; `[x]` GPUI staged and applied `applied`; refreshed preview and independent `psql` read showed the new value while row 2 remained unchanged.
+- Remaining acceptance rows: `[ ]` PostgreSQL insert/delete and recovery paths through GPUI; `[ ]` PostgreSQL/Oracle binary edit capability; `[ ]` remaining visual/state matrix.
+- Findings / risks: P2 — provider and recovery coverage remains open; no source defect was found in this scalar update slice.
+- Tests already run: no automated tests or builds; the PostgreSQL fixture and GPUI runtime were exercised manually.
+- Dependency / blocker changes: the disposable PostgreSQL container, anonymous data volume and isolated app-data were removed.
+
+### 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | Runtime snapshot `8f9cdc2d7cabf646184dcb5e6e58cf70e2e79603`; `table_data_edit_actions.rs` source blob `f4215c48035e5fe3b11f81659ef079df953291a7`. |
+| Commit list | No source commit; documentation-only update pending commit. |
+| File / surface inventory | `CHECKLIST.md`, `VERIFICATION.md` and this handoff; four screenshots are under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-postgres-table-preview-states/`. |
+| Acceptance mapping | `label` row 1 → stage/discard preserves `original`; stage/Apply changes it to `applied`, independently confirmed in PostgreSQL. |
+| Commands and counts | One two-row PostgreSQL 18 fixture; two direct SQL reads; four UI captures. No automated tests/builds run. |
+| CI run IDs / status | not run |
+| Known limitations | Only PostgreSQL 18 scalar `TEXT` update at Light 1280×800; no other mutation type or recovery branch exercised. |
+| Migrations / config implications | none; fixture and app-data were disposable. |
+| Out-of-scope changes | no source code, provider implementation or UI layout changed. |
+
+### 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — runtime verification handoff; no code review performed |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced: 0 / 0 / 0; inherited: not assessed; open acceptance gap: P2 |
+| Findings | P2 — PostgreSQL mutation/recovery paths and the provider edit matrix remain incomplete. |
+| CI disposition | not run; no code changed |
+| Next task(s) unblocked | Continue PostgreSQL conflict/unknown-outcome recovery and binary/provider edit coverage. |
+
+### 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source URLs / references: runtime snapshot `8f9cdc2d7cabf646184dcb5e6e58cf70e2e79603`; edit action source blob `f4215c48035e5fe3b11f81659ef079df953291a7`; four captures in `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-postgres-table-preview-states/`.
+- Factual findings: after Discard, an independent PostgreSQL read returned `(1, original)`; after Apply changes, the preview and separate `psql` read showed `(1, applied)` and row 2 stayed `untouched`.
+- Inference: the GPUI scalar update path completed through the runtime worker and persisted in PostgreSQL; this does not establish other mutation types or failure/recovery paths.
+- Decision / recommendation: keep migration `IMPLEMENTING`; verify conflict/unknown-outcome recovery and remaining PostgreSQL/Oracle edit capabilities.
+- Unresolved questions: PostgreSQL conflict and unknown-outcome recovery in GPUI; insert/delete UI; PostgreSQL/Oracle binary edit capability; remaining visual/state matrix.
+- Downstream tasks activated: none.
+
+### 6. Tổng kết
+
+Đã xác minh GPUI PostgreSQL Table Preview: Discard giữ nguyên `original`; Apply đổi thành `applied` và `psql` đọc lại được giá trị mới, hàng còn lại không đổi. Fixture đã được dọn. Các mutation và recovery khác vẫn còn mở.
