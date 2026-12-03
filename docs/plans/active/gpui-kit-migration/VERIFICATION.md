@@ -833,3 +833,18 @@ Không dùng compile spike làm bằng chứng runtime; chưa kết luận lát 
 - Runtime evidence: Light at 1280×800 under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-postgres-table-preview-states/`: `pg-edit-discard-staged-light-1280x800.png`, `pg-edit-discarded-light-1280x800.png`, `pg-edit-apply-staged-light-1280x800.png`, `pg-edit-applied-light-1280x800.png`.
 - No automated tests or builds were run; this was PostgreSQL provider runtime verification. The disposable container, anonymous data volume and isolated app-data were removed.
 - Limits: only scalar `TEXT` update/discard was verified through GPUI at Light 1280×800. Unknown-outcome/conflict recovery, insert/delete UI paths, PostgreSQL/Oracle binary cells and the remaining visual/state matrix stay open.
+
+## GPUI PostgreSQL table-edit conflict recovery — 2026-12-03
+
+- Runtime source snapshot: `fb7e1b780cc4d65a2916728f779b1966e683d4e9`; relevant blobs: `table_data_preview.rs` `34f699987c815137ae9803ca9b1305b3d33b2db3`, `sql_builder/mutation.rs` `50760ed5771ec2e4ec33b0e50e0fead3191e3542`, PostgreSQL connector `4327fbc6431eaa8bbda72a1c2c40890dc34db8e4`.
+- A disposable PostgreSQL 18 fixture started with `(1, original)`, `(2, untouched)`. After GPUI loaded the row and staged `staged2`, a separate `psql` connection wrote `external2`. Apply returned the conflict message, disabled Apply and retained the staged value; direct SQL still returned `(1, external2)`, `(2, untouched)`. Discard cleared the staged change, and Reload refreshed the preview to `external2`; a second direct read matched.
+- PASS: conflict detection, rollback/preservation of the concurrent PostgreSQL update, and the instructed Discard → Reload recovery path were exercised through GPUI at Light 1280×800.
+- Evidence: `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-postgres-table-preview-states/pg-edit-conflict-{staged-light,light,discarded-light,reloaded-light}-1280x800.png`.
+- No automated tests were run. `env -u RUSTUP_TOOLCHAIN cargo +stable check -p db-pro-gpui --locked` passed on Rust 1.100.1. The direct `cargo check` attempt was rejected because the shell forced Rust 1.96.1. The temporary fixture, isolated app-data, Xvfb app and anonymous database volume were removed after capture.
+- Limits: conflict recovery was verified only on PostgreSQL 18 at Light 1280×800. Unknown-outcome recovery, insert/delete UI paths, binary edits and the broader theme/viewport matrix remain open; migration stays `IMPLEMENTING`.
+
+## Compatible lockfile refresh — `xcursor` 0.3.12 — 2026-12-03
+
+- `cargo update --dry-run --verbose` identified `xcursor` 0.3.11 → 0.3.12 as the only remaining compatible lockfile update. `cargo update -p xcursor` updated only that package; a follow-up dry run reported zero packages to update.
+- `env -u RUSTUP_TOOLCHAIN cargo +stable check -p db-pro-gpui --locked` passed on Rust 1.100.1. `env -u RUSTUP_TOOLCHAIN LIBRARY_PATH=/tmp/db-pro-gpui-link-libs cargo +stable build -p db-pro-gpui --locked` passed using a temporary symlink to the host's installed `libxkbcommon-x11.so.0`; no machine package or configuration was changed. The vendor `crypto-common` emitted 17 existing `generic_array` deprecation warnings.
+- Rust 1.100.1 is the stable point release listed by the [official Rust announcement](https://blog.rust-lang.org/2026/11/27/Rust-1.100.1/). The broader manifest-constrained major dependency audit remains open.

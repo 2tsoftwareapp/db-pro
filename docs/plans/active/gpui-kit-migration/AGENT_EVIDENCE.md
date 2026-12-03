@@ -4971,3 +4971,65 @@
 ### 6. Tổng kết
 
 Đã xác minh GPUI PostgreSQL Table Preview: Discard giữ nguyên `original`; Apply đổi thành `applied` và `psql` đọc lại được giá trị mới, hàng còn lại không đổi. Fixture đã được dọn. Các mutation và recovery khác vẫn còn mở.
+
+## Agent evidence — GPUI PostgreSQL conflict recovery and lockfile refresh
+
+### 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · PostgreSQL runtime and dependency lane |
+| Issue(s) | n/a |
+| Task state | Done |
+| Baseline SHA | `fb7e1b780cc4d65a2916728f779b1966e683d4e9` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Verify PostgreSQL 18 GPUI table-edit conflict recovery and apply the remaining semver-compatible lockfile update discovered by Cargo. |
+| Out of scope | Source changes, unknown-outcome recovery, insert/delete UI, binary edit paths, remaining visual matrix and manifest-constrained major upgrades. |
+
+### 2. Progress checkpoint
+
+- Current HEAD at runtime: `fb7e1b780cc4d65a2916728f779b1966e683d4e9`.
+- Completed acceptance rows: `[x]` PostgreSQL 18 stale-row conflict prevents Apply, preserves the external value, and recovers via Discard → Reload; `[x]` updated `xcursor` 0.3.11 to 0.3.12 and confirmed no compatible lockfile updates remain.
+- Remaining acceptance rows: `[ ]` unknown-outcome recovery, preview insert/delete, PostgreSQL/Oracle binary edits and broader UI state/theme/viewport coverage; `[ ]` manifest-constrained major dependency upgrades.
+- Findings / risks: P2 — wider provider edit and visual coverage remain incomplete; no regression was found in the tested flow.
+- Tests already run: `env -u RUSTUP_TOOLCHAIN cargo +stable check -p db-pro-gpui --locked` → pass, exit 0; runtime conflict flow → pass, direct `psql` reads agreed before and after reload. No automated tests were run.
+- Dependency / blocker changes: `Cargo.lock` now resolves `xcursor` 0.3.12. Binary build passed with a temporary `/tmp` linker alias for the installed XKB library; the shell's Rust 1.96.1 override was bypassed for checks.
+
+### 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | Runtime source snapshot `fb7e1b780cc4d65a2916728f779b1966e683d4e9`; source blobs: UI handler `34f699987c815137ae9803ca9b1305b3d33b2db3`, mutation builder `50760ed5771ec2e4ec33b0e50e0fead3191e3542`, PostgreSQL connector `4327fbc6431eaa8bbda72a1c2c40890dc34db8e4`. |
+| Commit list | No source commit; this is a lockfile and evidence update. |
+| File / surface inventory | `Cargo.lock` (`xcursor` 0.3.12); `CHECKLIST.md`, `VERIFICATION.md` and this handoff; four runtime screenshots under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-postgres-table-preview-states/`. |
+| Acceptance mapping | A staged edit made stale by a second PostgreSQL connection → GPUI reports conflict, preserves `external2`, Discard clears the stage, Reload displays the live value; separate `psql` reads verify both rows. |
+| Commands and counts | `env -u RUSTUP_TOOLCHAIN cargo +stable check -p db-pro-gpui --locked` → pass; `env -u RUSTUP_TOOLCHAIN LIBRARY_PATH=/tmp/db-pro-gpui-link-libs cargo +stable build -p db-pro-gpui --locked` → pass; post-update `cargo +stable update --dry-run --verbose` → 0 packages; 1 PostgreSQL 18 fixture, direct `psql` checks after conflict and reload, 4 captures; no automated tests. |
+| CI run IDs / status | not run |
+| Known limitations | Conflict path only, PostgreSQL 18 Light 1280×800; no unknown-outcome, other mutation types, Oracle edit recovery or full visual matrix. |
+| Migrations / config implications | none; fixture, anonymous volume, isolated app-data, Xvfb process and temporary linker alias were removed. |
+| Out-of-scope changes | no source, provider behavior or UI layout changes; no system packages installed. |
+
+### 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — runtime and dependency handoff; no code review performed |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced: 0 / 0 / 0; inherited: not assessed; open acceptance gap: P2 |
+| Findings | P2 — broader table-edit recovery and provider/theme/viewport coverage remains open. |
+| CI disposition | not run; no CI job was triggered |
+| Next task(s) unblocked | Continue unknown-outcome and CRUD verification for table edits; continue manifest-constrained major dependency audit. |
+
+### 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source URLs / references: source snapshot `fb7e1b780cc4d65a2916728f779b1966e683d4e9`; `table_data_preview.rs:272-304`, `sql_builder/mutation.rs:115-143`, `postgres/connector.rs:379-383`; [official Rust 1.100.1 announcement](https://blog.rust-lang.org/2026/11/27/Rust-1.100.1/); four screenshots in the output path above.
+- Factual findings: Apply on a stale PostgreSQL row returned conflict while `psql` still read `(1, external2)`, `(2, untouched)`; after Discard → Reload the preview showed the same live values. `xcursor` moved to 0.3.12 and Cargo's dry run found zero compatible updates.
+- Inference: GPUI table-preview conflict recovery is correct for this PostgreSQL row-update case; this does not establish unknown outcomes or other mutation types.
+- Decision / recommendation: leave migration `IMPLEMENTING`; keep major upgrades and unverified providers/states open.
+- Unresolved questions: unknown-outcome recovery, preview insert/delete, PostgreSQL/Oracle binary support, broader visual matrix and manifest-constrained major dependencies.
+- Downstream tasks activated: none.
+
+### 6. Tổng kết
+
+Đã xác minh conflict recovery của Table Preview trên PostgreSQL 18: Apply bị chặn khi dữ liệu bị sửa ngoài app, Discard xóa thay đổi chờ và Reload nạp lại giá trị live; `psql` xác nhận dữ liệu ngoài app được giữ nguyên. Đã cập nhật `xcursor` lên 0.3.12 và build/check GPUI bằng Rust 1.100.1. Các recovery/mutation khác và nâng dependency major vẫn còn mở.

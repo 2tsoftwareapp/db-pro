@@ -71,7 +71,7 @@
   - [x] Nâng `tiberius` lên bản mới nhất 0.13.0; giữ app-owned timeout/recovery thay vì để deadline mặc định bên trong Tiberius race session rotation.
   - [x] Nâng `rust_xlsxwriter` từ 0.80 lên bản mới nhất 0.105.0; kiểm tra các breaking changes và compile/clippy toàn bộ crate đang dùng export Excel.
   - [x] Nâng `rust-i18n` từ 3.1.5 lên bản mới nhất 4.2.4, dùng chung version mà GPUI Kit đã kéo; compile/clippy app, native UI và GPUI targets.
-  - [x] Cập nhật các bản lockfile tương thích mới nhất theo crates.io: `futures-lite` 2.7.0, `android_system_properties` 0.1.7 và `lucide-icons` 1.86.0; `cargo update --dry-run --verbose` không còn bản tương thích nào bị bỏ sót; workspace check trên Rust 1.100.1 đạt.
+  - [x] Cập nhật các bản lockfile tương thích mới nhất theo crates.io: `futures-lite` 2.7.0, `android_system_properties` 0.1.7, `lucide-icons` 1.86.0 và `xcursor` 0.3.12; recheck `cargo update --dry-run --verbose` không còn bản tương thích nào bị bỏ sót; GPUI check trên Rust 1.100.1 đạt.
   - [x] Nâng `keyring` 3.6.3 lên 4.2.0; dùng store modules mới và giữ Linux keyutils cache cùng Secret Service persistence; infrastructure check/Clippy, workspace check và native release build đạt. Credential runtime và cross-target build còn pending.
   - [ ] Runtime-verify SQL Server login/query/error/timeout/cancel/transaction paths sau Tiberius 0.13; không chạy test suite trong lát compile này.
 - [x] Query UI runtime captures cho normal/error/empty/loading/cancelled tại 1280×800, 1440×900, 1920×1080 ở Light/Dark; destructive và dirty-close confirmation đã capture ở cả ba kích thước, Light/Dark.
@@ -101,12 +101,12 @@
 - [x] Runtime-verify GPUI binary edits on SQLite: uppercase `BLOB` opens the multiline editor; stage/apply persists bytes and discard leaves persisted bytes unchanged. Inspect Light/Dark editor layout at 1280×800, 1440×900 and 1920×1080.
 - [x] GPUI preview edits: SQLite runtime verified cell selection/editor, stage/apply/discard, and rollback after a conflicting row mutation; direct SQLite reads confirmed persisted/discarded values.
 - [x] On a rolled-back `CONFLICT`, disable repeated Apply and further cell editing, retain Discard, and show the discard/reload recovery instruction; screenshot verifies the state at 1280×800 Light.
-- [x] Runtime-verify table edit conflict recovery through Discard → Reload on SQLite; broader edit error/empty/loading plus Light/Dark viewport matrix remains open.
+- [x] Runtime-verify table edit conflict recovery through Discard → Reload on SQLite and PostgreSQL 18; the external value survives Apply conflict and appears after Reload. Broader edit error/empty/loading plus Light/Dark viewport matrix remains open.
 - [x] Fix and independently verify concurrent same-field update detection for SQLite and PostgreSQL (F50); both preserve the external value and report a rolled-back conflict.
 - [x] Enable Oracle single-primary-key scalar row insert/update/delete with per-batch commit, rollback on error/conflict, and same-field optimistic conflict detection; Oracle Free live verification covers conflict rollback, statement-error rollback, commit visibility, and CRUD.
 - [x] Runtime-verify that successful Oracle single-statement DML through the query runner is committed before return; a separate connection observed the external update without an explicit COMMIT.
 - [ ] GPUI preview edit UX: inspect Light/Dark at 1280×800, 1440×900, 1920×1080 and loading/error/empty states; editor fit was visually checked at all sizes/themes, while the full state matrix remains open.
-- [ ] GPUI preview edits: PostgreSQL 18 `TEXT` and Oracle 26ai `VARCHAR2` scalar update/discard were runtime-verified through the UI and direct database reads at 1280×800 Light. Unknown-outcome recovery, insert/delete through the preview UI, PostgreSQL/Oracle binary-cell paths, and the remaining visual/error-state matrix are pending.
+- [ ] GPUI preview edits: PostgreSQL 18 `TEXT` and Oracle 26ai `VARCHAR2` scalar update/discard were runtime-verified through the UI and direct database reads at 1280×800 Light; PostgreSQL 18 conflict recovery through Discard → Reload is also verified. Unknown-outcome recovery, insert/delete through the preview UI, PostgreSQL/Oracle binary-cell paths, and the remaining visual/error-state matrix are pending.
 - [x] Show selected-table foreign-key column mappings in the GPUI schema preview using existing protocol metadata; keep long relation lists in a bounded scroll area.
 - [x] Oracle schema introspection returns ordered FK mappings for all owner schemas visible through `ALL_TABLES`; Oracle foreign-key DDL remains disabled.
 - [x] Center schema-overview zero-table empty state and inspect SQLite Light/Dark captures at 1280×800, 1440×900 and 1920×1080.
