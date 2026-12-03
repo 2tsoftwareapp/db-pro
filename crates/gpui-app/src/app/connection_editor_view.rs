@@ -81,7 +81,7 @@ impl MigrationShell {
         }
         body = body.child(self.render_feedback(editor, cx));
         body = body.child(self.render_metadata_options(editor, cx));
-        body.overflow_y_scrollbar().into_any_element()
+        body.pb_4().overflow_y_scrollbar().into_any_element()
     }
 
     fn render_fields(&self, editor: &ConnectionEditor, cx: &mut Context<Self>) -> AnyElement {
