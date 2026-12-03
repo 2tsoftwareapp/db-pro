@@ -693,3 +693,12 @@ Không dùng compile spike làm bằng chứng runtime; chưa kết luận lát 
 - PASS: `cargo +1.100.1 check -p db-pro-gpui`; `LIBRARY_PATH=/tmp/db-pro-gpui-link cargo +1.100.1 build -p db-pro-gpui`; targeted rustfmt check; clean-code scan for five changed query modules (100/100, 0 findings); `git diff --check`. No tests run.
 - Runtime evidence: Light and Dark query screens captured and visually inspected at 1280×800: `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-query-polish/query-light-1280x800.png` and `query-dark-1280x800.png`. The query view opened on a live PostgreSQL 18.7 fixture; the fixture showed no tables and the default `SELECT 1;` editor state.
 - Limits: only the collapsed library state was visually checked; expanded state and 1440×900/1920×1080 remain open. This is a UI polish slice, not proof of full GPUI Kit component parity or final egui removal.
+
+## GPUI Query empty-state clarity — 2026-12-03
+
+- Source SHA: `ab1a231c550101bf3a9966a14131a2e64981b736`.
+- Reworked the no-output area into a labeled Results region with a bordered, theme-token surface and direct next-step copy; constrained Schema overview to 180 px so it no longer spans the schema column.
+- PASS: `LIBRARY_PATH=/tmp/db-pro-gpui-link cargo +1.100.1 build --locked -p db-pro-gpui`; per-file `rustfmt +nightly --check --edition 2024 --config skip_children=true crates/gpui-app/src/query_workbench/view.rs crates/gpui-app/src/query_workbench/schema_view.rs`; `git diff --check`.
+- Not run: tests. `cargo +1.100.1 fmt` unavailable because rustfmt is not installed for that toolchain; package-wide `cargo +nightly fmt -p db-pro-gpui -- --check` reports pre-existing formatting differences in other package files.
+- Runtime visual capture: Light/Dark, 1280×800. Artifacts: `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-query-feedback/query-light-1280x800.png` and `query-dark-1280x800.png`.
+- Scope limit: this is a focused clarity adjustment, not a full visual redesign. Expanded states, larger viewports, other screens, and the complete provider matrix remain open.

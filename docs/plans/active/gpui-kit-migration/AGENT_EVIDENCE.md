@@ -3982,3 +3982,65 @@
 ## 6. Tổng kết (Vietnamese summary)
 
 Đã gom Saved queries và Query history thành một hàng gọn, bỏ viền lặp và kéo Reload sát nhãn; ô parameter bớt khoảng trống. Build, check, clean-code scan và ảnh Light/Dark 1280×800 đạt. Trạng thái mở rộng và hai viewport lớn vẫn cần xem.
+
+# Agent evidence — GPUI Query empty-state clarity
+
+## 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · implementation |
+| Issue(s) | n/a |
+| Task state | Review |
+| Baseline SHA | `6e3cb818` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Improve query-workbench empty Results hierarchy and prevent Schema overview from reading as a full-width primary action. |
+| Out of scope | Full visual redesign, other workbench surfaces, database/provider behavior and egui cutover. |
+
+## 2. Progress checkpoint
+
+- Current HEAD: `ab1a231c550101bf3a9966a14131a2e64981b736`.
+- Completed acceptance rows: `[x]` labeled Results empty state with theme surface; `[x]` constrain Schema overview to 180 px; `[x]` runtime visual review Light/Dark at 1280×800.
+- Remaining acceptance rows: `[ ]` broader design-system review and other viewports/states; `[ ]` provider and cutover gates.
+- Findings / risks: P2 — this focused change improves empty-state hierarchy but does not resolve the overall GPUI visual-quality gap.
+- Tests already run: no tests run.
+- Dependency / blocker changes: none.
+
+## 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | `ab1a231c550101bf3a9966a14131a2e64981b736` |
+| Commit list | `ab1a231c Polish GPUI query empty state` |
+| File / surface inventory | `crates/gpui-app/src/query_workbench/view.rs` — Results label, bordered empty state and action copy; `crates/gpui-app/src/query_workbench/schema_view.rs` — fixed Schema overview width; migration checklist and verification record. |
+| Acceptance mapping | User complaint on visual quality → clear section label and contextual empty state; oversized secondary action → bounded width; evidence → captures below. |
+| Commands and counts | locked GPUI build exit 0; changed-file rustfmt check exit 0; `git diff --check` exit 0. `cargo +1.100.1 fmt` unavailable (component absent); package-wide nightly fmt has existing diffs outside these files. No tests run. |
+| CI run IDs / status | not run |
+| Known limitations | Light/Dark only at 1280×800; broader visual direction remains under review. |
+| Migrations / config implications | none |
+| Out-of-scope changes | provider behavior and final egui removal |
+
+## 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — independent review not performed |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced: 0 / 0 / 1; inherited: not assessed |
+| Findings | P2 — overall GPUI visual quality and broader responsive/state coverage remain open. |
+| CI disposition | not run |
+| Next task(s) unblocked | Continue focused GPUI design review and provider qualification. |
+
+## 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source URLs / references: changed source at SHA above; `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-query-feedback/query-light-1280x800.png`; `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-query-feedback/query-dark-1280x800.png`.
+- Factual findings: the query screen now shows a Results heading, bordered empty panel and bounded Schema overview action in both captured themes.
+- Inference: the labeled panel makes the unused lower workbench area read as a deliberate results surface; no usability behavior was inferred from the screenshots.
+- Decision / recommendation: keep migration `IMPLEMENTING`; do not treat this local polish as full UI sign-off.
+- Unresolved questions: overall product visual direction and remaining runtime/state coverage.
+- Downstream tasks activated: none.
+
+## 6. Tổng kết (Vietnamese summary)
+
+Đã làm vùng Results trống có tiêu đề, nền/viền theo theme và hướng dẫn thao tác; nút Schema overview không còn kéo hết chiều ngang. Build và ảnh Light/Dark 1280×800 đạt. Đây là chỉnh sửa nhỏ; chất lượng tổng thể, viewport lớn và ma trận provider vẫn còn mở.
