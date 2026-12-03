@@ -4723,3 +4723,65 @@
 ### 6. Tổng kết
 
 Đã xác minh lọc `amm` và sắp xếp giảm dần PostgreSQL ở Light/Dark tại ba kích thước; Clear khôi phục ba hàng ở Light 1280×800. Fixture đã được dọn. Oracle và các trạng thái/provider khác vẫn còn mở.
+
+## Agent evidence — GPUI Oracle table preview loading/completion
+
+### 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · provider runtime lane |
+| Issue(s) | n/a |
+| Task state | Done (Oracle table preview loading and completion) |
+| Baseline SHA | `925f9e257112dad113bf1c1e17d89785a8751a69` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Hold a real Oracle 26ai table-preview request pending, inspect the loading UI, then confirm the same request returns its rows. |
+| Out of scope | Other Oracle themes/viewports, filter/sort and edit matrices, other providers/screens, and final egui cutover. |
+
+### 2. Progress checkpoint
+
+- Current HEAD at verification: `925f9e257112dad113bf1c1e17d89785a8751a69`.
+- Completed acceptance rows: `[x]` Oracle 26ai Table Preview Spinner/loading copy and disabled Reload/pagination while `LoadTableData` was pending; `[x]` request completion returned all three rows.
+- Remaining acceptance rows: `[ ]` Oracle filter/sort theme/viewport matrix; `[ ]` remaining provider and database-screen states.
+- Findings / risks: P2 — broader provider/theme/state coverage remains open; no source defect was found in this slice.
+- Tests already run: no automated tests or builds; provider runtime screenshots were inspected manually.
+- Dependency / blocker changes: the temporary Oracle container and isolated app-data were removed after capture.
+
+### 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | Runtime source `44e941ea635c5beae253b035ce2487b9660b17bd`; verification baseline `925f9e257112dad113bf1c1e17d89785a8751a69`. |
+| Commit list | No source commit; documentation-only update pending commit. |
+| File / surface inventory | `CHECKLIST.md`, `VERIFICATION.md` and this handoff; two screenshots are under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-oracle-table-preview-states/`. |
+| Acceptance mapping | Table Preview loading state shows Spinner and disables reload/paging; completion displays rows 1–3 of 3. |
+| Commands and counts | One delayed Oracle-backed preview request; two screenshots. No automated tests/builds run. |
+| CI run IDs / status | not run |
+| Known limitations | Only Oracle 26ai, Light at 1280×800; other provider/theme/viewport gates remain open. |
+| Migrations / config implications | none; policy and data existed only in the disposable fixture. |
+| Out-of-scope changes | no source code, provider implementation or UI layout changed. |
+
+### 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — runtime verification handoff; no code review performed |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced: 0 / 0 / 0; inherited: not assessed; open acceptance gap: P2 |
+| Findings | P2 — Oracle and broader provider/theme/state matrix is incomplete. |
+| CI disposition | not run; no code changed |
+| Next task(s) unblocked | Continue Oracle filter/sort matrix and remaining provider/state checks. |
+
+### 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source URLs / references: runtime source SHA `44e941ea635c5beae253b035ce2487b9660b17bd`; baseline `925f9e257112dad113bf1c1e17d89785a8751a69`; screenshots in `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-oracle-table-preview-states/`.
+- Factual findings: the real Oracle 26ai preview remained in the GPUI Kit loading state while the SELECT policy delayed the read; once released, all three fixture rows rendered and Reload became available.
+- Inference: the captured Oracle pending-to-success path preserves the loading affordance and restores the table after the provider returns; this does not establish other Oracle states or broader parity.
+- Decision / recommendation: keep migration `IMPLEMENTING`; proceed with Oracle filter/sort and remaining provider/theme checks.
+- Unresolved questions: Oracle filter/sort matrix; remaining provider and database-screen runtime gates.
+- Downstream tasks activated: none.
+
+### 6. Tổng kết
+
+Đã chụp được Oracle Table Preview khi request còn pending: Spinner hiện, Reload và phân trang bị khóa; sau đó cùng request trả đủ ba hàng. Fixture Oracle đã được dọn. Ma trận theme/kích thước và các provider khác vẫn còn mở.

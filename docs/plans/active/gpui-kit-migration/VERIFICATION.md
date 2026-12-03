@@ -797,3 +797,12 @@ Không dùng compile spike làm bằng chứng runtime; chưa kết luận lát 
 - Evidence: all filter and descending-sort screenshots are under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-postgres-table-preview-states/` as `pg-filter-amm-{light,dark}-{1280x800,1440x900,1920x1080}.png` and `pg-sort-desc-{light,dark}-{1280x800,1440x900,1920x1080}.png`; Clear evidence is `pg-filter-clear-light-1280x800.png`.
 - No automated tests or builds were run; this was PostgreSQL provider runtime and visual verification. The disposable container, anonymous data volume and isolated app-data were removed.
 - Limits: Oracle filter/sort theme and viewport captures, Oracle loading, other provider/state combinations and remaining database screens are open. Migration remains `IMPLEMENTING`.
+
+## GPUI Oracle table preview loading and completion — 2026-12-03
+
+- Runtime source SHA: `44e941ea635c5beae253b035ce2487b9660b17bd`; source was unchanged at documentation baseline `925f9e257112dad113bf1c1e17d89785a8751a69`.
+- A disposable Oracle 26ai fixture served three rows from `DBPRO_META.SLOWPREVIEW`. A temporary row-level SELECT policy delayed the actual table read with `DBMS_SESSION.SLEEP(8)` so the GPUI `LoadTableData` request remained pending long enough to inspect.
+- PASS: after `View rows`, GPUI Kit Spinner and loading copy were visible; Reload and pagination were disabled. After the Oracle request completed, the preview showed rows 1–3 of 3 (`alpha`, `beta`, `gamma`) and re-enabled Reload.
+- Runtime evidence: Light at 1280×800: `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-oracle-table-preview-states/oracle-loading-light-1280x800.png` and `oracle-loaded-after-pending-light-1280x800.png`.
+- No automated tests or builds were run; this was Oracle provider runtime and visual verification only. The temporary Oracle container, policy, schema data and isolated app-data were removed.
+- Limits: Oracle loading/completion was captured only in Light at 1280×800. Oracle filter/sort matrix and other provider/theme/viewport combinations remain open; migration remains `IMPLEMENTING`.
