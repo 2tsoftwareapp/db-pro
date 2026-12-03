@@ -83,6 +83,11 @@ async fn fetch_pages(
 }
 
 fn map_result(result: OracleQueryResult, started: Instant) -> Result<QueryResult, DbError> {
+    let row_count = if result.columns.is_empty() {
+        result.rows_affected
+    } else {
+        result.rows.len() as u64
+    };
     let columns = result
         .columns
         .iter()
@@ -105,7 +110,7 @@ fn map_result(result: OracleQueryResult, started: Instant) -> Result<QueryResult
         })
         .collect::<Result<Vec<_>, DbError>>()?;
     Ok(QueryResult {
-        row_count: rows.len() as u64,
+        row_count,
         columns,
         rows,
         duration_ms: started.elapsed().as_millis() as u64,
@@ -160,3 +165,7 @@ fn cell(value: Value, oracle_type: &str) -> Result<CellValue, DbError> {
         ))),
     }
 }
+
+#[cfg(test)]
+#[path = "tests/query_tests.rs"]
+mod tests;

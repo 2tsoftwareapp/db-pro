@@ -423,3 +423,11 @@
 - UX review: the active filter is shown with the row count and Clear stays beside Apply; the previously contradictory "no rows" state is gone. The Oracle picker currently mixes the selected owner with many visible `SYS` tables (52 tables in this fixture); consider a selected-owner default with an explicit all-visible-schemas scope. This P2 is a follow-up recommendation, not changed here.
 - Limits: runtime evidence covers Oracle 26ai at 1280×800 Light only. Oracle 19c, PostgreSQL, empty/error/loading, other viewports/themes, Oracle preview edit and full provider matrix remain open.
 - Validation note: the full infrastructure library suite also has three failures in unchanged MySQL/SQLite tests; the two SQLite interruption failures reproduce individually. They are outside this patch, but were not compared against the committed baseline and are therefore not claimed as inherited.
+
+## F55 — Oracle query runner reported zero rows for successful DML (P2, fixed locally)
+
+- Failure scenario: Oracle `UPDATE` with a bound parameter committed one row, but `QueryResult.row_count` was derived only from returned rows, which are empty for DML; the GPUI result therefore reported zero affected rows.
+- Root cause: `oracle-rs::QueryResult` exposes DML count as `rows_affected`, while `crates/infrastructure/src/oracle/query.rs::map_result` ignored it.
+- Change: map `rows_affected` when Oracle returns no result columns; keep SELECT row counts based on returned rows. A separate unit test covers the DML shape.
+- Runtime evidence: Oracle 26ai GPUI `UPDATE param_fixture SET label = :value WHERE id = 1` with `after` completed; query history stored `row_count=1`, and an independent SQLPlus session read back `after`.
+- Limits: empty-string and parameter-error behavior are not runtime-verified here; PostgreSQL parameter runtime remains open.

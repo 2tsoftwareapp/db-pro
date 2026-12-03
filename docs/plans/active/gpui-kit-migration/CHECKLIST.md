@@ -40,7 +40,9 @@
 - [x] Runtime-verify PostgreSQL schema context qua runtime API và GPUI selector: introspection thấy `analytics`, query unqualified trả dữ liệu từ `analytics`, và truy vấn kế tiếp khôi phục `search_path` mặc định. Light/Dark captures có kết quả tại ba viewport.
 - [ ] Runtime-verify SQLite `SELECT 1` bằng connection default.
 - [x] Thu gọn Saved queries mặc định để ưu tiên editor/results; mở lại được qua nút hiển thị số query. SQLite `SELECT 1` đã runtime-verify với hàng dữ liệu hiển thị ở 1280×800, 1440×900 và 1920×1080 Light, cùng 1280×800 Dark.
-- [ ] Runtime-verify parameter binding/error handling riêng trên PostgreSQL và Oracle; xác minh empty string và DML affected-row shape.
+- [x] Runtime-verify Oracle GPUI named parameter SELECT and UPDATE on Oracle 26ai; confirm the updated value persists.
+- [x] Runtime-verify Oracle DML affected-row count through GPUI/runtime/provider; one updated row reports `row_count=1`.
+- [ ] Runtime-verify empty-string binding and parameter error handling on PostgreSQL and Oracle; complete PostgreSQL parameter runtime qualification.
 - [x] Add platform-native `Ctrl+Enter` / `⌘+Enter` SQL execution from the GPUI Kit Textarea; show the shortcut on the Run action and keep plain Enter for newline input.
 - [x] Runtime-verify `Ctrl+Enter` on SQLite from the focused GPUI Kit Textarea; confirm query history refresh and result rendering.
 - [x] Add active-tab close with dirty-SQL confirmation; block closure while its query or transaction is active; track transaction controls by query tab and block cross-tab execution while a transaction is open/pending.
