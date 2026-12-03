@@ -4178,7 +4178,7 @@
 | Agent | Codex · dependency compatibility |
 | Issue | n/a |
 | Task state | Done |
-| Baseline SHA | `4a85fe7c44ee21c5e0392092f8a569c838b6e530` |
+| Baseline SHA | `126bddfe8333514c04a240a6bd76eb0d8017e854` |
 | Branch / PR | `main`, chưa có PR |
 | Phạm vi | Dùng generic-array mới nhất còn tương thích với crypto-common 0.1 consumers đang trong dependency graph. |
 | Ngoài phạm vi | Nâng crypto stack sang generic-array 1.x / hybrid-array. |
@@ -4230,3 +4230,64 @@
 ### 6. Tổng kết bằng tiếng Việt
 
 Đã cập nhật generic-array lên 0.14.9 bằng patch hẹp cho exact pin của crypto-common 0.1.7. Workspace check, Clippy, GPUI release build đều đạt; dry-run không còn bản tương thích nào cần cập nhật. API 0.14 vẫn deprecated; chuyển lên hybrid-array cần migration cả crypto cohort.
+## Agent evidence — GPUI Connections empty state polish
+
+### 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · GPUI UI lane |
+| Issue(s) | n/a |
+| Task state | Done (focused visual slice) |
+| Baseline SHA | `4a85fe7c44ee21c5e0392092f8a569c838b6e530` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Replace the ad-hoc loaded empty Connections state with GPUI Kit components and remove the duplicate create action. |
+| Out of scope | Full GPUI parity, provider runtime verification, loading/error/hover states and egui cutover. |
+
+### 2. Progress checkpoint
+
+- Current HEAD: `ff7397dfe13003f5701fb2a3d32c0bb370492f4a`.
+- Completed acceptance rows: `[x]` use GPUI Kit `Empty` composition; `[x]` use an icon available through the configured bundled assets; `[x]` center the empty state in the available area; `[x]` keep one primary create action; `[x]` inspect Light/Dark at all three required viewport sizes.
+- Remaining acceptance rows: `[ ]` capture loading/error/hover/focus states; `[ ]` continue provider and screen-parity verification.
+- Findings / risks: P2 — loading/error/hover/focus and native compositor behavior remain unverified at this SHA.
+- Tests already run: no tests run; the change is presentation-only.
+- Dependency / blocker changes: none.
+
+### 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | `ff7397dfe13003f5701fb2a3d32c0bb370492f4a` |
+| Commit list | `ff7397df Polish GPUI Connections empty state` |
+| File / surface inventory | `crates/gpui-app/src/app/connection_list_view.rs` — GPUI Kit empty state, bundled icon and flexible centered layout; `CHECKLIST.md`, `VERIFICATION.md`, this evidence — status and runtime capture record. |
+| Acceptance mapping | Empty Connections screen → six screenshots under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-connections-empty-followup/`. |
+| Commands and counts | Locked package build PASS; targeted rustfmt PASS; scoped clean-code scan 100/100, 0 findings; `git diff --check` PASS; no tests run. |
+| CI run IDs / status | not run |
+| Known limitations | loading/error/hover/focus and native compositor visuals were not verified; full GPUI migration remains in progress. |
+| Migrations / config implications | none |
+| Out-of-scope changes | provider behavior and other screens |
+
+### 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — independent review not performed |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced: 0 / 0 / 1; inherited: not assessed |
+| Findings | P2 — interaction/loading/error states remain unverified. |
+| CI disposition | not run |
+| Next task(s) unblocked | Continue GPUI visual quality and parity work. |
+
+### 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source URLs / references: source commit `ff7397dfe13003f5701fb2a3d32c0bb370492f4a`; six screenshot artifacts listed above.
+- Factual findings: fresh data directory completed a real `ListConnections` round-trip; the loaded empty state rendered in Light/Dark at all required sizes.
+- Inference: centering the GPUI Kit empty composition and retaining one primary action improves the first-run path; this does not establish overall UI polish or screen parity.
+- Decision / recommendation: keep the migration `IMPLEMENTING` and continue with remaining screen/state gates.
+- Unresolved questions: loading/error/hover/focus runtime captures remain to be collected.
+- Downstream tasks activated: none.
+
+### 6. Tổng kết
+
+Đã thay empty state Connections bằng GPUI Kit, căn giữa trong vùng nội dung và giữ một nút tạo connection. Build, format, clean-code và sáu ảnh Light/Dark đã đạt; loading/error/hover/focus còn mở, toàn bộ migration vẫn tiếp tục.

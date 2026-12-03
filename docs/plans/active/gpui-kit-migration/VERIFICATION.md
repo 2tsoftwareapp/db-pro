@@ -728,3 +728,11 @@ Không dùng compile spike làm bằng chứng runtime; chưa kết luận lát 
 - Thêm bản source `crypto-common 0.1.7` vào `vendor/crypto-common`, chỉ nới exact pin thành semver `0.14.7`, rồi khóa `generic-array 0.14.9`. Không chuyển sang generic-array 1.x vì graph hiện có consumer `crypto-common 0.1`; `crypto-common 0.2.2` đã dùng `hybrid-array` và không phải thay thế thả vào.
 - PASS: `cargo +1.100.1 check --workspace --locked`; `cargo +1.100.1 clippy --locked --workspace --all-targets -- -D warnings`; `LIBRARY_PATH=/tmp/db-pro-gpui-link cargo +1.100.1 build --release --locked -p db-pro-gpui`; sau patch, `cargo +1.100.1 update --dry-run --verbose` báo 0 package tương thích cần cập nhật; `git diff --check`.
 - Giới hạn: `crypto-common 0.1.7` vẫn phát 17 deprecation warnings vì API generic-array 0.14 bị đánh dấu cũ trong 0.14.9; workspace Clippy vẫn exit 0. Chuyển sang `hybrid-array` cần nâng cả crypto cohort và nằm ngoài lát patch này. Không chạy tests.
+
+## GPUI Connections empty state — 2026-12-03
+
+- Source SHA: `ff7397dfe13003f5701fb2a3d32c0bb370492f4a`.
+- Replaced the ad-hoc empty-state box with GPUI Kit `Empty` composition and a bundled `HardDrive` icon. The loaded empty state centers in the available content area; the header keeps Reload and the primary New connection action appears once.
+- PASS: `LIBRARY_PATH=/tmp/db-pro-gpui-link cargo +1.100.1 build --locked -p db-pro-gpui`; `rustfmt +nightly --edition 2024 --check crates/gpui-app/src/app/connection_list_view.rs`; `python3 tools/cc-scan.py crates/gpui-app/src/app/connection_list_view.rs` (100/100, 0 findings); `git diff --check`.
+- Runtime: a fresh `DB_PRO_DATA_DIR` reached the empty state after the real `ListConnections` round-trip. Light/Dark screenshots at 1280×800, 1440×900 and 1920×1080 were inspected: `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-connections-empty-followup/connections-empty-{light,dark}-{1280x800,1440x900,1920x1080}.png`.
+- Limits: loading/error, hover/focus and native desktop compositor states were not captured; no tests were run. Overall GPUI migration remains `IMPLEMENTING`.
