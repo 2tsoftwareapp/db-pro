@@ -62,7 +62,7 @@
   - [x] Nâng benchmark dependency `criterion` 0.5.1 lên 0.8.2; thay `criterion::black_box` deprecated bằng `std::hint::black_box`.
   - [x] Nâng direct `rand` dependency lên 0.10.4; cập nhật API mã hóa nonce sang `SysRng` và truyền lỗi nguồn ngẫu nhiên cho caller.
   - [x] Nâng test-only `mockall` lên 0.15.0; compile toàn bộ mock/test targets và lint mà không chạy tests.
-  - [x] Nâng bộ egui chuyển tiếp lên `eframe`/`egui`/`egui_kittest` 0.38.0 và macOS menu `muda` 0.22.0; vá API mới, compile capture/release với stable Rust mới nhất, kiểm tra UI Light/Dark ba viewport.
+  - [x] Nâng bộ egui chuyển tiếp lên `eframe`/`egui`/`egui_kittest` 0.38.0 và macOS menu `muda` 0.22.1; kiểm tra package với Rust 1.100.1 trên macOS target. Workspace cross-target native app vẫn pending do host không có Apple C toolchain; xem VERIFICATION.md.
   - [x] Nâng `tiberius` lên bản mới nhất 0.13.0; giữ app-owned timeout/recovery thay vì để deadline mặc định bên trong Tiberius race session rotation.
   - [x] Nâng `rust_xlsxwriter` từ 0.80 lên bản mới nhất 0.105.0; kiểm tra các breaking changes và compile/clippy toàn bộ crate đang dùng export Excel.
   - [x] Nâng `rust-i18n` từ 3.1.5 lên bản mới nhất 4.2.4, dùng chung version mà GPUI Kit đã kéo; compile/clippy app, native UI và GPUI targets.

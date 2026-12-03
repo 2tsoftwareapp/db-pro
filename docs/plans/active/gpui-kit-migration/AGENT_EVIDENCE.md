@@ -3486,3 +3486,65 @@
 ### 6. Tổng kết (Vietnamese summary)
 
 Đã truyền giá trị gốc của ô qua protocol và dùng nó trong điều kiện `UPDATE`; SQLite và PostgreSQL live test đều phát hiện cập nhật đồng thời, giữ nguyên giá trị bên ngoài và rollback với `CONFLICT`. GPUI đã chạy luồng bỏ thay đổi rồi tải lại trên SQLite. Oracle vẫn khóa mutation vì chưa xác minh transaction semantics; migration tiếp tục `IMPLEMENTING`, chưa commit.
+
+## Agent evidence — latest compatible macOS menu dependency
+
+### 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · dependency freshness lane |
+| Issue(s) | GPUI Kit migration F7/F46 |
+| Task state | In Progress |
+| Baseline SHA | `f4215c48035e5fe3b11f81659ef079df953291a7` |
+| Branch / PR | `main`; PR state Draft (no PR opened) |
+| Scope interpretation | Refresh the transitional native app's menu dependency to its current registry patch release and check its Rust/macOS-target compatibility. |
+| Out of scope | Major dependency graph migrations, full native app Apple toolchain setup, GPUI feature work. |
+
+### 2. Progress checkpoint
+
+- Verification baseline: `f4215c48035e5fe3b11f81659ef079df953291a7`; `Cargo.lock` blob after refresh: `9c7912d2a1075f45936a00c7d79475915472dc5b`.
+- Completed acceptance rows: [x] registry latest `muda 0.22.1` locked; [x] package `rust-version 1.92` is below project stable `1.100.1`; [x] standalone crate check on Apple target passes.
+- Remaining acceptance rows: [ ] build the entire native app for macOS once an Apple C toolchain/SDK is available; [ ] finish the separately tracked major dependency updates and upstream `generic-array` constraint.
+- Findings / risks: P2 F7 remains open for major/API constraints; full target cross-check failed in `ring` because host `cc` does not support Apple flags. No source behavior changed.
+- Tests already run: none for this lockfile-only patch. Linux `db-pro-native` check/Clippy passed; standalone `muda` Apple-target check passed.
+- Dependency / blocker changes: lockfile advanced `muda` 0.22.0 → 0.22.1; the dry-run now finds no semver-compatible updates beyond the upstream-pinned `generic-array` 0.14.7.
+
+### 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | Baseline `f4215c48035e5fe3b11f81659ef079df953291a7`; current `Cargo.lock` blob `9c7912d2a1075f45936a00c7d79475915472dc5b`. |
+| Commit list | `chore(deps): update muda to 0.22.1` (this handoff; final commit SHA will be in the completion message) |
+| File / surface inventory | `Cargo.lock` selects `muda 0.22.1`; migration plan, dependency finding, checklist, verification log and status record latest-version and cross-target limits; `/home/vietis/.agents/TOOLS.md` records the stable Apple target added for verification. |
+| Acceptance mapping | Latest compatible menu dependency → registry search, Cargo lock update and dry-run; Rust/macOS source compatibility → standalone `muda` cross-target check; whole-app cross-target remains explicitly pending. |
+| Commands and counts | `cargo update -p muda` PASS; `cargo +stable check --locked -p db-pro-native` PASS; `cargo +stable clippy --locked --all-targets -p db-pro-native -- -D warnings` PASS; standalone `muda 0.22.1` Apple-target check PASS; workspace Apple-target check FAILED in `ring` due missing Apple C compiler; `cargo update --dry-run --verbose` finds 0 compatible upgrades and notes pinned `generic-array` 0.14.9 availability. No tests run. |
+| CI run IDs / status | not run |
+| Known limitations | Full app macOS target integration not verified; no Apple SDK/C compiler is available. `generic-array` cannot advance without resolving upstream exact pins. |
+| Migrations / config implications | Cargo lock update only; Rust stable target `x86_64-apple-darwin` installed and recorded in the machine tool inventory. |
+| Out-of-scope changes | no manifest range widening, crypto fork, or Apple C toolchain installation |
+
+### 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — no independent review |
+| Verdict | n/a — self-implementation, not an approval |
+| P0 / P1 / P2 counts | introduced 0 / 0 / 0; open migration gates 0 / 0 / 1 |
+| Findings | F46's latest patch is updated. Full application Apple-target integration remains unverified because `ring` needs an Apple-capable C compiler/SDK. |
+| CI disposition | not run |
+| Next task(s) unblocked | continue one constrained major dependency migration or provider/runtime verification |
+
+### 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source URLs / references: `cargo search muda --limit 1`, `cargo info muda@0.22.1`, and commands in `VERIFICATION.md` under “Dependency refresh: `muda` 0.22.1”.
+- Factual findings: registry search reports `muda 0.22.1`; package metadata declares Rust 1.92; standalone package source checks for `x86_64-apple-darwin` using Rust 1.100.1.
+- Inference: the full app target failure is a host cross-compiler limitation, not evidence of a `muda` source failure; the app integration remains unverified.
+- Decision / recommendation: keep the lockfile patch and leave full macOS app target acceptance pending until an Apple C toolchain is available.
+- Unresolved questions: when/where full macOS cross-build can be run.
+- Downstream tasks activated: none.
+
+### 6. Tổng kết (Vietnamese summary)
+
+Đã cập nhật `muda` lên bản registry mới nhất 0.22.1; check và Clippy native Linux đạt, crate `muda` standalone cũng check được cho macOS trên Rust 1.100.1. Cross-check toàn app dừng ở `ring` do thiếu Apple C toolchain, chưa được coi là đạt. `generic-array` còn bị upstream ghim; dependency migration vẫn tiếp tục.

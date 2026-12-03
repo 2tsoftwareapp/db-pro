@@ -9,7 +9,7 @@ Chuyển toàn bộ UI sản phẩm của DB Pro sang GPUI Kit theo từng lát 
 
 ## Phạm vi hiện tại
 
-- Dùng phiên bản stable mới nhất của Rust và GPUI Kit tại thời điểm chốt từng lát cắt; hiện tại Rust `1.100.1`, GPUI Kit `0.12.0`. Binary egui chuyển tiếp đang dùng `eframe`/`egui` `0.38.0` và `muda` `0.22.0` mới nhất.
+- Dùng phiên bản stable mới nhất của Rust và GPUI Kit tại thời điểm chốt từng lát cắt; hiện tại Rust `1.100.1`, GPUI Kit `0.12.0`. Binary egui chuyển tiếp đang dùng `eframe`/`egui` `0.38.0` và `muda` `0.22.1` mới nhất.
 - Thêm binary GPUI chạy song song để xây dựng shell đầu tiên, không đổi binary mặc định.
 - Với mỗi lát cắt, cập nhật các package trong workspace và dependency graph lên phiên bản phát hành mới nhất; sửa tương thích cần thiết cho stable Rust mới nhất, giữ `Cargo.lock`, rồi kiểm chứng build `--locked`.
 - Chuyển dần shell, query editor/results, schema/table workflows, ER canvas và các luồng còn lại; tái sử dụng runtime/backend hiện có, tách protocol khỏi UI framework khi cần.
