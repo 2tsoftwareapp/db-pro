@@ -3796,3 +3796,67 @@
 ## 6. Tổng kết (Vietnamese summary)
 
 Đã sửa lưu password cho connection Oracle, pagination Oracle và text filter; test cùng GPUI runtime xác nhận kết nối, xem đủ ba hàng, lọc `gamma`, clear và sort giảm dần. Các capture nằm ngoài worktree tại `~/.agents/outputs/db-pro/artifacts/gpui-oracle-connection/`. PostgreSQL, Oracle 19c và ma trận trạng thái/giao diện còn mở; ba test MySQL/SQLite không liên quan tiếp tục lỗi và chưa so với baseline.
+
+---
+
+# Agent evidence addendum — Oracle GPUI query parameters
+
+## 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · implementation |
+| Issue(s) | n/a |
+| Task state | In Progress |
+| Baseline SHA | `c96acd2100766d751a6a5286d6e2d5d0a28ca454` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Verify Oracle GPUI named parameter SELECT/UPDATE and correct DML affected-row reporting. |
+| Out of scope | PostgreSQL parameter runtime, empty-string/error semantics, and full GPUI cutover. |
+
+## 2. Progress checkpoint
+
+- Current implementation commit: `9111419f589d90e6aaa3f716d506ac618042055b` (`Fix Oracle GPUI DML row counts`).
+- Completed acceptance rows: Oracle 26ai GPUI named-parameter SELECT/UPDATE; Oracle DML reports one affected row and the updated value persists; isolated mapper test covers `rows_affected`.
+- Remaining acceptance rows: PostgreSQL parameter runtime, Oracle/PostgreSQL empty-string and parameter-error behavior, remaining provider/runtime and UI qualification.
+- Findings / risks: F55 P2 (Oracle DML count was reported as zero) is fixed at `crates/infrastructure/src/oracle/query.rs` blob `c7e83057de9139cc028bc8cf4cc6a5d05397ccc6`. No unresolved finding introduced in this slice.
+- Tests already run: targeted infrastructure test 1 passed / 0 failed; package clippy passed; release GPUI build passed with host linker alias; changed-file rustfmt and `git diff --check` passed. Workspace fmt check failed on numerous untouched files; clean-code scan reported 10 pass / 0 fail / 6 existing warnings. Details are in `VERIFICATION.md`.
+- Dependency / blocker changes: none. Rust stable 1.100.1 and GPUI Kit 0.12.0 remain the previously verified versions.
+
+## 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | `9111419f589d90e6aaa3f716d506ac618042055b`; source blob `c7e83057de9139cc028bc8cf4cc6a5d05397ccc6`; test blob `7c9482e9ceae9cfd965519e8fac14ba2b7fd6d47` |
+| Commit list | `9111419f589d90e6aaa3f716d506ac618042055b Fix Oracle GPUI DML row counts` |
+| File / surface inventory | `crates/infrastructure/src/oracle/query.rs` maps Oracle DML `rows_affected`; `crates/infrastructure/src/oracle/tests/query_tests.rs` tests result mapping; migration checklist, findings, verification and status record progress. |
+| Acceptance mapping | Oracle DML result shape → mapper and focused test; Oracle GPUI runtime → `VERIFICATION.md` and `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-oracle-parameters/oracle-dml-bound-parameter-1280x800-light.png`. |
+| Commands and counts | `cargo +stable test --locked -p db-pro-infrastructure --lib oracle::query::tests::dml_result_reports_rows_affected` → 1/1 passed; package clippy and release GPUI build → exit 0; changed-file rustfmt and `git diff --check` → exit 0. Workspace fmt check → failed on untouched workspace formatting differences. Clean-code scan → 10 pass / 0 fail / 6 existing warnings. |
+| CI run IDs / status | not run |
+| Known limitations | Empty-string and parameter error behavior, PostgreSQL parameter runtime, Oracle 19c, and the full visual/provider matrix remain open. |
+| Migrations / config implications | None; no dependency or persisted schema/config change. |
+| Out-of-scope changes | No UI code, unrelated provider code, or workspace-wide formatting changes. |
+
+## 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — no independent review |
+| Verdict | n/a — implementation self-check only |
+| P0 / P1 / P2 counts | introduced unresolved 0 / 0 / 0; F55 P2 fixed in this slice; inherited migration findings not re-reviewed |
+| Findings | No unresolved finding from this slice. Workspace formatting differences are in untouched files and were not changed. |
+| CI disposition | not run |
+| Next task(s) unblocked | Oracle empty-string/error semantics and PostgreSQL parameter runtime qualification |
+
+## 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source references: implementation commit `9111419f589d90e6aaa3f716d506ac618042055b`; source and test blob SHAs above; `oracle-rs` 0.1.7 `QueryResult.rows_affected`; disposable Oracle Free 26ai runtime.
+- Factual findings: Oracle GPUI `SELECT :value FROM dual` completed with one row. Bound `UPDATE param_fixture SET label = :value WHERE id = 1` with `after` completed; query history stored `success=1`, `row_count=1`; an independent SQLPlus session read back `after`.
+- Inference: using `rows_affected` only when Oracle returns no columns preserves SELECT row counts while exposing DML counts.
+- Decision / recommendation: keep the existing parameter UI; no UI change was needed for this provider correctness fix.
+- Unresolved questions: Oracle/PostgreSQL empty-string behavior and parameter errors; PostgreSQL runtime; Oracle 19c and remaining state/theme/viewport checks.
+- Downstream tasks activated: continue the provider qualification rows in the GPUI Kit migration plan; do not move the lifecycle to `COMPLETED`.
+
+## 6. Tổng kết (Vietnamese summary)
+
+Đã sửa Oracle GPUI báo `row_count=0` sau DML dù cập nhật thành công; SELECT vẫn đếm số hàng trả về. Test mapper đạt 1/1; runtime Oracle 26ai xác nhận parameter SELECT và UPDATE, một hàng được cập nhật và `row_count=1`. PostgreSQL, empty string, lỗi parameter và ma trận UI đầy đủ vẫn còn mở.
