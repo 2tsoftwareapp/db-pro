@@ -4,6 +4,12 @@ pub trait SqlDialect: Send + Sync {
     fn pagination_clause(&self, limit_placeholder: &str, offset_placeholder: &str) -> String {
         format!(" LIMIT {limit_placeholder} OFFSET {offset_placeholder}")
     }
+
+    /// Values in bind order for `pagination_clause`; positional drivers may need these swapped.
+    fn pagination_values(&self, limit: i64, offset: i64) -> [i64; 2] {
+        [limit, offset]
+    }
+
     fn pagination_requires_order_by(&self) -> bool {
         false
     }

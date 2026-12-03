@@ -30,6 +30,76 @@ async fn create_postgres_rejects_missing_password() {
 }
 
 #[tokio::test]
+async fn create_oracle_stores_database_password_secret() {
+    let mut config = test_config();
+    config.driver = DriverType::Oracle;
+
+    let mut repo = MockConnectionRepository::new();
+    repo.expect_save().returning(|_| Ok(()));
+
+    let mut secrets = MockSecretStore::new();
+    secrets
+        .expect_store_secret()
+        .withf(|key, password| key.starts_with("connection/") && key.ends_with("/password") && password == "pass")
+        .returning(|_, _| Ok(()));
+
+    let connection = build_service(MockDbConnector::new(), repo, secrets)
+        .create(config, "pass")
+        .await
+        .expect("Oracle creation must store its database password");
+
+    assert!(connection.secret_ref.is_some());
+}
+
+#[tokio::test]
+async fn connect_oracle_retrieves_database_password_secret() {
+    let id = ConnectionId::new();
+    let key = format!("connection/{id}/password");
+    let mut config = test_config();
+    config.driver = DriverType::Oracle;
+    let connection = Connection::new(config).with_secret_ref(key.clone());
+
+    let mut repo = MockConnectionRepository::new();
+    repo.expect_get().returning(move |_| Ok(Some(connection.clone())));
+
+    let mut secrets = MockSecretStore::new();
+    secrets
+        .expect_retrieve_secret()
+        .withf(move |actual| actual == key)
+        .returning(|_| Ok(Some("pass".into())));
+
+    let mut connector = MockDbConnector::new();
+    connector.expect_connect().returning(|config, password| {
+        assert_eq!(config.driver, DriverType::Oracle);
+        assert_eq!(password, "pass");
+        Ok(ConnectionHandle(1))
+    });
+
+    build_service(connector, repo, secrets)
+        .connect(&id)
+        .await
+        .expect("Oracle connect must use the stored database password");
+}
+
+#[tokio::test]
+async fn test_connectivity_with_secret_oracle_uses_typed_password() {
+    let mut config = test_config();
+    config.driver = DriverType::Oracle;
+
+    let mut connector = MockDbConnector::new();
+    connector.expect_test_connection().returning(|config, password| {
+        assert_eq!(config.driver, DriverType::Oracle);
+        assert_eq!(password, "pass");
+        Ok(())
+    });
+
+    build_service(connector, MockConnectionRepository::new(), MockSecretStore::new())
+        .test_connectivity_with_secret(&ConnectionId::new(), &config, "pass")
+        .await
+        .expect("Oracle connection test must use the typed password");
+}
+
+#[tokio::test]
 async fn connect_sqlite_does_not_read_database_secret() {
     let id = ConnectionId::new();
     let connection = Connection::new(sqlite_config());

@@ -32,8 +32,9 @@ pub fn build_select(
     let sql = format!("SELECT * FROM {target}{}{}{pagination}", where_clause, order_clause,);
 
     let mut all_params = params;
-    all_params.push(QueryParam::Int64(limit));
-    all_params.push(QueryParam::Int64(offset));
+    let [first_page_value, second_page_value] = dialect.pagination_values(limit, offset);
+    all_params.push(QueryParam::Int64(first_page_value));
+    all_params.push(QueryParam::Int64(second_page_value));
 
     Ok((sql, all_params))
 }

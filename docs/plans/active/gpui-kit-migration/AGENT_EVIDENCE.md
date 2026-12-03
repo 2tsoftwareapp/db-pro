@@ -3734,3 +3734,65 @@
 ### 6. Tổng kết (Vietnamese summary)
 
 Đã bật insert/update/delete cho hàng Oracle có khóa chính đơn và kiểu scalar được hỗ trợ. Live Oracle xác nhận cập nhật đồng thời trả conflict và rollback nguyên batch, lỗi SQL cũng rollback, còn thao tác thành công commit và đọc được từ session khác. DML đơn trong query runner được commit trước khi trả kết quả. Composite key, JSON/LOB, DDL, transaction nhiều câu lệnh và kiểm chứng hình ảnh Oracle vẫn mở.
+
+# Agent evidence — Oracle GPUI connection and table preview
+
+## 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · implementation |
+| Issue(s) | n/a |
+| Task state | In Progress |
+| Baseline SHA | `be12b8f5caf7efc2c9c768801a9bb80564a219dc` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Fix saved Oracle password retrieval and Oracle-specific GPUI table preview pagination/text filtering; verify row preview, filter and sort on an isolated Oracle 26ai fixture. |
+| Out of scope | PostgreSQL runtime, Oracle 19c, Oracle edit mutations, complete loading/error/empty and Light/Dark/viewport matrix, final GPUI cutover and egui removal. |
+
+## 2. Progress checkpoint
+
+- Current HEAD: `be12b8f5caf7efc2c9c768801a9bb80564a219dc`; working tree includes this implementation and evidence update.
+- Completed acceptance rows: [x] saved Oracle credentials persist and are reused; [x] Oracle GPUI preview returns rows; [x] Oracle text Contains filter/Clear; [x] Oracle descending sort; [x] scoped tests/build/lint and runtime capture.
+- Remaining acceptance rows: [ ] PostgreSQL runtime; [ ] Oracle 19c; [ ] Oracle loading/error/empty, other themes/viewports and edit; [ ] assess selected-owner filtering for Oracle system-schema noise; [ ] complete GPUI migration and cutover gates.
+- Findings / risks: P1 Oracle secret classification and Oracle table dialect failures fixed in this slice. P2 UX follow-up: visible `SYS` tables are mixed with the selected owner in the table picker. The full infrastructure unit suite has three failures in unchanged MySQL/SQLite tests; baseline was not run, so inheritance is unverified.
+- Tests already run: core unit suite 585 passed; focused Oracle connection tests 3 passed; Oracle dialect tests 3 passed; infrastructure full library suite 244 passed / 3 failed / 9 ignored. Exact commands and failure names are recorded in `VERIFICATION.md`.
+- Dependency / blocker changes: no package or toolchain changes; stable Rust, locked GPUI build and the existing local `oracle-rs` patch were used.
+
+## 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | Baseline commit `be12b8f5caf7efc2c9c768801a9bb80564a219dc`; current implementation source blob SHAs are listed in the matching `VERIFICATION.md` section. |
+| Commit list | Report the new commit SHA in the completion message. |
+| File / surface inventory | `crates/core/src/application/connection_service.rs` — persist/retrieve Oracle password; `crates/core/src/application/sql_builder/read.rs`, `crates/core/src/ports/dialect.rs` — provider pagination bind order; `crates/infrastructure/src/oracle/connector.rs` — Oracle pagination and text filter SQL; two focused test files; migration checklist/findings/verification/status/evidence. |
+| Acceptance mapping | Saved connection auth → service regression + GPUI connection runtime; Oracle preview/filter/sort → dialect regressions + isolated Oracle 26ai GPUI captures under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-oracle-connection/`. |
+| Commands and counts | Core tests 585/0/0; Oracle service tests 3/0/0; Oracle dialect tests 3/0/0; infrastructure library 244/3/9; scoped Clippy, locked release build, rustfmt, `git diff --check`, `cc-scan` 100/100 and clean-code ratchet 10 pass / 0 fail / 6 existing warnings. Full command lines and results are in `VERIFICATION.md`. |
+| CI run IDs / status | not run |
+| Known limitations | Full infrastructure unit suite has three reproduced failures in untouched MySQL/SQLite tests; not checked against baseline. Oracle live UI evidence is 26ai, 1280×800 Light only. Interactive create/save form and remaining provider/state visual matrix are not verified. |
+| Migrations / config implications | no persisted schema or config migration; Oracle credentials now use the existing secret store contract. No dependency changes. |
+| Out-of-scope changes | No unrelated MySQL/SQLite test fixes, schema picker behavior change, dependency refresh or UI layout change. |
+
+## 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — no independent review |
+| Verdict | n/a — self-verified implementation |
+| P0 / P1 / P2 counts | introduced unresolved 0 / 0 / 0; two Oracle P1 defects fixed; one P2 UX follow-up remains |
+| Findings | P2: system-owner tables add noise to the Oracle picker; no blocker to this verified preview slice. Infrastructure failures are unclassified against baseline. |
+| CI disposition | not run; see executed gates above |
+| Next task(s) unblocked | Oracle provider matrix and selected-owner picker UX decision |
+
+## 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source references: current source blob IDs and Oracle runtime evidence in `VERIFICATION.md`; disposable `gvenzl/oracle-free:23-slim-faststart`; GPUI Kit migration checklist and UI screenshots.
+- Factual findings: before the fix, saved Oracle open produced `ORA-01017`; table preview produced `ORA-03048`; text filter produced `ORA-00902`. After the fix, preview returned three rows, Contains `amm` returned `gamma`, Clear restored all three rows, and descending ID sort returned `3, 2, 1`.
+- Inference: defaulting the Oracle table picker to the selected owner while retaining an explicit all-visible-schemas scope may reduce system-table noise without hiding cross-schema objects.
+- Decision / recommendation: preserve visible cross-schema access; defer selected-owner scoping to a UX follow-up and keep the current searchable owner-qualified list until that choice is implemented.
+- Unresolved questions: Oracle 19c syntax/runtime; empty/error/loading and theme/viewport matrix; whether selected-owner scoping should be the picker default.
+- Downstream tasks activated: Oracle table-preview/provider qualification and schema-picker UX follow-up.
+
+## 6. Tổng kết (Vietnamese summary)
+
+Đã sửa lưu password cho connection Oracle, pagination Oracle và text filter; test cùng GPUI runtime xác nhận kết nối, xem đủ ba hàng, lọc `gamma`, clear và sort giảm dần. Các capture nằm ngoài worktree tại `~/.agents/outputs/db-pro/artifacts/gpui-oracle-connection/`. PostgreSQL, Oracle 19c và ma trận trạng thái/giao diện còn mở; ba test MySQL/SQLite không liên quan tiếp tục lỗi và chưa so với baseline.

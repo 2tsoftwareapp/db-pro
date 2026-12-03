@@ -59,7 +59,7 @@ impl ConnectionService {
         }
         matches!(
             config.driver,
-            DriverType::Postgres | DriverType::Mysql | DriverType::SqlServer
+            DriverType::Postgres | DriverType::Mysql | DriverType::SqlServer | DriverType::Oracle
         )
     }
 
@@ -79,7 +79,7 @@ impl ConnectionService {
 
         if Self::requires_database_secret(&config) && password.is_empty() {
             return Err(DbError::AuthFailed(
-                "database password is required for PostgreSQL".into(),
+                "database password is required for this connection".into(),
             ));
         }
 

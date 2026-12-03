@@ -24,6 +24,18 @@ impl SqlDialect for OracleDialect {
         format!("\"{}\"", name.replace('"', "\"\""))
     }
 
+    fn text_like(&self, column: &str, placeholder: &str) -> String {
+        format!("TO_CHAR({column}) LIKE {placeholder} ESCAPE '\\'")
+    }
+
+    fn pagination_clause(&self, limit_placeholder: &str, offset_placeholder: &str) -> String {
+        format!(" OFFSET {offset_placeholder} ROWS FETCH NEXT {limit_placeholder} ROWS ONLY")
+    }
+
+    fn pagination_values(&self, limit: i64, offset: i64) -> [i64; 2] {
+        [offset, limit]
+    }
+
     fn update_value_matches(&self, column: &str, placeholder: &str, data_type: &str) -> String {
         let kind = data_type.to_ascii_uppercase();
         if kind.contains("NCLOB") {

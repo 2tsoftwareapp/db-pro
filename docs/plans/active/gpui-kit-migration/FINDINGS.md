@@ -405,3 +405,21 @@
 - Runtime evidence: PostgreSQL 18 GPUI query returned `analytics` from `SELECT value FROM schema_probe` with `analytics` selected; first result row is visible at 1280×800, 1440×900 and 1920×1080 in Light/Dark. Empty/error/loading states were captured at all three sizes in Light. Artifacts are in `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-pg-schema/`.
 - Verification: locked stable release build and targeted rustfmt/diff checks passed. No tests were added or run.
 - Limits: parameter-heavy query layout was not runtime captured; PostgreSQL cancellation/destructive confirmations and Oracle provider UI remain open.
+
+## F53 — Saved Oracle connections lost their password (P1, fixed locally)
+
+- Failure scenario: create/save an Oracle connection with a password, then open it from the saved connection list; the runtime retrieved no database secret and Oracle rejected the empty password with `ORA-01017`.
+- Root cause: `ConnectionService::requires_database_secret` excluded Oracle even though `OracleConnector::open` requires the password argument. Evidence: `crates/core/src/application/connection_service.rs:52` blob `2612bf5d2fbb2841678a353c6a07e6c6d2343eab`; Oracle connector blob `fc339d496249d2b51d606d7e1c86026ba067ab67`.
+- Change: classify Oracle as secret-backed for create, test and open; add focused regressions in `crates/core/src/application/tests/connection_service_provider_tests.rs` (`26bcb71e3e08cd20f0922f9418cf3070dbbc7190`).
+- Runtime evidence: an isolated Oracle 26ai saved connection opened from GPUI after the fix; runtime logs confirm the connection completed and schema introspection returned 52 tables. Screenshots and fixture details are in `VERIFICATION.md`.
+- Limits: the fixture connection was seeded through the same repository/secret-store APIs; the interactive connection form's create/save flow was not driven. SQLite and PostgreSQL connection paths were not runtime-retested in this slice.
+
+## F54 — Oracle table preview and text filtering emitted unsupported SQL (P1, fixed locally)
+
+- Failure scenario: GPUI table preview generated `LIMIT ... OFFSET ...`, producing `ORA-03048`; after pagination was adapted, a Contains filter still generated `CAST(... AS TEXT)`, producing `ORA-00902`.
+- Root cause: OracleDialect inherited generic pagination and text matching from `SqlDialect`. The preview's positional bind vector also needed offset-before-limit ordering to match Oracle's SQL clause order. Evidence: `crates/core/src/application/sql_builder/read.rs:35` blob `1532b08e723fc1452cb8990c227cb2b466257a66`; `crates/core/src/ports/dialect.rs:7` blob `e1c43144b82d998fa572142078929248d1a6481e`; `crates/infrastructure/src/oracle/connector.rs:27` blob `fc339d496249d2b51d606d7e1c86026ba067ab67`; Oracle dialect test blob `aa8e67a014a7cddfd7a852a7571c73379a5135f4`.
+- Change: use Oracle `OFFSET … ROWS FETCH NEXT … ROWS ONLY`, order positional values as `[offset, limit]`, and compare text via `TO_CHAR`. The shared default preserves other provider bind ordering.
+- Runtime evidence: Oracle 26ai GPUI preview returned rows 1–3/3; `LABEL contains amm` returned `gamma`; Clear restored all rows; descending ID sort returned 3, 2, 1. Captures are under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-oracle-connection/`.
+- UX review: the active filter is shown with the row count and Clear stays beside Apply; the previously contradictory "no rows" state is gone. The Oracle picker currently mixes the selected owner with many visible `SYS` tables (52 tables in this fixture); consider a selected-owner default with an explicit all-visible-schemas scope. This P2 is a follow-up recommendation, not changed here.
+- Limits: runtime evidence covers Oracle 26ai at 1280×800 Light only. Oracle 19c, PostgreSQL, empty/error/loading, other viewports/themes, Oracle preview edit and full provider matrix remain open.
+- Validation note: the full infrastructure library suite also has three failures in unchanged MySQL/SQLite tests; the two SQLite interruption failures reproduce individually. They are outside this patch, but were not compared against the committed baseline and are therefore not claimed as inherited.
