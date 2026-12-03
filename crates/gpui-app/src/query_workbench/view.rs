@@ -5,10 +5,13 @@ use db_pro_protocol::{UiCell, UiQueryExecutionOutput, UiQueryResult, UiStatement
 use gpui_kit::component::{
     ActiveTheme as _,
     button::{Button, ButtonVariants},
+    empty::{Empty, EmptyDescription, EmptyHeader, EmptyTitle},
     input::Editor,
     label::Label,
+    resizable::{resizable_panel, v_resizable},
     scroll::ScrollableElement as _,
     table::{Column, DataTable, TableDelegate, TableState},
+    toolbar::Toolbar,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -89,17 +92,13 @@ impl QueryWorkbench {
                         .child(Label::new("Results")),
                 )
                 .child(
-                    div()
-                        .flex()
-                        .flex_1()
-                        .min_h(px(0.))
-                        .items_center()
-                        .justify_center()
-                        .border_1()
-                        .border_color(cx.theme().border)
-                        .bg(cx.theme().colors.list)
-                        .text_color(cx.theme().muted_foreground)
-                        .child(Label::new("Run a query to see rows and execution details here.")),
+                    Empty::new().flex_1().min_h(px(0.)).header(
+                        EmptyHeader::new()
+                            .title(EmptyTitle::new().child(Label::new("Run a query to view results")))
+                            .description(
+                                EmptyDescription::new().child(Label::new("Rows and execution details appear here.")),
+                            ),
+                    ),
                 )
                 .into_any_element();
         };
@@ -181,7 +180,7 @@ impl QueryWorkbench {
                     .flex_1()
                     .min_h(px(0.))
                     .w_full()
-                    .child(DataTable::new(table).stripe(true).bordered(true))
+                    .child(DataTable::new(table).stripe(false).bordered(true))
                     .into_any_element();
             }
         }
@@ -219,13 +218,10 @@ impl QueryWorkbench {
                     .child(self.render_query_schema(cx)),
             )
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(Label::new(self.active_tab().status.clone()))
-                    .child(self.render_format_action(cx))
-                    .child(self.render_run_action(cx)),
+                Toolbar::new("query-actions")
+                    .content(Label::new(self.active_tab().status.clone()))
+                    .content(self.render_format_action(cx))
+                    .content(self.render_run_action(cx)),
             )
     }
 
@@ -336,36 +332,65 @@ impl QueryWorkbench {
             .child(self.render_query_library(cx))
             .child(self.render_query_tabs(cx))
             .child(self.render_close_confirmation(cx))
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .w_full()
-                    .on_key_down(cx.listener(|this, event: &gpui_kit::gpui::KeyDownEvent, window, cx| {
-                        let modifiers = &event.keystroke.modifiers;
-                        let completion_shortcut = matches!(event.keystroke.key.as_str(), " " | "space")
-                            && (modifiers.control || modifiers.platform);
-                        if completion_shortcut {
-                            let editor = this.active_tab().editor.clone();
-                            editor.update(cx, |editor, cx| editor.show_completions(window, cx));
-                            window.prevent_default();
-                            cx.stop_propagation();
-                        } else if event.keystroke.key == "escape" && this.active_tab().running_request.is_some() {
-                            this.cancel();
-                            cx.notify();
-                        }
-                    }))
-                    .child(
-                        Editor::new(&self.active_tab().editor)
-                            .h(px(editor_height))
-                            .w_full()
-                            .aria_label("SQL query editor"),
-                    ),
-            )
-            .child(self.render_query_parameters(cx))
-            .child(self.render_inline_error(cx))
-            .child(self.render_destructive_confirmation(cx))
-            .child(self.render_results(window, cx))
+            .child(self.render_query_editor_results(editor_height, window, cx))
             .into_any_element()
+    }
+
+    fn render_query_editor_results(
+        &mut self,
+        editor_height: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        div().flex_1().min_h(px(0.)).w_full().child(
+            v_resizable("query-editor-results")
+                .child(
+                    resizable_panel()
+                        .size(px(editor_height))
+                        .size_range(px(SQL_EDITOR_MIN_HEIGHT)..px(420.))
+                        .child(self.render_query_editor(cx)),
+                )
+                .child(
+                    resizable_panel().size_range(px(140.)..px(900.)).child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_h(px(0.))
+                            .gap_2()
+                            .child(self.render_query_parameters(cx))
+                            .child(self.render_inline_error(cx))
+                            .child(self.render_destructive_confirmation(cx))
+                            .child(self.render_results(window, cx)),
+                    ),
+                ),
+        )
+    }
+
+    fn render_query_editor(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex_shrink_0()
+            .w_full()
+            .on_key_down(cx.listener(|this, event: &gpui_kit::gpui::KeyDownEvent, window, cx| {
+                let modifiers = &event.keystroke.modifiers;
+                let completion_shortcut =
+                    matches!(event.keystroke.key.as_str(), " " | "space") && (modifiers.control || modifiers.platform);
+                if completion_shortcut {
+                    let editor = this.active_tab().editor.clone();
+                    editor.update(cx, |editor, cx| editor.show_completions(window, cx));
+                    window.prevent_default();
+                    cx.stop_propagation();
+                } else if event.keystroke.key == "escape" && this.active_tab().running_request.is_some() {
+                    this.cancel();
+                    cx.notify();
+                }
+            }))
+            .child(
+                Editor::new(&self.active_tab().editor)
+                    .h_full()
+                    .w_full()
+                    .aria_label("SQL query editor"),
+            )
     }
 }
 

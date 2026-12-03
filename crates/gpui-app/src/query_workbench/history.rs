@@ -6,6 +6,7 @@ use gpui_kit::component::{
     input::Input,
     label::Label,
     scroll::ScrollableElement as _,
+    toolbar::Toolbar,
 };
 use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, Window, div, px};
 
@@ -65,10 +66,7 @@ impl QueryWorkbench {
         } else {
             format!("Query history · {count}")
         };
-        let header = div()
-            .flex()
-            .items_center()
-            .gap_2()
+        let header = Toolbar::new("query-history-actions")
             .child(
                 Button::new("toggle-query-history")
                     .secondary()

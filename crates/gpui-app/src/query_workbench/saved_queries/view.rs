@@ -4,6 +4,7 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants},
     input::Input,
     label::Label,
+    toolbar::Toolbar,
 };
 use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, div, px};
 
@@ -11,10 +12,7 @@ impl QueryWorkbench {
     pub(in crate::query_workbench) fn render_saved_queries(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let query_count = self.saved_queries.as_ref().map_or(0, Vec::len);
         let section = div().flex().flex_col().gap_2().w_full().child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
+            Toolbar::new("saved-query-actions")
                 .child(
                     Button::new("toggle-saved-queries")
                         .secondary()
