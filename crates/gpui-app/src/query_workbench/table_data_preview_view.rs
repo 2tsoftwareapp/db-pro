@@ -4,6 +4,7 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants},
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     label::Label,
+    spinner::Spinner,
     table::DataTable,
 };
 use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, Window, div, px};
@@ -175,7 +176,7 @@ fn preview_content(preview: &table_data_preview::TableDataPreview, cx: &Context<
         return render_preview_error(error);
     }
     if preview.request_id.is_some() {
-        return centered_message("Loading table rows…", cx.theme().muted_foreground).into_any_element();
+        return centered_loading_preview(cx).into_any_element();
     }
     let Some(result) = &preview.result else {
         return centered_message("No table data loaded.", cx.theme().muted_foreground).into_any_element();
@@ -244,6 +245,18 @@ fn centered_message(message: impl Into<String>, color: gpui_kit::gpui::Hsla) -> 
         .justify_center()
         .text_color(color)
         .child(Label::new(message.into()))
+}
+
+fn centered_loading_preview(cx: &Context<QueryWorkbench>) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_1()
+        .min_h(px(0.))
+        .items_center()
+        .justify_center()
+        .gap_2()
+        .child(Spinner::new().color(cx.theme().muted_foreground))
+        .child(Label::new("Loading table rows…"))
 }
 
 fn preview_state(content: gpui_kit::AnyElement) -> gpui_kit::AnyElement {
