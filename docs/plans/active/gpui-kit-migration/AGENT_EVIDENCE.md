@@ -3508,7 +3508,7 @@
 - Remaining acceptance rows: [ ] build the entire native app for macOS once an Apple C toolchain/SDK is available; [ ] finish the separately tracked major dependency updates and upstream `generic-array` constraint.
 - Findings / risks: P2 F7 remains open for major/API constraints; full target cross-check failed in `ring` because host `cc` does not support Apple flags. No source behavior changed.
 - Tests already run: none for this lockfile-only patch. Linux `db-pro-native` check/Clippy passed; standalone `muda` Apple-target check passed.
-- Dependency / blocker changes: lockfile advanced `muda` 0.22.0 → 0.22.1; the dry-run now finds no semver-compatible updates beyond the upstream-pinned `generic-array` 0.14.7.
+- Dependency / blocker changes: lockfile advanced `muda` 0.22.0 → 0.22.1; dry-run finds no compatible updates. Registry reports `generic-array` 1.4.5 latest overall (0.14.9 latest old-API line), while workspace consumers require 0.14.7.
 
 ### 3. Implementation handoff / review request
 
@@ -3518,7 +3518,7 @@
 | Commit list | `chore(deps): update muda to 0.22.1` (this handoff; final commit SHA will be in the completion message) |
 | File / surface inventory | `Cargo.lock` selects `muda 0.22.1`; migration plan, dependency finding, checklist, verification log and status record latest-version and cross-target limits; `/home/vietis/.agents/TOOLS.md` records the stable Apple target added for verification. |
 | Acceptance mapping | Latest compatible menu dependency → registry search, Cargo lock update and dry-run; Rust/macOS source compatibility → standalone `muda` cross-target check; whole-app cross-target remains explicitly pending. |
-| Commands and counts | `cargo update -p muda` PASS; `cargo +stable check --locked -p db-pro-native` PASS; `cargo +stable clippy --locked --all-targets -p db-pro-native -- -D warnings` PASS; standalone `muda 0.22.1` Apple-target check PASS; workspace Apple-target check FAILED in `ring` due missing Apple C compiler; `cargo update --dry-run --verbose` finds 0 compatible upgrades and notes pinned `generic-array` 0.14.9 availability. No tests run. |
+| Commands and counts | `cargo update -p muda` PASS; `cargo +stable check --locked -p db-pro-native` PASS; `cargo +stable clippy --locked --all-targets -p db-pro-native -- -D warnings` PASS; standalone `muda 0.22.1` Apple-target check PASS; workspace Apple-target check FAILED in `ring` due missing Apple C compiler; `cargo update --dry-run --verbose` finds 0 compatible upgrades; Cargo registry search/info reports `generic-array` 1.4.5 latest overall, while consumers remain pinned to 0.14.7. No tests run. |
 | CI run IDs / status | not run |
 | Known limitations | Full app macOS target integration not verified; no Apple SDK/C compiler is available. `generic-array` cannot advance without resolving upstream exact pins. |
 | Migrations / config implications | Cargo lock update only; Rust stable target `x86_64-apple-darwin` installed and recorded in the machine tool inventory. |
