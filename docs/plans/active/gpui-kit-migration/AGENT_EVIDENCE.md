@@ -4475,3 +4475,65 @@
 ### 6. Tổng kết
 
 Đã xác minh Table Preview đọc đủ 3 hàng từ PostgreSQL 18 qua UI GPUI Kit; ảnh Light 1280×800 nằm trong thư mục artifacts dùng chung. Fixture tạm đã được dừng và xóa. Còn phải kiểm chứng các trạng thái lỗi/rỗng/đang tải và ma trận Oracle, theme, kích thước trước khi xem migration là hoàn tất.
+
+## Agent evidence — GPUI Oracle table preview empty/error runtime
+
+### 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · provider runtime lane |
+| Issue(s) | n/a |
+| Task state | Done (focused Oracle empty/error verification) |
+| Baseline SHA | `588a8c997844afd8eb51b8aff02c5a00c58d07a9` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Verify real Oracle 26ai empty-table and missing-table error states in the GPUI Kit preview. |
+| Out of scope | Oracle loading, PostgreSQL error/empty/loading, other visual states and final egui cutover. |
+
+### 2. Progress checkpoint
+
+- Current HEAD at verification: `588a8c997844afd8eb51b8aff02c5a00c58d07a9`.
+- Completed acceptance rows: `[x]` Oracle 26ai empty table and provider `ORA-00942` in the table preview at 1280×800 Light.
+- Remaining acceptance rows: `[ ]` Oracle loading; `[ ]` PostgreSQL empty/error/loading; `[ ]` remaining provider/theme/viewport matrix.
+- Findings / risks: P2 — the provider and visual-state matrix is incomplete; no source defect was found in these states.
+- Tests already run: no automated tests run; manual Oracle runtime evidence is recorded below.
+- Dependency / blocker changes: none; the disposable Oracle fixture was stopped after capture.
+
+### 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | Runtime source `44e941ea635c5beae253b035ce2487b9660b17bd`; documentation baseline `588a8c997844afd8eb51b8aff02c5a00c58d07a9`. |
+| Commit list | No source commit; verification-only documentation update. |
+| File / surface inventory | `CHECKLIST.md` records Oracle empty/error coverage; `VERIFICATION.md` records fixture and results; screenshots are stored outside the worktree at the paths below. |
+| Acceptance mapping | Table-preview provider row → `DBPRO_META.EMPTYPREVIEW` returned zero rows; dropping introspected `DBPRO_META.VANISHING` produced `ORA-00942` in the error alert. |
+| Commands and counts | SQLPlus `SELECT COUNT(*) FROM CUSTOMERS` → `3`; after `DROP TABLE VANISHING`, GPUI `View rows` showed `ORA-00942`. No automated tests/builds run. |
+| CI run IDs / status | not run |
+| Known limitations | Oracle empty/error only; one viewport/theme. Loading and broader provider/state matrix remain open. |
+| Migrations / config implications | none; disposable fixture and isolated app-data were removed. |
+| Out-of-scope changes | no source code, provider implementation, or UI layout changed. |
+
+### 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — runtime verification handoff; no code review performed |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced: 0 / 0 / 0; inherited: not assessed; open acceptance gap: P2 |
+| Findings | P2 — remaining Oracle loading and provider/theme/viewport states are unverified. |
+| CI disposition | not run; no code changed |
+| Next task(s) unblocked | Continue Oracle loading and PostgreSQL state verification. |
+
+### 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source URLs / references: runtime source commit `44e941ea635c5beae253b035ce2487b9660b17bd`; `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-oracle-table-preview-states/oracle-empty-light-1280x800.png`; `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-oracle-table-preview-states/oracle-error-light-1280x800.png`.
+- Factual findings: Oracle 26ai opened the isolated `DBPRO_META` connection and introspected 54 tables. The zero-row table displayed `Rows 0–0 of 0`; after `VANISHING` was dropped, the preview displayed Oracle `ORA-00942` in the error alert.
+- Inference: GPUI Kit Empty/Alert renders Oracle empty/error outcomes while retaining the provider's error message; this does not establish Oracle loading or broader parity.
+- Decision / recommendation: keep migration `IMPLEMENTING`; proceed with Oracle loading and remaining provider/theme/state checks.
+- Unresolved questions: Oracle loading, PostgreSQL empty/error/loading, remaining themes and viewport sizes.
+- Downstream tasks activated: none.
+
+### 6. Tổng kết
+
+Đã xác minh Oracle 26ai hiển thị đúng bảng rỗng và lỗi `ORA-00942` bằng GPUI Kit Empty/Alert. Hai ảnh Light 1280×800 nằm trong artifacts; fixture và app-data tạm đã được xóa. Loading Oracle, PostgreSQL và ma trận theme/kích thước vẫn còn mở.

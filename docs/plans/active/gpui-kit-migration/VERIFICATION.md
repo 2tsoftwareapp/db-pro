@@ -761,3 +761,12 @@ Không dùng compile spike làm bằng chứng runtime; chưa kết luận lát 
 - Runtime evidence: Light at 1280×800, `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-table-preview-postgres/table-preview-postgres-light-1280x800.png`.
 - No automated tests or builds were run; this was provider runtime verification only. The temporary database container and its app-data directory were stopped and removed after capture.
 - Limits: only PostgreSQL 18 success was checked at one viewport/theme. PostgreSQL empty/error/loading, Oracle empty/error, and the remaining provider/theme/viewport matrix stay open; migration remains `IMPLEMENTING`.
+
+## GPUI Oracle table preview empty/error — 2026-12-03
+
+- Runtime source SHA: `44e941ea635c5beae253b035ce2487b9660b17bd`; `table_data_preview_view.rs` is unchanged through documentation baseline `588a8c997844afd8eb51b8aff02c5a00c58d07a9`.
+- Started a disposable Oracle 26ai fixture with `DBPRO_META.CUSTOMERS` (3 rows), `DBPRO_META.EMPTYPREVIEW` (0 rows) and `DBPRO_META.VANISHING`. GPUI opened the saved connection and introspected 54 tables. After selecting `VANISHING`, the table was dropped before `View rows` to exercise the provider error path.
+- PASS: the empty preview showed `Rows 0–0 of 0` and the GPUI Kit Empty message. The dropped table produced Oracle `ORA-00942`, shown inside the GPUI Kit error alert while retaining the provider message.
+- Runtime evidence: Light at 1280×800, `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-oracle-table-preview-states/oracle-empty-light-1280x800.png` and `oracle-error-light-1280x800.png`.
+- No automated tests or builds were run; this was provider runtime verification only. The temporary Oracle container and isolated app-data were stopped and removed.
+- Limits: Oracle loading, PostgreSQL empty/error/loading, and the remaining provider/theme/viewport matrix stay open; migration remains `IMPLEMENTING`.
