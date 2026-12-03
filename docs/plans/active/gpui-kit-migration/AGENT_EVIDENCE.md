@@ -4599,3 +4599,65 @@
 ### 6. Tổng kết
 
 Đã xác minh PostgreSQL 18 hiển thị đúng bảng rỗng, lỗi bảng bị xóa, Spinner khi request pending và kết quả 3 hàng sau khi hoàn tất. Ảnh Light 1280×800 nằm trong artifacts; fixture và app-data đã dọn. Oracle loading, filter/sort PostgreSQL và ma trận theme/kích thước vẫn còn mở.
+
+## Agent evidence — GPUI PostgreSQL table filter and sort runtime
+
+### 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · provider runtime lane |
+| Issue(s) | n/a |
+| Task state | Done (focused PostgreSQL filter/sort verification) |
+| Baseline SHA | `6cd906b1844d0132673ba2217b0c2e80ff4d0e78` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Verify server-side text filtering, Clear, and descending ID sorting through PostgreSQL 18 Table Preview. |
+| Out of scope | Remaining themes/viewports, Oracle loading, other database screens and final egui cutover. |
+
+### 2. Progress checkpoint
+
+- Current HEAD at verification: `6cd906b1844d0132673ba2217b0c2e80ff4d0e78`.
+- Completed acceptance rows: `[x]` PostgreSQL filter (`amm` → `gamma`), Clear (3 rows), and descending ID order (3, 2, 1) at 1280×800 Light.
+- Remaining acceptance rows: `[ ]` remaining Light/Dark/viewport captures; `[ ]` other database-screen and provider gates.
+- Findings / risks: P2 — the broad visual/provider matrix remains incomplete; no source defect was found in these interactions.
+- Tests already run: no automated tests run; manual provider runtime evidence is recorded below.
+- Dependency / blocker changes: none; the disposable PostgreSQL fixture was stopped after capture.
+
+### 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | Runtime source `44e941ea635c5beae253b035ce2487b9660b17bd`; documentation baseline `6cd906b1844d0132673ba2217b0c2e80ff4d0e78`. |
+| Commit list | No source commit; verification-only documentation update. |
+| File / surface inventory | `CHECKLIST.md` and `VERIFICATION.md` record filter/sort provider evidence; three screenshots are stored outside the worktree at the path below. |
+| Acceptance mapping | Table filter row → one `gamma` row and Clear restores 3; table sort row → PostgreSQL returns IDs 3, 2, 1 for descending sort. |
+| Commands and counts | GPUI `label contains amm` → 1 row; Clear → 3 rows; one sort click → IDs 3, 2, 1. No automated tests/builds run. |
+| CI run IDs / status | not run |
+| Known limitations | Captures cover only Light at 1280×800. |
+| Migrations / config implications | none; fixture was disposable and no persistent repository configuration changed. |
+| Out-of-scope changes | no source code, provider implementation, or UI layout changed. |
+
+### 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — runtime verification handoff; no code review performed |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced: 0 / 0 / 0; inherited: not assessed; open acceptance gap: P2 |
+| Findings | P2 — remaining theme/viewport and product-screen matrix is open. |
+| CI disposition | not run; no code changed |
+| Next task(s) unblocked | Continue Oracle loading and remaining provider/theme/state checks. |
+
+### 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source URLs / references: runtime source commit `44e941ea635c5beae253b035ce2487b9660b17bd`; artifacts in `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-postgres-table-preview-states/`.
+- Factual findings: the applied text filter returned only `gamma`; Clear restored all three rows; a single sort action on the ID column returned 3, 2, 1.
+- Inference: the Table Preview filter and sort controls drive the PostgreSQL-backed result path in the captured configuration; this does not prove other themes or viewports.
+- Decision / recommendation: keep migration `IMPLEMENTING`; continue Oracle loading and remaining UI/provider checks.
+- Unresolved questions: full theme/viewport matrix; Oracle loading; remaining database-screen provider gates.
+- Downstream tasks activated: none.
+
+### 6. Tổng kết
+
+Đã xác minh PostgreSQL lọc `amm` còn một hàng `gamma`, Clear khôi phục ba hàng và sort giảm dần cho thứ tự `3, 2, 1`. Ảnh Light 1280×800 được lưu ngoài repo; fixture đã dừng. Các theme/kích thước khác và Oracle loading vẫn còn mở.

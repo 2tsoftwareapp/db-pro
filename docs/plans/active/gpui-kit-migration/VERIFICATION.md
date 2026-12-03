@@ -779,3 +779,12 @@ Không dùng compile spike làm bằng chứng runtime; chưa kết luận lát 
 - Runtime evidence: Light at 1280×800 under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-postgres-table-preview-states/`: `pg-empty-light-1280x800.png`, `pg-error-light-1280x800.png`, `pg-loading-light-1280x800.png`, `pg-loaded-light-1280x800.png`.
 - No automated tests or builds were run; this was provider runtime verification only. The temporary PostgreSQL container, role/policy and isolated app-data were removed with the fixture.
 - Limits: PostgreSQL states were captured only in Light at 1280×800; Oracle loading and the remaining provider/theme/viewport matrix stay open. Migration remains `IMPLEMENTING`.
+
+## GPUI PostgreSQL table filter and sorting — 2026-12-03
+
+- Runtime source SHA: `44e941ea635c5beae253b035ce2487b9660b17bd`; `table_data_preview_view.rs` is unchanged through documentation baseline `6cd906b1844d0132673ba2217b0c2e80ff4d0e78`.
+- A disposable PostgreSQL 18 fixture contained `public.previewfilter`: `(1, alpha)`, `(2, beta)`, `(3, gamma)`. GPUI opened the saved connection and loaded the table through Table Preview.
+- PASS: `label contains amm` returned only `(3, gamma)` with `Rows 1–1 of 1`; Clear restored `Rows 1–3 of 3`. One GPUI Kit sort-button click selected descending ID and the server-loaded row order was `3, 2, 1`.
+- Runtime evidence: Light at 1280×800 under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-postgres-table-preview-states/`: `pg-filter-amm-light-1280x800.png`, `pg-filter-clear-light-1280x800.png`, `pg-sort-desc-light-1280x800.png`.
+- No automated tests or builds were run; this was provider runtime verification only. The temporary PostgreSQL container and isolated app-data were removed.
+- Limits: only Light at 1280×800 was checked; remaining theme/viewport captures and other table-preview states stay open. Migration remains `IMPLEMENTING`.
