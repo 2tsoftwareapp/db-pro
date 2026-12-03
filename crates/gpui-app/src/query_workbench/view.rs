@@ -78,12 +78,29 @@ impl QueryWorkbench {
         let Some(output) = self.active_tab().output.clone() else {
             return div()
                 .flex()
+                .flex_col()
                 .flex_1()
                 .min_h(px(0.))
-                .items_center()
-                .justify_center()
-                .text_color(cx.theme().muted_foreground)
-                .child(Label::new("Query results will appear here."))
+                .gap_2()
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .text_color(cx.theme().muted_foreground)
+                        .child(Label::new("Results")),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_h(px(0.))
+                        .items_center()
+                        .justify_center()
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .bg(cx.theme().colors.list)
+                        .text_color(cx.theme().muted_foreground)
+                        .child(Label::new("Run a query to see rows and execution details here.")),
+                )
                 .into_any_element();
         };
         let tabs = self.render_statement_tabs(&output, cx);

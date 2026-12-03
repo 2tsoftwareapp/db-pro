@@ -28,6 +28,7 @@ impl QueryWorkbench {
             return div().into_any_element();
         }
         div()
+            .w(px(180.))
             .child(
                 Button::new("open-schema-overview")
                     .secondary()
