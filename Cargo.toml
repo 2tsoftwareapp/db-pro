@@ -73,3 +73,6 @@ unicode-segmentation = "1"
 # Keep oracle-rs async while carrying verified upstream protocol fixes until a release lands.
 [patch.crates-io]
 oracle-rs = { path = "vendor/oracle-rs" }
+# crypto-common 0.1.7 pins generic-array to one exact patch; relax it to the
+# compatible 0.14 line so the lockfile can use the newest 0.14 release.
+crypto-common = { path = "vendor/crypto-common" }
