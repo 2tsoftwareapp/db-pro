@@ -25,7 +25,7 @@
 - [x] Query history slice: tải theo connection từ runtime metadata, lọc SQL, mở lại hoặc chạy lại qua safety gate; refresh sau kết quả query.
 - [x] Saved-query management: đổi tên inline, xóa có xác nhận tên query và refresh danh sách; SQLite runtime verified.
 - [x] Runtime-verify query success/error/loading/empty trên PostgreSQL 18 trong GPUI; Light/Dark success captures ở 1280×800, 1440×900, 1920×1080 và Light error/loading/empty captures ở cả ba viewport.
-- [ ] Runtime-verify query cancellation và destructive confirmation riêng trên PostgreSQL.
+- [x] Runtime-verify query cancellation và destructive confirmation riêng trên PostgreSQL 18; Cancel giữ nguyên dữ liệu, xác nhận mới chạy `DELETE`; `SELECT pg_sleep` chuyển sang `Query cancelled` và không còn session chạy câu lệnh.
 - [x] Lưu riêng `Success`/`Failed`/`Cancelled` trong persisted query history; migration v5 giữ cột `success` cũ và phân loại các hàng thất bại hiện hữu.
 - [ ] Runtime-verify migration trên metadata DB cũ và cancellation history qua SQLite, PostgreSQL và Oracle.
 - [x] Saved-query folder slice: tải/tạo folder, chọn folder làm đích khi lưu query mới và lọc saved-query list; SQLite runtime verified.

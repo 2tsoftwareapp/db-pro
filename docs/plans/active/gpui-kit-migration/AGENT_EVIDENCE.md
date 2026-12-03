@@ -5033,3 +5033,65 @@
 ### 6. Tổng kết
 
 Đã xác minh conflict recovery của Table Preview trên PostgreSQL 18: Apply bị chặn khi dữ liệu bị sửa ngoài app, Discard xóa thay đổi chờ và Reload nạp lại giá trị live; `psql` xác nhận dữ liệu ngoài app được giữ nguyên. Đã cập nhật `xcursor` lên 0.3.12 và build/check GPUI bằng Rust 1.100.1. Các recovery/mutation khác và nâng dependency major vẫn còn mở.
+
+## Agent evidence — GPUI PostgreSQL query cancellation and destructive confirmation
+
+### 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · PostgreSQL runtime lane |
+| Issue(s) | n/a |
+| Task state | Done |
+| Baseline SHA | `a6fe32eb0979fde71a4d591aa167f61123ec0f0b` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Verify the GPUI query confirmation gate for destructive SQL and cancellation of an in-flight query on PostgreSQL 18. |
+| Out of scope | Source changes, SQLite/Oracle parity, MySQL transactions, keyboard-only review and broader visual coverage. |
+
+### 2. Progress checkpoint
+
+- Current HEAD at runtime: `a6fe32eb0979fde71a4d591aa167f61123ec0f0b`.
+- Completed acceptance rows: `[x]` PostgreSQL destructive SQL displays the exact statement; Cancel prevents execution; explicit approval executes it; `[x]` running PostgreSQL `pg_sleep` cancels through the UI, records `Query cancelled`, and leaves no active matching statement.
+- Remaining acceptance rows: `[ ]` SQLite/Oracle query safety parity, keyboard-only/accessibility checks and broader theme/viewport coverage; other migration checklist rows remain open.
+- Findings / risks: P2 — provider parity and remaining query workflow coverage are incomplete; no defect was observed in the tested paths.
+- Tests already run: manual PostgreSQL 18 runtime only; `psql` confirmed row counts 1 after Cancel and 0 after explicit approval, then confirmed zero active matching `pg_sleep` statements. No automated tests were run.
+- Dependency / blocker changes: none; the disposable provider fixture and UI state were cleaned up.
+
+### 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | Runtime source snapshot `a6fe32eb0979fde71a4d591aa167f61123ec0f0b`; `query_workbench/view.rs` blob `59d04fb66c755ff835ee4c3d990b06ad1e6111c6`. |
+| Commit list | No source commit; documentation and runtime evidence update only. |
+| File / surface inventory | `CHECKLIST.md`, `VERIFICATION.md` and this handoff; five runtime captures under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-postgres-query-safety/`. |
+| Acceptance mapping | `DELETE FROM public.delete_guard;` → Cancel leaves count 1; explicit confirmation removes the row and shows one affected row. `SELECT pg_sleep(20);` → Cancel changes UI status to `Query cancelled` and no matching statement remains active in PostgreSQL. |
+| Commands and counts | 1 PostgreSQL 18 fixture; 2 DELETE attempts (one cancelled at confirmation, one explicitly approved); 1 running query cancelled; direct SQL checks confirmed count 1, count 0 and 0 active matching statements; 5 captures; no automated tests/builds. |
+| CI run IDs / status | not run |
+| Known limitations | PostgreSQL 18 Light 1280×800 only; no SQLite/Oracle parity, keyboard-only check or other viewports/themes. |
+| Migrations / config implications | none; container, anonymous volume, isolated app-data and Xvfb session were removed. |
+| Out-of-scope changes | no source, query safety policy or UI layout changes; no system packages installed. |
+
+### 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — runtime handoff; no code review performed |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced: 0 / 0 / 0; inherited: not assessed; open acceptance gap: P2 |
+| Findings | P2 — SQLite/Oracle parity and visual/accessibility coverage remain open. |
+| CI disposition | not run; no CI job was triggered |
+| Next task(s) unblocked | Continue provider-specific query safety and runtime matrix verification. |
+
+### 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source URLs / references: source snapshot `a6fe32eb0979fde71a4d591aa167f61123ec0f0b`; `crates/gpui-app/src/query_workbench/view.rs:28-37`, `:228-267`, `:383-386`; five captures in the output path above.
+- Factual findings: cancelling the displayed DELETE prompt left one row in PostgreSQL; approving the same SQL removed exactly one row. Cancelling `SELECT pg_sleep(20);` produced `Query cancelled`, incremented history, and left zero matching active statements.
+- Inference: the tested GPUI safety gate and cancellation route reached PostgreSQL correctly for these statements; this does not prove provider parity or cancellation during other protocol phases.
+- Decision / recommendation: keep migration `IMPLEMENTING` and verify remaining provider-specific query and UI flows.
+- Unresolved questions: SQLite/Oracle parity, transaction-bound query cancellation, keyboard-only behavior and broader visual matrix.
+- Downstream tasks activated: none.
+
+### 6. Tổng kết
+
+Đã xác minh trên PostgreSQL 18: hủy xác nhận `DELETE` giữ nguyên hàng; chỉ thao tác được xác nhận mới xóa hàng. Hủy `SELECT pg_sleep(20)` chuyển UI sang `Query cancelled`, lưu history và không còn câu lệnh chạy trên server. Các provider khác và kiểm tra giao diện rộng hơn vẫn còn mở.

@@ -848,3 +848,12 @@ Không dùng compile spike làm bằng chứng runtime; chưa kết luận lát 
 - `cargo update --dry-run --verbose` identified `xcursor` 0.3.11 → 0.3.12 as the only remaining compatible lockfile update. `cargo update -p xcursor` updated only that package; a follow-up dry run reported zero packages to update.
 - `env -u RUSTUP_TOOLCHAIN cargo +stable check -p db-pro-gpui --locked` passed on Rust 1.100.1. `env -u RUSTUP_TOOLCHAIN LIBRARY_PATH=/tmp/db-pro-gpui-link-libs cargo +stable build -p db-pro-gpui --locked` passed using a temporary symlink to the host's installed `libxkbcommon-x11.so.0`; no machine package or configuration was changed. The vendor `crypto-common` emitted 17 existing `generic_array` deprecation warnings.
 - Rust 1.100.1 is the stable point release listed by the [official Rust announcement](https://blog.rust-lang.org/2026/11/27/Rust-1.100.1/). The broader manifest-constrained major dependency audit remains open.
+
+## GPUI PostgreSQL query cancellation and destructive confirmation — 2026-12-03
+
+- Runtime source snapshot: `a6fe32eb0979fde71a4d591aa167f61123ec0f0b`; `query_workbench/view.rs` blob `59d04fb66c755ff835ee4c3d990b06ad1e6111c6` (`render_run_action`, `render_destructive_confirmation`, Escape handler).
+- A disposable PostgreSQL 18 fixture began with one row in `public.delete_guard`. GPUI showed the exact `DELETE FROM public.delete_guard;` before running it. Cancel returned to the editor and a direct `psql` count stayed at 1. Re-running and explicitly choosing Run destructive SQL showed one affected row; `psql` then returned count 0.
+- PASS: `SELECT pg_sleep(20);` entered Running with `Cancel · Esc`; clicking Cancel changed the status to `Query cancelled`, incremented query history, and a direct `pg_stat_activity` check found no active matching statement.
+- Evidence: `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-postgres-query-safety/` contains Light 1280×800 captures for the destructive confirmation, cancelled confirmation, applied deletion, running query and cancelled query.
+- No automated tests or builds were run for this runtime slice. The PostgreSQL 18 container, anonymous volume, isolated app-data and Xvfb session were removed.
+- Limits: confirmation and cancellation were verified on PostgreSQL 18 at Light 1280×800 only. SQLite/Oracle provider parity, keyboard-only checks and broader theme/viewport coverage remain open; migration stays `IMPLEMENTING`.
