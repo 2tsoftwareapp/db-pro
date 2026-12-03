@@ -4115,7 +4115,7 @@
 |---|---|
 | Agent | Codex · UI implementation |
 | Issue | n/a |
-| Task state | Review |
+| Task state | Done |
 | Baseline SHA | `d809b5e0ba999b21f2b9d754fda8717a0807f059` |
 | Branch / PR | `main`, chưa có PR |
 | Phạm vi | Cân lại chiều rộng field và khoảng đệm cuối vùng cuộn của connection editor. |
@@ -4125,8 +4125,8 @@
 
 - Current HEAD: `6efae26d1ac21ccb3d0391c5d613c3cbcfa965ab`.
 - Hoàn tất: responsive field wrappers; bottom padding cho scroll body.
-- Còn lại: capture/runtime visual retest Light/Dark tại ba viewport; kiểm tra thao tác scroll tới TLS/SSH.
-- Findings: P2 — thay đổi chưa được kiểm tra bằng ảnh runtime mới.
+- Còn lại: driver-specific form states và accessibility chưa được kiểm tra trong lát này.
+- Findings: không phát hiện finding trong phạm vi đã kiểm tra; full form/provider coverage còn mở.
 - Tests: không chạy theo chỉ dẫn; không áp dụng test cho lát layout này.
 - Dependency/blocker: không đổi dependency; compiler mặc định Rust 1.96.1 không đủ `rust-version`, đã dùng Rust 1.100.1.
 
@@ -4137,10 +4137,10 @@
 | Exact SHA | `6efae26d1ac21ccb3d0391c5d613c3cbcfa965ab` |
 | Commit | `6efae26d Polish GPUI connection form layout` |
 | File/surface | `connection_fields.rs` — field wrapper co giãn và min-width; `connection_editor_view.rs` — khoảng đệm cuối vùng cuộn. |
-| Acceptance mapping | Field không còn cố định 440 px; vùng cuộn có đệm cuối để nội dung không sát mép. Runtime visual check còn pending. |
+| Acceptance mapping | Field co giãn theo chiều rộng; sáu captures xác nhận bố cục Light/Dark ba viewport, ảnh scroll xác nhận đủ lựa chọn TLS và footer không che nội dung. |
 | Commands | `cargo +1.100.1 check --locked -p db-pro-gpui` PASS; locked build PASS; targeted rustfmt PASS; clean-code scan 100/100, 0 findings; `git diff --check` PASS. |
 | CI | Không chạy |
-| Giới hạn | Chưa có ảnh runtime sau thay đổi; chưa xác nhận layout trên cửa sổ hẹp hoặc theme matrix. |
+| Giới hạn | Driver-specific fields, error/test-pending, accessibility và native compositor chưa kiểm tra trong lát này. |
 | Migration/config | Không đổi |
 | Ngoài phạm vi | Full UI redesign và provider verification. |
 
@@ -4149,22 +4149,22 @@
 | Trường | Giá trị |
 |---|---|
 | SHA được review | n/a — chưa có review độc lập |
-| Verdict | n/a |
-| P0 / P1 / P2 | introduced: 0 / 0 / 1; inherited: chưa đánh giá |
-| Findings | P2 — runtime visual retest chưa thực hiện. |
+| Verdict | ACCEPT — self-verification only; no independent reviewer |
+| P0 / P1 / P2 | introduced: 0 / 0 / 0; inherited: chưa đánh giá |
+| Findings | Không có finding trong phạm vi kiểm tra; coverage giới hạn được ghi ở handoff. |
 | CI | Không chạy |
-| Bước kế tiếp | Chụp lại form sau thay đổi và xác nhận scroll/footer trên viewport yêu cầu. |
+| Bước kế tiếp | Áp dụng cùng visual audit cho driver-specific fields và các màn GPUI chưa được rà soát. |
 
 ### 5. Nghiên cứu / kiểm toán
 
 - Ngày: 2026-12-03.
-- Tham chiếu: `connection_editor_view.rs`, `connection_fields.rs` tại SHA trên; ảnh runtime cũ tại `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-shell-modularization/`.
-- Dữ kiện: ảnh cũ cho thấy TLS choices bị cắt ở mép scroll viewport; build và static quality gates sau patch đều đạt.
-- Suy luận: field co giãn sẽ sử dụng tốt hơn chiều rộng cửa sổ; cần ảnh sau patch để xác nhận.
+- Tham chiếu: `connection_editor_view.rs`, `connection_fields.rs` tại SHA trên; runtime captures tại `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-connection-form-followup/`.
+- Dữ kiện: sáu ảnh cho thấy field co giãn đều trong Light/Dark ở ba viewport; ảnh scroll 1280×800 Light cho thấy toàn bộ lựa chọn TLS/environment/SSH/auth/metadata và footer.
+- Suy luận: chiều rộng field đồng đều giúp form dễ quét hơn; đây là đánh giá giao diện, chưa có usability study.
 - Quyết định: giữ migration `IMPLEMENTING`; không coi lát này là hoàn tất UI.
-- Câu hỏi còn mở: vị trí field và footer sau khi scroll ở các viewport/themes.
-- Công việc phát sinh: runtime visual retest.
+- Câu hỏi còn mở: driver-specific field layout và keyboard/accessibility behavior.
+- Công việc phát sinh: audit form của từng driver và tiếp tục chuyển các màn còn lại sang GPUI Kit.
 
 ### 6. Tổng kết bằng tiếng Việt
 
-Đã làm field co giãn theo chiều rộng và thêm đệm cuối cho form kết nối; build, format và clean-code scan đạt. Chưa chụp lại UI runtime nên cần xác nhận trực quan trước khi đóng lát này.
+Đã làm field co giãn theo chiều rộng và thêm đệm cuối cho form kết nối; build, format, clean-code scan và runtime visual matrix Light/Dark ba viewport đạt. Ở 1280×800, cuộn tới cuối cho thấy đủ tùy chọn và footer không che nội dung. Driver-specific states và toàn bộ migration vẫn mở.
