@@ -788,3 +788,12 @@ Không dùng compile spike làm bằng chứng runtime; chưa kết luận lát 
 - Runtime evidence: Light at 1280×800 under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-postgres-table-preview-states/`: `pg-filter-amm-light-1280x800.png`, `pg-filter-clear-light-1280x800.png`, `pg-sort-desc-light-1280x800.png`.
 - No automated tests or builds were run; this was provider runtime verification only. The temporary PostgreSQL container and isolated app-data were removed.
 - Limits: only Light at 1280×800 was checked; remaining theme/viewport captures and other table-preview states stay open. Migration remains `IMPLEMENTING`.
+
+## GPUI PostgreSQL table preview filter/sort theme and viewport matrix — 2026-12-03
+
+- Runtime source SHA: `44e941ea635c5beae253b035ce2487b9660b17bd`; source was unchanged at documentation baseline `2d7a5503a6f770a4d9ab08ff9f10820554001373`.
+- A disposable PostgreSQL 18 fixture exposed `public.previewfilter` with `(1, alpha)`, `(2, beta)`, `(3, gamma)`. Runtime captures now cover Light and Dark at 1280×800, 1440×900 and 1920×1080.
+- PASS: applying `label contains amm` returned only `gamma` (`Rows 1–1 of 1`) in all six theme/viewport combinations. Clear restored all three rows at 1280×800 Light. One sort click returned IDs `3, 2, 1` in all six combinations.
+- Evidence: all filter and descending-sort screenshots are under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-postgres-table-preview-states/` as `pg-filter-amm-{light,dark}-{1280x800,1440x900,1920x1080}.png` and `pg-sort-desc-{light,dark}-{1280x800,1440x900,1920x1080}.png`; Clear evidence is `pg-filter-clear-light-1280x800.png`.
+- No automated tests or builds were run; this was PostgreSQL provider runtime and visual verification. The disposable container, anonymous data volume and isolated app-data were removed.
+- Limits: Oracle filter/sort theme and viewport captures, Oracle loading, other provider/state combinations and remaining database screens are open. Migration remains `IMPLEMENTING`.

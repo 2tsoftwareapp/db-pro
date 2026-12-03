@@ -4661,3 +4661,65 @@
 ### 6. Tổng kết
 
 Đã xác minh PostgreSQL lọc `amm` còn một hàng `gamma`, Clear khôi phục ba hàng và sort giảm dần cho thứ tự `3, 2, 1`. Ảnh Light 1280×800 được lưu ngoài repo; fixture đã dừng. Các theme/kích thước khác và Oracle loading vẫn còn mở.
+
+## Agent evidence — GPUI PostgreSQL table preview filter/sort matrix
+
+### 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · provider runtime lane |
+| Issue(s) | n/a |
+| Task state | Done (PostgreSQL filter/sort theme and viewport matrix) |
+| Baseline SHA | `2d7a5503a6f770a4d9ab08ff9f10820554001373` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Verify PostgreSQL-backed text filtering and descending sort in Light/Dark at 1280×800, 1440×900 and 1920×1080. |
+| Out of scope | Oracle matrix/loading, other provider states and screens, and final egui cutover. |
+
+### 2. Progress checkpoint
+
+- Current HEAD at verification: `2d7a5503a6f770a4d9ab08ff9f10820554001373`.
+- Completed acceptance rows: `[x]` PostgreSQL `label contains amm` returns only `gamma` across all six theme/viewport combinations; `[x]` descending ID sort returns `3, 2, 1` across all six; `[x]` Clear restores three rows at 1280×800 Light.
+- Remaining acceptance rows: `[ ]` Oracle theme/viewport filter and sort matrix; `[ ]` Oracle loading and remaining provider/screen states.
+- Findings / risks: P2 — remaining provider and screen coverage is open; no source defect was found in this slice.
+- Tests already run: no automated tests or builds; runtime screenshots and provider results were inspected manually.
+- Dependency / blocker changes: the task's disposable PostgreSQL container, anonymous data volume and isolated app-data were removed.
+
+### 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | Runtime source `44e941ea635c5beae253b035ce2487b9660b17bd`; verification baseline `2d7a5503a6f770a4d9ab08ff9f10820554001373`. |
+| Commit list | No source commit; documentation-only update pending commit. |
+| File / surface inventory | `CHECKLIST.md`, `VERIFICATION.md` and this handoff; screenshots are outside the worktree under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-postgres-table-preview-states/`. |
+| Acceptance mapping | Filter `amm` → one `gamma` row and descending sort → IDs `3, 2, 1` for each Light/Dark viewport; Clear → three rows at 1280×800 Light. |
+| Commands and counts | Six filter captures, six descending-sort captures, one Clear capture. No automated tests/builds run. |
+| CI run IDs / status | not run |
+| Known limitations | Oracle filter/sort matrix and loading plus other provider/state/screen gates remain open. |
+| Migrations / config implications | none; the PostgreSQL fixture was disposable and no persistent repository configuration changed. |
+| Out-of-scope changes | no source code, provider implementation or UI layout changed. |
+
+### 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — runtime verification handoff; no code review performed |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced: 0 / 0 / 0; inherited: not assessed; open acceptance gap: P2 |
+| Findings | P2 — provider and database-screen matrix is incomplete. |
+| CI disposition | not run; no code changed |
+| Next task(s) unblocked | Continue Oracle loading and remaining provider/theme/state checks. |
+
+### 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source URLs / references: runtime source SHA `44e941ea635c5beae253b035ce2487b9660b17bd`; baseline `2d7a5503a6f770a4d9ab08ff9f10820554001373`; screenshots in `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-postgres-table-preview-states/`.
+- Factual findings: PostgreSQL 18 returned only `gamma` for `label contains amm`; one descending sort click ordered IDs `3, 2, 1`; both results held across Light/Dark at all three captured sizes.
+- Inference: the Table Preview filter and sort paths remain usable in the captured PostgreSQL/theme/viewport combinations; this does not establish Oracle or broader product parity.
+- Decision / recommendation: keep migration `IMPLEMENTING`; proceed with Oracle loading and remaining provider/state checks.
+- Unresolved questions: Oracle loading and theme/viewport matrix; remaining database-screen provider gates.
+- Downstream tasks activated: none.
+
+### 6. Tổng kết
+
+Đã xác minh lọc `amm` và sắp xếp giảm dần PostgreSQL ở Light/Dark tại ba kích thước; Clear khôi phục ba hàng ở Light 1280×800. Fixture đã được dọn. Oracle và các trạng thái/provider khác vẫn còn mở.
