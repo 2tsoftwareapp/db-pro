@@ -16,8 +16,11 @@ use gpui_kit::{
     Styled as _, Window, div, px,
 };
 
-const SQL_EDITOR_HEIGHT: f32 = 200.;
-const PARAMETERIZED_SQL_EDITOR_HEIGHT: f32 = 160.;
+const SQL_EDITOR_MIN_HEIGHT: f32 = 100.;
+const SQL_EDITOR_MAX_HEIGHT: f32 = 200.;
+const SQL_EDITOR_VIEWPORT_SCALE: f32 = 0.25;
+const SQL_EDITOR_HEIGHT_OFFSET: f32 = 100.;
+const PARAMETERIZED_EDITOR_HEIGHT_REDUCTION: f32 = 20.;
 
 impl QueryWorkbench {
     fn render_run_action(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -271,11 +274,19 @@ impl QueryWorkbench {
         tab.query_schema.ensure_table_selector(window, cx);
         tab.completion
             .update(tab.query_schema.summary.clone(), tab.query_schema.selected(cx));
-        if tab.query_parameters.discovered().is_empty() {
-            SQL_EDITOR_HEIGHT
-        } else {
-            PARAMETERIZED_SQL_EDITOR_HEIGHT
-        }
+        query_editor_height(window, !tab.query_parameters.discovered().is_empty())
+    }
+}
+
+fn query_editor_height(window: &Window, has_parameters: bool) -> f32 {
+    let viewport_height = f32::from(window.viewport_size().height);
+    let height = (viewport_height * SQL_EDITOR_VIEWPORT_SCALE - SQL_EDITOR_HEIGHT_OFFSET)
+        .clamp(SQL_EDITOR_MIN_HEIGHT, SQL_EDITOR_MAX_HEIGHT);
+    if has_parameters {
+        (height - PARAMETERIZED_EDITOR_HEIGHT_REDUCTION)
+            .max(SQL_EDITOR_MIN_HEIGHT - PARAMETERIZED_EDITOR_HEIGHT_REDUCTION)
+    } else {
+        height
     }
 }
 

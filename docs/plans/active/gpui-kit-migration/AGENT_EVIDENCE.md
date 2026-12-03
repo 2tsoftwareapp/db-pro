@@ -3610,3 +3610,65 @@
 ### 6. Tổng kết (Vietnamese summary)
 
 Đã xác nhận runtime PostgreSQL resolve query không ghi schema vào `analytics` và khôi phục `search_path` mặc định sau đó. Chưa thao tác được selector trên UI vì app không tạo cửa sổ dưới Xvfb; checklist giữ phần GPUI UI, SQLite và Oracle ở trạng thái riêng.
+
+## GPUI PostgreSQL schema selector viewport handoff — 2026-12-03
+
+### 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · GPUI migration UI/runtime slice |
+| Issue(s) | n/a |
+| Task state | In Progress |
+| Baseline SHA | `3453d1df34755c12b610d15ff999b90189c4029b` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Verify PostgreSQL schema selection in the rendered GPUI workbench and keep the first result row visible on supported viewports. |
+| Out of scope | Full GPUI cutover, Oracle runtime, PostgreSQL cancellation/destructive confirmation, SQLite default connection. |
+
+### 2. Progress checkpoint
+
+- Current source behavior: `crates/gpui-app/src/query_workbench/view.rs` blob `ff1aa502afd7370cb89ae4b9da88a298afc473b1`.
+- Completed acceptance rows: PostgreSQL 18 selector lists `analytics`/`public`; selected `analytics` resolves an unqualified query to the `analytics` row; first result row visible at 1280×800, 1440×900 and 1920×1080. Success has Light/Dark captures; error/loading/empty have Light captures at all three sizes.
+- Remaining acceptance rows: PostgreSQL cancellation/destructive confirmation; SQLite default connection; Oracle provider/UI matrix and full product cutover.
+- Findings / risks: F52 (P2) fixed locally; parameter-heavy layout not separately captured.
+- Tests already run: no repository tests. `LIBRARY_PATH=/tmp/db-pro-gpui-link cargo +stable build --locked --release -p db-pro-gpui` PASS; targeted rustfmt and `git diff --check` PASS; changed-file `cc-scan` 100/100 with 0 findings; clean-code diff scan 10 pass / 0 fail / 6 repository heuristic warnings outside the changed UI file. Visual/runtime artifacts are in `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-pg-schema/`.
+- Dependency / blocker changes: none.
+
+### 3. Implementation handoff
+
+| Field | Value |
+|---|---|
+| Exact SHA | baseline `3453d1df34755c12b610d15ff999b90189c4029b`; changed source blob above |
+| Commit list | report the committed SHA in the completion message |
+| File / surface inventory | `view.rs` adds viewport-adaptive SQL editor height; `CHECKLIST.md`, `FINDINGS.md`, and `VERIFICATION.md` record scope and live evidence. |
+| Acceptance mapping | F52 → dynamic editor sizing; PostgreSQL schema row → GPUI Kit selector and unqualified live query; viewport/state gates → output captures. |
+| Commands and counts | release build PASS; targeted rustfmt PASS; `git diff --check` PASS; changed-file `cc-scan` 100/100, 0 findings; clean-code diff scan 10 pass / 0 fail / 6 repository heuristic warnings; no tests run. |
+| CI run IDs / status | not run |
+| Known limitations | no PostgreSQL cancel/destructive check; no SQLite/Oracle evidence in this slice; loading was sampled during `pg_sleep(5)`; parameterized SQL viewport not captured. |
+| Migrations / config implications | none |
+| Out-of-scope changes | no dependency or provider implementation change |
+
+### 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — no independent review |
+| Verdict | n/a — self-verified implementation |
+| P0 / P1 / P2 counts | introduced 0 / 0 / 0; F52 fixed locally |
+| Findings | none remaining in this slice |
+| CI disposition | not run |
+| Next task(s) unblocked | continue independent provider/runtime gates and remaining GPUI surfaces |
+
+### 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source URLs / references: source blob above; disposable PostgreSQL 18 fixture; artifacts under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-pg-schema/`.
+- Factual findings: selected `analytics` returned the `analytics` row; the old 200 px editor hid the first row at 1280×800; adaptive sizing exposed it at all three required dimensions.
+- Inference: the layout fix addresses the observed vertical crowding; broader query-editor ergonomics remain outside this slice.
+- Decision / recommendation: keep schema selector adjacent to the query controls and retain `public` as the PostgreSQL default; continue provider gates separately.
+- Unresolved questions: parameterized query layout and remaining provider states.
+- Downstream tasks activated: none.
+
+### 6. Tổng kết (Vietnamese summary)
+
+Đã xác minh selector PostgreSQL trực tiếp trong GPUI, chọn `analytics` và thấy kết quả query tương ứng. Editor tự co theo viewport để hàng đầu tiên không bị khuất; success Light/Dark và empty/error/loading đã có ảnh tại ba kích thước. PostgreSQL cancel/destructive, SQLite, Oracle và cutover vẫn mở.

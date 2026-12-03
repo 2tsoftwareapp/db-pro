@@ -396,3 +396,12 @@
 - Runtime evidence: current release UI on an isolated SQLite fixture deleted the edited row externally, received `CONFLICT`, and displayed the recovery message with Apply disabled and Discard enabled. Screenshot: `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-table-browser/edit-conflict/deleted-row-conflict-1280x800-light.png`.
 - Runtime recovery: after the same-field conflict, Discard → Reload displayed the externally written value in an isolated SQLite fixture. Captures are recorded in the 2026-12-03 verification entry.
 - Limits: broader loading/empty/error and Light/Dark/viewport matrix remains open. This UX depends on the provider reporting a conflict; see F50 for provider status.
+
+## F52 — Fixed SQL editor height hid the first query result row (P2, fixed locally)
+
+- Failure scenario: at 1280×800 the GPUI query workbench's fixed 200 px SQL editor pushed the result table's first row below the initial viewport after a successful query.
+- Root cause: the editor reserved the same vertical space regardless of the window viewport height.
+- Change: `crates/gpui-app/src/query_workbench/view.rs` now computes the editor height from the viewport, clamped to 100–200 px, and reserves 20 px less for parameterized queries (80 px minimum). The user can still scroll longer SQL within the editor.
+- Runtime evidence: PostgreSQL 18 GPUI query returned `analytics` from `SELECT value FROM schema_probe` with `analytics` selected; first result row is visible at 1280×800, 1440×900 and 1920×1080 in Light/Dark. Empty/error/loading states were captured at all three sizes in Light. Artifacts are in `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-pg-schema/`.
+- Verification: locked stable release build and targeted rustfmt/diff checks passed. No tests were added or run.
+- Limits: parameter-heavy query layout was not runtime captured; PostgreSQL cancellation/destructive confirmations and Oracle provider UI remain open.
