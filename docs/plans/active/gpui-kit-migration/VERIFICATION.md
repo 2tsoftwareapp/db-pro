@@ -752,3 +752,12 @@ Không dùng compile spike làm bằng chứng runtime; chưa kết luận lát 
 - PASS: `LIBRARY_PATH=/tmp/db-pro-gpui-link cargo +1.100.1 build --locked -p db-pro-gpui`; `rustfmt +nightly --edition 2024 --check crates/gpui-app/src/query_workbench/table_data_preview_view.rs`; `python3 tools/cc-scan.py crates/gpui-app/src/query_workbench/table_data_preview_view.rs` (100/100, 0 findings); `git diff --check`. No tests were run.
 - Runtime: held an exclusive lock on the isolated SQLite fixture after schema lookup so the real `LoadTableData` request remained pending; captured Light/Dark at 1280×800, 1440×900 and 1920×1080. The spinner, loading copy and disabled Reload/pagination controls were visible. Artifacts: `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-table-preview-empty-followup/table-loading-{light,dark}-{1280x800,1440x900,1920x1080}.png`.
 - Limits: the lock was released when the capture process ended; this proves loading presentation, not query completion under a long-running provider. PostgreSQL/Oracle table-preview behavior remains open; overall GPUI migration remains `IMPLEMENTING`.
+
+## GPUI PostgreSQL table preview — 2026-12-03
+
+- Runtime source SHA: `44e941ea635c5beae253b035ce2487b9660b17bd`; the table-preview view is unchanged through the documentation baseline `65cea214e4d412e88933245da5097ae973f01049`.
+- Started a disposable PostgreSQL 18 fixture on `127.0.0.1:55433`, created `public.customers` with three rows, saved a PostgreSQL connection through the GPUI form, opened it, and loaded the table with `View rows`.
+- PASS: `SELECT count(*) FROM customers` returned `3`; the runtime logged connection completion and schema introspection (`tables=2`). The preview showed `Rows 1–3 of 3` and all three seeded values.
+- Runtime evidence: Light at 1280×800, `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-table-preview-postgres/table-preview-postgres-light-1280x800.png`.
+- No automated tests or builds were run; this was provider runtime verification only. The temporary database container and its app-data directory were stopped and removed after capture.
+- Limits: only PostgreSQL 18 success was checked at one viewport/theme. PostgreSQL empty/error/loading, Oracle empty/error, and the remaining provider/theme/viewport matrix stay open; migration remains `IMPLEMENTING`.

@@ -4413,3 +4413,65 @@
 ### 6. Tổng kết
 
 Đã thêm GPUI Kit `Spinner` cho lúc tải Table Preview và chụp đủ Light/Dark ở ba kích thước với request SQLite đang pending. Build và quality scan đạt; PostgreSQL, Oracle cùng vòng đời hoàn tất/hủy query vẫn còn mở.
+
+## Agent evidence — GPUI PostgreSQL table preview runtime
+
+### 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · provider runtime lane |
+| Issue(s) | n/a |
+| Task state | Done (focused PostgreSQL success-path verification) |
+| Baseline SHA | `65cea214e4d412e88933245da5097ae973f01049` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Verify the GPUI Kit table preview can load real rows through the PostgreSQL runtime path. |
+| Out of scope | Oracle qualification, error/empty/loading behavior, full visual matrix, final egui cutover. |
+
+### 2. Progress checkpoint
+
+- Current HEAD at verification: `65cea214e4d412e88933245da5097ae973f01049`.
+- Completed acceptance rows: `[x]` PostgreSQL 18 connection, schema introspection, and three-row `public.customers` preview at 1280×800 Light.
+- Remaining acceptance rows: `[ ]` PostgreSQL error/empty/loading and remaining viewport/theme states; `[ ]` Oracle table-preview error/empty states and remaining matrix.
+- Findings / risks: P2 — provider and visual-state matrix remains incomplete; no source defect was found in this success-path check.
+- Tests already run: no automated tests run; manual provider runtime and row-count query are recorded below.
+- Dependency / blocker changes: none; the temporary PostgreSQL fixture was stopped after verification.
+
+### 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | Runtime source `44e941ea635c5beae253b035ce2487b9660b17bd`; documentation baseline `65cea214e4d412e88933245da5097ae973f01049`. |
+| Commit list | No source commit; verification-only documentation update. |
+| File / surface inventory | `CHECKLIST.md` records PostgreSQL preview success; `VERIFICATION.md` records fixture and runtime evidence; screenshot is stored outside the worktree at the path below. |
+| Acceptance mapping | Table-preview provider row → saved PostgreSQL connection, successful introspection of 2 tables, and `public.customers` preview with rows 1–3 of 3. |
+| Commands and counts | `PGPASSWORD=<temporary fixture secret> psql -h 127.0.0.1 -p 55433 -U dbpro -d dbprofixture -Atc 'SELECT count(*) FROM customers'` → `3`, exit 0. No automated tests/builds run. |
+| CI run IDs / status | not run |
+| Known limitations | PostgreSQL success only; one viewport/theme. Other provider and state combinations remain open. |
+| Migrations / config implications | none; disposable fixture and isolated app-data were removed. |
+| Out-of-scope changes | no source code, provider implementation, or UI layout changed. |
+
+### 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — runtime verification handoff; no code review performed |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced: 0 / 0 / 0; inherited: not assessed; open acceptance gap: P2 |
+| Findings | P2 — PostgreSQL/Oracle state and visual matrices remain incomplete. |
+| CI disposition | not run; no code changed |
+| Next task(s) unblocked | Continue Oracle and remaining provider/theme/state verification. |
+
+### 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source URLs / references: runtime source commit `44e941ea635c5beae253b035ce2487b9660b17bd`; screenshot `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-table-preview-postgres/table-preview-postgres-light-1280x800.png`.
+- Factual findings: a disposable PostgreSQL 18 database exposed two tables; GPUI opened `public.customers`, and the preview displayed all three seeded rows. The row count query returned `3`.
+- Inference: the saved-connection, schema-introspection, and table-preview success path works with PostgreSQL 18 in the captured configuration; this does not establish failure-state or broader provider parity.
+- Decision / recommendation: keep migration `IMPLEMENTING`; proceed with Oracle and the remaining matrix.
+- Unresolved questions: PostgreSQL loading/error/empty states; Oracle loading/error/empty states; remaining themes and viewport sizes.
+- Downstream tasks activated: none.
+
+### 6. Tổng kết
+
+Đã xác minh Table Preview đọc đủ 3 hàng từ PostgreSQL 18 qua UI GPUI Kit; ảnh Light 1280×800 nằm trong thư mục artifacts dùng chung. Fixture tạm đã được dừng và xóa. Còn phải kiểm chứng các trạng thái lỗi/rỗng/đang tải và ma trận Oracle, theme, kích thước trước khi xem migration là hoàn tất.
