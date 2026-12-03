@@ -1,7 +1,8 @@
 use db_pro_protocol::UiConnectionSummary;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
+    ActiveTheme as _, Disableable as _, Icon, IconName,
     button::{Button, ButtonVariants},
+    empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     label::Label,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
@@ -93,6 +94,8 @@ impl MigrationShell {
         div()
             .flex()
             .flex_col()
+            .flex_1()
+            .min_h(px(0.))
             .w_full()
             .gap_6()
             .child(self.render_connection_header(cx))
@@ -110,28 +113,21 @@ impl MigrationShell {
     }
 
     fn render_empty_connections(&self, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap_3()
-            .w_full()
-            .py_10()
-            .px_6()
-            .rounded(px(8.))
-            .border_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().colors.list)
-            .child(
-                div()
-                    .text_size(px(16.))
-                    .child(Label::new("Connect your first database")),
-            )
-            .child(
-                div()
-                    .text_size(px(13.))
-                    .text_color(cx.theme().muted_foreground)
-                    .child(Label::new("Add a database connection to get started.")),
+        Empty::new()
+            .min_h(px(208.))
+            .header(
+                EmptyHeader::new()
+                    .media(
+                        EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(
+                            Icon::new(IconName::HardDrive)
+                                .size(px(20.))
+                                .text_color(cx.theme().muted_foreground),
+                        ),
+                    )
+                    .title(EmptyTitle::new().child(Label::new("No saved connections yet")))
+                    .description(EmptyDescription::new().child(Label::new(
+                        "Create a connection to browse tables and run SQL in DB Pro.",
+                    ))),
             )
             .child(
                 Button::new("empty-new-connection")
@@ -176,14 +172,16 @@ impl MigrationShell {
                                 cx.notify();
                             })),
                     )
-                    .child(
-                        Button::new("new-connection")
-                            .primary()
-                            .label("New connection")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.open_new_connection(window, cx);
-                            })),
-                    ),
+                    .when(!self.connections.as_ref().is_some_and(Vec::is_empty), |actions| {
+                        actions.child(
+                            Button::new("new-connection")
+                                .primary()
+                                .label("New connection")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_new_connection(window, cx);
+                                })),
+                        )
+                    }),
             )
             .into_any_element()
     }
