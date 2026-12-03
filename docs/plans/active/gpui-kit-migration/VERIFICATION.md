@@ -702,3 +702,12 @@ Không dùng compile spike làm bằng chứng runtime; chưa kết luận lát 
 - Not run: tests. `cargo +1.100.1 fmt` unavailable because rustfmt is not installed for that toolchain; package-wide `cargo +nightly fmt -p db-pro-gpui -- --check` reports pre-existing formatting differences in other package files.
 - Runtime visual capture: Light/Dark at 1280×800, 1440×900 and 1920×1080. Artifacts are under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-query-feedback/` (`query-{light,dark}-{1280x800,1440x900,1920x1080}.png`).
 - Scope limit: this is a focused clarity adjustment, not a full visual redesign. Expanded states, other screens, and the complete provider matrix remain open.
+
+## GPUI Kit query workbench components — 2026-12-03
+
+- Source SHA: `44a9dcdf63d0228548fd29e05d460bdb693e9c00`.
+- Dùng `Empty` cho trạng thái chưa có kết quả, `Toolbar` cho các nhóm thao tác query/saved/history, `v_resizable` + `ResizablePanel` cho editor/results. GPUI Kit component catalogue: https://gpui-kit.com/component/.
+- `DataTable.stripe(false)` loại hàng đệm giả mà Kit vẽ dưới hàng dữ liệu cuối trong bảng có stripe; table preview đã dùng chế độ không stripe.
+- PASS: `LIBRARY_PATH=/tmp/db-pro-gpui-link cargo +1.100.1 build --locked -p db-pro-gpui`; `rustfmt +nightly --edition 2024 --config skip_children=true` trên ba file query đã đổi; `python3 tools/cc-scan.py` trên ba file → 100/100, 0 findings; `git diff --check`.
+- Runtime PostgreSQL: `SELECT 1` trả về đúng một hàng trong GPUI; kéo thanh chia vùng tại 1280×800 Light làm vùng SQL editor cao hơn và giữ results hiển thị. Ảnh empty Light/Dark tại 1280×800, 1440×900, 1920×1080 cùng ảnh sau resize và sau query nằm tại `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-query-resizable/`.
+- Chưa chạy tests. Chưa xác minh roving keyboard navigation của Toolbar, native compositor, các trạng thái lỗi/loading và toàn bộ màn hình. Migration vẫn `IMPLEMENTING`.

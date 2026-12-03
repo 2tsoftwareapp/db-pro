@@ -4044,3 +4044,65 @@
 ## 6. Tổng kết (Vietnamese summary)
 
 Đã làm vùng Results trống có tiêu đề, nền/viền theo theme và hướng dẫn thao tác; nút Schema overview không còn kéo hết chiều ngang. Build và ảnh Light/Dark ở ba kích thước đạt. Đây là chỉnh sửa nhỏ; chất lượng tổng thể, các trạng thái tương tác và ma trận provider vẫn còn mở.
+
+# Agent evidence — Query workbench GPUI Kit components
+
+## 1. Claim
+
+| Trường | Giá trị |
+|---|---|
+| Agent | Codex · implementation |
+| Issue | n/a |
+| Trạng thái | Review |
+| Baseline SHA | `b797f9e535f1e0538de6aeb02feb6c78968171ab` |
+| Branch / PR | `main` / chưa tạo PR |
+| Phạm vi | Dùng các component Kit phù hợp cho query empty state, nhóm lệnh và vùng editor/results có thể kéo đổi kích thước. |
+| Ngoài phạm vi | Thiết kế lại toàn bộ sản phẩm, các màn khác, provider parity và gỡ egui. |
+
+## 2. Tiến độ
+
+- HEAD hiện tại: `44a9dcdf63d0228548fd29e05d460bdb693e9c00`.
+- Hoàn tất: `[x]` trạng thái rỗng bằng `Empty`; `[x]` thao tác query/saved/history trong `Toolbar`; `[x]` vùng SQL/results kéo đổi kích thước; `[x]` tắt hàng đệm giả của bảng query; `[x]` ảnh Light/Dark ở ba kích thước; `[x]` chạy `SELECT 1` trên PostgreSQL.
+- Còn lại: `[ ]` kiểm tra bàn phím của Toolbar và state matrix; `[ ]` rà soát component trên các màn còn lại; `[ ]` provider/cutover gates.
+- Rủi ro / phát hiện: P2 — đây là lát query workbench, không xác nhận độ hoàn thiện hình ảnh của toàn bộ sản phẩm.
+- Tests: không chạy.
+- Dependency/config: không đổi.
+
+## 3. Bàn giao implementation
+
+| Trường | Giá trị |
+|---|---|
+| Exact SHA | `44a9dcdf63d0228548fd29e05d460bdb693e9c00` |
+| Commit | `44a9dcdf Use GPUI Kit query workbench components` |
+| File/surface | `query_workbench/view.rs` — Empty, Toolbar, vùng resize và DataTable không hàng đệm; `saved_queries/view.rs`, `history.rs` — Toolbar cho thao tác từng nhóm. |
+| Mapping acceptance | Component Kit tương ứng được dùng tại query states/actions; `ResizablePanelGroup` hỗ trợ tự chia vùng editor/results; PostgreSQL `SELECT 1` xác nhận dữ liệu hiển thị một hàng. |
+| Lệnh/kết quả | GPUI build locked exit 0; rustfmt ba file exit 0; clean-code scan 100/100, 0 findings; `git diff --check` exit 0. Không chạy tests. |
+| CI | Không chạy |
+| Giới hạn | Roving keyboard behavior và các trạng thái error/loading chưa xác minh. |
+| Migration/config | Không đổi |
+| Ngoài phạm vi | Các màn khác, provider matrix, cutover egui |
+
+## 4. Kết quả review
+
+| Trường | Giá trị |
+|---|---|
+| SHA được review | n/a — chưa có review độc lập |
+| Verdict | n/a |
+| P0 / P1 / P2 | introduced: 0 / 0 / 1; inherited: chưa đánh giá |
+| Findings | P2 — phạm vi mới chỉ là query workbench; chưa có kết luận UI tổng thể. |
+| CI | Không chạy |
+| Bước kế tiếp | Tiếp tục rà component GPUI Kit và visual hierarchy trên các màn còn lại. |
+
+## 5. Nghiên cứu / kiểm toán
+
+- Ngày: 2026-12-03.
+- Tham chiếu: source ở SHA trên; https://gpui-kit.com/component/; runtime captures tại `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-query-resizable/`.
+- Dữ kiện: `SELECT 1` hiển thị một hàng; kéo thanh chia vùng làm editor cao lên; ảnh empty state được xem ở Light/Dark ba viewport.
+- Suy luận: thanh chia vùng cho phép người dùng ưu tiên editor hoặc kết quả theo tác vụ; chưa xác minh thói quen người dùng thực tế.
+- Đề xuất: giữ migration ở `IMPLEMENTING`; tiếp tục rà từng luồng, không tuyên bố hoàn tất UI Kit.
+- Câu hỏi còn mở: keyboard focus của Toolbar và visual polish toàn sản phẩm.
+- Công việc phát sinh: không.
+
+## 6. Tổng kết bằng tiếng Việt
+
+Đã chuyển các trạng thái và nhóm lệnh Query sang component GPUI Kit, thêm vùng editor/results có thể kéo chỉnh, đồng thời bỏ hàng đệm giả trong kết quả. Build, clean-code scan và PostgreSQL `SELECT 1` đạt; ảnh Light/Dark ba kích thước đã được xem. Chưa xác minh keyboard navigation và chưa hoàn thành migration toàn sản phẩm.

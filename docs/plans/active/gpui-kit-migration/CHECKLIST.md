@@ -124,3 +124,4 @@
 - [ ] Hoàn tất ma trận luồng sản phẩm, rà soát độc lập, rồi mới cutover và gỡ egui/eframe.
 - [x] Gom Saved queries và Query history thành một dải điều khiển, bỏ khung lặp, giảm cột nhãn parameter; runtime-visual-verify Light/Dark ở 1280×800. Các viewport 1440×900 và 1920×1080 vẫn mở.
 - [x] Làm rõ Results empty state và giới hạn chiều rộng Schema overview; xem ảnh runtime Light/Dark ở 1280×800, 1440×900 và 1920×1080. Review tổng thể GPUI vẫn mở.
+- [x] Dùng GPUI Kit `Empty`, `Toolbar` và `ResizablePanelGroup` trong query workbench; kéo đổi chiều cao editor/results và chạy `SELECT 1` trên PostgreSQL. Tắt hàng đệm của bảng kết quả.
