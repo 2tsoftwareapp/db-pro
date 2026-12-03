@@ -4537,3 +4537,65 @@
 ### 6. Tổng kết
 
 Đã xác minh Oracle 26ai hiển thị đúng bảng rỗng và lỗi `ORA-00942` bằng GPUI Kit Empty/Alert. Hai ảnh Light 1280×800 nằm trong artifacts; fixture và app-data tạm đã được xóa. Loading Oracle, PostgreSQL và ma trận theme/kích thước vẫn còn mở.
+
+## Agent evidence — GPUI PostgreSQL table preview empty/error/loading runtime
+
+### 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · provider runtime lane |
+| Issue(s) | n/a |
+| Task state | Done (focused PostgreSQL state verification) |
+| Baseline SHA | `928d0e8ac37f429da6739453266ed6931b7d0679` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Verify PostgreSQL 18 empty, missing-table error and pending/completed states through GPUI Kit Table Preview. |
+| Out of scope | PostgreSQL filter/sort, Oracle loading, other visual states and final egui cutover. |
+
+### 2. Progress checkpoint
+
+- Current HEAD at verification: `928d0e8ac37f429da6739453266ed6931b7d0679`.
+- Completed acceptance rows: `[x]` PostgreSQL 18 empty, missing-table error, pending spinner and eventual three-row result at 1280×800 Light.
+- Remaining acceptance rows: `[ ]` Oracle loading; `[ ]` remaining provider/theme/viewport matrix and PostgreSQL filter/sort states.
+- Findings / risks: P2 — provider and visual-state matrix remains incomplete; no source defect was found in these states.
+- Tests already run: no automated tests run; manual provider runtime evidence is recorded below.
+- Dependency / blocker changes: none; the disposable PostgreSQL fixture and isolated app-data were removed after capture.
+
+### 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | Runtime source `44e941ea635c5beae253b035ce2487b9660b17bd`; documentation baseline `928d0e8ac37f429da6739453266ed6931b7d0679`. |
+| Commit list | No source commit; verification-only documentation update. |
+| File / surface inventory | `CHECKLIST.md` and `VERIFICATION.md` record provider coverage; four screenshots are stored outside the worktree at the path below. |
+| Acceptance mapping | Table-preview provider row → empty table renders Empty; dropping an introspected table renders the PostgreSQL error; an RLS-delayed read renders Spinner then rows 1–3 of 3. |
+| Commands and counts | `SELECT id, name FROM public.customers` as the restricted role → 3 rows in 12.056 s; `DROP TABLE vanishing` followed by GPUI `View rows` → missing-relation error. No automated tests/builds run. |
+| CI run IDs / status | not run |
+| Known limitations | PostgreSQL states were captured only at 1280×800 Light; Oracle loading and other provider/theme/viewport combinations remain open. |
+| Migrations / config implications | none; the fixture role and policy were confined to the disposable database. |
+| Out-of-scope changes | no source code, provider implementation, or UI layout changed. |
+
+### 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — runtime verification handoff; no code review performed |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced: 0 / 0 / 0; inherited: not assessed; open acceptance gap: P2 |
+| Findings | P2 — remaining Oracle loading and provider/theme/viewport states are unverified. |
+| CI disposition | not run; no code changed |
+| Next task(s) unblocked | Continue Oracle loading and the remaining provider/theme/state matrix. |
+
+### 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source URLs / references: runtime source commit `44e941ea635c5beae253b035ce2487b9660b17bd`; artifacts in `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-postgres-table-preview-states/`.
+- Factual findings: PostgreSQL 18 returned zero rows for `emptypreview`; after `vanishing` was dropped, GPUI showed the provider's missing-relation error; the RLS-delayed `customers` request showed the spinner while pending and later rendered all three rows.
+- Inference: GPUI Kit Empty/Alert/Spinner presentations survive PostgreSQL empty, error and pending outcomes in the captured configuration; this does not establish the full theme/viewport matrix.
+- Decision / recommendation: keep migration `IMPLEMENTING`; proceed with Oracle loading and remaining provider/theme/state checks.
+- Unresolved questions: Oracle loading; PostgreSQL filter/sort; remaining themes and viewport sizes.
+- Downstream tasks activated: none.
+
+### 6. Tổng kết
+
+Đã xác minh PostgreSQL 18 hiển thị đúng bảng rỗng, lỗi bảng bị xóa, Spinner khi request pending và kết quả 3 hàng sau khi hoàn tất. Ảnh Light 1280×800 nằm trong artifacts; fixture và app-data đã dọn. Oracle loading, filter/sort PostgreSQL và ma trận theme/kích thước vẫn còn mở.

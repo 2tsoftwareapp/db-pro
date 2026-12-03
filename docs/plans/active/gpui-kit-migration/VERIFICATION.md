@@ -770,3 +770,12 @@ Không dùng compile spike làm bằng chứng runtime; chưa kết luận lát 
 - Runtime evidence: Light at 1280×800, `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-oracle-table-preview-states/oracle-empty-light-1280x800.png` and `oracle-error-light-1280x800.png`.
 - No automated tests or builds were run; this was provider runtime verification only. The temporary Oracle container and isolated app-data were stopped and removed.
 - Limits: Oracle loading, PostgreSQL empty/error/loading, and the remaining provider/theme/viewport matrix stay open; migration remains `IMPLEMENTING`.
+
+## GPUI PostgreSQL table preview empty/error/loading — 2026-12-03
+
+- Runtime source SHA: `44e941ea635c5beae253b035ce2487b9660b17bd`; `table_data_preview_view.rs` is unchanged through documentation baseline `928d0e8ac37f429da6739453266ed6931b7d0679`.
+- A disposable PostgreSQL 18 fixture provided `public.emptypreview`, `public.vanishing` and three `public.customers` rows. Dropping `vanishing` after introspection produced a provider-level missing-relation error. A restricted role and forced RLS policy delayed customer reads with `pg_sleep` so the Table Preview request remained pending long enough to capture.
+- PASS: the empty table displayed `Rows 0–0 of 0` and the GPUI Kit Empty message; the dropped table returned `relation "public.vanishing" does not exist` in the GPUI Kit error alert; the pending request showed the Spinner and disabled Reload, then completed with rows 1–3 of 3.
+- Runtime evidence: Light at 1280×800 under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-postgres-table-preview-states/`: `pg-empty-light-1280x800.png`, `pg-error-light-1280x800.png`, `pg-loading-light-1280x800.png`, `pg-loaded-light-1280x800.png`.
+- No automated tests or builds were run; this was provider runtime verification only. The temporary PostgreSQL container, role/policy and isolated app-data were removed with the fixture.
+- Limits: PostgreSQL states were captured only in Light at 1280×800; Oracle loading and the remaining provider/theme/viewport matrix stay open. Migration remains `IMPLEMENTING`.
