@@ -4352,3 +4352,64 @@
 ### 6. Tổng kết
 
 Đã thay thông báo rỗng/lỗi của Table Preview bằng GPUI Kit `Empty`/`Alert`, giữ nội dung lỗi provider và hướng dẫn xóa filter. SQLite đã được chụp đủ sáu ảnh cho empty/error và hai ảnh filtered-empty; loading, PostgreSQL, Oracle cùng các màn hình khác vẫn còn mở.
+## Agent evidence — GPUI table preview loading indicator
+
+### 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · GPUI UI lane |
+| Issue(s) | n/a |
+| Task state | Done (focused visual slice) |
+| Baseline SHA | `7701cfab0aba5d4ded60b09ea78fce21ff44bad6` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Replace the table preview's plain pending message with the existing GPUI Kit Spinner and inspect the real loading presentation. |
+| Out of scope | Query execution behavior after loading, PostgreSQL/Oracle qualification and final egui cutover. |
+
+### 2. Progress checkpoint
+
+- Current HEAD: `44e941ea635c5beae253b035ce2487b9660b17bd`.
+- Completed acceptance rows: `[x]` use GPUI Kit `Spinner`; `[x]` show it with loading copy; `[x]` capture pending `LoadTableData` in Light/Dark at all three required viewport sizes.
+- Remaining acceptance rows: `[ ]` PostgreSQL and Oracle table-preview runtime qualification; `[ ]` loading request completion/cancellation interaction evidence.
+- Findings / risks: P2 — provider and completion behavior remain outside this capture.
+- Tests already run: no tests run; locked package build, targeted format check and clean-code scan passed.
+- Dependency / blocker changes: none.
+
+### 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | `44e941ea635c5beae253b035ce2487b9660b17bd` |
+| Commit list | `44e941ea Show GPUI Kit spinner for table preview loads` |
+| File / surface inventory | `crates/gpui-app/src/query_workbench/table_data_preview_view.rs` — loading state uses GPUI Kit `Spinner`; `CHECKLIST.md`, `VERIFICATION.md`, this handoff — evidence update. |
+| Acceptance mapping | Pending table load → six runtime screenshots under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-table-preview-empty-followup/`. |
+| Commands and counts | Locked GPUI build PASS; targeted rustfmt PASS; scoped clean-code 100/100, 0 findings; `git diff --check` PASS; no tests run. |
+| CI run IDs / status | not run |
+| Known limitations | Only the loading presentation was held and captured; provider completion/cancellation was not assessed. |
+| Migrations / config implications | none |
+| Out-of-scope changes | backend query behavior and non-SQLite providers |
+
+### 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — independent review not performed |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced: 0 / 0 / 1; inherited: not assessed |
+| Findings | P2 — provider and completion behavior remain open. |
+| CI disposition | not run |
+| Next task(s) unblocked | Continue provider and database-screen parity checks. |
+
+### 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source URLs / references: source commit `44e941ea635c5beae253b035ce2487b9660b17bd`; six loading screenshots listed above.
+- Factual findings: an exclusive SQLite lock kept the UI's `LoadTableData` request pending; the loading status, spinner and disabled controls rendered in all six viewport/theme combinations.
+- Inference: the spinner makes the pending action easier to distinguish from an empty table; the capture does not establish provider completion behavior.
+- Decision / recommendation: keep the migration `IMPLEMENTING`; continue the provider matrix and product-screen parity gates.
+- Unresolved questions: PostgreSQL/Oracle loading behavior and query completion/cancellation evidence.
+- Downstream tasks activated: none.
+
+### 6. Tổng kết
+
+Đã thêm GPUI Kit `Spinner` cho lúc tải Table Preview và chụp đủ Light/Dark ở ba kích thước với request SQLite đang pending. Build và quality scan đạt; PostgreSQL, Oracle cùng vòng đời hoàn tất/hủy query vẫn còn mở.
