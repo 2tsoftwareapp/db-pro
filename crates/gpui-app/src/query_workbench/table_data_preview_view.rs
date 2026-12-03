@@ -1,6 +1,8 @@
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
+    ActiveTheme as _, Disableable as _, Icon, IconName,
+    alert::Alert,
     button::{Button, ButtonVariants},
+    empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     label::Label,
     table::DataTable,
 };
@@ -170,7 +172,7 @@ fn preview_status(
 
 fn preview_content(preview: &table_data_preview::TableDataPreview, cx: &Context<QueryWorkbench>) -> impl IntoElement {
     if let Some(error) = &preview.error {
-        return centered_message(error.clone(), cx.theme().danger).into_any_element();
+        return render_preview_error(error);
     }
     if preview.request_id.is_some() {
         return centered_message("Loading table rows…", cx.theme().muted_foreground).into_any_element();
@@ -179,12 +181,7 @@ fn preview_content(preview: &table_data_preview::TableDataPreview, cx: &Context<
         return centered_message("No table data loaded.", cx.theme().muted_foreground).into_any_element();
     };
     if result.rows.is_empty() {
-        let message = if preview.filter.applied().is_some() {
-            "No rows match this filter."
-        } else {
-            "This table has no rows."
-        };
-        return centered_message(message, cx.theme().muted_foreground).into_any_element();
+        return render_empty_preview(preview.filter.applied().is_some(), cx);
     }
     let Some(table) = &preview.table_state else {
         return centered_message("Preparing table…", cx.theme().muted_foreground).into_any_element();
@@ -198,6 +195,46 @@ fn preview_content(preview: &table_data_preview::TableDataPreview, cx: &Context<
         .into_any_element()
 }
 
+fn render_preview_error(error: &str) -> gpui_kit::AnyElement {
+    preview_state(
+        Alert::error("table-preview-error", error.to_owned())
+            .title("Could not load table rows")
+            .max_w(px(560.))
+            .into_any_element(),
+    )
+}
+
+fn render_empty_preview(filter_applied: bool, cx: &Context<QueryWorkbench>) -> gpui_kit::AnyElement {
+    let (title, description, icon) = if filter_applied {
+        (
+            "No rows match this filter.",
+            "Clear the filter to show all rows again.",
+            IconName::Search,
+        )
+    } else {
+        (
+            "This table is empty.",
+            "There are no rows to display in this table.",
+            IconName::Inbox,
+        )
+    };
+    preview_state(
+        Empty::new()
+            .max_w(px(560.))
+            .header(
+                EmptyHeader::new()
+                    .media(
+                        EmptyMedia::new()
+                            .with_variant(EmptyMediaVariant::Icon)
+                            .child(Icon::new(icon).size(px(20.)).text_color(cx.theme().muted_foreground)),
+                    )
+                    .title(EmptyTitle::new().child(Label::new(title)))
+                    .description(EmptyDescription::new().child(Label::new(description))),
+            )
+            .into_any_element(),
+    )
+}
+
 fn centered_message(message: impl Into<String>, color: gpui_kit::gpui::Hsla) -> impl IntoElement {
     div()
         .flex()
@@ -207,4 +244,17 @@ fn centered_message(message: impl Into<String>, color: gpui_kit::gpui::Hsla) -> 
         .justify_center()
         .text_color(color)
         .child(Label::new(message.into()))
+}
+
+fn preview_state(content: gpui_kit::AnyElement) -> gpui_kit::AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h(px(0.))
+        .w_full()
+        .items_center()
+        .justify_center()
+        .child(content)
+        .into_any_element()
 }
