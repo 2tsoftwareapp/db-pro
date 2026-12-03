@@ -81,6 +81,8 @@
 - [x] Folder move/delete captures: danh sách có Move ở ba kích thước, Light/Dark; move, non-empty delete-blocked, delete-confirm và deleted-empty-folder runtime captures ở 1280×800 Light.
 - [ ] Chuyển luồng tạo/sửa kết nối và các màn hình database; xác minh PostgreSQL và SQLite riêng.
 - [x] SQLite connection editor có Browse file database bằng async native picker, cho phép nhập path thủ công và báo lỗi path không biểu diễn được thành UTF-8; form đã capture Light/Dark ở 1280×800, 1440×900 và 1920×1080. Chọn/hủy file runtime còn pending vì môi trường Xvfb không có file-dialog portal.
+- [x] Connection form fields co giãn theo chiều rộng và có khoảng đệm cuối trong vùng cuộn; build đã qua, visual retest sau thay đổi còn pending.
+- [ ] Chụp và kiểm tra lại connection form Light/Dark tại 1280×800, 1440×900 và 1920×1080, gồm trạng thái cuộn tới TLS/SSH và footer.
 - [ ] Mỗi lát cắt database: xác minh PostgreSQL và SQLite riêng, gồm success/error/loading/empty và safety gates.
 - [x] Query workbench table preview: đọc trang 50 hàng bằng `LoadTableData`, giữ nguyên query editor khi quay lại, phân trang bằng tổng số hàng từ runtime.
 - [x] SQLite table preview runtime: trang 1 (1–50/60), trang 2 (51–60/60), bảng rỗng, lỗi bảng bị xóa sau introspection; xem ảnh tại `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-table-browser/table-data-preview/`.

@@ -4106,3 +4106,65 @@
 ## 6. Tổng kết bằng tiếng Việt
 
 Đã chuyển các trạng thái và nhóm lệnh Query sang component GPUI Kit, thêm vùng editor/results có thể kéo chỉnh, đồng thời bỏ hàng đệm giả trong kết quả. Build, clean-code scan và PostgreSQL `SELECT 1` đạt; ảnh Light/Dark ba kích thước đã được xem. Chưa xác minh keyboard navigation và chưa hoàn thành migration toàn sản phẩm.
+
+## Agent evidence — GPUI connection form layout — 2026-12-03
+
+### 1. Claim
+
+| Trường | Giá trị |
+|---|---|
+| Agent | Codex · UI implementation |
+| Issue | n/a |
+| Task state | Review |
+| Baseline SHA | `d809b5e0ba999b21f2b9d754fda8717a0807f059` |
+| Branch / PR | `main`, chưa có PR |
+| Phạm vi | Cân lại chiều rộng field và khoảng đệm cuối vùng cuộn của connection editor. |
+| Ngoài phạm vi | Thiết kế lại toàn form, provider runtime và các luồng ngoài form kết nối. |
+
+### 2. Progress checkpoint
+
+- Current HEAD: `6efae26d1ac21ccb3d0391c5d613c3cbcfa965ab`.
+- Hoàn tất: responsive field wrappers; bottom padding cho scroll body.
+- Còn lại: capture/runtime visual retest Light/Dark tại ba viewport; kiểm tra thao tác scroll tới TLS/SSH.
+- Findings: P2 — thay đổi chưa được kiểm tra bằng ảnh runtime mới.
+- Tests: không chạy theo chỉ dẫn; không áp dụng test cho lát layout này.
+- Dependency/blocker: không đổi dependency; compiler mặc định Rust 1.96.1 không đủ `rust-version`, đã dùng Rust 1.100.1.
+
+### 3. Implementation handoff
+
+| Trường | Giá trị |
+|---|---|
+| Exact SHA | `6efae26d1ac21ccb3d0391c5d613c3cbcfa965ab` |
+| Commit | `6efae26d Polish GPUI connection form layout` |
+| File/surface | `connection_fields.rs` — field wrapper co giãn và min-width; `connection_editor_view.rs` — khoảng đệm cuối vùng cuộn. |
+| Acceptance mapping | Field không còn cố định 440 px; vùng cuộn có đệm cuối để nội dung không sát mép. Runtime visual check còn pending. |
+| Commands | `cargo +1.100.1 check --locked -p db-pro-gpui` PASS; locked build PASS; targeted rustfmt PASS; clean-code scan 100/100, 0 findings; `git diff --check` PASS. |
+| CI | Không chạy |
+| Giới hạn | Chưa có ảnh runtime sau thay đổi; chưa xác nhận layout trên cửa sổ hẹp hoặc theme matrix. |
+| Migration/config | Không đổi |
+| Ngoài phạm vi | Full UI redesign và provider verification. |
+
+### 4. Kết quả review
+
+| Trường | Giá trị |
+|---|---|
+| SHA được review | n/a — chưa có review độc lập |
+| Verdict | n/a |
+| P0 / P1 / P2 | introduced: 0 / 0 / 1; inherited: chưa đánh giá |
+| Findings | P2 — runtime visual retest chưa thực hiện. |
+| CI | Không chạy |
+| Bước kế tiếp | Chụp lại form sau thay đổi và xác nhận scroll/footer trên viewport yêu cầu. |
+
+### 5. Nghiên cứu / kiểm toán
+
+- Ngày: 2026-12-03.
+- Tham chiếu: `connection_editor_view.rs`, `connection_fields.rs` tại SHA trên; ảnh runtime cũ tại `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-shell-modularization/`.
+- Dữ kiện: ảnh cũ cho thấy TLS choices bị cắt ở mép scroll viewport; build và static quality gates sau patch đều đạt.
+- Suy luận: field co giãn sẽ sử dụng tốt hơn chiều rộng cửa sổ; cần ảnh sau patch để xác nhận.
+- Quyết định: giữ migration `IMPLEMENTING`; không coi lát này là hoàn tất UI.
+- Câu hỏi còn mở: vị trí field và footer sau khi scroll ở các viewport/themes.
+- Công việc phát sinh: runtime visual retest.
+
+### 6. Tổng kết bằng tiếng Việt
+
+Đã làm field co giãn theo chiều rộng và thêm đệm cuối cho form kết nối; build, format và clean-code scan đạt. Chưa chụp lại UI runtime nên cần xác nhận trực quan trước khi đóng lát này.

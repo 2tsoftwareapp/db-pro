@@ -711,3 +711,10 @@ Không dùng compile spike làm bằng chứng runtime; chưa kết luận lát 
 - PASS: `LIBRARY_PATH=/tmp/db-pro-gpui-link cargo +1.100.1 build --locked -p db-pro-gpui`; `rustfmt +nightly --edition 2024 --config skip_children=true` trên ba file query đã đổi; `python3 tools/cc-scan.py` trên ba file → 100/100, 0 findings; `git diff --check`.
 - Runtime PostgreSQL: `SELECT 1` trả về đúng một hàng trong GPUI; kéo thanh chia vùng tại 1280×800 Light làm vùng SQL editor cao hơn và giữ results hiển thị. Ảnh empty Light/Dark tại 1280×800, 1440×900, 1920×1080 cùng ảnh sau resize và sau query nằm tại `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-query-resizable/`.
 - Chưa chạy tests. Chưa xác minh roving keyboard navigation của Toolbar, native compositor, các trạng thái lỗi/loading và toàn bộ màn hình. Migration vẫn `IMPLEMENTING`.
+
+## GPUI connection form layout — 2026-12-03
+
+- Source SHA: `6efae26d1ac21ccb3d0391c5d613c3cbcfa965ab`.
+- Runtime ảnh hiện có tại `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-shell-modularization/connection-editor-1440x900-{light,dark}.png` cho thấy các nút TLS bị cắt ở mép vùng cuộn; các field cũng để thừa khoảng trống lớn phía phải. Đổi field wrapper sang co giãn có min-width 320 px và thêm padding cuối vùng cuộn.
+- PASS: `cargo +1.100.1 check --locked -p db-pro-gpui`; `LIBRARY_PATH=/tmp/db-pro-gpui-link cargo +1.100.1 build --locked -p db-pro-gpui`; `rustfmt +nightly --edition 2024 --check crates/gpui-app/src/app/connection_fields.rs crates/gpui-app/src/app/connection_editor_view.rs`; scoped clean-code scan 2 file (100/100, 0 findings); `git diff --check`.
+- Chưa chụp runtime ảnh sau thay đổi; chưa kiểm tra viewport/theme matrix hoặc thao tác cuộn tới cuối form. Không chạy tests. Visual retest còn pending, migration vẫn `IMPLEMENTING`.
