@@ -306,8 +306,10 @@ impl MigrationShell {
         } else if let Some(connections) = &self.connections {
             if connections.is_empty() {
                 "No saved connections".to_owned()
+            } else if connections.len() == 1 {
+                "1 saved connection".to_owned()
             } else {
-                format!("{} saved connection(s)", connections.len())
+                format!("{} saved connections", connections.len())
             }
         } else {
             "Starting runtime…".to_owned()

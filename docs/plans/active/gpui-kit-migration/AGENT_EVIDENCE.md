@@ -3860,3 +3860,64 @@
 ## 6. Tổng kết (Vietnamese summary)
 
 Đã sửa Oracle GPUI báo `row_count=0` sau DML dù cập nhật thành công; SELECT vẫn đếm số hàng trả về. Test mapper đạt 1/1; runtime Oracle 26ai xác nhận parameter SELECT và UPDATE, một hàng được cập nhật và `row_count=1`. PostgreSQL, empty string, lỗi parameter và ma trận UI đầy đủ vẫn còn mở.
+# Agent evidence — GPUI Connections visual polish
+
+## 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · implementation |
+| Issue(s) | n/a |
+| Task state | Review |
+| Baseline SHA | `c482ebb9c598588cb4c46a307cea9a794e6ce9d9` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Improve scanability of saved connections and give the no-connections state a clear next action. |
+| Out of scope | Full GPUI design-system pass, provider behavior and final egui cutover. |
+
+## 2. Progress checkpoint
+
+- Current HEAD: `c482ebb9c598588cb4c46a307cea9a794e6ce9d9` (changes are uncommitted at handoff).
+- Completed acceptance rows: `[x]` card-like connection rows and endpoint hierarchy; `[x]` singular count copy; `[x]` empty-state create action.
+- Remaining acceptance rows: `[ ]` visually inspect empty state and dark theme; `[ ]` capture the required viewport matrix; `[ ]` continue provider and screen parity.
+- Findings / risks: P2 — compositor did not honor the requested 1280×800 size; the captured surface is 970×1000. This does not establish responsive behavior.
+- Tests already run: no tests run, per instruction.
+- Dependency / blocker changes: none.
+
+## 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | `crates/gpui-app/src/app.rs` blob `05e9ec48c4e99e86174873e27b1d19f473b8b58c`; `crates/gpui-app/src/app/connection_list_view.rs` blob `ee4dbfde4266181c5c8767a74d96fa7a3cd5b50a` |
+| Commit list | none |
+| File / surface inventory | `crates/gpui-app/src/app.rs` — connection count grammar; `crates/gpui-app/src/app/connection_list_view.rs` — connection row hierarchy and empty state; `CHECKLIST.md`, `VERIFICATION.md`, this handoff — migration evidence. |
+| Acceptance mapping | Populated connection review → `connections-light-runtime.png`; empty-state action → implementation and compile check, visual review pending. |
+| Commands and counts | `cargo +1.100.1 check -p db-pro-gpui` exit 0; `LIBRARY_PATH=/tmp/db-pro-gpui-link cargo +1.100.1 build -p db-pro-gpui` exit 0; targeted rustfmt check exit 0; clean-code scan 100/100, 0 findings; `git diff --check` exit 0. No tests run. |
+| CI run IDs / status | not run |
+| Known limitations | Full state/theme/viewport matrix not captured; broader migration remains incomplete. |
+| Migrations / config implications | none |
+| Out-of-scope changes | provider behavior, query workbench redesign and egui cutover |
+
+## 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — no independent review performed |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced: 0 / 0 / 1; inherited: not assessed |
+| Findings | P2 viewport/theme/empty-state visual matrix remains open. |
+| CI disposition | not run |
+| Next task(s) unblocked | Continue GPUI UI quality review and provider qualification. |
+
+## 5. Research / audit handoff
+
+- Source date: 2026-12-03.
+- Source URLs / references: changed source blob hashes above; `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-connections-polish/connections-light-runtime.png`.
+- Factual findings: targeted GPUI check/build and clean-code scan passed; populated view was captured and inspected; compositor forced 970×1000 layout.
+- Inference: separated rows improve connection scanability; this single capture does not prove responsive or dark-theme quality.
+- Decision / recommendation: keep migration `IMPLEMENTING`; finish the remaining visual matrix and provider gates incrementally.
+- Unresolved questions: none for this slice.
+- Downstream tasks activated: none.
+
+## 6. Tổng kết (Vietnamese summary)
+
+Đã làm rõ từng kết nối và trạng thái danh sách rỗng, đồng thời sửa câu đếm một kết nối. Check/build và clean-code scan đạt; ảnh Light đã xem nhưng compositor ép kích thước 970×1000. Dark, empty state và ma trận viewport vẫn còn mở.

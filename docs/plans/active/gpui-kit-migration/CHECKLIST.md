@@ -43,6 +43,7 @@
 - [x] Runtime-verify Oracle GPUI named parameter SELECT and UPDATE on Oracle 26ai; confirm the updated value persists.
 - [x] Runtime-verify Oracle DML affected-row count through GPUI/runtime/provider; one updated row reports `row_count=1`.
 - [ ] Runtime-verify empty-string binding and parameter error handling on PostgreSQL and Oracle; complete PostgreSQL parameter runtime qualification.
+- [x] Polish populated Connections rows, fix singular connection count, and add a clear empty-state action. Light populated state was runtime-captured; empty-state visual review and full light/dark viewport matrix remain open (see `VERIFICATION.md`).
 - [x] Add platform-native `Ctrl+Enter` / `⌘+Enter` SQL execution from the GPUI Kit Textarea; show the shortcut on the Run action and keep plain Enter for newline input.
 - [x] Runtime-verify `Ctrl+Enter` on SQLite from the focused GPUI Kit Textarea; confirm query history refresh and result rendering.
 - [x] Add active-tab close with dirty-SQL confirmation; block closure while its query or transaction is active; track transaction controls by query tab and block cross-tab execution while a transaction is open/pending.

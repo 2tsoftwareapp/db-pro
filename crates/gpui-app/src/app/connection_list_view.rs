@@ -16,9 +16,11 @@ impl MigrationShell {
             .items_center()
             .justify_between()
             .w_full()
-            .py_3()
-            .border_b_1()
+            .p_4()
+            .rounded(px(8.))
+            .border_1()
             .border_color(cx.theme().border)
+            .bg(cx.theme().colors.list)
             .child(self.render_connection_details(connection, cx))
             .child(self.render_connection_actions(connection, cx))
             .into_any_element()
@@ -28,14 +30,22 @@ impl MigrationShell {
         div()
             .flex()
             .flex_col()
-            .gap_1()
-            .child(Label::new(connection.name.clone()))
+            .gap_2()
+            .child(div().text_size(px(16.)).child(Label::new(connection.name.clone())))
             .child(
                 div()
                     .text_size(px(13.))
                     .text_color(cx.theme().muted_foreground)
                     .child(Label::new(format!("{} / {}", connection.driver, connection.database))),
             )
+            .when(!connection.driver.eq_ignore_ascii_case("sqlite"), |this| {
+                this.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(cx.theme().muted_foreground)
+                        .child(Label::new(format!("{}:{}", connection.host, connection.port))),
+                )
+            })
             .into_any_element()
     }
 
@@ -46,9 +56,6 @@ impl MigrationShell {
             .flex()
             .items_center()
             .gap_3()
-            .when(!connection.driver.eq_ignore_ascii_case("sqlite"), |this| {
-                this.child(Label::new(format!("{}:{}", connection.host, connection.port)))
-            })
             .child(
                 Button::new(format!("open-{}", connection.id))
                     .primary()
@@ -81,6 +88,7 @@ impl MigrationShell {
                 rows = rows.child(self.render_connection_row(connection, cx));
             }
         }
+        let rows = rows.gap_3();
 
         div()
             .flex()
@@ -88,11 +96,51 @@ impl MigrationShell {
             .w_full()
             .gap_6()
             .child(self.render_connection_header(cx))
-            .child(Label::new(self.displayed_connection_status(status)))
+            .when(!self.connections.as_ref().is_some_and(Vec::is_empty), |this| {
+                this.child(Label::new(self.displayed_connection_status(status)))
+            })
             .when_some(self.error.as_ref(), |this, error| {
                 this.child(div().text_color(cx.theme().danger).child(Label::new(error.clone())))
             })
+            .when(self.connections.as_ref().is_some_and(Vec::is_empty), |this| {
+                this.child(self.render_empty_connections(cx))
+            })
             .child(rows)
+            .into_any_element()
+    }
+
+    fn render_empty_connections(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_3()
+            .w_full()
+            .py_10()
+            .px_6()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().colors.list)
+            .child(
+                div()
+                    .text_size(px(16.))
+                    .child(Label::new("Connect your first database")),
+            )
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .text_color(cx.theme().muted_foreground)
+                    .child(Label::new("Add a database connection to get started.")),
+            )
+            .child(
+                Button::new("empty-new-connection")
+                    .primary()
+                    .label("New connection")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_new_connection(window, cx);
+                    })),
+            )
             .into_any_element()
     }
 
