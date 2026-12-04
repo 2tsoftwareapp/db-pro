@@ -2,6 +2,9 @@ use db_pro_protocol::UiCommand;
 use gpui_kit::App;
 
 use super::QueryWorkbench;
+
+mod insertion;
+
 impl QueryWorkbench {
     pub(super) fn select_table_preview_cell(&mut self, row: usize, column: usize) {
         if let Some(preview) = &mut self.table_preview {
@@ -16,6 +19,7 @@ impl QueryWorkbench {
         if let Some(preview) = &mut self.table_preview {
             if preview.request_id.is_some()
                 || preview.edit.is_pending()
+                || preview.edit.has_open_draft()
                 || preview.edit.outcome_unknown
                 || preview.edit.conflict_requires_discard
             {
@@ -37,6 +41,7 @@ impl QueryWorkbench {
         };
         if preview.request_id.is_some()
             || preview.edit.is_pending()
+            || preview.edit.has_open_draft()
             || preview.edit.outcome_unknown
             || preview.edit.conflict_requires_discard
         {
@@ -105,6 +110,7 @@ impl QueryWorkbench {
             || preview.edit.outcome_unknown
             || preview.edit.conflict_requires_discard
             || preview.edit.editing_cell().is_some()
+            || preview.edit.insert_form().is_some()
             || preview.edit.delete_confirmation_open()
         {
             return;
@@ -220,6 +226,7 @@ fn preview_can_apply(preview: &super::table_data_preview::TableDataPreview) -> b
         && !preview.edit.outcome_unknown
         && !preview.edit.conflict_requires_discard
         && !preview.edit.delete_confirmation_open()
+        && !preview.edit.has_open_draft()
         && preview.table_info.is_some()
         && preview.edit.staged_count() > 0
 }

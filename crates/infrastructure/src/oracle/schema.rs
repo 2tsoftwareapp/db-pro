@@ -20,7 +20,8 @@ FROM ALL_TABLES
 ORDER BY OWNER, TABLE_NAME
 "#;
 const COLUMNS_QUERY: &str = r#"
-SELECT C.OWNER, C.TABLE_NAME, C.COLUMN_NAME, C.DATA_TYPE, C.NULLABLE, C.COLUMN_ID
+SELECT C.OWNER, C.TABLE_NAME, C.COLUMN_NAME, C.DATA_TYPE, C.NULLABLE, C.COLUMN_ID,
+       C.DATA_DEFAULT, C.IDENTITY_COLUMN, C.VIRTUAL_COLUMN
 FROM ALL_TAB_COLUMNS C
 JOIN ALL_TABLES T ON T.OWNER = C.OWNER AND T.TABLE_NAME = C.TABLE_NAME
 ORDER BY C.OWNER, C.TABLE_NAME, C.COLUMN_ID
@@ -92,11 +93,16 @@ async fn read_columns(connector: &OracleConnector, handle: &ConnectionHandle) ->
                 data_type: value_text(&row.0[3]),
                 nullable: value_text(&row.0[4]).eq_ignore_ascii_case("Y"),
                 ordinal,
-                default: None,
+                default: match &row.0[6] {
+                    CellValue::Text(value) if !value.trim().is_empty() => Some(value.clone()),
+                    CellValue::Decimal(value) => Some(value.clone()),
+                    CellValue::Int64(value) => Some(value.to_string()),
+                    _ => None,
+                },
                 is_primary_key: false,
                 is_unique: false,
-                is_identity: false,
-                is_generated: false,
+                is_identity: value_text(&row.0[7]).eq_ignore_ascii_case("YES"),
+                is_generated: value_text(&row.0[8]).eq_ignore_ascii_case("YES"),
                 collation: None,
                 enum_labels: Vec::new(),
                 table_name: value_text(&row.0[1]),

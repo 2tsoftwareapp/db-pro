@@ -5565,3 +5565,58 @@
 
 ### 6. Tổng kết
 Đã viết luồng GPUI stage/undo xóa row theo primary key, thêm xác nhận riêng trước khi áp dụng và xử lý offset trang hết hiệu lực sau khi xóa. Chưa build/test/runtime theo yêu cầu giảm tải máy; insert và kiểm chứng vẫn mở.
+
+## Agent evidence — GPUI insert staging and Oracle metadata (2026-12-04)
+
+### 1. Claim
+| Field | Value |
+|---|---|
+| Agent identity | root · implementation lane |
+| Issue(s) | n/a |
+| Task state | In Progress |
+| Baseline SHA | `7350692b267449cbe1f257b941139da3bf40fd88`; current source blobs are recorded in `VERIFICATION.md` |
+| Branch / PR | `main`; no PR created |
+| Scope interpretation | Add GPUI table-preview insert staging and return Oracle default/identity/generated column metadata needed by its form. |
+| Out of scope | Build/runtime/provider acceptance, default-only SQL support, remaining provider/theme/state matrix and egui cutover. |
+
+### 2. Progress checkpoint
+- Completed acceptance rows: insert form source, Value/NULL/Default modes, staged mutation routing and Oracle metadata mapping are implemented; the checklist row remains open.
+- Remaining acceptance rows: compile and runtime verify PostgreSQL, SQLite and Oracle; verify insert errors/defaults and visual states; complete the overall GPUI product-flow matrix.
+- Findings / risks: P2 validation gap — this source slice has not been compiled or runtime-verified. Oracle catalog compatibility with older versions has not been checked.
+- Tests already run: none. No build, test or app launch was performed per the user's instruction to avoid machine load.
+- Dependency / blocker changes: none.
+
+### 3. Implementation handoff / review request
+| Field | Value |
+|---|---|
+| Exact SHA | HEAD `7350692b267449cbe1f257b941139da3bf40fd88`; current source blobs are listed in `VERIFICATION.md` |
+| Commit list | `feat(gpui): stage table preview inserts` (local `main` commit) |
+| File / surface inventory | Oracle column metadata in `crates/infrastructure/src/oracle/schema.rs`; insert state, form, actions and GPUI Kit view in the `query_workbench/table_data_edit*` modules; table-switch/close dirty guards in `table_data_preview.rs` and `lifecycle.rs`. |
+| Acceptance mapping | GPUI preview edits checklist row: stage typed inserts, omit selected defaults and generated columns, and retain drafts while navigating. |
+| Commands and counts | Targeted `rustfmt --edition 2021 --config skip_children=true` passed; `git diff --check` passed for tracked changes; trailing-whitespace search found no issue in new files. No build/test/runtime command was run. |
+| CI run IDs / status | not run |
+| Known limitations | Source uncompiled and visually unverified. Default-only inserts are blocked by the existing SQL builder. Oracle catalog query not live-verified. |
+| Migrations / config implications | No persisted schema, migration or config change. |
+| Out-of-scope changes | No egui removal or binary cutover. |
+
+### 4. Review outcome
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — no independent review |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced 0 / 0 / 0; open validation gaps 0 / 0 / 1 |
+| Findings | No provider or compile result is claimed. Source-only implementation needs validation before acceptance. |
+| CI disposition | not run |
+| Next task(s) unblocked | Continue GPUI migration; run focused compile/provider/visual verification when machine load permits. |
+
+### 5. Research / audit handoff
+- Source date: 2026-12-04.
+- Source references: exact Oracle and GPUI working-tree blobs are listed in `VERIFICATION.md`.
+- Factual findings: the existing protocol includes `UiTableMutation::Insert`; the GPUI form stages column names, types and values and the existing apply path dispatches them. Oracle column metadata previously set default/identity/generated fields to empty values.
+- Inference: the form should omit identity/virtual columns and use reported defaults; this has not been verified against a live Oracle provider in this slice.
+- Decision / recommendation: keep table-preview acceptance open until source is compiled and provider/runtime/visual gates pass.
+- Unresolved questions: Oracle catalog behavior on supported versions; insert conflict and unknown-outcome recovery; default-only insert support.
+- Downstream task(s): focused compile/provider verification, then proceed with remaining GPUI product flows.
+
+### 6. Tổng kết
+Đã thêm form GPUI stage insert theo từng cột, chọn Value/NULL/Default và lấy metadata default/identity/virtual từ Oracle. Không build/test/mở app theo yêu cầu giảm tải; cần kiểm chứng provider và giao diện trước khi đóng checklist.

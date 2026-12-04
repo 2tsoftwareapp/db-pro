@@ -4,10 +4,12 @@ use gpui_kit::{App, AppContext as _, Context, Entity, Window};
 
 use super::QueryWorkbench;
 
-mod identity;
 mod deletion;
+mod identity;
+pub(in crate::query_workbench) mod insertion;
 mod values;
 use identity::{editable_column, row_key};
+use insertion::{InsertChange, InsertRowForm};
 
 #[derive(Clone, PartialEq, Eq)]
 struct RowKey {
@@ -40,6 +42,8 @@ pub(super) struct TableDataEdit {
     editor: Option<CellEditor>,
     staged: Vec<RowChange>,
     staged_deletes: Vec<RowKey>,
+    staged_inserts: Vec<InsertChange>,
+    insert_form: Option<InsertRowForm>,
     delete_confirmation_open: bool,
     pub(super) apply_request: Option<RequestId>,
     pub(super) outcome_unknown: bool,
@@ -56,6 +60,8 @@ impl TableDataEdit {
             editor: None,
             staged: Vec::new(),
             staged_deletes: Vec::new(),
+            staged_inserts: Vec::new(),
+            insert_form: None,
             delete_confirmation_open: false,
             apply_request: None,
             outcome_unknown: false,
@@ -88,7 +94,11 @@ impl TableDataEdit {
     }
 
     pub(super) fn staged_count(&self) -> usize {
-        self.staged_cell_count() + self.staged_delete_count()
+        self.staged_cell_count() + self.staged_delete_count() + self.staged_insert_count()
+    }
+
+    pub(super) fn has_open_draft(&self) -> bool {
+        self.editing_cell.is_some() || self.insert_form.is_some()
     }
 
     pub(super) fn staged_cell_count(&self) -> usize {
@@ -340,12 +350,14 @@ impl TableDataEdit {
             })
             .collect::<Vec<_>>();
         mutations.extend(self.delete_mutations());
+        mutations.extend(self.insert_mutations());
         mutations
     }
 
     pub(super) fn clear(&mut self) {
         self.staged.clear();
         self.clear_deletes();
+        self.clear_inserts();
         self.outcome_unknown = false;
         self.refreshed_after_unknown = false;
         self.conflict_requires_discard = false;

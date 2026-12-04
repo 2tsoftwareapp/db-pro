@@ -56,6 +56,13 @@ impl QueryWorkbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(preview) = &mut self.table_preview {
+            if preview.edit.staged_count() > 0 || preview.edit.has_open_draft() || preview.edit.is_pending() {
+                preview.edit.error =
+                    Some("Stage, save, or discard table changes before opening another table".to_owned());
+                return;
+            }
+        }
         if self
             .tabs
             .iter()
@@ -88,8 +95,8 @@ impl QueryWorkbench {
 
     pub(super) fn close_table_preview(&mut self) {
         if let Some(preview) = &mut self.table_preview {
-            if preview.edit.staged_count() > 0 || preview.edit.is_pending() {
-                preview.edit.error = Some("Apply or discard staged changes before leaving this table".to_owned());
+            if preview.edit.staged_count() > 0 || preview.edit.has_open_draft() || preview.edit.is_pending() {
+                preview.edit.error = Some("Stage, save, or discard table changes before leaving".to_owned());
                 return;
             }
         }

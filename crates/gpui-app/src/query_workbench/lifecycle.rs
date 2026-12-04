@@ -41,6 +41,6 @@ impl QueryWorkbench {
             || self
                 .table_preview
                 .as_ref()
-                .is_some_and(|preview| preview.edit.staged_count() > 0 || preview.edit.editing_cell().is_some())
+                .is_some_and(|preview| preview.edit.staged_count() > 0 || preview.edit.has_open_draft())
     }
 }
