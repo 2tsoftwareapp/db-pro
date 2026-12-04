@@ -78,6 +78,10 @@ impl MonitoringPanel {
         }
     }
 
+    pub(crate) fn mutation_busy(&self) -> bool {
+        self.action_request.is_some()
+    }
+
     /// Loads the first snapshot when the panel is shown; later reloads are explicit.
     pub(crate) fn ensure_loaded(&mut self, cx: &mut Context<Self>) {
         if self.snapshot.is_none() {

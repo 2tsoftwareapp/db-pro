@@ -1046,3 +1046,6 @@ Compared the `UiCommand` variants sent by `crates/app`+`crates/ui` with those se
 - `db-pro-gpui`: clippy `-D warnings` clean, 21 tests passed.
 
 A matching command list does not prove feature parity: UI behaviour that sends no command is not covered by this comparison.
+
+- Closing a connection is now refused while a monitoring action, a server setting change or a table copy into it is in flight (source and tests checked; not reproduced in the running app).
+- Event comparison: GPUI does not handle `OperationProgress` (status text only) or `QueryQueued` (no emitter found in runtime or adapter).

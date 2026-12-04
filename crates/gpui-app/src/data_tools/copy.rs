@@ -37,7 +37,8 @@ pub(super) struct CopyState {
     policy: usize,
     /// The exact request shown in the confirmation card.
     pending: Option<(TableCopyRequest, String)>,
-    pub(super) running: bool,
+    /// Target connection id of the copy in flight.
+    pub(super) running_target: Option<String>,
     outcome: Option<Result<String, String>>,
 }
 
@@ -131,14 +132,14 @@ impl DataToolsPanel {
     }
 
     fn run_copy(&mut self, cx: &mut Context<Self>) {
-        if self.copy.running {
+        if self.copy.running_target.is_some() {
             return;
         }
         let Some((request, _)) = self.copy.pending.take() else {
             return;
         };
         let connector = cx.global::<CopyPort>().0.clone();
-        self.copy.running = true;
+        self.copy.running_target = Some(request.target_connection_id.clone());
         // The port blocks on database I/O, so it runs off the UI thread.
         let task = cx
             .background_executor()
@@ -146,7 +147,7 @@ impl DataToolsPanel {
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
-                this.copy.running = false;
+                this.copy.running_target = None;
                 this.copy.outcome = Some(result.map(|output: TableCopyOutput| {
                     format!(
                         "Copy finished · {} rows written · {} skipped",
@@ -215,12 +216,12 @@ impl DataToolsPanel {
                 div().flex().child(
                     Button::new("data-copy-review")
                         .secondary()
-                        .label(if self.copy.running {
+                        .label(if self.copy.running_target.is_some() {
                             "Copying…"
                         } else {
                             "Review copy…"
                         })
-                        .disabled(self.copy.running)
+                        .disabled(self.copy.running_target.is_some())
                         .on_click(cx.listener(|this, _, _, cx| this.stage_copy(cx))),
                 ),
             );

@@ -51,6 +51,19 @@ impl MigrationShell {
         if workspace.data.read(cx).is_busy() {
             return Some("Wait for the data write to finish before closing this connection.");
         }
+        if self
+            .workspaces
+            .iter()
+            .any(|other| other.data.read(cx).is_copying_into(connection_id))
+        {
+            return Some("Wait for the table copy into this connection to finish before closing it.");
+        }
+        if workspace.monitoring.read(cx).mutation_busy() {
+            return Some("Wait for the monitoring action to finish before closing this connection.");
+        }
+        if workspace.server.read(cx).mutation_busy() {
+            return Some("Wait for the server setting change to finish before closing this connection.");
+        }
         if workspace.security.read(cx).mutation_busy() {
             return Some("Wait for the security change to finish before closing this connection.");
         }

@@ -72,6 +72,10 @@ impl ServerAdminPanel {
     }
 
     /// Loads the first settings snapshot and audit page when the panel is shown.
+    pub(crate) fn mutation_busy(&self) -> bool {
+        self.setting_action_request.is_some()
+    }
+
     pub(crate) fn ensure_loaded(&mut self, cx: &mut Context<Self>) {
         if !self.supports_postgres() {
             return;

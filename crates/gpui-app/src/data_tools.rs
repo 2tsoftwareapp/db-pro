@@ -167,7 +167,12 @@ impl DataToolsPanel {
     }
 
     pub(crate) fn is_busy(&self) -> bool {
-        self.write_request.is_some() || self.copy.running
+        self.write_request.is_some() || self.copy.running_target.is_some()
+    }
+
+    /// Whether a table copy is currently writing into `connection_id`.
+    pub(crate) fn is_copying_into(&self, connection_id: &str) -> bool {
+        self.copy.running_target.as_deref() == Some(connection_id)
     }
 
     pub(super) fn is_production(&self) -> bool {
