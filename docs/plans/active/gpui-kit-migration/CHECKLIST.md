@@ -43,7 +43,7 @@
 - [x] Thu gọn Saved queries mặc định để ưu tiên editor/results; mở lại được qua nút hiển thị số query. SQLite `SELECT 1` đã runtime-verify với hàng dữ liệu hiển thị ở 1280×800, 1440×900 và 1920×1080 Light, cùng 1280×800 Dark.
 - [x] Runtime-verify Oracle GPUI named parameter SELECT and UPDATE on Oracle 26ai; confirm the updated value persists.
 - [x] Runtime-verify Oracle DML affected-row count through GPUI/runtime/provider; one updated row reports `row_count=1`.
-- [ ] Runtime-verify empty-string binding and parameter error handling on PostgreSQL and Oracle; complete PostgreSQL parameter runtime qualification.
+- [ ] Runtime-verify empty-string binding and parameter error handling on PostgreSQL and Oracle; complete PostgreSQL parameter runtime qualification. PostgreSQL 18 done 2026-12-04 (VERIFICATION); Oracle pending.
 - [x] Polish populated Connections rows, fix singular connection count, and add a GPUI Kit empty state with one clear create action. Empty state was visually checked in Light/Dark at 1280×800, 1440×900 and 1920×1080; loading/error/hover states remain open (see `VERIFICATION.md`).
 - [x] Add platform-native `Ctrl+Enter` / `⌘+Enter` SQL execution from the GPUI Kit Textarea; show the shortcut on the Run action and keep plain Enter for newline input.
 - [x] Runtime-verify `Ctrl+Enter` on SQLite from the focused GPUI Kit Textarea; confirm query history refresh and result rendering.
@@ -53,7 +53,7 @@
 - [x] Add Format SQL to the GPUI query editor, reuse the shared dialect-aware formatter, preserve selection/caret and undo, and verify formatting plus SQLite execution at all required visual sizes/themes.
 - [x] Replace the query `Textarea` with GPUI Kit `Editor`/`EditorState`, add an accessible label and verify SQLite format/undo/run/cancel behavior; inspect Light/Dark results at all required sizes.
 - [x] Implement SQL/schema completion through GPUI Kit `EditorState` with manual Ctrl/⌘+Space, context-aware table/column suggestions and keyboard acceptance; verify on SQLite.
-- [ ] Runtime-verify PostgreSQL/MySQL begin/commit/rollback and close-session cleanup; verify SQL completion independently on PostgreSQL, MySQL and Oracle.
+- [ ] Runtime-verify PostgreSQL/MySQL begin/commit/rollback and close-session cleanup; verify SQL completion independently on PostgreSQL, MySQL and Oracle. PostgreSQL 18 begin/commit/rollback and close refusal done 2026-12-04; MySQL and SQL completion pending.
 - [x] Add a GPUI Kit query TabBar with independent per-tab editor, schema, parameter, execution, error and result-table state; SQLite runtime verified by switching between `SELECT 1` and `SELECT 22` and recovering each tab's own editor/results.
 - [x] Visually verify query tabs and results in Light/Dark at 1280×800, 1440×900 and 1920×1080; reduce editor height to keep the first result row visible at 1280×800.
 - [x] Pass the stable query-tab ID through `RunQuery` and `RunQueryMulti`; SQLite runtime smoke remains successful. PostgreSQL/MySQL transaction begin/commit/rollback and session teardown stay pending.

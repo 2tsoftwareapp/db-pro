@@ -1049,3 +1049,13 @@ A matching command list does not prove feature parity: UI behaviour that sends n
 
 - Closing a connection is now refused while a monitoring action, a server setting change or a table copy into it is in flight (source and tests checked; not reproduced in the running app).
 - Event comparison: GPUI does not handle `OperationProgress` (status text only) or `QueryQueued` (no emitter found in runtime or adapter).
+
+## PostgreSQL 18 parameters and transactions — 2026-12-04
+
+Temporary non-superuser role and database, removed afterwards.
+
+- Found and fixed: `$1::text` also listed a bogus `:text` parameter (`core` scanner read `::` casts as named binds; egui uses the same scanner). `db-pro-core` `sql_parameters` test and clippy passed.
+- Empty string binds as `''` (`isnull = false`, `len = 0`); an untouched field refuses to run; an invalid integer shows the server error.
+- `begin` + insert stayed invisible to another session; `rollback` left no row; `commit` persisted it; no idle-in-transaction session remained. Killing the app with an open transaction left no row.
+- Closing the connection with an open transaction was refused. The toolbar now says "Transaction open".
+- Not verified: Oracle and MySQL for the same paths.

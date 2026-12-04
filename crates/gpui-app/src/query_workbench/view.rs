@@ -57,7 +57,11 @@ impl QueryWorkbench {
             .child(
                 div().flex_shrink_0().child(
                     Toolbar::new("query-actions")
-                        .content(Label::new(self.active_tab().status.clone()))
+                        .content(Label::new(if self.active_tab().in_transaction {
+                            "Transaction open".to_owned()
+                        } else {
+                            self.active_tab().status.clone()
+                        }))
                         .content(self.render_format_action(cx))
                         .content(self.render_explain_action(cx))
                         .content(self.render_prediction_action(cx))
