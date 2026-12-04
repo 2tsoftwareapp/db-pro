@@ -217,6 +217,12 @@ fn scan_parameter_hits(sql: &str, record_question_mark: bool) -> Vec<ParameterHi
             continue;
         }
 
+        // `::` is the PostgreSQL cast operator, so neither colon starts a `:name` bind.
+        if ch == b':' && bytes.get(i + 1) == Some(&b':') {
+            i += 2;
+            continue;
+        }
+
         if ch == b':' {
             let next = bytes.get(i + 1).copied();
             if next.is_some_and(|c| c.is_ascii_alphabetic() || c == b'_') {
@@ -324,3 +330,7 @@ pub fn render_placeholder(style: PlaceholderStyle, index: usize) -> String {
         PlaceholderStyle::ColonNumbered => format!(":{index}"),
     }
 }
+
+#[cfg(test)]
+#[path = "tests/sql_parameters_tests.rs"]
+mod tests;
