@@ -1,13 +1,10 @@
-use std::error::Error;
 use std::time::Duration;
 
 use db_pro_protocol::{RequestId, TaskBridge, UiCommand, UiConnectionDraft, UiConnectionSummary};
-use db_pro_runtime::{DbProRuntime, resolve_data_dir, spawn_worker};
-use db_pro_ui_adapter::{spawn_command_pump, spawn_event_pump};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use tokio::runtime::{Builder, Runtime};
+use tokio::runtime::Runtime;
 
 mod command_palette;
 mod connection_delete;
@@ -17,26 +14,17 @@ mod connection_list_view;
 pub(crate) mod preferences;
 mod query_view;
 mod runtime_events;
+mod startup;
 mod workspace;
 mod workspace_lifecycle;
 mod workspace_section;
 mod workspace_tabs_view;
 
-use crate::agent::AgentPanel;
-use crate::backup::BackupPanel;
 use crate::connection_editor::ConnectionEditor;
-use crate::db_objects::DbObjectsPanel;
-use crate::files::FilesPanel;
-use crate::monitoring::MonitoringPanel;
-use crate::query_builder::QueryBuilderPanel;
-use crate::query_workbench::QueryWorkbench;
-use crate::security::SecurityPanel;
-use crate::server_admin::ServerAdminPanel;
-use crate::settings::SettingsPanel;
 use connection_delete::ConnectionDelete;
 use connection_fields::validate_connection_draft;
+pub(crate) use startup::run;
 use workspace::ConnectionWorkspace;
-use workspace_section::WorkspaceSection;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ConnectionOperation {
@@ -314,39 +302,7 @@ impl MigrationShell {
     fn apply_pending_view_state(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.take_handed_sql(window, cx);
         if let Some(connection) = self.connected_connection.take() {
-            let connection_id = connection.id.clone();
-            let query = cx.new(|cx| QueryWorkbench::new(self.bridge.sender(), connection.clone(), window, cx));
-            let agent = cx.new(|_| AgentPanel::new(self.bridge.sender(), connection.clone()));
-            agent.update(cx, |panel, _| panel.attach_query(query.clone()));
-            if let Some(event) = &self.agent_provider {
-                agent.update(cx, |panel, cx| panel.on_event(event, cx));
-            }
-            let files = cx.new(|_| FilesPanel::new());
-            cx.observe(&files, |_, _, cx| cx.notify()).detach();
-            let builder = cx.new(|_| QueryBuilderPanel::new(self.bridge.sender(), connection.clone()));
-            let settings = self.settings_store.as_ref().map(|store| {
-                cx.new(|_| SettingsPanel::new(connection.clone(), store.repository.clone(), store.handle.clone()))
-            });
-            let monitoring = cx.new(|_| MonitoringPanel::new(self.bridge.sender(), connection.clone()));
-            let security = cx.new(|_| SecurityPanel::new(self.bridge.sender(), connection.clone()));
-            let server = cx.new(|_| ServerAdminPanel::new(self.bridge.sender(), connection.clone()));
-            let objects = cx.new(|_| DbObjectsPanel::new(self.bridge.sender(), connection.clone()));
-            let backup = cx.new(|_| BackupPanel::new(self.bridge.sender(), connection.clone()));
-            self.workspaces.push(ConnectionWorkspace {
-                connection,
-                query,
-                builder,
-                files,
-                settings,
-                agent,
-                monitoring,
-                security,
-                server,
-                objects,
-                backup,
-                section: WorkspaceSection::Query,
-            });
-            self.select_workspace(&connection_id);
+            self.add_workspace(connection, window, cx);
         }
         if let Some((connection_id, draft)) = self.loaded_editor_draft.take() {
             self.editor = Some(ConnectionEditor::new(draft, Some(connection_id), window, cx));
@@ -383,77 +339,6 @@ impl MigrationShell {
             self.render_connections(status, cx)
         }
     }
-}
-
-pub(crate) fn run() -> Result<(), Box<dyn Error>> {
-    init_tracing();
-    let runtime = Builder::new_multi_thread().enable_all().build()?;
-    let db_runtime = runtime.block_on(DbProRuntime::new(resolve_data_dir()))?;
-    match runtime.block_on(crate::legacy_diagram_layout::import(
-        &db_runtime.schema_diagram_layout_api(),
-    )) {
-        Ok(0) => {}
-        Ok(count) => tracing::info!(count, "imported legacy ER layout snapshots"),
-        Err(error) => tracing::warn!(%error, "could not import legacy ER layouts"),
-    }
-    let settings_store = preferences::SettingsStore {
-        repository: db_runtime.meta_store(),
-        handle: runtime.handle().clone(),
-    };
-    let settings = runtime
-        .block_on(settings_store.repository.load())
-        .unwrap_or_else(|error| {
-            tracing::warn!(%error, "could not load settings; using defaults");
-            Default::default()
-        });
-    let (runtime_tx, runtime_rx) = runtime.block_on(async { spawn_worker(db_runtime, 64) });
-    let (bridge, command_rx, event_tx) = TaskBridge::with_channels();
-    spawn_command_pump(command_rx, runtime_tx, runtime.handle().clone());
-    spawn_event_pump(runtime_rx, event_tx, runtime.handle().clone());
-
-    application().with_assets(assets::Assets).run(move |cx| {
-        init(cx);
-        preferences::apply_theme(&settings, cx);
-        cx.set_global(preferences::AppSettings(settings.clone()));
-        let (width, height) = window_size();
-        if let Err(error) = open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::centered(None, size(px(width), px(height)), cx)),
-                ..WindowOptions::default()
-            },
-            cx,
-            move |window, cx| {
-                cx.new(|cx| {
-                    let mut shell = MigrationShell::new(bridge, runtime, window, cx);
-                    shell.default_connection_id = settings.default_connection_id.clone();
-                    shell.settings_store = Some(settings_store);
-                    shell
-                })
-            },
-        ) {
-            tracing::error!(%error, "failed to open DB Pro GPUI window");
-            cx.quit();
-        }
-    });
-    Ok(())
-}
-
-fn init_tracing() {
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(std::env::var("RUST_LOG").unwrap_or_else(|_| "db_pro_runtime=info".to_owned()))
-        .try_init();
-}
-
-fn window_size() -> (f32, f32) {
-    std::env::var("DB_PRO_WINDOW_SIZE")
-        .ok()
-        .and_then(|raw| {
-            let (width, height) = raw.split_once('x')?;
-            let width = width.parse::<f32>().ok()?;
-            let height = height.parse::<f32>().ok()?;
-            (width.is_finite() && height.is_finite() && width >= 800.0 && height >= 560.0).then_some((width, height))
-        })
-        .unwrap_or((1000.0, 700.0))
 }
 
 fn connection_command(

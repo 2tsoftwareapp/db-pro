@@ -1,4 +1,4 @@
-use gpui_kit::Entity;
+use gpui_kit::{AppContext as _, Context, Entity, Window};
 
 use crate::agent::AgentPanel;
 use crate::backup::BackupPanel;
@@ -30,6 +30,48 @@ pub(super) struct ConnectionWorkspace {
 }
 
 impl MigrationShell {
+    /// Builds one set of panels for a newly connected database and selects it.
+    pub(super) fn add_workspace(
+        &mut self,
+        connection: db_pro_protocol::UiConnectionSummary,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let connection_id = connection.id.clone();
+        let query = cx.new(|cx| QueryWorkbench::new(self.bridge.sender(), connection.clone(), window, cx));
+        let agent = cx.new(|_| AgentPanel::new(self.bridge.sender(), connection.clone()));
+        agent.update(cx, |panel, _| panel.attach_query(query.clone()));
+        if let Some(event) = &self.agent_provider {
+            agent.update(cx, |panel, cx| panel.on_event(event, cx));
+        }
+        let files = cx.new(|_| FilesPanel::new());
+        cx.observe(&files, |_, _, cx| cx.notify()).detach();
+        let builder = cx.new(|_| QueryBuilderPanel::new(self.bridge.sender(), connection.clone()));
+        let settings = self.settings_store.as_ref().map(|store| {
+            cx.new(|_| SettingsPanel::new(connection.clone(), store.repository.clone(), store.handle.clone()))
+        });
+        let monitoring = cx.new(|_| MonitoringPanel::new(self.bridge.sender(), connection.clone()));
+        let security = cx.new(|_| SecurityPanel::new(self.bridge.sender(), connection.clone()));
+        let server = cx.new(|_| ServerAdminPanel::new(self.bridge.sender(), connection.clone()));
+        let objects = cx.new(|_| DbObjectsPanel::new(self.bridge.sender(), connection.clone()));
+        let backup = cx.new(|_| BackupPanel::new(self.bridge.sender(), connection.clone()));
+        self.workspaces.push(ConnectionWorkspace {
+            connection,
+            query,
+            builder,
+            files,
+            settings,
+            agent,
+            monitoring,
+            security,
+            server,
+            objects,
+            backup,
+            section: WorkspaceSection::Query,
+        });
+        self.select_workspace(&connection_id);
+    }
+
     pub(super) fn active_workspace(&self) -> Option<&ConnectionWorkspace> {
         let connection_id = self.active_workspace_id.as_deref()?;
         self.workspaces
