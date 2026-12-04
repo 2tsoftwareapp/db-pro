@@ -23,6 +23,10 @@ const POLICIES: [(TransferConflictPolicy, &str); 3] = [
     (TransferConflictPolicy::Replace, "Replace existing"),
 ];
 
+/// The core replaces by DELETE then INSERT of the source columns only.
+const REPLACE_WARNING: &str = "Replace deletes each matching target row and inserts the source row: \
+columns that exist only in the target are reset, and rows linked by ON DELETE CASCADE are removed.";
+
 #[derive(Default)]
 pub(super) struct CopyState {
     pub(super) tables: Option<Entity<InputState>>,
@@ -104,6 +108,11 @@ impl DataToolsPanel {
                 target.name,
                 key_columns.join(", "),
             );
+            let summary = if conflict == TransferConflictPolicy::Replace {
+                format!("{summary} {REPLACE_WARNING}")
+            } else {
+                summary
+            };
             let request = TableCopyRequest {
                 source_connection_id: self.connection.id.clone(),
                 target_connection_id: target.id.clone(),

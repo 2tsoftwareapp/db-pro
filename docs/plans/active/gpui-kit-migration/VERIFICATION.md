@@ -1025,3 +1025,13 @@ Pending: everything behind the native folder/save dialogs (file tree, search, cr
 - The "Table" field in row comparison was squeezed to a few characters; fields now have a fixed width.
 - Keyed row diff verified between two SQLite files: 1 changed, 3 equal, matching the data.
 - Screenshots with two connections open: Data at 1920x1080 dark, Compare at 1440x900 light and 1280x800 dark. Other surfaces were not recaptured at these sizes after the header change.
+
+## GPUI data tools on PostgreSQL 18 — 2026-12-04
+
+Temporary non-superuser role and database, removed afterwards.
+
+- Synthetic seed wrote 100 rows (boolean, date, numeric columns).
+- Copy SQLite → PostgreSQL: "Abort on conflict" reported the key and wrote nothing; "Replace existing" wrote four rows with NULL preserved, and reset a target-only column (see FINDINGS, P1). The confirmation card now warns about this; Cancel verified.
+- Hash masking on `email`; a `numeric(20,4)` value exported without precision loss.
+- Schema compare reported an added view, an added column and a removed column.
+- Not verified on PostgreSQL: CSV import, keyed row diff, migration handoff.

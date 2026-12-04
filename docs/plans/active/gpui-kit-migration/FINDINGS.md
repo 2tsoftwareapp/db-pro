@@ -444,3 +444,7 @@
 - Change: choose horizontal or vertical node-edge anchors based on the dominant center-to-center axis while preserving source-to-target direction.
 - Runtime evidence: dragged the focused node by 96×80 px on the isolated SQLite fixture, restarted GPUI, and confirmed both restored position and visible arrow to the parent. The dragged and reopened Dark 1920×1080 captures are in `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-er-layout/`.
 - Limits: overlap avoidance for manually stacked nodes and Oracle provider rendering are not covered by this fix.
+
+## Table copy "Replace" loses target-only data (2026-12-04, P1, open)
+
+`copy_tables` (`crates/core/src/application/table_copy.rs`) replaces a conflicting row with DELETE then INSERT of the source columns only. Observed on PostgreSQL 18: a `numeric` column that existed only in the target became NULL after "Replace existing". `ON DELETE CASCADE` children would also be removed (from the SQL shape; not reproduced). The egui app uses the same core function. GPUI now warns in the confirmation card; changing the core behaviour (for example to UPDATE) is a product decision.
