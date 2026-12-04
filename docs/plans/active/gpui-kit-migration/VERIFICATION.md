@@ -987,3 +987,10 @@ Pending: everything behind the native folder/save dialogs (file tree, search, cr
 ## GPUI Agent query document and SQL patch — 2026-12-04
 
 `cargo build --locked -p db-pro-gpui` passed. The Agent panel now snapshots the active query tab and can apply an approved patch to it. Runtime check is limited to opening the Agent section; no provider key was available, so submit, patch preview, apply and revert are NOT verified.
+
+## GPUI schema compare and data tools — 2026-12-04
+
+- `cargo build --locked -p db-pro-gpui`: passed, no warnings. `cargo test --locked -p db-pro-gpui`: 12 passed (run before the input-label change). Clippy not run.
+- Defect found before wiring: both INSERT builders wrapped the script in `BEGIN`/`COMMIT`, which `execute_multi` refuses. GPUI now omits them; the runtime wraps the batch. CSV export now applies `guard_csv_field`.
+- Runtime, SQLite at 1280x800 light: CSV import wrote 2 rows (quote preserved); synthetic seed wrote 100 rows; "Build INSERT SQL" opened a query tab; schema compare reported an added table and column and produced a migration preview.
+- Not verified: PostgreSQL, keyed table data diff, query export save dialog, migration handoff to editor, dark mode, other sizes, a mid-batch failure rollback.

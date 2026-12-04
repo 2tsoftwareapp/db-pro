@@ -2,11 +2,13 @@ use gpui_kit::{AppContext as _, Context, Entity, Window};
 
 use crate::agent::AgentPanel;
 use crate::backup::BackupPanel;
+use crate::data_tools::DataToolsPanel;
 use crate::db_objects::DbObjectsPanel;
 use crate::files::FilesPanel;
 use crate::monitoring::MonitoringPanel;
 use crate::query_builder::QueryBuilderPanel;
 use crate::query_workbench::QueryWorkbench;
+use crate::schema_compare::SchemaComparePanel;
 use crate::security::SecurityPanel;
 use crate::server_admin::ServerAdminPanel;
 use crate::settings::SettingsPanel;
@@ -26,6 +28,8 @@ pub(super) struct ConnectionWorkspace {
     pub(super) server: Entity<ServerAdminPanel>,
     pub(super) objects: Entity<DbObjectsPanel>,
     pub(super) backup: Entity<BackupPanel>,
+    pub(super) compare: Entity<SchemaComparePanel>,
+    pub(super) data: Entity<DataToolsPanel>,
     pub(super) section: WorkspaceSection,
 }
 
@@ -55,6 +59,8 @@ impl MigrationShell {
         let server = cx.new(|_| ServerAdminPanel::new(self.bridge.sender(), connection.clone()));
         let objects = cx.new(|_| DbObjectsPanel::new(self.bridge.sender(), connection.clone()));
         let backup = cx.new(|_| BackupPanel::new(self.bridge.sender(), connection.clone()));
+        let compare = cx.new(|_| SchemaComparePanel::new(self.bridge.sender(), connection.clone()));
+        let data = cx.new(|_| DataToolsPanel::new(self.bridge.sender(), connection.clone()));
         self.workspaces.push(ConnectionWorkspace {
             connection,
             query,
@@ -67,6 +73,8 @@ impl MigrationShell {
             server,
             objects,
             backup,
+            compare,
+            data,
             section: WorkspaceSection::Query,
         });
         self.select_workspace(&connection_id);

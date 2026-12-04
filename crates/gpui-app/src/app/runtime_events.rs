@@ -93,6 +93,15 @@ impl MigrationShell {
             changed |= objects.update(cx, |panel, cx| panel.on_event(event, cx));
             changed |= backup.update(cx, |panel, cx| panel.on_event(event, cx));
         }
+        let panels = self
+            .workspaces
+            .iter()
+            .map(|workspace| (workspace.compare.clone(), workspace.data.clone()))
+            .collect::<Vec<_>>();
+        for (compare, data) in panels {
+            changed |= compare.update(cx, |panel, cx| panel.on_event(event, cx));
+            changed |= data.update(cx, |panel, cx| panel.on_event(event, cx));
+        }
         changed
     }
 

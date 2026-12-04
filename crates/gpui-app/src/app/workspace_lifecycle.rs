@@ -48,6 +48,9 @@ impl MigrationShell {
         if workspace.backup.read(cx).is_busy() {
             return Some("Wait for the backup or restore to finish before closing this connection.");
         }
+        if workspace.data.read(cx).is_busy() {
+            return Some("Wait for the data write to finish before closing this connection.");
+        }
         if workspace.security.read(cx).mutation_busy() {
             return Some("Wait for the security change to finish before closing this connection.");
         }

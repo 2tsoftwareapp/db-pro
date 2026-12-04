@@ -139,4 +139,6 @@
 - [x] Port settings and visual query builder (runtime coverage in VERIFICATION 2026-12-04).
 - [x] Port the command palette (sections, connections, new query, theme).
 - [x] Port files/git, audit export and RLS mutations (runtime gaps in VERIFICATION 2026-12-04).
-- [ ] Port schema compare.
+- [x] Port schema compare (SQLite snapshot, diff and migration preview verified; keyed data diff and PostgreSQL not runtime-verified).
+- [x] Port synthetic data seed, pasted-CSV import and query export (SQLite writes verified; export save dialog not verified).
+- [ ] Port masking preview, DB-to-DB copy and file-based transfer (no bridge command yet).

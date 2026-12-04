@@ -1,0 +1,138 @@
+//! Runtime event reducers, keyed by tracked request ids.
+
+use db_pro_protocol::{RequestId, UiEvent};
+use gpui_kit::Context;
+
+use super::plan;
+use super::{DataToolsPanel, MAX_EXPORT_ROWS};
+
+impl DataToolsPanel {
+    pub(crate) fn on_event(&mut self, event: &UiEvent, cx: &mut Context<Self>) -> bool {
+        let handled = match event {
+            UiEvent::SchemaLoaded { request_id, schema } if self.schema_request == Some(*request_id) => {
+                self.schema_request = None;
+                self.schema = Some(schema.clone());
+                self.schema_error = None;
+                self.table_selector = None;
+                true
+            }
+            UiEvent::QueryMultiCompleted { request_id, output } if self.write_request == Some(*request_id) => {
+                self.write_request = None;
+                let failed = output.statements.iter().find(|statement| statement.error.is_some());
+                if let Some(statement) = failed {
+                    let error = statement
+                        .error
+                        .as_ref()
+                        .map(|error| error.message.clone())
+                        .unwrap_or_default();
+                    self.error = Some(format!(
+                        "Write failed at statement {}: {error}",
+                        statement.statement_index + 1
+                    ));
+                    self.notice = None;
+                } else {
+                    let affected = output
+                        .statements
+                        .iter()
+                        .filter_map(|statement| statement.affected_rows)
+                        .sum::<u64>();
+                    self.notice = Some(format!(
+                        "Write completed · {affected} rows affected in {} ms",
+                        output.total_duration_ms
+                    ));
+                    self.error = None;
+                    self.insert_sql.clear();
+                    self.sql_output_rows = 0;
+                    self.insert_target = None;
+                }
+                true
+            }
+            UiEvent::QueryCompleted { request_id, result } if self.export_query_request == Some(*request_id) => {
+                self.export_query_request = None;
+                let row_total = result.rows.len();
+                let mut truncated_result = result.clone();
+                let mut row_note = String::new();
+                if row_total > MAX_EXPORT_ROWS {
+                    truncated_result.rows.truncate(MAX_EXPORT_ROWS);
+                    row_note = format!(" · truncated to first {MAX_EXPORT_ROWS} rows");
+                }
+                let (text, transport_truncated) = plan::render_export(&truncated_result, self.export_format_csv);
+                self.export_text = text;
+                self.export_truncated_transport = transport_truncated;
+                self.export_error = None;
+                self.notice = Some(format!("Export ready · {row_total} rows{row_note}"));
+                true
+            }
+            UiEvent::FilePicked { request_id, path, .. } if self.export_path_request == Some(*request_id) => {
+                self.export_path_request = None;
+                match path {
+                    Some(path) => self.write_export_file(path),
+                    None => self.notice = Some("Export file picking cancelled".to_owned()),
+                }
+                true
+            }
+            UiEvent::QueryFailed { request_id, message } => self.query_failed(*request_id, message),
+            UiEvent::QueryFailedDetailed {
+                request_id, message, ..
+            } => self.query_failed(*request_id, message),
+            _ => false,
+        };
+        if handled {
+            cx.notify();
+        }
+        handled
+    }
+
+    fn query_failed(&mut self, request_id: RequestId, message: &str) -> bool {
+        if self.schema_request == Some(request_id) {
+            self.schema_request = None;
+            self.schema_error = Some(message.to_owned());
+            return true;
+        }
+        if self.write_request == Some(request_id) {
+            self.write_request = None;
+            self.error = Some(format!("Write failed: {message}"));
+            return true;
+        }
+        if self.export_query_request == Some(request_id) {
+            self.export_query_request = None;
+            self.export_error = Some(message.to_owned());
+            return true;
+        }
+        if self.export_path_request == Some(request_id) {
+            self.export_path_request = None;
+            self.export_error = Some(message.to_owned());
+            return true;
+        }
+        false
+    }
+
+    /// Writes the rendered export to the picked path. Mirrors the egui harness
+    /// hardening: owner-only permissions on Unix because exports can hold real
+    /// data (#422).
+    fn write_export_file(&mut self, path: &str) {
+        match std::fs::write(path, &self.export_text) {
+            Ok(()) => {
+                restrict_owner_only(std::path::Path::new(path));
+                self.notice = Some(format!("Export written to {path}"));
+                self.export_error = None;
+            }
+            Err(error) => {
+                self.export_error = Some(format!("Could not write export file: {error}"));
+            }
+        }
+    }
+}
+
+fn restrict_owner_only(path: &std::path::Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        if let Ok(metadata) = std::fs::metadata(path) {
+            let _ = std::fs::set_permissions(
+                path,
+                std::fs::Permissions::from_mode(metadata.permissions().mode() & 0o700 | 0o600),
+            );
+        }
+    }
+}
