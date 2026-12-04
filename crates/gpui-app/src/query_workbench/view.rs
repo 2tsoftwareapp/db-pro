@@ -60,6 +60,7 @@ impl QueryWorkbench {
                         .content(Label::new(self.active_tab().status.clone()))
                         .content(self.render_format_action(cx))
                         .content(self.render_explain_action(cx))
+                        .content(self.render_prediction_action(cx))
                         .content(self.render_run_action(cx)),
                 ),
             )
@@ -197,6 +198,7 @@ impl QueryWorkbench {
             .child(self.render_header(cx))
             .child(self.render_query_library(cx))
             .child(self.render_close_confirmation(cx))
+            .child(self.render_prediction(cx))
             .child(self.render_query_editor_results(editor_height, window, cx))
             .into_any_element()
     }

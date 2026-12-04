@@ -1035,3 +1035,14 @@ Temporary non-superuser role and database, removed afterwards.
 - Hash masking on `email`; a `numeric(20,4)` value exported without precision loss.
 - Schema compare reported an added view, an added column and a removed column.
 - Not verified on PostgreSQL: CSV import, keyed row diff, migration handoff.
+
+## Remaining runtime commands — 2026-12-04
+
+Compared the `UiCommand` variants sent by `crates/app`+`crates/ui` with those sent by `crates/gpui-app`. File pickers differ by design (GPUI uses `rfd`).
+
+- SSH private key: Browse button shown with the tunnel enabled. The native dialog itself did not open under Xvfb.
+- Routine debug check: SQLite reports "Not supported". PostgreSQL not verified.
+- SQL suggestion: explicit button with the egress note; with no provider it reports "AI provider is not configured". A real suggestion and Insert are not verified (no API key). egui's automatic Subtle/Eager ghost-text modes are not ported; the context sent has no table aliases, CTE names or foreign-key neighbours.
+- `db-pro-gpui`: clippy `-D warnings` clean, 21 tests passed.
+
+A matching command list does not prove feature parity: UI behaviour that sends no command is not covered by this comparison.
