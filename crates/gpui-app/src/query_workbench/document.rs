@@ -5,6 +5,13 @@ use gpui_kit::{App, Context, Window};
 use super::QueryWorkbench;
 
 impl QueryWorkbench {
+    /// A tab holds or is opening a transaction, so other work on this connection must wait.
+    pub(crate) fn holds_transaction(&self) -> bool {
+        self.tabs
+            .iter()
+            .any(|tab| tab.in_transaction || tab.pending_transaction.is_some())
+    }
+
     pub(crate) fn active_document(&self, cx: &App) -> (String, String) {
         let tab = self.active_tab();
         (tab.id.clone(), tab.editor.read(cx).value().to_string())

@@ -93,6 +93,8 @@ impl MigrationShell {
             return;
         };
         workspace.section = section;
+        // A refused close was about the moment it was asked; do not keep showing it.
+        self.workspace_close_error = None;
         match section {
             WorkspaceSection::Query | WorkspaceSection::Tasks => {}
             WorkspaceSection::Builder => workspace.builder.update(cx, |panel, cx| panel.ensure_loaded(cx)),

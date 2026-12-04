@@ -29,6 +29,7 @@ pub(crate) struct TasksPanel {
     connection: UiConnectionSummary,
     name: Option<Entity<InputState>>,
     confirm: Option<Confirm>,
+    refusal: Option<&'static str>,
 }
 
 impl TasksPanel {
@@ -45,6 +46,7 @@ impl TasksPanel {
             connection,
             name: None,
             confirm: None,
+            refusal: None,
         }
     }
 
@@ -64,7 +66,12 @@ impl TasksPanel {
     }
 
     fn run(&mut self, task_id: Uuid, confirmed: bool, destructive: bool, cx: &mut Context<Self>) {
-        if destructive && !confirmed {
+        self.refusal = None;
+        // Same guard as the editor: a run must not interleave with an open transaction.
+        if self.query.read(cx).holds_transaction() {
+            self.confirm = None;
+            self.refusal = Some("A query tab has an open transaction. Commit or roll it back first.");
+        } else if destructive && !confirmed {
             self.confirm = Some(Confirm::Run(task_id));
         } else {
             self.confirm = None;
@@ -228,6 +235,7 @@ impl Render for TasksPanel {
                             .on_click(cx.listener(|this, _, window, cx| this.save_current(window, cx))),
                     ),
             )
+            .children(self.refusal.map(|text| Label::new(text).text_color(cx.theme().warning)))
             .children(error.map(|error| Label::new(error).text_color(cx.theme().danger)))
             .child(div().flex_1().min_h(px(0.)).overflow_y_scrollbar().child(list))
     }
