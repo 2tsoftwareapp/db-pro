@@ -1009,3 +1009,8 @@ Pending: everything behind the native folder/save dialogs (file tree, search, cr
 - SQLite to SQLite: a missing target column failed with "RolledBack" and wrote nothing; after adding it, "Skip existing" kept the conflicting row and wrote the other three.
 - Not verified: PostgreSQL, Abort and Replace policies, several tables at once, a production target.
 - Header: with two connections open the Connections button was clipped at 1280px; section tabs now sit on their own row.
+
+## GPUI export preview cost — 2026-12-04
+
+- The export preview now lays out the first 200 lines; the saved file keeps every row.
+- Measured on the debug build under Xvfb, 5000-row export on screen, 60 wheel steps, process CPU time: before 2.88 s and 2.89 s; after 2.01 s and 2.10 s. No release-build or frame-time measurement.

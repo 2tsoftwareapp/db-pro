@@ -15,6 +15,8 @@ use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _
 use super::DataToolsPanel;
 use super::view::{muted, section};
 
+const PREVIEW_LINES: usize = 200;
+
 impl DataToolsPanel {
     pub(super) fn render_import(&self, cx: &mut Context<Self>) -> AnyElement {
         let writes_busy = self.write_request.is_some() || self.pending_write.is_some();
@@ -199,12 +201,23 @@ impl DataToolsPanel {
                     .border_1()
                     .border_color(cx.theme().border)
                     .overflow_y_scrollbar()
-                    .child(Label::new(self.export_text.clone()).text_color(cx.theme().foreground))
+                    .child(Label::new(preview_head(&self.export_text)).text_color(cx.theme().foreground))
                     .into_any_element(),
             );
         } else if self.export_error.is_none() {
             section = section.child(muted("No export output yet.".to_owned(), cx));
         }
         section.into_any_element()
+    }
+}
+
+/// Lays out only the first lines: the whole export is re-measured on every frame otherwise.
+fn preview_head(text: &str) -> String {
+    match text.match_indices('\n').nth(PREVIEW_LINES - 1) {
+        Some((end, _)) if end + 1 < text.len() => format!(
+            "{}… preview shows the first {PREVIEW_LINES} lines; the saved file has all of them.",
+            &text[..=end]
+        ),
+        _ => text.to_owned(),
     }
 }
