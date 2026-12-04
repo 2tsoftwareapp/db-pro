@@ -969,3 +969,7 @@ Source: `7c83d9fd`, `0729f169` and the follow-up commit containing this entry. L
 `cargo build --locked -p db-pro-gpui` passed with no `gpui-app` warnings; no tests or clippy. SQLite in Xvfb at 1280×800: builder adds a FROM source, generated SQL opens a new editor tab and runs; startup default connection is saved and opens after restart. Stored theme is applied at startup (`DB_PRO_GPUI_THEME` overrides it), so a store without saved settings now starts dark, as egui does.
 
 Pending: builder JOIN/column/filter/order controls and PostgreSQL; theme persistence across restart without the override; rows-per-page effect on a table larger than one page.
+
+## GPUI command palette — 2026-12-04
+
+`cargo build --locked -p db-pro-gpui` passed. SQLite in Xvfb at 1280×800 Light: Ctrl+K opens, filtering and Enter switch section, Escape closes. Connection, new-tab and theme entries, Dark mode and the macOS ⌘ key were not exercised.

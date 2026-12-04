@@ -20,7 +20,7 @@ pub(super) enum WorkspaceSection {
 }
 
 impl WorkspaceSection {
-    const ALL: [Self; 9] = [
+    pub(super) const ALL: [Self; 9] = [
         Self::Query,
         Self::Builder,
         Self::Agent,
@@ -32,7 +32,7 @@ impl WorkspaceSection {
         Self::Settings,
     ];
 
-    fn label(self) -> &'static str {
+    pub(super) fn label(self) -> &'static str {
         match self {
             Self::Query => "Query",
             Self::Builder => "Builder",
@@ -69,7 +69,7 @@ impl MigrationShell {
             .into_any_element()
     }
 
-    fn show_section(&mut self, section: WorkspaceSection, cx: &mut Context<Self>) {
+    pub(super) fn show_section(&mut self, section: WorkspaceSection, cx: &mut Context<Self>) {
         let Some(connection_id) = self.active_workspace_id.clone() else {
             return;
         };

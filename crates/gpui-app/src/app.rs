@@ -9,6 +9,7 @@ use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use tokio::runtime::{Builder, Runtime};
 
+mod command_palette;
 mod connection_delete;
 mod connection_editor_view;
 mod connection_fields;
@@ -72,6 +73,7 @@ struct MigrationShell {
     settings_store: Option<preferences::SettingsStore>,
     /// Opened once, after the first connection list arrives.
     default_connection_id: Option<String>,
+    palette: command_palette::Palette,
     _runtime: Runtime,
 }
 
@@ -99,12 +101,14 @@ impl MigrationShell {
             agent_provider: None,
             settings_store: None,
             default_connection_id: None,
+            palette: command_palette::Palette::default(),
             _runtime: runtime,
         };
         shell.reload_connections();
         if std::env::var_os("DB_PRO_GPUI_CAPTURE_CONNECTION_FORM").is_some() {
             shell.open_new_connection(window, cx);
         }
+        shell.bind_palette_shortcut(cx);
         shell.event_task = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_millis(40)).await;
@@ -281,7 +285,9 @@ impl Render for MigrationShell {
         // A workspace is a tool surface and uses the whole window; forms stay a readable column.
         let in_workspace = self.editor.is_none() && self.active_workspace().is_some();
 
+        let palette = self.render_palette(cx);
         div()
+            .relative()
             .flex()
             .size_full()
             .bg(cx.theme().background)
@@ -299,6 +305,7 @@ impl Render for MigrationShell {
                     })
                     .child(content),
             )
+            .children(palette)
     }
 }
 
