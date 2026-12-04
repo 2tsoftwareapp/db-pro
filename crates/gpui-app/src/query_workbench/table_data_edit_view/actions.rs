@@ -1,9 +1,9 @@
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     label::Label,
+    ActiveTheme as _, Disableable as _,
 };
-use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, div};
+use gpui_kit::{div, Context, IntoElement, ParentElement as _, Styled as _};
 
 use super::super::QueryWorkbench;
 

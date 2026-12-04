@@ -1,11 +1,11 @@
 use super::QueryWorkbench;
 use db_pro_protocol::UiSavedQuerySummary;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     label::Label,
+    ActiveTheme as _, Disableable as _,
 };
-use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, div};
+use gpui_kit::{div, Context, IntoElement, ParentElement as _, Styled as _};
 
 impl QueryWorkbench {
     pub(super) fn render_move_saved_query(

@@ -1,20 +1,20 @@
 //! Copy table rows from this connection into another open connection.
 
-use db_pro_core::application::{CopyFormat, TableCopyOutput, TableCopyRequest, copy_tables};
+use db_pro_core::application::{copy_tables, CopyFormat, TableCopyOutput, TableCopyRequest};
 use db_pro_core::domain::connection::ConnectionEnvironment;
 use db_pro_core::domain::transfer::TransferConflictPolicy;
 use db_pro_protocol::{RequestId, UiCommand, UiConnectionSummary, UiEvent};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     input::{Input, InputState},
     label::Label,
+    ActiveTheme as _, Disableable as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
-use gpui_kit::{AnyElement, Context, Entity, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{div, px, AnyElement, Context, Entity, IntoElement, ParentElement as _, Styled as _};
 
-use super::DataToolsPanel;
 use super::view::{muted, section};
+use super::DataToolsPanel;
 use crate::table_copy_port::CopyPort;
 
 const POLICIES: [(TransferConflictPolicy, &str); 3] = [

@@ -1,13 +1,13 @@
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     input::Input,
     label::Label,
     select::Select,
+    ActiveTheme as _, Disableable as _,
 };
-use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{div, px, Context, IntoElement, ParentElement as _, Styled as _};
 
-use super::{QueryWorkbench, table_data_filter::TableDataFilterState};
+use super::{table_data_filter::TableDataFilterState, QueryWorkbench};
 
 pub(super) fn render_table_data_filter(
     filter: &TableDataFilterState,

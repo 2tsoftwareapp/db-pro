@@ -1,5 +1,5 @@
 use super::QueryWorkbench;
-use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, div};
+use gpui_kit::{div, Context, IntoElement, ParentElement as _, Styled as _};
 
 impl QueryWorkbench {
     pub(super) fn render_query_library(&self, cx: &mut Context<Self>) -> impl IntoElement {

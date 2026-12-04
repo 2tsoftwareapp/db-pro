@@ -3,10 +3,10 @@ use std::collections::{HashMap, HashSet};
 use db_pro_core::domain::{
     connection::DriverType,
     query::{
-        QueryParam,
         sql_parameters::{
-            DiscoveredParameter, discover_sql_parameters_for_driver, placeholder_style_for_driver, prepare_bound_sql,
+            discover_sql_parameters_for_driver, placeholder_style_for_driver, prepare_bound_sql, DiscoveredParameter,
         },
+        QueryParam,
     },
     safety::split_statements_for_driver,
 };

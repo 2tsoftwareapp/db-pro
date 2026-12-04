@@ -3,12 +3,12 @@ use gpui_kit::component::label::Label;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
+    ActiveTheme as _, Disableable as _,
 };
-use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px};
+use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Render, Styled as _, Window};
 
-use super::{MAX_PAGE_SIZE, MIN_PAGE_SIZE, SettingsPanel};
+use super::{SettingsPanel, MAX_PAGE_SIZE, MIN_PAGE_SIZE};
 
 impl Render for SettingsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

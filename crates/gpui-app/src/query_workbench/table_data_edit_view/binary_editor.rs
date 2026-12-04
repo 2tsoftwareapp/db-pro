@@ -1,9 +1,9 @@
 use gpui_kit::component::{
-    ActiveTheme as _,
     input::{Textarea, TextareaState},
     label::Label,
+    ActiveTheme as _,
 };
-use gpui_kit::{Context, Entity, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{div, px, Context, Entity, IntoElement, ParentElement as _, Styled as _};
 
 use super::super::QueryWorkbench;
 use super::actions::render_edit_actions;

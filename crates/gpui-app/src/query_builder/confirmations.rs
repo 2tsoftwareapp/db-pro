@@ -1,5 +1,5 @@
-use super::QueryBuilderPanel;
 use super::model::{BuilderColumn, BuilderPredicate};
+use super::QueryBuilderPanel;
 use gpui_kit::Context;
 
 pub(super) enum PendingChange {

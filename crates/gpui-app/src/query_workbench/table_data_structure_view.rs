@@ -1,8 +1,8 @@
 use db_pro_protocol::{UiCheckConstraint, UiTableColumn, UiTableForeignKey, UiTableIndex, UiTableInfo};
-use gpui_kit::component::{ActiveTheme as _, label::Label, scroll::ScrollableElement as _};
-use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::component::{label::Label, scroll::ScrollableElement as _, ActiveTheme as _};
+use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
 
-use super::{QueryWorkbench, table_data_preview::TableDataPreview};
+use super::{table_data_preview::TableDataPreview, QueryWorkbench};
 
 pub(super) fn render_table_structure(preview: &TableDataPreview, cx: &mut Context<QueryWorkbench>) -> AnyElement {
     let content = if let Some(error) = &preview.table_info_error {

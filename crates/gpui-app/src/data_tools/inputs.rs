@@ -1,7 +1,7 @@
 //! Lazily created input entities for the data tools panel.
 
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
-use gpui_kit::component::{IndexPath, searchable_list::SearchableVec, select::SelectState};
+use gpui_kit::component::{searchable_list::SearchableVec, select::SelectState, IndexPath};
 use gpui_kit::{App, AppContext as _, Context, Window};
 
 use super::DataToolsPanel;

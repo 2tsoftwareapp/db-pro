@@ -98,22 +98,20 @@ impl MigrationShell {
             shell.open_new_connection(window, cx);
         }
         shell.bind_palette_shortcut(cx);
-        shell.event_task = Some(cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(Duration::from_millis(40)).await;
-                let updated = this.update(cx, |this, cx| {
-                    let mut changed = false;
-                    let events = this.bridge.drain_events(64).collect::<Vec<_>>();
-                    for event in events {
-                        changed |= this.handle_runtime_event(&event, cx);
-                    }
-                    if changed {
-                        cx.notify();
-                    }
-                });
-                if updated.is_err() {
-                    break;
+        shell.event_task = Some(cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_millis(40)).await;
+            let updated = this.update(cx, |this, cx| {
+                let mut changed = false;
+                let events = this.bridge.drain_events(64).collect::<Vec<_>>();
+                for event in events {
+                    changed |= this.handle_runtime_event(&event, cx);
                 }
+                if changed {
+                    cx.notify();
+                }
+            });
+            if updated.is_err() {
+                break;
             }
         }));
         shell

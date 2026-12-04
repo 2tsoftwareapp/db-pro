@@ -1,12 +1,12 @@
 use gpui_kit::component::{
-    Disableable as _,
     button::{Button, ButtonVariants},
     input::Input,
     label::Label,
+    Disableable as _,
 };
-use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{div, px, Context, IntoElement, ParentElement as _, Styled as _};
 
-use super::super::{QueryWorkbench, table_data_preview::TableDataPreview};
+use super::super::{table_data_preview::TableDataPreview, QueryWorkbench};
 use super::{actions, binary_editor};
 
 pub(super) fn render(

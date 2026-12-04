@@ -1,17 +1,17 @@
 use db_pro_core::application::MigrationPlanner;
 use db_pro_core::domain::migration::MigrationRisk;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     label::Label,
     scroll::ScrollableElement as _,
+    ActiveTheme as _, Disableable as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, ClipboardItem, Context, Div, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px,
+    div, px, App, ClipboardItem, Context, Div, IntoElement, ParentElement as _, Render, Styled as _, Window,
 };
 
-use super::{Confirmation, SchemaComparePanel, SchemaRequest, connection_label, provider};
+use super::{connection_label, provider, Confirmation, SchemaComparePanel, SchemaRequest};
 
 impl Render for SchemaComparePanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

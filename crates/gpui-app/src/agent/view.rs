@@ -1,13 +1,13 @@
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     input::{Input, InputEvent, Textarea},
     label::Label,
     scroll::ScrollableElement as _,
+    ActiveTheme as _, Disableable as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px,
+    div, px, AnyElement, AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _, Window,
 };
 
 use super::model::{AgentActivityStatus, AgentMessageRole};

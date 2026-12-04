@@ -1,17 +1,17 @@
 use db_pro_core::domain::agent::AgentToolOutput;
 use db_pro_core::domain::agent_workflow::AgentConfirmationKind;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     checkbox::Checkbox,
     input::Input,
     label::Label,
     scroll::ScrollableElement as _,
+    ActiveTheme as _, Disableable as _,
 };
-use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
 
 use super::model::AgentPendingConfirmation;
-use super::{AgentPanel, view::muted};
+use super::{view::muted, AgentPanel};
 
 impl AgentPanel {
     pub(super) fn render_confirmation(&self, cx: &mut Context<Self>) -> AnyElement {

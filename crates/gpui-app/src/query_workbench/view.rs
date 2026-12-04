@@ -1,16 +1,16 @@
-use super::QueryWorkbench;
 pub(super) use super::results_view::QueryResultTable;
+use super::QueryWorkbench;
 use gpui_kit::component::{
-    ActiveTheme as _,
     button::{Button, ButtonVariants},
     input::Editor,
     label::Label,
     resizable::{h_resizable, resizable_panel, v_resizable},
     scroll::ScrollableElement as _,
     toolbar::Toolbar,
+    ActiveTheme as _,
 };
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px,
+    div, px, AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, Window,
 };
 
 const SIDEBAR_WIDTH: f32 = 260.;

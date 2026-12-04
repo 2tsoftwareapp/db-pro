@@ -1,5 +1,5 @@
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{Context, IntoElement, PathBuilder, Styled as _, Window, canvas, point, px};
+use gpui_kit::{canvas, point, px, Context, IntoElement, PathBuilder, Styled as _, Window};
 
 use super::super::QueryWorkbench;
 use super::layout::{DiagramLayout, NODE_HEIGHT, NODE_WIDTH};

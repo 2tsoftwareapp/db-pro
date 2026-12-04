@@ -4,8 +4,8 @@ use db_pro_protocol::UiCommand;
 use gpui_kit::component::input::InputState;
 use gpui_kit::{Context, Entity, Window};
 
+use super::rls_plan::{plan_drop_policy, plan_policy, plan_table_rls, PolicyPreviewRequest, TableRlsPreviewRequest};
 use super::SecurityPanel;
-use super::rls_plan::{PolicyPreviewRequest, TableRlsPreviewRequest, plan_drop_policy, plan_policy, plan_table_rls};
 
 impl SecurityPanel {
     pub(super) fn preview_table_rls(&mut self, force: bool, enable: bool, cx: &mut Context<Self>) {

@@ -1,14 +1,14 @@
 use db_pro_core::domain::user::DatabaseUser;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     checkbox::Checkbox,
     input::Input,
+    ActiveTheme as _, Disableable as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
-use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
 
-use super::{SecurityPanel, view::muted, view::section};
+use super::{view::muted, view::section, SecurityPanel};
 
 impl SecurityPanel {
     pub(super) fn render_roles(&self, cx: &mut Context<Self>) -> AnyElement {

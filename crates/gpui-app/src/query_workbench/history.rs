@@ -1,14 +1,14 @@
 use super::QueryWorkbench;
 use db_pro_protocol::{UiCommand, UiEvent, UiQueryHistoryEntry, UiQueryHistoryStatus};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     input::Input,
     label::Label,
     scroll::ScrollableElement as _,
     toolbar::Toolbar,
+    ActiveTheme as _, Disableable as _,
 };
-use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, Window, div, px};
+use gpui_kit::{div, px, Context, IntoElement, ParentElement as _, Styled as _, Window};
 
 const QUERY_HISTORY_LIMIT: u32 = 500;
 const QUERY_HISTORY_VISIBLE_LIMIT: usize = 50;

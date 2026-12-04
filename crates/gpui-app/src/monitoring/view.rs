@@ -1,15 +1,15 @@
 use db_pro_core::domain::monitoring::MonitorSession;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     label::Label,
     scroll::ScrollableElement as _,
+    ActiveTheme as _, Disableable as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
-use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px};
+use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Render, Styled as _, Window};
 
 use super::sections::{muted, or_dash, render_locks, render_relations, render_server, section};
-use super::{BackendAction, MonitoringConfirmation, MonitoringPanel, maintenance_target_label};
+use super::{maintenance_target_label, BackendAction, MonitoringConfirmation, MonitoringPanel};
 
 impl Render for MonitoringPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

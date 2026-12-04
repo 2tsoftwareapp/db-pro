@@ -1,6 +1,6 @@
 use db_pro_core::domain::monitoring::MonitoringSnapshot;
-use gpui_kit::component::{ActiveTheme as _, label::Label};
-use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::component::{label::Label, ActiveTheme as _};
+use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
 
 use super::MonitoringPanel;
 

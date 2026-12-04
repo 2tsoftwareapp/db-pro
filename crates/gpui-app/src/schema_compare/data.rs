@@ -2,17 +2,17 @@ use db_pro_core::application::describe_sample_window;
 use db_pro_core::domain::cross_connection::{DataDiff, DataRowState};
 use db_pro_protocol::{RequestId, TaskBridgeSender, UiCommand, UiConnectionSummary, UiEvent};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, IndexPath,
     button::{Button, ButtonVariants},
     input::{Input, InputState},
     label::Label,
     searchable_list::SearchableVec,
     select::{Select, SelectState},
+    ActiveTheme as _, Disableable as _, IndexPath,
 };
-use gpui_kit::{App, AppContext as _, Context, Div, Entity, ParentElement as _, Styled as _, Window, div};
+use gpui_kit::{div, App, AppContext as _, Context, Div, Entity, ParentElement as _, Styled as _, Window};
 
 use super::view::{action_row, section, sql_preview};
-use super::{CHANNEL_CLOSED, Confirmation, SchemaComparePanel, connection_label, provider, qualified};
+use super::{connection_label, provider, qualified, Confirmation, SchemaComparePanel, CHANNEL_CLOSED};
 
 const SAMPLE_LIMIT: u64 = 1_000;
 

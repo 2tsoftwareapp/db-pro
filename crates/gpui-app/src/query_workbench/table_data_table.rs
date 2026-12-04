@@ -1,8 +1,8 @@
 use db_pro_protocol::{UiCell, UiQueryResult, UiTableDataSort};
-use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::label::Label;
 use gpui_kit::component::table::{Column, ColumnSort, TableDelegate, TableState};
-use gpui_kit::{App, Context, IntoElement, ParentElement as _, Styled as _, WeakEntity, Window, div, px};
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::{div, px, App, Context, IntoElement, ParentElement as _, Styled as _, WeakEntity, Window};
 
 use super::QueryWorkbench;
 

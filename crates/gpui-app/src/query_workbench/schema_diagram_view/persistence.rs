@@ -1,7 +1,7 @@
 use db_pro_protocol::{RequestId, UiCommand, UiEvent};
 
-use super::QueryWorkbench;
 use super::layout::DiagramLayout;
+use super::QueryWorkbench;
 
 impl QueryWorkbench {
     pub(in crate::query_workbench) fn open_schema_diagram(&mut self, schema: String, table: String) {

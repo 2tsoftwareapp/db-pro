@@ -2,7 +2,7 @@ use db_pro_protocol::{RequestId, UiCommand, UiEvent, UiQueryResult, UiTableDataS
 use gpui_kit::component::table::TableState;
 use gpui_kit::{AppContext as _, Context, Entity, Subscription, Window};
 
-use super::{QueryWorkbench, table_data_filter::TableDataFilterState, table_data_table::TableDataRows};
+use super::{table_data_filter::TableDataFilterState, table_data_table::TableDataRows, QueryWorkbench};
 
 pub(super) struct TableDataPreview {
     pub(super) page_size: u64,

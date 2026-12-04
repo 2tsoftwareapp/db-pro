@@ -1,11 +1,11 @@
 use super::QueryWorkbench;
 use db_pro_protocol::UiQueryFolderSummary;
 use gpui_kit::component::{
-    Disableable as _,
     button::{Button, ButtonVariants},
     label::Label,
+    Disableable as _,
 };
-use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, div};
+use gpui_kit::{div, Context, IntoElement, ParentElement as _, Styled as _};
 
 impl QueryWorkbench {
     pub(super) fn render_selected_folder_actions(&self, cx: &mut Context<Self>) -> impl IntoElement {

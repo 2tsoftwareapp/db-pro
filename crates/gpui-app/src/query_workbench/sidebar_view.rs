@@ -1,21 +1,20 @@
 //! Left-hand schema explorer: filter, virtualized table list and selected table details.
 
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     input::{Input, InputEvent, InputState},
     label::Label,
-    v_virtual_list,
+    v_virtual_list, ActiveTheme as _, Disableable as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px, size,
+    div, px, size, AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
 };
 use std::rc::Rc;
 
-use super::QueryWorkbench;
 use super::sidebar_objects::ObjectKind;
+use super::QueryWorkbench;
 
 const ROW_HEIGHT: f32 = 28.;
 

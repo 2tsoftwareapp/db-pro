@@ -1,13 +1,13 @@
 use db_pro_protocol::{UiCommand, UiDriver, UiSslMode};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     checkbox::Checkbox,
     label::Label,
     scroll::ScrollableElement as _,
+    ActiveTheme as _, Disableable as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
-use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{div, px, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _};
 
 use super::connection_fields::{field_visible, render_field};
 use super::{ConnectionOperation, MigrationShell};

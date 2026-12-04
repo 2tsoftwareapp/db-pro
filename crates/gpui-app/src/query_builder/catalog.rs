@@ -1,5 +1,5 @@
 use db_pro_protocol::UiSchemaSummary;
-use gpui_kit::component::{IndexPath, searchable_list::SearchableVec, select::SelectState};
+use gpui_kit::component::{searchable_list::SearchableVec, select::SelectState, IndexPath};
 use gpui_kit::{App, AppContext as _, Context, Entity, Window};
 
 #[derive(Clone, Debug)]

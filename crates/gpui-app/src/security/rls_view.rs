@@ -2,17 +2,17 @@ use db_pro_core::domain::object_mutation::ObjectAction;
 use db_pro_core::domain::rls::RlsPolicy;
 use db_pro_protocol::UiCommand;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     checkbox::Checkbox,
     input::Input,
     label::Label,
     scroll::ScrollableElement as _,
+    ActiveTheme as _, Disableable as _,
 };
-use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
 
-use super::SecurityPanel;
 use super::view::{muted, section};
+use super::SecurityPanel;
 
 impl SecurityPanel {
     pub(super) fn inspect_rls(&mut self, cx: &mut Context<Self>) {

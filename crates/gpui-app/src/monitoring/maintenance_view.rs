@@ -1,13 +1,13 @@
 use db_pro_core::domain::monitoring::MaintenanceAction;
 use gpui_kit::component::{
-    Disableable as _,
     button::{Button, ButtonVariants},
     input::Input,
+    Disableable as _,
 };
-use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
 
-use super::MonitoringPanel;
 use super::sections::{muted, section};
+use super::MonitoringPanel;
 
 impl MonitoringPanel {
     pub(super) fn render_maintenance(&self, cx: &mut Context<Self>) -> AnyElement {

@@ -2,7 +2,7 @@ use db_pro_protocol::{UiCell, UiTableColumn, UiTableMutation};
 use gpui_kit::component::input::InputState;
 use gpui_kit::{App, AppContext as _, Context, Entity, Window};
 
-use super::{TableDataEdit, values};
+use super::{values, TableDataEdit};
 
 #[derive(Clone)]
 pub(super) struct InsertChange {

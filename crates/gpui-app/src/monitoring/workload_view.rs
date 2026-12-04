@@ -2,15 +2,15 @@ use std::collections::HashMap;
 
 use db_pro_core::domain::monitoring::{StatStatement, StatStatementSort, StatStatementsSnapshot};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     input::Input,
     label::Label,
+    ActiveTheme as _, Disableable as _,
 };
-use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
 
-use super::MonitoringPanel;
 use super::sections::{muted, or_dash, section};
+use super::MonitoringPanel;
 
 const STATEMENT_CAP: usize = 40;
 

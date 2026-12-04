@@ -7,7 +7,7 @@ use gpui_kit::gpui::Subscription;
 use gpui_kit::{AppContext as _, Context, Entity, Window};
 
 use super::completion::SqlCompletionProvider;
-use super::{PendingQuery, QueryParameters, QuerySchema, keyboard::subscribe_editor, view::QueryResultTable};
+use super::{keyboard::subscribe_editor, view::QueryResultTable, PendingQuery, QueryParameters, QuerySchema};
 
 pub(super) struct QueryTab {
     pub(super) id: String,

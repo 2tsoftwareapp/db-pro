@@ -1,11 +1,11 @@
 use db_pro_core::domain::pg_settings::PgSetting;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     input::Input,
     label::Label,
+    ActiveTheme as _, Disableable as _,
 };
-use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, Window, div, px};
+use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _, Window};
 
 use super::ServerAdminPanel;
 

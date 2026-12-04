@@ -5,14 +5,14 @@ use std::rc::Rc;
 use super::QueryWorkbench;
 use db_pro_protocol::{UiCell, UiQueryExecutionOutput, UiQueryResult, UiStatementOutput};
 use gpui_kit::component::{
-    ActiveTheme as _,
     button::{Button, ButtonVariants},
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyTitle},
     label::Label,
     table::{Column, DataTable, TableDelegate, TableState},
+    ActiveTheme as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
-use gpui_kit::{App, AppContext as _, Context, IntoElement, ParentElement as _, Styled as _, Window, div, px};
+use gpui_kit::{div, px, App, AppContext as _, Context, IntoElement, ParentElement as _, Styled as _, Window};
 
 impl QueryWorkbench {
     pub(super) fn ensure_result_table(&mut self, window: &mut Window, cx: &mut Context<Self>) {

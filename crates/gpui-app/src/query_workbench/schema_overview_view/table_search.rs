@@ -3,7 +3,7 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants},
     input::Input,
 };
-use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{div, px, Context, IntoElement, ParentElement as _, Styled as _};
 
 use super::super::QueryWorkbench;
 

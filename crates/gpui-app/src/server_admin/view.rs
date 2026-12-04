@@ -1,5 +1,5 @@
-use gpui_kit::component::{ActiveTheme as _, label::Label, scroll::ScrollableElement as _};
-use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px};
+use gpui_kit::component::{label::Label, scroll::ScrollableElement as _, ActiveTheme as _};
+use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Render, Styled as _, Window};
 
 use super::ServerAdminPanel;
 

@@ -1,7 +1,7 @@
 //! Pure plan building, CSV parsing and export rendering. No GPUI types here.
 
 use db_pro_core::domain::synthetic_data::{
-    ColumnSpec, SyntheticPlan, generate_rows, infer_generator, qualify_table, quote_ident, render_insert_sql,
+    generate_rows, infer_generator, qualify_table, quote_ident, render_insert_sql, ColumnSpec, SyntheticPlan,
 };
 use db_pro_protocol::{UiCell, UiQueryResult, UiTableSummary};
 

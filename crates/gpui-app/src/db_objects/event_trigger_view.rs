@@ -1,14 +1,14 @@
 use db_pro_core::domain::event_trigger::{EventTriggerInfo, EventTriggerInventory};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     input::Input,
     label::Label,
+    ActiveTheme as _, Disableable as _,
 };
-use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
 
-use super::DbObjectsPanel;
 use super::view::{muted, object_row, section, shown_total_hint};
+use super::DbObjectsPanel;
 
 const EVENT_TRIGGER_ROW_CAP: usize = 50;
 const ALTER_MODES: [(&str, &str); 4] = [

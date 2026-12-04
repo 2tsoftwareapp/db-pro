@@ -1,11 +1,11 @@
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     label::Label,
     scroll::ScrollableElement as _,
     tab::{Tab, TabBar},
+    ActiveTheme as _, Disableable as _,
 };
-use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px};
+use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Render, Styled as _, Window};
 
 use super::{DbObjectsPanel, DbObjectsSection};
 

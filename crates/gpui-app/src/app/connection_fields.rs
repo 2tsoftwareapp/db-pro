@@ -3,7 +3,7 @@ use gpui_kit::component::{
     input::{Input, Textarea},
     label::Label,
 };
-use gpui_kit::{AnyElement, IntoElement as _, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{div, px, AnyElement, IntoElement as _, ParentElement as _, Styled as _};
 
 use crate::connection_editor::{FieldInput, FieldKey, FieldState};
 

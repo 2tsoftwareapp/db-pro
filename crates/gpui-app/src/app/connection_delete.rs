@@ -1,10 +1,10 @@
 use db_pro_protocol::{RequestId, UiCommand};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     label::Label,
+    ActiveTheme as _, Disableable as _,
 };
-use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, div};
+use gpui_kit::{div, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _};
 
 use super::MigrationShell;
 

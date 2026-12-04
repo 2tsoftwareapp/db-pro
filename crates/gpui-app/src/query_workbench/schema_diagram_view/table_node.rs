@@ -1,12 +1,12 @@
 use gpui_kit::component::{
-    ActiveTheme as _,
     button::{Button, ButtonVariants},
     label::Label,
+    ActiveTheme as _,
 };
-use gpui_kit::{Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{div, px, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _};
 
 use super::super::QueryWorkbench;
-use super::layout::{DiagramLayout, NODE_HEIGHT, NODE_WIDTH, TableNode};
+use super::layout::{DiagramLayout, TableNode, NODE_HEIGHT, NODE_WIDTH};
 
 #[derive(Clone, Copy)]
 pub(super) struct NodeRenderContext<'a> {

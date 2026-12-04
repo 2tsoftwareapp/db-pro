@@ -1,10 +1,10 @@
 use db_pro_core::domain::{capabilities::DatabaseCapabilities, connection::DriverType};
 use db_pro_protocol::{TaskBridgeSender, UiCommand, UiConnectionSummary, UiEvent};
-use gpui_kit::component::{IndexPath, searchable_list::SearchableVec, select::SelectState};
+use gpui_kit::component::{searchable_list::SearchableVec, select::SelectState, IndexPath};
 use gpui_kit::{App, AppContext as _, Context, Entity, Window};
 use std::rc::Rc;
 
-use super::{QueryWorkbench, driver_type};
+use super::{driver_type, QueryWorkbench};
 
 #[derive(Default)]
 pub(super) struct QuerySchema {

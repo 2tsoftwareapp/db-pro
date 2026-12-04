@@ -1,18 +1,18 @@
 use std::path::Path;
 
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     input::{Input, InputEvent, InputState},
     label::Label,
     scroll::ScrollableElement as _,
+    ActiveTheme as _, Disableable as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Div, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px,
+    div, px, AnyElement, AppContext as _, Context, Div, IntoElement, ParentElement as _, Render, Styled as _, Window,
 };
 
-use super::{Confirmation, FileNode, FilesPanel, Tab, workspace};
+use super::{workspace, Confirmation, FileNode, FilesPanel, Tab};
 
 impl Render for FilesPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

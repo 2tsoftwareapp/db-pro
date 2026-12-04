@@ -1,6 +1,6 @@
 use db_pro_protocol::UiTableSummary;
-use gpui_kit::component::{ActiveTheme as _, label::Label, scroll::ScrollableElement as _};
-use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::component::{label::Label, scroll::ScrollableElement as _, ActiveTheme as _};
+use gpui_kit::{div, px, Context, IntoElement, ParentElement as _, Styled as _};
 
 use super::QueryWorkbench;
 

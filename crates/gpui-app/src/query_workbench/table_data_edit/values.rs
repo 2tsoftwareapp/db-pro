@@ -1,5 +1,5 @@
 use bigdecimal::BigDecimal;
-use db_pro_protocol::{MAX_CELL_TEXT_BYTES, UiCell};
+use db_pro_protocol::{UiCell, MAX_CELL_TEXT_BYTES};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum EditKind {

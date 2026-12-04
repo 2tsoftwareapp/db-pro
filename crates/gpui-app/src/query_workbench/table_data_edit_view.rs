@@ -1,6 +1,6 @@
-use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, Window, div};
+use gpui_kit::{div, Context, IntoElement, ParentElement as _, Styled as _, Window};
 
-use super::{QueryWorkbench, table_data_preview::TableDataPreview};
+use super::{table_data_preview::TableDataPreview, QueryWorkbench};
 
 mod actions;
 mod binary_editor;

@@ -1,12 +1,12 @@
 use db_pro_protocol::UiConnectionSummary;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName,
     button::{Button, ButtonVariants},
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     label::Label,
+    ActiveTheme as _, Disableable as _, Icon, IconName,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
-use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{div, px, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _};
 
 use super::MigrationShell;
 

@@ -9,7 +9,7 @@ mod catalog;
 mod lexical;
 
 use catalog::{
-    MAX_COMPLETIONS, push_columns, push_functions, push_keywords, push_qualified_columns, push_schemas, push_tables,
+    push_columns, push_functions, push_keywords, push_qualified_columns, push_schemas, push_tables, MAX_COMPLETIONS,
 };
 use lexical::{dot_qualifier, floor_char_boundary, identifier_prefix_start, is_in_string_or_comment, last_word};
 

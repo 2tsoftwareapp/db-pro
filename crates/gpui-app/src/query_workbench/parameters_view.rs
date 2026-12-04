@@ -1,6 +1,6 @@
 use super::QueryWorkbench;
-use gpui_kit::component::{ActiveTheme as _, input::Input, label::Label, scroll::ScrollableElement as _};
-use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, Window, div, px};
+use gpui_kit::component::{input::Input, label::Label, scroll::ScrollableElement as _, ActiveTheme as _};
+use gpui_kit::{div, px, Context, IntoElement, ParentElement as _, Styled as _, Window};
 
 impl QueryWorkbench {
     pub(super) fn sync_query_parameters(&mut self, window: &mut Window, cx: &mut Context<Self>) {

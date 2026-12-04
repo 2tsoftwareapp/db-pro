@@ -167,5 +167,9 @@ impl MonitoringPanel {
 
 fn non_empty(value: String) -> Option<String> {
     let value = value.trim();
-    if value.is_empty() { None } else { Some(value.to_owned()) }
+    if value.is_empty() {
+        None
+    } else {
+        Some(value.to_owned())
+    }
 }

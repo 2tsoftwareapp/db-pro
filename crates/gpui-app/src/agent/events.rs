@@ -3,10 +3,10 @@ use db_pro_core::domain::agent_workflow::AgentWorkflowEvent;
 use db_pro_protocol::{RequestId, UiEvent};
 use gpui_kit::Context;
 
-use super::AgentPanel;
 use super::model::{
-    AgentActivity, AgentActivityStatus, AgentMessageRole, AgentPendingConfirmation, AgentThreadMessage, tool_label,
+    tool_label, AgentActivity, AgentActivityStatus, AgentMessageRole, AgentPendingConfirmation, AgentThreadMessage,
 };
+use super::AgentPanel;
 
 impl AgentPanel {
     pub(crate) fn on_event(&mut self, event: &UiEvent, cx: &mut Context<Self>) -> bool {

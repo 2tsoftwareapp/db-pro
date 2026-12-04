@@ -3,8 +3,8 @@
 use db_pro_core::domain::agent::{AgentDocumentSnapshot, AgentToolOutput};
 use gpui_kit::{Context, Entity, Window};
 
-use super::AgentPanel;
 use super::model::AgentPendingConfirmation;
+use super::AgentPanel;
 use crate::query_workbench::QueryWorkbench;
 
 /// An applied patch plus what is needed to undo it if the runtime never hears about it.

@@ -2,16 +2,16 @@
 
 use db_pro_protocol::UiConnectionSummary;
 use gpui_kit::component::{
-    ActiveTheme as _, IndexPath,
     command::{Command, CommandItem, CommandState},
+    ActiveTheme as _, IndexPath,
 };
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
+    div, px, AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
 };
 
-use super::MigrationShell;
 use super::workspace_section::WorkspaceSection;
+use super::MigrationShell;
 
 #[derive(Clone)]
 enum PaletteAction {

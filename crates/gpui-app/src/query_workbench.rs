@@ -1,7 +1,7 @@
 use db_pro_core::domain::{
     connection::DriverType,
     query::QueryParam,
-    safety::{StatementSafety, classify_script_safety_for_driver, split_statements_for_driver},
+    safety::{classify_script_safety_for_driver, split_statements_for_driver, StatementSafety},
     transaction_control::transaction_control,
 };
 use db_pro_protocol::{

@@ -1,14 +1,14 @@
 use db_pro_core::domain::user::{Privilege, PrivilegeObjectKind, RoleAttributes};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     input::{Input, InputContentType},
     label::Label,
+    ActiveTheme as _, Disableable as _,
 };
-use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
 
 use super::view::{muted, section};
-use super::{SecurityPanel, privilege_target};
+use super::{privilege_target, SecurityPanel};
 
 impl SecurityPanel {
     pub(super) fn render_role_details(&self, role: &str, cx: &mut Context<Self>) -> AnyElement {

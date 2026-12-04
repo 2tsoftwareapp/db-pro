@@ -1,15 +1,15 @@
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     input::Input,
     label::Label,
+    ActiveTheme as _, Disableable as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
-use gpui_kit::{Context, Div, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{div, px, Context, Div, ParentElement as _, Styled as _};
 
 use super::git::{Change, GitEntry};
 use super::view::{column, controls};
-use super::{FilesPanel, workspace};
+use super::{workspace, FilesPanel};
 
 impl FilesPanel {
     pub(super) fn git_view(&self, cx: &mut Context<Self>) -> Div {

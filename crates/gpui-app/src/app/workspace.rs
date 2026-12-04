@@ -13,8 +13,8 @@ use crate::security::SecurityPanel;
 use crate::server_admin::ServerAdminPanel;
 use crate::settings::SettingsPanel;
 
-use super::MigrationShell;
 use super::workspace_section::WorkspaceSection;
+use super::MigrationShell;
 
 pub(super) struct ConnectionWorkspace {
     pub(super) connection: db_pro_protocol::UiConnectionSummary,

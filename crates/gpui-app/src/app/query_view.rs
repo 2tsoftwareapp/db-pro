@@ -1,8 +1,8 @@
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{div, px, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _};
 
-use super::MigrationShell;
 use super::workspace_section::render_section_body;
+use super::MigrationShell;
 
 impl MigrationShell {
     pub(super) fn render_query(&self, cx: &mut Context<Self>) -> AnyElement {

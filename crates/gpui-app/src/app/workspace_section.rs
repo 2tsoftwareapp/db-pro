@@ -1,10 +1,10 @@
 //! Which surface of the active connection workspace is shown.
 
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, Window, div, px};
+use gpui_kit::{div, px, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, Window};
 
-use super::MigrationShell;
 use super::workspace::ConnectionWorkspace;
+use super::MigrationShell;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum WorkspaceSection {

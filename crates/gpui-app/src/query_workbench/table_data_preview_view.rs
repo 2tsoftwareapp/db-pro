@@ -1,20 +1,20 @@
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName,
     alert::Alert,
     button::{Button, ButtonVariants},
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     label::Label,
     spinner::Spinner,
     table::DataTable,
+    ActiveTheme as _, Disableable as _, Icon, IconName,
 };
-use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, Window, div, px};
+use gpui_kit::{div, px, Context, IntoElement, ParentElement as _, Styled as _, Window};
 
 use super::{
-    QueryWorkbench,
     table_data_edit_view::{prepare_editor, render_controls},
     table_data_filter_view::render_table_data_filter,
     table_data_preview,
     table_data_structure_view::render_table_structure,
+    QueryWorkbench,
 };
 
 impl QueryWorkbench {

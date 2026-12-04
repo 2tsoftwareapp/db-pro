@@ -1,13 +1,13 @@
 //! User intents: previews, script building, staged writes and exports.
 
 use super::masking::MaskChoice;
-use db_pro_core::domain::safety::{StatementSafety, classify_script_safety};
+use db_pro_core::domain::safety::{classify_script_safety, StatementSafety};
 use db_pro_core::domain::synthetic_data::generate_preview;
 use db_pro_protocol::UiCommand;
 use gpui_kit::Context;
 
 use super::plan;
-use super::{DataToolsPanel, ImportPreview, MAX_WRITE_ROWS, PendingWrite};
+use super::{DataToolsPanel, ImportPreview, PendingWrite, MAX_WRITE_ROWS};
 
 impl DataToolsPanel {
     fn table_details(&self) -> &[db_pro_protocol::UiTableSummary] {

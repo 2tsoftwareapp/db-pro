@@ -4,7 +4,7 @@ use std::process::Command;
 
 use gpui_kit::Context;
 
-use super::{Confirmation, FilesPanel, workspace};
+use super::{workspace, Confirmation, FilesPanel};
 
 #[derive(Clone)]
 pub(super) struct GitStatus {

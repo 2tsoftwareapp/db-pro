@@ -2,14 +2,13 @@
 
 use db_pro_protocol::UiSchemaSummary;
 use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _,
     label::Label,
     tab::{Tab, TabBar},
-    v_virtual_list,
+    v_virtual_list, ActiveTheme as _, Sizable as _,
 };
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, div, px, size,
+    div, px, size, AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _,
 };
 use std::rc::Rc;
 

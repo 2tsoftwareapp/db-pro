@@ -1,12 +1,12 @@
 use super::QueryWorkbench;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     input::Input,
     label::Label,
     toolbar::Toolbar,
+    ActiveTheme as _, Disableable as _,
 };
-use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{div, px, Context, IntoElement, ParentElement as _, Styled as _};
 
 impl QueryWorkbench {
     pub(in crate::query_workbench) fn render_saved_queries(&self, cx: &mut Context<Self>) -> impl IntoElement {

@@ -1,14 +1,14 @@
 use gpui_kit::component::{
-    ActiveTheme as _,
     button::{Button, ButtonVariants},
     label::Label,
     scroll::ScrollableElement as _,
     select::Select,
+    ActiveTheme as _,
 };
-use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{div, px, Context, IntoElement, ParentElement as _, Styled as _};
 
-use super::QueryWorkbench;
 use super::schema_relations_view::render_table_relations;
+use super::QueryWorkbench;
 
 impl QueryWorkbench {
     pub(super) fn render_schema_overview_action(&self, cx: &mut Context<Self>) -> impl IntoElement {

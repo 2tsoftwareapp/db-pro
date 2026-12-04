@@ -1,11 +1,11 @@
 use super::QueryWorkbench;
 use gpui_kit::component::{
-    ActiveTheme as _,
     button::{Button, ButtonVariants},
     label::Label,
     tab::{Tab, TabBar},
+    ActiveTheme as _,
 };
-use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, div};
+use gpui_kit::{div, Context, IntoElement, ParentElement as _, Styled as _};
 
 impl QueryWorkbench {
     pub(super) fn render_query_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {

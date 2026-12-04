@@ -1,6 +1,6 @@
 use db_pro_protocol::UiSchemaSummary;
-use gpui_kit::component::{ActiveTheme as _, label::Label};
-use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::component::{label::Label, ActiveTheme as _};
+use gpui_kit::{div, px, Context, IntoElement, ParentElement as _, Styled as _};
 
 use super::super::QueryWorkbench;
 use super::layout::DiagramLayout;

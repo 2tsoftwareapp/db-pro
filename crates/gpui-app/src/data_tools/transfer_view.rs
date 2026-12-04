@@ -2,18 +2,18 @@
 
 use super::masking::MaskChoice;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     checkbox::Checkbox,
     input::{Input, Textarea},
     label::Label,
     scroll::ScrollableElement as _,
+    ActiveTheme as _, Disableable as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
-use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
 
-use super::DataToolsPanel;
 use super::view::{muted, section};
+use super::DataToolsPanel;
 
 const PREVIEW_LINES: usize = 200;
 

@@ -1,10 +1,10 @@
-use super::QueryBuilderPanel;
 use super::catalog::{self, CatalogChoice};
 use super::inputs::InputField;
 use super::model::{
-    BuilderColumn, BuilderJoin, BuilderOrder, BuilderPredicate, BuilderTable, normalize_aggregate, normalize_operator,
-    split_alias_column,
+    normalize_aggregate, normalize_operator, split_alias_column, BuilderColumn, BuilderJoin, BuilderOrder,
+    BuilderPredicate, BuilderTable,
 };
+use super::QueryBuilderPanel;
 use gpui_kit::Context;
 
 impl QueryBuilderPanel {

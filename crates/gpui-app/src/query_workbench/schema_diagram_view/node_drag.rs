@@ -4,7 +4,7 @@ use db_pro_protocol::UiSchemaSummary;
 use gpui_kit::gpui::{Pixels, Point};
 use serde::Deserialize;
 
-use super::layout::{CANVAS_HEIGHT, CANVAS_WIDTH, DiagramLayout, NODE_HEIGHT, NODE_WIDTH};
+use super::layout::{DiagramLayout, CANVAS_HEIGHT, CANVAS_WIDTH, NODE_HEIGHT, NODE_WIDTH};
 
 type DiagramNodeKey = (String, String, String, String);
 type Position = (f32, f32);

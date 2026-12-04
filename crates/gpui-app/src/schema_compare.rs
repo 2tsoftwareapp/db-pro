@@ -1,6 +1,6 @@
 //! Schema drift and keyed row comparison with SQL preview and editor handoff.
 
-use db_pro_core::application::{MigrationPlanner, placeholder_remains};
+use db_pro_core::application::{placeholder_remains, MigrationPlanner};
 use db_pro_core::domain::migration::{MigrationPlan, MigrationRisk};
 use db_pro_protocol::{RequestId, TaskBridgeSender, UiCommand, UiConnectionSummary, UiEvent, UiSchemaSummary};
 use gpui_kit::Context;

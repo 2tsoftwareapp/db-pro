@@ -2,14 +2,14 @@
 
 use db_pro_protocol::{RequestId, UiCommand, UiEvent};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     label::Label,
     scroll::ScrollableElement as _,
+    ActiveTheme as _, Disableable as _,
 };
-use gpui_kit::{AnyElement, App, Context, IntoElement as _, ParentElement as _, Styled as _, Window, div, px};
+use gpui_kit::{div, px, AnyElement, App, Context, IntoElement as _, ParentElement as _, Styled as _, Window};
 
-use super::{QueryWorkbench, driver_type};
+use super::{driver_type, QueryWorkbench};
 
 const CHANNEL_CLOSED: &str = "Runtime command channel is closed";
 

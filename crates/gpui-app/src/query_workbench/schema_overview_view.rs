@@ -1,10 +1,9 @@
 use gpui_kit::component::{
-    ActiveTheme as _,
     button::{Button, ButtonVariants},
     label::Label,
-    v_virtual_list,
+    v_virtual_list, ActiveTheme as _,
 };
-use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, div, px, size};
+use gpui_kit::{div, px, size, Context, IntoElement, ParentElement as _, Styled as _};
 use std::rc::Rc;
 
 mod table_card;

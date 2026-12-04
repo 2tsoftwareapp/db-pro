@@ -1,6 +1,6 @@
 use db_pro_protocol::{UiQueryResult, UiTableInfo, UiTableMutation};
 
-use super::{RowKey, TableDataEdit, identity::row_key};
+use super::{identity::row_key, RowKey, TableDataEdit};
 
 impl TableDataEdit {
     pub(in crate::query_workbench) fn staged_delete_count(&self) -> usize {

@@ -3,7 +3,7 @@
 use std::io::Write as _;
 use std::path::Path;
 
-use db_pro_core::domain::masking::{ColumnMask, MaskRule, mask_cell, suggest_sensitive_columns};
+use db_pro_core::domain::masking::{mask_cell, suggest_sensitive_columns, ColumnMask, MaskRule};
 use db_pro_protocol::{UiCell, UiQueryResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

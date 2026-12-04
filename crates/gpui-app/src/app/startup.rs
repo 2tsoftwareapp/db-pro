@@ -3,12 +3,12 @@
 use std::error::Error;
 
 use db_pro_protocol::TaskBridge;
-use db_pro_runtime::{DbProRuntime, resolve_data_dir, spawn_worker};
+use db_pro_runtime::{resolve_data_dir, spawn_worker, DbProRuntime};
 use db_pro_ui_adapter::{spawn_command_pump, spawn_event_pump};
 use gpui_kit::*;
 use tokio::runtime::Builder;
 
-use super::{MigrationShell, preferences};
+use super::{preferences, MigrationShell};
 
 pub(crate) fn run() -> Result<(), Box<dyn Error>> {
     init_tracing();

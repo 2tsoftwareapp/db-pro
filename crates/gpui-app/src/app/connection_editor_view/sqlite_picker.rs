@@ -1,11 +1,11 @@
 use db_pro_protocol::UiDriver;
 use gpui_kit::component::{
-    ActiveTheme as _,
     button::{Button, ButtonVariants},
+    ActiveTheme as _,
 };
 use gpui_kit::{AnyElement, AppContext as _, Context, IntoElement as _};
 
-use super::{super::MigrationShell, super::connection_fields};
+use super::{super::connection_fields, super::MigrationShell};
 use crate::connection_editor::FieldInput;
 
 pub(super) fn render_database_field(field: &FieldInput, cx: &mut Context<MigrationShell>) -> AnyElement {

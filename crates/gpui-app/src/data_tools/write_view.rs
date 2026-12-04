@@ -1,15 +1,15 @@
 //! Inline write confirmation card: exact target, exact SQL, explicit confirm.
 
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     label::Label,
     scroll::ScrollableElement as _,
+    ActiveTheme as _, Disableable as _,
 };
-use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
 
-use super::DataToolsPanel;
 use super::view::muted;
+use super::DataToolsPanel;
 
 impl DataToolsPanel {
     pub(super) fn render_write_confirmation(&self, cx: &mut Context<Self>) -> AnyElement {

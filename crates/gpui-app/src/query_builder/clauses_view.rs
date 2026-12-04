@@ -1,14 +1,14 @@
-use super::QueryBuilderPanel;
 use super::inputs::InputField;
 use super::model::{BuilderColumn, BuilderJoin, BuilderPredicate};
+use super::QueryBuilderPanel;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     input::Input,
     label::Label,
     scroll::ScrollableElement as _,
+    ActiveTheme as _, Disableable as _,
 };
-use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
 
 impl QueryBuilderPanel {
     pub(super) fn render_filters(&self, cx: &mut Context<Self>) -> AnyElement {
