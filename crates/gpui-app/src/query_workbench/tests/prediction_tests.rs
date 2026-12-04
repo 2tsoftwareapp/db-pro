@@ -16,4 +16,6 @@ fn context_stays_inside_the_current_statement() {
     assert!(context.referenced_tables.is_empty());
     assert_eq!(tail("aế", 2), "");
     assert_eq!(head("ếa", 1), "");
+    assert_eq!(floor_boundary("aế", 2), 1);
+    assert_eq!(floor_boundary("a", 9), 1);
 }

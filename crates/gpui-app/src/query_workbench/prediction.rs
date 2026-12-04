@@ -20,6 +20,9 @@ pub(super) struct SqlPrediction {
     pending: Option<Pending>,
     suggestion: Option<Suggestion>,
     error: Option<String>,
+    /// The user has confirmed once that SQL may be sent to the provider.
+    consented: bool,
+    asking: bool,
 }
 
 struct Pending {
@@ -44,12 +47,17 @@ fn tail(text: &str, max: usize) -> &str {
     &text[start..]
 }
 
-fn head(text: &str, max: usize) -> &str {
-    let mut end = max.min(text.len());
-    while !text.is_char_boundary(end) {
-        end -= 1;
+/// The largest char boundary not past `at`.
+fn floor_boundary(text: &str, at: usize) -> usize {
+    let mut at = at.min(text.len());
+    while !text.is_char_boundary(at) {
+        at -= 1;
     }
-    &text[..end]
+    at
+}
+
+fn head(text: &str, max: usize) -> &str {
+    &text[..floor_boundary(text, max)]
 }
 
 /// Context limited to the current statement and the tables it names.
@@ -115,13 +123,27 @@ fn without_typed_prefix<'a>(before: &str, suggestion: &'a str) -> &'a str {
 }
 
 impl QueryWorkbench {
+    fn reset_prediction(&mut self) {
+        self.prediction = SqlPrediction {
+            consented: self.prediction.consented,
+            ..SqlPrediction::default()
+        };
+    }
+
+    /// Nothing leaves the machine until the egress note has been confirmed.
     fn request_prediction(&mut self, cx: &mut Context<Self>) {
         if self.prediction.pending.is_some() {
             return;
         }
+        if !self.prediction.consented {
+            self.reset_prediction();
+            self.prediction.asking = true;
+            cx.notify();
+            return;
+        }
         let tab = self.active_tab();
         let document = tab.editor.read(cx).value().to_string();
-        let cursor = tab.editor.read(cx).cursor().min(document.len());
+        let cursor = floor_boundary(&document, tab.editor.read(cx).cursor());
         let schema = tab.query_schema.selected(cx).unwrap_or_default();
         let context = build_context(
             &document,
@@ -140,7 +162,7 @@ impl QueryWorkbench {
             replacement_range: (cursor, cursor),
             context,
         });
-        self.prediction = SqlPrediction::default();
+        self.reset_prediction();
         match sent {
             Ok(()) => {
                 self.prediction.pending = Some(Pending {
@@ -201,7 +223,7 @@ impl QueryWorkbench {
                 return;
             }
         }
-        self.prediction = SqlPrediction::default();
+        self.reset_prediction();
         cx.notify();
     }
 
@@ -232,7 +254,7 @@ impl QueryWorkbench {
     pub(super) fn render_prediction(&self, cx: &mut Context<Self>) -> AnyElement {
         let state = &self.prediction;
         let mut panel = div().flex().flex_col().gap_1();
-        if state.pending.is_none() && state.suggestion.is_none() && state.error.is_none() {
+        if !state.asking && state.pending.is_none() && state.suggestion.is_none() && state.error.is_none() {
             return panel.into_any_element();
         }
         let muted = cx.theme().muted_foreground;
@@ -246,6 +268,18 @@ impl QueryWorkbench {
             panel = panel.child(Label::new(error.clone()).text_color(cx.theme().danger));
         }
         let mut actions = div().flex().gap_2();
+        if state.asking {
+            actions = actions.child(
+                Button::new("confirm-suggestion")
+                    .primary()
+                    .label("Send to AI provider")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.prediction.consented = true;
+                        this.prediction.asking = false;
+                        this.request_prediction(cx);
+                    })),
+            );
+        }
         if let Some(suggestion) = &state.suggestion {
             panel = panel.child(Label::new(suggestion.text.clone()));
             actions = actions.child(

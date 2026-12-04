@@ -1,3 +1,4 @@
+use db_pro_protocol::UiDriver;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     ActiveTheme as _,
@@ -55,7 +56,11 @@ fn apply_selected_path(
         return;
     };
     // The driver or tunnel toggle may have changed while the dialog was open.
-    if !connection_fields::field_visible(key, &editor.template) {
+    let applies = match key {
+        FieldKey::Database => editor.template.driver == UiDriver::Sqlite,
+        key => connection_fields::field_visible(key, &editor.template),
+    };
+    if !applies {
         return;
     }
     match path {
