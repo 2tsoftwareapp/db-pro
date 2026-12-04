@@ -123,16 +123,21 @@ impl QueryWorkbench {
 
     /// Opening a tab needs a window, so loaded DDL waits for the next render.
     pub(super) fn open_loaded_ddl(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(sql) = self.extras.ddl_ready.take() else {
-            return;
-        };
+        if let Some(sql) = self.extras.ddl_ready.take() {
+            self.open_sql(&sql, window, cx);
+        }
+    }
+
+    pub(crate) fn open_sql(&mut self, sql: &str, window: &mut Window, cx: &mut Context<Self>) {
         let tab_count = self.tabs.len();
         self.add_query_tab(window, cx);
         if self.tabs.len() > tab_count {
-            self.active_tab_mut().replace_sql(&sql, window, cx);
+            self.active_tab_mut().replace_sql(sql, window, cx);
+            self.close_table_preview();
             self.show_schema_overview = false;
             self.schema_diagram_focus = None;
         }
+        cx.notify();
     }
 
     pub(super) fn render_explain_action(&self, cx: &mut Context<Self>) -> AnyElement {

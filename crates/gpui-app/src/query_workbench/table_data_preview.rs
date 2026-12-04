@@ -4,9 +4,8 @@ use gpui_kit::{AppContext as _, Context, Entity, Subscription, Window};
 
 use super::{QueryWorkbench, table_data_filter::TableDataFilterState, table_data_table::TableDataRows};
 
-pub(super) const PAGE_SIZE: u64 = 50;
-
 pub(super) struct TableDataPreview {
+    pub(super) page_size: u64,
     pub(super) schema: String,
     pub(super) table: String,
     pub(super) request_id: Option<RequestId>,
@@ -28,6 +27,7 @@ pub(super) struct TableDataPreview {
 impl TableDataPreview {
     fn new(schema: String, table: String, filter: TableDataFilterState) -> Self {
         Self {
+            page_size: 50,
             schema,
             table,
             request_id: None,
@@ -88,7 +88,9 @@ impl QueryWorkbench {
             .map(|item| item.columns.clone())
             .unwrap_or_default();
         let filter = TableDataFilterState::new(&columns, window, cx);
-        self.table_preview = Some(TableDataPreview::new(schema, table, filter));
+        let mut preview = TableDataPreview::new(schema, table, filter);
+        preview.page_size = crate::app::preferences::page_size(cx);
+        self.table_preview = Some(preview);
         self.load_table_preview_info();
         self.load_table_preview_page();
     }
@@ -163,7 +165,7 @@ impl QueryWorkbench {
             return;
         }
         if let Some(preview) = &mut self.table_preview {
-            preview.offset = preview.offset.saturating_sub(PAGE_SIZE);
+            preview.offset = preview.offset.saturating_sub(preview.page_size);
         }
         self.load_table_preview_page();
     }
@@ -177,8 +179,8 @@ impl QueryWorkbench {
             return;
         }
         if let Some(preview) = &mut self.table_preview {
-            if preview.offset.saturating_add(PAGE_SIZE) < preview.total_rows {
-                preview.offset = preview.offset.saturating_add(PAGE_SIZE);
+            if preview.offset.saturating_add(preview.page_size) < preview.total_rows {
+                preview.offset = preview.offset.saturating_add(preview.page_size);
             }
         }
         self.load_table_preview_page();
@@ -198,7 +200,7 @@ impl QueryWorkbench {
             connection_id: self.connection.id.clone(),
             schema: preview.schema.clone(),
             table: preview.table.clone(),
-            limit: PAGE_SIZE,
+            limit: preview.page_size,
             offset: preview.offset,
             filters: preview.filter.applied().cloned().into_iter().collect(),
             sorts: preview.sort.clone().into_iter().collect(),
@@ -240,7 +242,7 @@ impl QueryWorkbench {
                     result,
                     total_rows,
                 } if preview.request_id == Some(*request_id) => {
-                    let last_page_offset = total_rows.saturating_sub(1) / PAGE_SIZE * PAGE_SIZE;
+                    let last_page_offset = total_rows.saturating_sub(1) / preview.page_size * preview.page_size;
                     if *total_rows > 0 && preview.offset > last_page_offset {
                         preview.request_id = None;
                         preview.offset = last_page_offset;

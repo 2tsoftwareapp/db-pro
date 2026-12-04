@@ -136,4 +136,5 @@
 - [x] Dùng GPUI Kit `Empty`, `Toolbar` và `ResizablePanelGroup` trong query workbench; kéo đổi chiều cao editor/results và chạy `SELECT 1` trên PostgreSQL. Tắt hàng đệm của bảng kết quả.
 - [x] Port admin panels (Monitoring, Security with RLS listing, Server, Objects, Backup), Agent, Explain, table DDL and CSV export; runtime coverage and gaps are in VERIFICATION 2026-12-04.
 - [ ] Runtime-verify PostgreSQL admin mutations, backup/restore, live Agent run and the export save dialog.
-- [ ] Port settings, command palette, visual query builder, files/git, schema compare, audit export and RLS mutations.
+- [x] Port settings and visual query builder (runtime coverage in VERIFICATION 2026-12-04).
+- [ ] Port command palette, files/git, schema compare, audit export and RLS mutations.

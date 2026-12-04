@@ -963,3 +963,9 @@ Source: `7c83d9fd`, `0729f169` and the follow-up commit containing this entry. L
 - PostgreSQL 18.7 (fixture `dbpro-postgres-params`, temporary non-superuser login and database, both dropped afterwards): connect; schema list; query error; Explain; Monitoring snapshot; Security role list and RLS inspection with one policy; Server settings load; Objects FDW empty state. Light and Dark at 1280×800.
 - Pending: any admin mutation on PostgreSQL (role/privilege changes, backend cancel/terminate, VACUUM, settings SET/RESET, FDW/replication/event-trigger actions); Replication and Event trigger tabs; backup/restore and its close blocker; live Agent run and API key save; CSV export save dialog (did not open under Xvfb); Oracle/MySQL/SQL Server for the new surfaces; 1440×900 and 1920×1080 for the new surfaces.
 - Known gaps: sidebar lists no views or functions; Test connection while editing does not reuse the stored password (same as egui).
+
+## GPUI visual query builder and settings — 2026-12-04
+
+`cargo build --locked -p db-pro-gpui` passed with no `gpui-app` warnings; no tests or clippy. SQLite in Xvfb at 1280×800: builder adds a FROM source, generated SQL opens a new editor tab and runs; startup default connection is saved and opens after restart. Stored theme is applied at startup (`DB_PRO_GPUI_THEME` overrides it), so a store without saved settings now starts dark, as egui does.
+
+Pending: builder JOIN/column/filter/order controls and PostgreSQL; theme persistence across restart without the override; rows-per-page effect on a table larger than one page.

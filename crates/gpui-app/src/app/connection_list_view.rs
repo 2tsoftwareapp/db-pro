@@ -1,6 +1,6 @@
 use db_pro_protocol::UiConnectionSummary;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Theme, ThemeMode,
+    ActiveTheme as _, Disableable as _, Icon, IconName,
     button::{Button, ButtonVariants},
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     label::Label,
@@ -183,15 +183,7 @@ impl MigrationShell {
                             } else {
                                 "Dark mode"
                             })
-                            .on_click(cx.listener(|_, _, window, cx| {
-                                let mode = if cx.theme().is_dark() {
-                                    ThemeMode::Light
-                                } else {
-                                    ThemeMode::Dark
-                                };
-                                Theme::change(mode, Some(window), cx);
-                                cx.notify();
-                            })),
+                            .on_click(cx.listener(|this, _, window, cx| this.toggle_theme(window, cx))),
                     )
                     .child(
                         Button::new("reload-connections")

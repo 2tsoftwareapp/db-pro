@@ -11,6 +11,15 @@ impl MigrationShell {
         changed
     }
 
+    fn open_default_connection(&mut self, connections: &[UiConnectionSummary], cx: &mut Context<Self>) {
+        let Some(id) = self.default_connection_id.take() else {
+            return;
+        };
+        if let Some(connection) = connections.iter().find(|connection| connection.id == id) {
+            self.open_connection(connection.clone(), cx);
+        }
+    }
+
     /// The provider is app-wide, but key changes answer only the panel that asked.
     fn share_agent_provider(&mut self, event: &UiEvent, cx: &mut Context<Self>) -> bool {
         let (provider, detail) = match event {
@@ -50,6 +59,14 @@ impl MigrationShell {
         for agent in agents {
             changed |= agent.update(cx, |panel, cx| panel.on_event(event, cx));
         }
+        let builders = self
+            .workspaces
+            .iter()
+            .map(|workspace| workspace.builder.clone())
+            .collect::<Vec<_>>();
+        for builder in builders {
+            changed |= builder.update(cx, |panel, cx| panel.on_event(event, cx));
+        }
         let panels = self
             .workspaces
             .iter()
@@ -84,7 +101,13 @@ impl MigrationShell {
             UiEvent::ConnectionsLoaded {
                 request_id,
                 connections,
-            } => self.handle_connections_loaded(*request_id, connections),
+            } => {
+                let handled = self.handle_connections_loaded(*request_id, connections);
+                if handled {
+                    self.open_default_connection(connections, cx);
+                }
+                handled
+            }
             UiEvent::ConnectionDraftLoaded {
                 request_id,
                 connection_id,

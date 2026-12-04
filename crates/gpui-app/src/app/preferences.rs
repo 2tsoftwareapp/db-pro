@@ -1,0 +1,69 @@
+//! Persisted app settings that change how the shell behaves.
+
+use std::sync::Arc;
+
+use db_pro_core::domain::history::Settings;
+use db_pro_core::ports::SettingsRepository;
+use gpui_kit::component::{Theme, ThemeMode};
+use gpui_kit::{App, BorrowAppContext as _, Context, Global, Window};
+use tokio::runtime::Handle;
+
+use super::MigrationShell;
+
+/// Last settings read from or written to the store.
+pub(crate) struct AppSettings(pub(crate) Settings);
+
+impl Global for AppSettings {}
+
+pub(crate) fn page_size(cx: &App) -> u64 {
+    cx.try_global::<AppSettings>()
+        .map_or_else(|| Settings::default().page_size, |settings| settings.0.page_size)
+        .clamp(25, 1000)
+        .into()
+}
+
+/// `DB_PRO_GPUI_THEME` overrides the stored theme for captures and tests.
+pub(super) fn apply_theme(settings: &Settings, cx: &mut App) {
+    let theme = std::env::var("DB_PRO_GPUI_THEME").unwrap_or_else(|_| settings.theme.clone());
+    let mode = if theme.eq_ignore_ascii_case("light") {
+        ThemeMode::Light
+    } else {
+        ThemeMode::Dark
+    };
+    Theme::change(mode, None, cx);
+}
+
+#[derive(Clone)]
+pub(super) struct SettingsStore {
+    pub(super) repository: Arc<dyn SettingsRepository>,
+    pub(super) handle: Handle,
+}
+
+impl MigrationShell {
+    pub(super) fn toggle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (mode, name) = if gpui_kit::component::ActiveTheme::theme(&**cx).is_dark() {
+            (ThemeMode::Light, "light")
+        } else {
+            (ThemeMode::Dark, "dark")
+        };
+        Theme::change(mode, Some(window), cx);
+        if cx.try_global::<AppSettings>().is_some() {
+            cx.update_global::<AppSettings, _>(|settings, _| settings.0.theme = name.to_owned());
+        }
+        if let Some(store) = self.settings_store.clone() {
+            store.handle.spawn(async move {
+                let result = match store.repository.load().await {
+                    Ok(mut settings) => {
+                        settings.theme = name.to_owned();
+                        store.repository.save(&settings).await
+                    }
+                    Err(error) => Err(error),
+                };
+                if let Err(error) = result {
+                    tracing::warn!(%error, "could not save the theme");
+                }
+            });
+        }
+        cx.notify();
+    }
+}

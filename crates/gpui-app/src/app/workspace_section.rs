@@ -1,7 +1,7 @@
 //! Which surface of the active connection workspace is shown.
 
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, Window, div, px};
 
 use super::MigrationShell;
 use super::workspace::ConnectionWorkspace;
@@ -9,34 +9,40 @@ use super::workspace::ConnectionWorkspace;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum WorkspaceSection {
     Query,
+    Builder,
     Agent,
     Monitoring,
     Security,
     Server,
     Objects,
     Backup,
+    Settings,
 }
 
 impl WorkspaceSection {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 9] = [
         Self::Query,
+        Self::Builder,
         Self::Agent,
         Self::Monitoring,
         Self::Security,
         Self::Server,
         Self::Objects,
         Self::Backup,
+        Self::Settings,
     ];
 
     fn label(self) -> &'static str {
         match self {
             Self::Query => "Query",
+            Self::Builder => "Builder",
             Self::Agent => "Agent",
             Self::Monitoring => "Monitoring",
             Self::Security => "Security",
             Self::Server => "Server",
             Self::Objects => "Objects",
             Self::Backup => "Backup",
+            Self::Settings => "Settings",
         }
     }
 }
@@ -77,6 +83,12 @@ impl MigrationShell {
         workspace.section = section;
         match section {
             WorkspaceSection::Query => {}
+            WorkspaceSection::Builder => workspace.builder.update(cx, |panel, cx| panel.ensure_loaded(cx)),
+            WorkspaceSection::Settings => {
+                if let Some(panel) = &workspace.settings {
+                    panel.update(cx, |panel, cx| panel.ensure_loaded(cx));
+                }
+            }
             WorkspaceSection::Agent => workspace.agent.update(cx, |panel, cx| panel.ensure_loaded(cx)),
             WorkspaceSection::Monitoring => workspace.monitoring.update(cx, |panel, cx| panel.ensure_loaded(cx)),
             WorkspaceSection::Security => workspace.security.update(cx, |panel, cx| panel.ensure_loaded(cx)),
@@ -88,10 +100,25 @@ impl MigrationShell {
     }
 }
 
+impl MigrationShell {
+    /// The builder hands over SQL as a new editor tab; nothing is executed.
+    pub(super) fn take_builder_sql(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for workspace in &mut self.workspaces {
+            let Some(sql) = workspace.builder.update(cx, |panel, _| panel.take_sql()) else {
+                continue;
+            };
+            workspace.query.update(cx, |query, cx| query.open_sql(&sql, window, cx));
+            workspace.section = WorkspaceSection::Query;
+        }
+    }
+}
+
 pub(super) fn render_section_body(workspace: &ConnectionWorkspace) -> AnyElement {
     let body = div().flex().flex_col().flex_1().min_h(px(0.));
     match workspace.section {
         WorkspaceSection::Query => workspace.query.clone().into_any_element(),
+        WorkspaceSection::Builder => body.child(workspace.builder.clone()).into_any_element(),
+        WorkspaceSection::Settings => body.children(workspace.settings.clone()).into_any_element(),
         WorkspaceSection::Agent => body.child(workspace.agent.clone()).into_any_element(),
         WorkspaceSection::Monitoring => body.child(workspace.monitoring.clone()).into_any_element(),
         WorkspaceSection::Security => body.child(workspace.security.clone()).into_any_element(),

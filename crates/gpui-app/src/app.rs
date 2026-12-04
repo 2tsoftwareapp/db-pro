@@ -4,7 +4,7 @@ use std::time::Duration;
 use db_pro_protocol::{RequestId, TaskBridge, UiCommand, UiConnectionDraft, UiConnectionSummary};
 use db_pro_runtime::{DbProRuntime, resolve_data_dir, spawn_worker};
 use db_pro_ui_adapter::{spawn_command_pump, spawn_event_pump};
-use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode};
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use tokio::runtime::{Builder, Runtime};
@@ -13,6 +13,7 @@ mod connection_delete;
 mod connection_editor_view;
 mod connection_fields;
 mod connection_list_view;
+pub(crate) mod preferences;
 mod query_view;
 mod runtime_events;
 mod workspace;
@@ -25,9 +26,11 @@ use crate::backup::BackupPanel;
 use crate::connection_editor::ConnectionEditor;
 use crate::db_objects::DbObjectsPanel;
 use crate::monitoring::MonitoringPanel;
+use crate::query_builder::QueryBuilderPanel;
 use crate::query_workbench::QueryWorkbench;
 use crate::security::SecurityPanel;
 use crate::server_admin::ServerAdminPanel;
+use crate::settings::SettingsPanel;
 use connection_delete::ConnectionDelete;
 use connection_fields::validate_connection_draft;
 use workspace::ConnectionWorkspace;
@@ -66,6 +69,9 @@ struct MigrationShell {
     event_task: Option<Task<()>>,
     /// Sent once at startup, before any workspace exists.
     agent_provider: Option<db_pro_protocol::UiEvent>,
+    settings_store: Option<preferences::SettingsStore>,
+    /// Opened once, after the first connection list arrives.
+    default_connection_id: Option<String>,
     _runtime: Runtime,
 }
 
@@ -91,6 +97,8 @@ impl MigrationShell {
             delete: ConnectionDelete::default(),
             event_task: None,
             agent_provider: None,
+            settings_store: None,
+            default_connection_id: None,
             _runtime: runtime,
         };
         shell.reload_connections();
@@ -296,6 +304,7 @@ impl Render for MigrationShell {
 
 impl MigrationShell {
     fn apply_pending_view_state(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.take_builder_sql(window, cx);
         if let Some(connection) = self.connected_connection.take() {
             let connection_id = connection.id.clone();
             let query = cx.new(|cx| QueryWorkbench::new(self.bridge.sender(), connection.clone(), window, cx));
@@ -303,6 +312,10 @@ impl MigrationShell {
             if let Some(event) = &self.agent_provider {
                 agent.update(cx, |panel, cx| panel.on_event(event, cx));
             }
+            let builder = cx.new(|_| QueryBuilderPanel::new(self.bridge.sender(), connection.clone()));
+            let settings = self.settings_store.as_ref().map(|store| {
+                cx.new(|_| SettingsPanel::new(connection.clone(), store.repository.clone(), store.handle.clone()))
+            });
             let monitoring = cx.new(|_| MonitoringPanel::new(self.bridge.sender(), connection.clone()));
             let security = cx.new(|_| SecurityPanel::new(self.bridge.sender(), connection.clone()));
             let server = cx.new(|_| ServerAdminPanel::new(self.bridge.sender(), connection.clone()));
@@ -311,6 +324,8 @@ impl MigrationShell {
             self.workspaces.push(ConnectionWorkspace {
                 connection,
                 query,
+                builder,
+                settings,
                 agent,
                 monitoring,
                 security,
@@ -369,6 +384,16 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
         Ok(count) => tracing::info!(count, "imported legacy ER layout snapshots"),
         Err(error) => tracing::warn!(%error, "could not import legacy ER layouts"),
     }
+    let settings_store = preferences::SettingsStore {
+        repository: db_runtime.meta_store(),
+        handle: runtime.handle().clone(),
+    };
+    let settings = runtime
+        .block_on(settings_store.repository.load())
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "could not load settings; using defaults");
+            Default::default()
+        });
     let (runtime_tx, runtime_rx) = runtime.block_on(async { spawn_worker(db_runtime, 64) });
     let (bridge, command_rx, event_tx) = TaskBridge::with_channels();
     spawn_command_pump(command_rx, runtime_tx, runtime.handle().clone());
@@ -376,9 +401,8 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
 
     application().with_assets(assets::Assets).run(move |cx| {
         init(cx);
-        if std::env::var("DB_PRO_GPUI_THEME").as_deref() == Ok("dark") {
-            Theme::change(ThemeMode::Dark, None, cx);
-        }
+        preferences::apply_theme(&settings, cx);
+        cx.set_global(preferences::AppSettings(settings.clone()));
         let (width, height) = window_size();
         if let Err(error) = open_window(
             WindowOptions {
@@ -386,7 +410,14 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
                 ..WindowOptions::default()
             },
             cx,
-            move |window, cx| cx.new(|cx| MigrationShell::new(bridge, runtime, window, cx)),
+            move |window, cx| {
+                cx.new(|cx| {
+                    let mut shell = MigrationShell::new(bridge, runtime, window, cx);
+                    shell.default_connection_id = settings.default_connection_id.clone();
+                    shell.settings_store = Some(settings_store);
+                    shell
+                })
+            },
         ) {
             tracing::error!(%error, "failed to open DB Pro GPUI window");
             cx.quit();

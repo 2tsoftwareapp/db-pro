@@ -131,7 +131,7 @@ fn preview_status(
         cx.theme().muted_foreground
     };
     let previous_enabled = preview.offset > 0 && preview.request_id.is_none() && !preview.edit.is_pending();
-    let next_enabled = preview.offset.saturating_add(table_data_preview::PAGE_SIZE) < preview.total_rows
+    let next_enabled = preview.offset.saturating_add(preview.page_size) < preview.total_rows
         && preview.request_id.is_none()
         && !preview.edit.is_pending();
 

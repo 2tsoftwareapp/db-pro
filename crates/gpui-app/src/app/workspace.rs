@@ -4,9 +4,11 @@ use crate::agent::AgentPanel;
 use crate::backup::BackupPanel;
 use crate::db_objects::DbObjectsPanel;
 use crate::monitoring::MonitoringPanel;
+use crate::query_builder::QueryBuilderPanel;
 use crate::query_workbench::QueryWorkbench;
 use crate::security::SecurityPanel;
 use crate::server_admin::ServerAdminPanel;
+use crate::settings::SettingsPanel;
 
 use super::MigrationShell;
 use super::workspace_section::WorkspaceSection;
@@ -15,6 +17,8 @@ pub(super) struct ConnectionWorkspace {
     pub(super) connection: db_pro_protocol::UiConnectionSummary,
     pub(super) query: Entity<QueryWorkbench>,
     pub(super) agent: Entity<AgentPanel>,
+    pub(super) builder: Entity<QueryBuilderPanel>,
+    pub(super) settings: Option<Entity<SettingsPanel>>,
     pub(super) monitoring: Entity<MonitoringPanel>,
     pub(super) security: Entity<SecurityPanel>,
     pub(super) server: Entity<ServerAdminPanel>,
