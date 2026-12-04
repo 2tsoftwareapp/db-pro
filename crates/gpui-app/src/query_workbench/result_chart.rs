@@ -1,11 +1,11 @@
-//! Bar chart over the fetched rows: one text label column against one numeric column.
+//! Bar, line or area chart over the fetched rows: one text label column against one numeric column.
 
 use std::collections::HashMap;
 
 use db_pro_protocol::{UiCell, UiQueryResult};
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
-    chart::BarChart,
+    chart::{AreaChart, BarChart, LineChart},
     label::Label,
     ActiveTheme as _,
 };
@@ -15,8 +15,45 @@ use super::QueryWorkbench;
 
 const MAX_BARS: usize = 40;
 
+#[derive(Clone, Copy, Default, PartialEq)]
+enum ChartKind {
+    #[default]
+    Bar,
+    Line,
+    Area,
+}
+
+impl ChartKind {
+    fn next(self) -> Self {
+        match self {
+            Self::Bar => Self::Line,
+            Self::Line => Self::Area,
+            Self::Area => Self::Bar,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Bar => "Type: Bar",
+            Self::Line => "Type: Line",
+            Self::Area => "Type: Area",
+        }
+    }
+
+    fn render(self, data: Vec<(String, f64)>) -> AnyElement {
+        let name = |point: &(String, f64)| point.0.clone();
+        let value = |point: &(String, f64)| point.1;
+        match self {
+            Self::Bar => BarChart::new(data).band(name).value(value).into_any_element(),
+            Self::Line => LineChart::new(data).x(name).y(value).linear().into_any_element(),
+            Self::Area => AreaChart::new(data).x(name).y(value).linear().into_any_element(),
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct ResultChart {
+    kind: ChartKind,
     pub(super) visible: bool,
     /// Position within the numeric columns.
     value: usize,
@@ -96,7 +133,16 @@ impl QueryWorkbench {
             .flex()
             .items_center()
             .gap_2()
-            .child(Label::new(note).text_color(muted));
+            .child(Label::new(note).text_color(muted))
+            .child(
+                Button::new("chart-type")
+                    .secondary()
+                    .label(self.chart.kind.label())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.chart.kind = this.chart.kind.next();
+                        cx.notify();
+                    })),
+            );
         if numeric.len() > 1 {
             header = header.child(
                 Button::new("chart-next-value")
@@ -116,11 +162,11 @@ impl QueryWorkbench {
             .gap_2()
             .child(header)
             .child(
-                div().flex_1().min_h(px(120.)).w_full().child(
-                    BarChart::new(data)
-                        .band(|point: &(String, f64)| point.0.clone())
-                        .value(|point: &(String, f64)| point.1),
-                ),
+                div()
+                    .flex_1()
+                    .min_h(px(120.))
+                    .w_full()
+                    .child(self.chart.kind.render(data)),
             )
             .into_any_element()
     }

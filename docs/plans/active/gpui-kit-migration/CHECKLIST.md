@@ -152,7 +152,7 @@ A runtime-command comparison cannot see these.
 - [x] Query result column sorting (typed, NULLs last). Export CSV still writes fetch order.
 - [ ] Saved tasks: SQL tasks save/run by hand/delete, egui store imported once. Not ported: scheduler, export/backup/maintenance runs, edit/rename, run-history list, tasks of deleted connections.
 - [x] SQL snippets (command palette; tab-stop navigation not ported).
-- [ ] Result charts: bar chart done (first 40 rows); line, area, scatter, pie and aggregation not ported.
+- [ ] Result charts: bar, line, area done (first 40 rows). Scatter, pie and aggregation not ported.
 - [ ] Application keyboard shortcuts: Ctrl+T, Ctrl+W, Ctrl+Shift+T done; compare the rest of the egui set.
 - [ ] Notifications: finished saved tasks raise a toast. Other outcomes (connection errors, table apply, Agent) show inline only; egui also toasts them.
 - [x] Reopen a closed query tab (text only, last 10, not persisted).

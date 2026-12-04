@@ -1075,3 +1075,7 @@ SQLite, 1280×800 Light: clicking the integer column ordered 11,10,2,1 then 1,2,
 ## 2026-12-04: task notifications
 
 SQLite, 1280x800 Light: running a task and switching to Query showed a success toast. Clippy clean, 25 tests passed. Failure toast not captured.
+
+## 2026-12-04: line and area result charts
+
+SQLite, 1280x800 Light: Type button cycles Bar, Line, Area; straight segments. Clippy clean, 25 tests passed.
