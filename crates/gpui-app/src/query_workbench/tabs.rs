@@ -1,6 +1,7 @@
 use super::{QueryTab, QueryWorkbench};
 
 const MAX_QUERY_TABS: usize = 50;
+const MAX_CLOSED_TABS: usize = 10;
 
 impl QueryWorkbench {
     pub(super) fn add_query_tab(&mut self, window: &mut gpui_kit::Window, cx: &mut gpui_kit::Context<Self>) {
@@ -52,7 +53,7 @@ impl QueryWorkbench {
         self.active_tab_index = previous_index;
     }
 
-    pub(super) fn request_close_active_tab(&mut self, window: &mut gpui_kit::Window, cx: &mut gpui_kit::Context<Self>) {
+    pub(crate) fn request_close_active_tab(&mut self, window: &mut gpui_kit::Window, cx: &mut gpui_kit::Context<Self>) {
         let (id, running, transaction, dirty) = {
             let tab = self.active_tab();
             (
@@ -70,7 +71,7 @@ impl QueryWorkbench {
         } else if dirty {
             self.close_confirmation = Some(id);
         } else {
-            self.remove_query_tab(&id);
+            self.remove_query_tab(&id, cx);
             if self.tabs.is_empty() {
                 self.add_query_tab(window, cx);
             }
@@ -88,7 +89,7 @@ impl QueryWorkbench {
                 return;
             }
         }
-        self.remove_query_tab(&id);
+        self.remove_query_tab(&id, cx);
         if self.tabs.is_empty() {
             self.add_query_tab(window, cx);
         }
@@ -98,10 +99,29 @@ impl QueryWorkbench {
         self.close_confirmation = None;
     }
 
-    fn remove_query_tab(&mut self, id: &str) {
+    /// Opens the most recently closed text in a new tab.
+    pub(crate) fn reopen_closed_tab(&mut self, window: &mut gpui_kit::Window, cx: &mut gpui_kit::Context<Self>) {
+        let Some(sql) = self.closed_tabs.pop() else {
+            return;
+        };
+        let tabs = self.tabs.len();
+        self.open_sql(&sql, window, cx);
+        if self.tabs.len() == tabs {
+            self.closed_tabs.push(sql);
+        }
+    }
+
+    fn remove_query_tab(&mut self, id: &str, cx: &gpui_kit::App) {
         let Some(index) = self.tab_index(id) else {
             return;
         };
+        let sql = self.tabs[index].editor.read(cx).value().to_string();
+        if !sql.trim().is_empty() {
+            self.closed_tabs.push(sql);
+            if self.closed_tabs.len() > MAX_CLOSED_TABS {
+                self.closed_tabs.remove(0);
+            }
+        }
         self.tabs.remove(index);
         if self.tabs.is_empty() {
             self.active_tab_index = 0;

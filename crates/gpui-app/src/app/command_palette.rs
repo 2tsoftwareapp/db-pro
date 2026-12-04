@@ -10,13 +10,18 @@ use gpui_kit::{
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
 };
 
+use super::snippets::SNIPPETS;
 use super::workspace_section::WorkspaceSection;
 use super::MigrationShell;
+use crate::query_workbench::QueryWorkbench;
 
 #[derive(Clone)]
 enum PaletteAction {
     Section(WorkspaceSection),
     NewQuery,
+    CloseQuery,
+    ReopenQuery,
+    Snippet(&'static str),
     Connect(UiConnectionSummary),
     ToggleTheme,
 }
@@ -37,10 +42,28 @@ impl MigrationShell {
             } else {
                 keystroke.modifiers.control
             };
-            if keystroke.key == "k" && modifier {
-                shell.toggle_palette(window, cx);
+            if !modifier {
+                return;
+            }
+            let shift = keystroke.modifiers.shift;
+            match keystroke.key.as_str() {
+                "k" => shell.toggle_palette(window, cx),
+                "t" if shift => shell.run_query_shortcut(PaletteAction::ReopenQuery, window, cx),
+                "t" => shell.run_query_shortcut(PaletteAction::NewQuery, window, cx),
+                "w" if !shift => shell.run_query_shortcut(PaletteAction::CloseQuery, window, cx),
+                _ => {}
             }
         }));
+    }
+
+    /// Tab shortcuts act only while the query section is on screen.
+    fn run_query_shortcut(&mut self, action: PaletteAction, window: &mut Window, cx: &mut Context<Self>) {
+        let on_query = self
+            .active_workspace()
+            .is_some_and(|workspace| workspace.section == WorkspaceSection::Query);
+        if on_query && self.editor.is_none() && self.palette.state.is_none() {
+            self.run_palette_action(action, window, cx);
+        }
     }
 
     fn toggle_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -55,7 +78,15 @@ impl MigrationShell {
     fn palette_actions(&self) -> Vec<(String, PaletteAction)> {
         let mut actions = Vec::new();
         if self.active_workspace().is_some() {
-            actions.push(("New query tab".to_owned(), PaletteAction::NewQuery));
+            actions.push(("New query tab · Ctrl+T".to_owned(), PaletteAction::NewQuery));
+            actions.push(("Close query tab · Ctrl+W".to_owned(), PaletteAction::CloseQuery));
+            actions.push((
+                "Reopen closed tab · Ctrl+Shift+T".to_owned(),
+                PaletteAction::ReopenQuery,
+            ));
+            for (name, sql) in SNIPPETS {
+                actions.push((format!("Snippet: {name}"), PaletteAction::Snippet(sql)));
+            }
             for section in WorkspaceSection::ALL {
                 actions.push((format!("Go to {}", section.label()), PaletteAction::Section(section)));
             }
@@ -72,17 +103,34 @@ impl MigrationShell {
         self.palette.state = None;
         match action {
             PaletteAction::Section(section) => self.show_section(section, cx),
-            PaletteAction::NewQuery => {
-                if let Some(workspace) = self.active_workspace() {
-                    let query = workspace.query.clone();
-                    query.update(cx, |query, cx| query.open_sql("", window, cx));
-                    self.show_section(WorkspaceSection::Query, cx);
-                }
+            PaletteAction::NewQuery => self.with_query(window, cx, |query, window, cx| query.open_sql("", window, cx)),
+            PaletteAction::Snippet(sql) => {
+                self.with_query(window, cx, move |query, window, cx| query.open_sql(sql, window, cx))
             }
+            PaletteAction::CloseQuery => self.with_query(window, cx, QueryWorkbench::request_close_active_tab),
+            PaletteAction::ReopenQuery => self.with_query(window, cx, QueryWorkbench::reopen_closed_tab),
             PaletteAction::Connect(connection) => self.open_connection(connection, cx),
             PaletteAction::ToggleTheme => self.toggle_theme(window, cx),
         }
         cx.notify();
+    }
+
+    /// Runs a tab operation on the active workspace and brings its query section forward.
+    fn with_query(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        run: impl FnOnce(&mut QueryWorkbench, &mut Window, &mut Context<QueryWorkbench>),
+    ) {
+        let Some(workspace) = self.active_workspace() else {
+            return;
+        };
+        let query = workspace.query.clone();
+        query.update(cx, |query, cx| {
+            run(query, window, cx);
+            cx.notify();
+        });
+        self.show_section(WorkspaceSection::Query, cx);
     }
 
     pub(super) fn render_palette(&self, cx: &mut Context<Self>) -> Option<AnyElement> {

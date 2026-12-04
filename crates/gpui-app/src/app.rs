@@ -14,6 +14,7 @@ mod connection_list_view;
 pub(crate) mod preferences;
 mod query_view;
 mod runtime_events;
+mod snippets;
 mod startup;
 mod workspace;
 mod workspace_lifecycle;

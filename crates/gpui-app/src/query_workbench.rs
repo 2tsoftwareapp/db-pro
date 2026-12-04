@@ -97,6 +97,8 @@ pub(crate) struct QueryWorkbench {
     schema_overview_filter: Entity<InputState>,
     sidebar: sidebar_view::SchemaSidebar,
     routine_debug: routine_debug::RoutineDebug,
+    /// Text of recently closed tabs, newest last.
+    closed_tabs: Vec<String>,
     prediction: prediction::SqlPrediction,
     extras: extras::Extras,
     schema_diagram_focus: Option<(String, String)>,
@@ -154,6 +156,7 @@ impl QueryWorkbench {
             show_schema_overview: false,
             sidebar: sidebar_view::SchemaSidebar::default(),
             routine_debug: routine_debug::RoutineDebug::default(),
+            closed_tabs: Vec::new(),
             prediction: prediction::SqlPrediction::default(),
             extras: extras::Extras::default(),
             schema_overview_filter: cx

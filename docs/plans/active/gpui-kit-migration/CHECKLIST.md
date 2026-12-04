@@ -151,8 +151,8 @@ A runtime-command comparison cannot see these.
 
 - [x] Query result column sorting (typed, NULLs last). Export CSV still writes fetch order.
 - [ ] Saved tasks.
-- [ ] SQL snippets.
+- [x] SQL snippets (command palette; tab-stop navigation not ported).
 - [ ] Result charts.
-- [ ] Application keyboard shortcuts beyond Ctrl+K and Ctrl+Enter.
+- [ ] Application keyboard shortcuts: Ctrl+T, Ctrl+W, Ctrl+Shift+T done; compare the rest of the egui set.
 - [ ] Notifications.
-- [ ] Reopen a closed query tab.
+- [x] Reopen a closed query tab (text only, last 10, not persisted).
