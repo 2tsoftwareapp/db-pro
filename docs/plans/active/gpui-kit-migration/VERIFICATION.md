@@ -947,3 +947,10 @@ Không dùng compile spike làm bằng chứng runtime; chưa kết luận lát 
 - Validation: targeted `rustfmt --edition 2021 --config skip_children=true` passed for the changed Rust sources; `git diff --check` passed for tracked changes and the new Rust files had no trailing whitespace. No build, test or runtime command was run, per the user's instruction to avoid machine load. The earlier workspace check predates this slice and does not verify it.
 - Limits: compile and provider/runtime behavior remain unverified for this slice. Default-only inserts still require at least one explicit Value or NULL because the existing SQL builder rejects an empty insert column list. Oracle catalog behavior and compatibility with older Oracle versions were not rechecked against a live provider.
 - Status: GPUI migration remains `IMPLEMENTING`; the table-preview checklist row stays open until compile and PostgreSQL/SQLite/Oracle runtime and visual gates pass.
+
+## GPUI table preview control decomposition — 2026-12-04
+
+- Source snapshot: HEAD `678a5c2312ae0aaa7dd890bb3124d761ef54ee8d`; working-tree blobs: `table_data_edit_view.rs` `f7feab615703354c90680c15979217c8e3e6ea36`, `table_data_edit_view/insertion.rs` `b785a967d2a568bc492859edd92c655c5a0742ad`, new `table_data_edit_view/row_controls.rs` `e3a3ad2771de73ad1bfbaf687b989478795cc9a6`, `table_data_edit_view/staged_changes.rs` `9682ff67ccfb0b9460e7492792f7bbbd66a8df64`, and `table_data_edit_view/status.rs` `21ead5cef5a10ac7ca8a7b3964ed8651849ad9d6`.
+- Change: `render_controls` now composes focused renderers for row actions, insert controls, staged changes and status messages. Existing action order, permission gates and messages are preserved; no visual behavior change is claimed.
+- Validation: targeted Rust formatting and `git diff --check` passed. No build, test or runtime launch was performed per the user's instruction.
+- Limits: this is source-only refactoring; compile and rendered UI remain unverified. The table-preview and full GPUI migration acceptance rows stay open.

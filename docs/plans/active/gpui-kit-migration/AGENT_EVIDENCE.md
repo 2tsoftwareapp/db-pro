@@ -5620,3 +5620,58 @@
 
 ### 6. Tổng kết
 Đã thêm form GPUI stage insert theo từng cột, chọn Value/NULL/Default và lấy metadata default/identity/virtual từ Oracle. Không build/test/mở app theo yêu cầu giảm tải; cần kiểm chứng provider và giao diện trước khi đóng checklist.
+
+## Agent evidence — GPUI table preview control decomposition (2026-12-04)
+
+### 1. Claim
+| Field | Value |
+|---|---|
+| Agent identity | root · implementation lane |
+| Issue(s) | n/a |
+| Task state | In Progress |
+| Baseline SHA | `678a5c2312ae0aaa7dd890bb3124d761ef54ee8d`; current source blobs are recorded in `VERIFICATION.md` |
+| Branch / PR | `main`; no PR created |
+| Scope interpretation | Split the GPUI table-preview render function into focused row-action, insertion, staged-change and status renderers. |
+| Out of scope | User-visible layout changes, provider/runtime work and egui cutover. |
+
+### 2. Progress checkpoint
+- Completed acceptance rows: render responsibilities are separated into small GPUI modules while the existing control order and guards remain in place.
+- Remaining acceptance rows: compile and visual verification of the prior insert/delete implementation; complete provider and product-flow matrix.
+- Findings / risks: P2 validation gap — the changed source has not been compiled or visually inspected.
+- Tests already run: none. Build, test and app launch were skipped per the user's instruction.
+- Dependency / blocker changes: none.
+
+### 3. Implementation handoff / review request
+| Field | Value |
+|---|---|
+| Exact SHA | HEAD `678a5c2312ae0aaa7dd890bb3124d761ef54ee8d`; current source blobs are listed in `VERIFICATION.md` |
+| Commit list | `refactor(gpui): split table preview controls` (local `main` commit) |
+| File / surface inventory | `table_data_edit_view.rs` composes focused modules; `row_controls.rs` renders selected/editing-row controls; `staged_changes.rs` renders apply/discard; `status.rs` renders errors/pending/unknown outcome; `insertion.rs` owns the Add row control and form. |
+| Acceptance mapping | Maintain short GPUI modules and functions while preserving table-preview actions and state gates. |
+| Commands and counts | Targeted `rustfmt --edition 2021 --config skip_children=true` passed; `git diff --check` passed. No build/test/runtime command was run. |
+| CI run IDs / status | not run |
+| Known limitations | Source-only refactor; no compile or rendered output verification. |
+| Migrations / config implications | None. |
+| Out-of-scope changes | No provider, runtime or database behavior change. |
+
+### 4. Review outcome
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — no independent review |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced 0 / 0 / 0; open validation gaps 0 / 0 / 1 |
+| Findings | No behavior change is intended; compilation and visual preservation remain unverified. |
+| CI disposition | not run |
+| Next task(s) unblocked | Continue the GPUI migration and verify the table-preview surface when machine load permits. |
+
+### 5. Research / audit handoff
+- Source date: 2026-12-04.
+- Source references: exact module blobs are listed in `VERIFICATION.md`.
+- Factual findings: a single renderer owned cell editing, insert form, staged mutation summary, delete confirmation and status messages. The refactor delegates each group to a separate module.
+- Inference: rendered controls should remain unchanged because elements and their order are preserved; this has not been confirmed with runtime screenshots.
+- Decision / recommendation: keep the visual acceptance row open until the refactored source is built and inspected.
+- Unresolved questions: whether the new module boundaries compile cleanly and preserve all viewport layouts.
+- Downstream task(s): later compile and visual verification, then continue remaining GPUI screens.
+
+### 6. Tổng kết
+Đã tách phần render controls của table preview thành các module nhỏ, giữ thứ tự và điều kiện của các nút. Chỉ chạy formatter và kiểm tra whitespace; chưa build hay xem UI runtime theo yêu cầu giảm tải.
