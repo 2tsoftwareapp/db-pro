@@ -1,5 +1,6 @@
 //! CSV import and query export sections.
 
+use super::masking::MaskChoice;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
@@ -136,6 +137,26 @@ impl DataToolsPanel {
                     })),
             );
         section = section.child(format_row);
+        let mut mask_row = div().flex().flex_wrap().items_center().gap_2();
+        for choice in MaskChoice::ALL {
+            let selected = self.mask_choice == choice;
+            mask_row = mask_row.child(
+                Button::new(format!("data-tools-mask-{}", choice.label()))
+                    .when(selected, |button| button.primary())
+                    .when(!selected, |button| button.secondary())
+                    .label(choice.label())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.mask_choice = choice;
+                        cx.notify();
+                    })),
+            );
+        }
+        let columns = self
+            .mask_columns
+            .as_ref()
+            .filter(|_| self.mask_choice != MaskChoice::Off);
+        mask_row = mask_row.children(columns.map(|columns| div().w(px(280.)).child(Input::new(columns))));
+        section = section.child(mask_row);
         section = section.child(
             div()
                 .flex()

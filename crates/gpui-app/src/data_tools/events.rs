@@ -1,8 +1,9 @@
 //! Runtime event reducers, keyed by tracked request ids.
 
-use db_pro_protocol::{RequestId, UiEvent};
+use db_pro_protocol::{RequestId, UiCell, UiEvent, UiQueryResult};
 use gpui_kit::Context;
 
+use super::masking::{self, MaskChoice};
 use super::plan;
 use super::{DataToolsPanel, MAX_EXPORT_ROWS};
 
@@ -56,11 +57,7 @@ impl DataToolsPanel {
                     truncated_result.rows.truncate(MAX_EXPORT_ROWS);
                     row_note = format!(" · truncated to first {MAX_EXPORT_ROWS} rows");
                 }
-                let (text, transport_truncated) = plan::render_export(&truncated_result, self.export_format_csv);
-                self.export_text = text;
-                self.export_truncated_transport = transport_truncated;
-                self.export_error = None;
-                self.notice = Some(format!("Export ready · {row_total} rows{row_note}"));
+                self.render_export_result(truncated_result, format!("{row_total} rows{row_note}"));
                 true
             }
             UiEvent::FilePicked { request_id, path, .. } if self.export_path_request == Some(*request_id) => {
@@ -81,6 +78,38 @@ impl DataToolsPanel {
             cx.notify();
         }
         handled
+    }
+
+    /// Masks first, so unmasked values never reach the preview or the file.
+    fn render_export_result(&mut self, mut result: UiQueryResult, summary: String) {
+        let Some((csv, choice, columns)) = self.export_applied.clone() else {
+            return;
+        };
+        let transport_truncated = result.rows.iter().flatten().any(UiCell::is_truncated);
+        let masked = if choice == MaskChoice::Off {
+            Ok(Vec::new())
+        } else {
+            masking::key_material(&db_pro_runtime::resolve_data_dir())
+                .and_then(|key| masking::apply_mask(&mut result, &columns, choice, &key))
+        };
+        match masked {
+            Ok(masked) => {
+                self.export_text = plan::render_export(&result, csv).0;
+                self.export_truncated_transport = transport_truncated;
+                self.export_error = None;
+                let note = if masked.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · masked: {}", masked.join(", "))
+                };
+                self.notice = Some(format!("Export ready · {summary}{note}"));
+            }
+            Err(error) => {
+                self.export_text.clear();
+                self.export_error = Some(error);
+                self.notice = None;
+            }
+        }
     }
 
     fn query_failed(&mut self, request_id: RequestId, message: &str) -> bool {

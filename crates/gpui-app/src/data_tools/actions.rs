@@ -1,5 +1,6 @@
 //! User intents: previews, script building, staged writes and exports.
 
+use super::masking::MaskChoice;
 use db_pro_core::domain::safety::{StatementSafety, classify_script_safety};
 use db_pro_core::domain::synthetic_data::generate_preview;
 use db_pro_protocol::UiCommand;
@@ -200,13 +201,25 @@ impl DataToolsPanel {
             session_id: None,
         }) {
             self.export_query_request = Some(request_id);
+            self.export_applied = Some(self.export_settings(cx));
+            self.export_text.clear();
             self.export_error = None;
             self.notice = Some("Export query running…".to_owned());
         }
         cx.notify();
     }
 
+    pub(super) fn export_settings(&self, cx: &Context<Self>) -> (bool, MaskChoice, String) {
+        let columns = Self::input_value(&self.mask_columns, cx).trim().to_owned();
+        (self.export_format_csv, self.mask_choice, columns)
+    }
+
     pub(super) fn save_export(&mut self, cx: &mut Context<Self>) {
+        if self.export_applied.as_ref() != Some(&self.export_settings(cx)) {
+            self.export_error = Some("Format or masking changed. Run the export query again.".to_owned());
+            cx.notify();
+            return;
+        }
         if self.export_text.is_empty() {
             self.export_error = Some("Run the export query first".to_owned());
             cx.notify();

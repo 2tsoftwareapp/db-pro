@@ -17,6 +17,7 @@ use gpui_kit::{Context, Entity, Subscription};
 mod actions;
 mod events;
 mod inputs;
+mod masking;
 mod plan;
 mod transfer_view;
 mod view;
@@ -77,6 +78,10 @@ pub(crate) struct DataToolsPanel {
     import_preview: Option<ImportPreview>,
     import_error: Option<String>,
     export_format_csv: bool,
+    mask_choice: masking::MaskChoice,
+    mask_columns: Option<Entity<InputState>>,
+    /// Format and masking of the rendered export, so a later change cannot be saved by mistake.
+    export_applied: Option<(bool, masking::MaskChoice, String)>,
     export_text: String,
     export_error: Option<String>,
     export_truncated_transport: bool,
@@ -117,6 +122,9 @@ impl DataToolsPanel {
             import_preview: None,
             import_error: None,
             export_format_csv: true,
+            mask_choice: masking::MaskChoice::Off,
+            mask_columns: None,
+            export_applied: None,
             export_text: String::new(),
             export_error: None,
             export_truncated_transport: false,

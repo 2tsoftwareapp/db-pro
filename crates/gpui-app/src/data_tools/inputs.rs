@@ -23,6 +23,9 @@ impl DataToolsPanel {
         if self.import_csv.is_none() {
             self.import_csv = Some(self.new_textarea(window, cx, "Paste CSV content here…"));
         }
+        if self.mask_columns.is_none() {
+            self.mask_columns = Some(self.new_input(window, cx, "Columns to mask (empty = detect)", ""));
+        }
         if self.export_sql_input.is_none() {
             self.export_sql_input = Some(self.new_textarea(window, cx, "SELECT …"));
         }

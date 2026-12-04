@@ -995,3 +995,9 @@ Pending: everything behind the native folder/save dialogs (file tree, search, cr
 - Runtime, SQLite at 1280x800 light: CSV import wrote 2 rows (quote preserved); synthetic seed wrote 100 rows; "Build INSERT SQL" opened a query tab; schema compare reported an added table and column and produced a migration preview.
 - Not verified: PostgreSQL, keyed table data diff, query export save dialog, migration handoff to editor, dark mode, other sizes.
 - Mid-batch failure verified: a CSV import whose second row duplicated a primary key showed the error, and the first row was rolled back (`count(*)` = 0).
+
+## GPUI masked query export — 2026-12-04
+
+- `clippy -p db-pro-gpui --all-targets -D warnings` passed; 16 tests passed.
+- SQLite runtime: Partial mask on detected `email`, NULL preserved. Redact and Hash only covered by unit test or not at all (Hash not exercised in the app); file save not verified.
+- The key is `masking.key` in the runtime data directory. On macOS and Windows that directory name differs from the egui one, so hashes differ between the two apps there.
