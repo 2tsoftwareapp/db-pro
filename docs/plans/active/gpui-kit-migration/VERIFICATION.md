@@ -1059,3 +1059,7 @@ Temporary non-superuser role and database, removed afterwards.
 - `begin` + insert stayed invisible to another session; `rollback` left no row; `commit` persisted it; no idle-in-transaction session remained. Killing the app with an open transaction left no row.
 - Closing the connection with an open transaction was refused. The toolbar now says "Transaction open".
 - Not verified: Oracle and MySQL for the same paths.
+
+## Query result sorting — 2026-12-04
+
+SQLite, 1280×800 Light: clicking the integer column ordered 11,10,2,1 then 1,2,10,11. Clippy clean, 22 tests passed. PostgreSQL types and large results not measured.

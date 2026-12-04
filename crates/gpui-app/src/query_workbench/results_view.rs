@@ -2,13 +2,14 @@
 
 use std::rc::Rc;
 
+use super::result_sort::sorted_order;
 use super::QueryWorkbench;
 use db_pro_protocol::{UiCell, UiQueryExecutionOutput, UiQueryResult, UiStatementOutput};
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyTitle},
     label::Label,
-    table::{Column, DataTable, TableDelegate, TableState},
+    table::{Column, ColumnSort, DataTable, TableDelegate, TableState},
     ActiveTheme as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
@@ -36,7 +37,7 @@ impl QueryWorkbench {
             return;
         }
         let result_index = tab.selected_statement;
-        let table = cx.new(|cx| TableState::new(QueryResultTable { output, result_index }, window, cx));
+        let table = cx.new(|cx| TableState::new(QueryResultTable::new(output, result_index), window, cx));
         let tab = self.active_tab_mut();
         tab.result_table_key = Some(key);
         tab.result_table = Some(table);
@@ -173,9 +174,29 @@ impl QueryWorkbench {
 pub(super) struct QueryResultTable {
     output: Rc<UiQueryExecutionOutput>,
     result_index: usize,
+    /// Display order as indices into the fetched rows; `None` is fetch order.
+    order: Option<Vec<usize>>,
+    sort: Option<(usize, bool)>,
 }
 
 impl QueryResultTable {
+    fn new(output: Rc<UiQueryExecutionOutput>, result_index: usize) -> Self {
+        Self {
+            output,
+            result_index,
+            order: None,
+            sort: None,
+        }
+    }
+
+    fn row(&self, display_row: usize) -> Option<&Vec<UiCell>> {
+        let index = self
+            .order
+            .as_ref()
+            .map_or(Some(display_row), |order| order.get(display_row).copied())?;
+        self.result()?.rows.get(index)
+    }
+
     fn result(&self) -> Option<&UiQueryResult> {
         self.output
             .statements
@@ -202,7 +223,29 @@ impl TableDelegate for QueryResultTable {
             format!("{} · {}", column.name, column.data_type),
         );
         column.width = px(180.);
-        column
+        column.sort(match self.sort {
+            Some((sorted, descending)) if sorted == col_ix => {
+                if descending {
+                    ColumnSort::Descending
+                } else {
+                    ColumnSort::Ascending
+                }
+            }
+            _ => ColumnSort::Default,
+        })
+    }
+
+    fn perform_sort(&mut self, col_ix: usize, sort: ColumnSort, _: &mut Window, cx: &mut Context<TableState<Self>>) {
+        self.sort = match sort {
+            ColumnSort::Ascending => Some((col_ix, false)),
+            ColumnSort::Descending => Some((col_ix, true)),
+            ColumnSort::Default => None,
+        };
+        self.order = match (self.sort, self.result()) {
+            (Some((column, descending)), Some(result)) => Some(sorted_order(&result.rows, column, descending)),
+            _ => None,
+        };
+        cx.notify();
     }
 
     fn render_td(
@@ -213,8 +256,7 @@ impl TableDelegate for QueryResultTable {
         cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
         let text = self
-            .result()
-            .and_then(|result| result.rows.get(row_ix))
+            .row(row_ix)
             .and_then(|row| row.get(col_ix))
             .map(cell_text)
             .unwrap_or_default();
@@ -228,8 +270,7 @@ impl TableDelegate for QueryResultTable {
     }
 
     fn cell_label(&self, row_ix: usize, col_ix: usize, _: &gpui_kit::App) -> Option<gpui_kit::SharedString> {
-        self.result()
-            .and_then(|result| result.rows.get(row_ix))
+        self.row(row_ix)
             .and_then(|row| row.get(col_ix))
             .map(cell_text)
             .map(Into::into)

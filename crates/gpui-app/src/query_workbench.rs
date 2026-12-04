@@ -24,6 +24,7 @@ mod lifecycle;
 mod parameters;
 mod parameters_view;
 mod prediction;
+mod result_sort;
 mod results_view;
 mod routine_debug;
 mod saved_queries;

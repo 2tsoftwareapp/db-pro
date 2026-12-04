@@ -144,3 +144,15 @@
 - [x] Port masked query export (redact, hash, partial); verified Partial on SQLite.
 - [x] Port table copy between open connections (SQLite to SQLite verified).
 - [x] Port CSV file import into the previewed, confirmed import (native file dialog not verified).
+
+## Interface-only gaps against egui (keyword inventory 2026-12-04; confirm each before porting)
+
+A runtime-command comparison cannot see these.
+
+- [x] Query result column sorting (typed, NULLs last). Export CSV still writes fetch order.
+- [ ] Saved tasks.
+- [ ] SQL snippets.
+- [ ] Result charts.
+- [ ] Application keyboard shortcuts beyond Ctrl+K and Ctrl+Enter.
+- [ ] Notifications.
+- [ ] Reopen a closed query tab.
