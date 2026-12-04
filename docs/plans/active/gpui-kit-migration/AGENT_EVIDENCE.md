@@ -5510,3 +5510,58 @@
 
 ### 6. Tổng kết
 Đã xác minh Oracle Free 23.0 trên GPUI: mở connection đã lưu, introspection 53 bảng và ER hiển thị đúng `CHILD.PARENT_ID → PARENT.ID`; đã chụp Light ở ba kích thước. Đã dừng container và xóa dữ liệu tạm. Oracle Dark cùng các gate migration còn mở; chưa commit.
+
+## Agent evidence — GPUI table preview row deletion (2026-12-04)
+
+### 1. Claim
+| Field | Value |
+|---|---|
+| Agent identity | root · implementation lane |
+| Issue(s) | n/a |
+| Task state | In Progress |
+| Baseline SHA | `bba40e6879871316a6859388748ab9923a43f2fb`; working-tree source blobs are recorded in `VERIFICATION.md` |
+| Branch / PR | `main`; no PR created |
+| Scope interpretation | Add a GPUI table-preview path to stage or undo a primary-key row deletion and require explicit confirmation before dispatching it through the existing table mutation protocol. |
+| Out of scope | Insert-row UI, runtime/provider verification of deletion, remaining provider/theme/state matrix, direct manifest major upgrades and egui cutover. |
+
+### 2. Progress checkpoint
+- Completed acceptance rows: code path for stage/undo and explicit delete confirmation is implemented; no checklist acceptance row is marked complete without compile/runtime verification.
+- Remaining acceptance rows: insert UI; compile and runtime verification of delete; unknown-outcome and provider/theme/state matrix; final GPUI cutover gates.
+- Findings / risks: P2 validation gap — current source has not been compiled or runtime-verified after the delete UI edit.
+- Tests already run: none for this code edit. Workspace `cargo check --workspace --locked` passed before these UI changes, after the lockfile refresh; 17 existing `generic_array` deprecation warnings.
+- Dependency / blocker changes: refreshed the five compatible versions listed in `VERIFICATION.md`; the direct-manifest major-version audit remains open.
+
+### 3. Implementation handoff / review request
+| Field | Value |
+|---|---|
+| Exact SHA | HEAD `bba40e6879871316a6859388748ab9923a43f2fb`; exact current source and Cargo.lock blobs are in `VERIFICATION.md` |
+| Commit list | none for this slice; current changes follow `bba40e68` |
+| File / surface inventory | `table_data_edit.rs` plus new `table_data_edit/deletion.rs` hold row-keyed staged delete state; `table_data_edit_actions.rs` stages, undoes and confirms; `table_data_edit_view.rs` and its `actions.rs` show the action and warning; `table_data_preview.rs` clamps an out-of-range page after row counts shrink; `Cargo.lock` contains five compatible updates. |
+| Acceptance mapping | GPUI preview edit checklist row → PK validation, staged `UiTableMutation::Delete`, explicit confirmation and existing ApplyTableChanges transaction path. |
+| Commands and counts | `cargo +stable update --dry-run --verbose`: exit 0, five compatible updates; `cargo +stable update`: exit 0; `cargo +stable check --workspace --locked`: exit 0 before this code edit, 17 warnings. No build/test/runtime was run after the code edit per user instruction. |
+| CI run IDs / status | not run |
+| Known limitations | Source remains uncompiled and visually unverified. Insert UI and full provider/state verification remain open. |
+| Migrations / config implications | No database or metadata schema change. `Cargo.lock` was refreshed within current manifest constraints. |
+| Out-of-scope changes | No egui removal or main-binary cutover. |
+
+### 4. Review outcome
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — no independent review |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced 0 / 0 / 0; open validation gaps 0 / 0 / 1 |
+| Findings | No data-path issue established by runtime evidence; delete UI remains a P2 validation gap until compiled and verified. |
+| CI disposition | not run |
+| Next task(s) unblocked | Continue GPUI table-preview insert support and then verify the full mutation flow when builds are authorized. |
+
+### 5. Research / audit handoff
+- Source date: 2026-12-04.
+- Source references: exact GPUI state/view, protocol, translator, runtime worker and transaction-service blobs are listed in `VERIFICATION.md`.
+- Factual findings: existing protocol and transaction service already carry `UiTableMutation::Delete`; the GPUI preview previously emitted only `Update`. The new UI stages deletes by the current row's full primary key and type metadata, disallows mixing deletion with staged cell edits for the same row, and prompts before Apply.
+- Inference: once the edited source compiles, the staged mutation should use the same transaction path as the existing native table editor; this has not been runtime-verified in GPUI.
+- Decision / recommendation: keep the preview mutation acceptance row open until the new source is compiled and provider/runtime gates are satisfied.
+- Unresolved questions: GPUI delete behavior after database conflicts and unknown outcomes; insert-row form; current visual fit of the confirmation controls.
+- Downstream task(s): add GPUI insert flow, complete provider/runtime review, then proceed toward full product-flow cutover.
+
+### 6. Tổng kết
+Đã viết luồng GPUI stage/undo xóa row theo primary key, thêm xác nhận riêng trước khi áp dụng và xử lý offset trang hết hiệu lực sau khi xóa. Chưa build/test/runtime theo yêu cầu giảm tải máy; insert và kiểm chứng vẫn mở.

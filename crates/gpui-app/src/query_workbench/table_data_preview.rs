@@ -184,6 +184,7 @@ impl QueryWorkbench {
         if preview.edit.is_pending() {
             return;
         }
+        preview.edit.close_delete_confirmation();
         let request_id = self.bridge.next_request_id();
         let command = UiCommand::LoadTableData {
             request_id,
@@ -213,43 +214,67 @@ impl QueryWorkbench {
         if self.handle_table_changes_applied(event) || self.handle_table_changes_failed(event) {
             return true;
         }
-        let Some(preview) = &mut self.table_preview else {
-            return false;
-        };
-        match event {
-            UiEvent::TableInfoLoaded { request_id, table_info } if preview.table_info_request == Some(*request_id) => {
-                preview.table_info_request = None;
-                preview.table_info = Some(table_info.clone());
-                preview.table_info_error = None;
-                true
-            }
-            UiEvent::TableDataLoaded {
-                request_id,
-                result,
-                total_rows,
-            } if preview.request_id == Some(*request_id) => {
-                preview.request_id = None;
-                preview.result = Some(result.clone());
-                preview.total_rows = *total_rows;
-                preview.error = None;
-                if preview.edit.outcome_unknown {
-                    preview.edit.refreshed_after_unknown = true;
-                    preview.edit.error = None;
+        let mut reload_clamped_page = false;
+        let handled = {
+            let Some(preview) = &mut self.table_preview else {
+                return false;
+            };
+            match event {
+                UiEvent::TableInfoLoaded { request_id, table_info }
+                    if preview.table_info_request == Some(*request_id) =>
+                {
+                    preview.table_info_request = None;
+                    preview.table_info = Some(table_info.clone());
+                    preview.table_info_error = None;
+                    true
                 }
-                true
+                UiEvent::TableDataLoaded {
+                    request_id,
+                    result,
+                    total_rows,
+                } if preview.request_id == Some(*request_id) => {
+                    let last_page_offset = total_rows.saturating_sub(1) / PAGE_SIZE * PAGE_SIZE;
+                    if *total_rows > 0 && preview.offset > last_page_offset {
+                        preview.request_id = None;
+                        preview.offset = last_page_offset;
+                        preview.result = None;
+                        preview.table_state = None;
+                        preview.table_subscription = None;
+                        reload_clamped_page = true;
+                    } else {
+                        preview.request_id = None;
+                        if *total_rows == 0 {
+                            preview.offset = 0;
+                        }
+                        preview.result = Some(result.clone());
+                        preview.total_rows = *total_rows;
+                        preview.error = None;
+                        if preview.edit.outcome_unknown {
+                            preview.edit.refreshed_after_unknown = true;
+                            preview.edit.error = None;
+                        }
+                    }
+                    true
+                }
+                UiEvent::QueryFailed { request_id, message }
+                    if preview.table_info_request == Some(*request_id) =>
+                {
+                    preview.table_info_request = None;
+                    preview.table_info_error = Some(message.clone());
+                    true
+                }
+                UiEvent::QueryFailed { request_id, message } if preview.request_id == Some(*request_id) => {
+                    preview.request_id = None;
+                    preview.error = Some(message.clone());
+                    true
+                }
+                _ => false,
             }
-            UiEvent::QueryFailed { request_id, message } if preview.table_info_request == Some(*request_id) => {
-                preview.table_info_request = None;
-                preview.table_info_error = Some(message.clone());
-                true
-            }
-            UiEvent::QueryFailed { request_id, message } if preview.request_id == Some(*request_id) => {
-                preview.request_id = None;
-                preview.error = Some(message.clone());
-                true
-            }
-            _ => false,
+        };
+        if reload_clamped_page {
+            self.load_table_preview_page();
         }
+        handled
     }
 
     fn handle_table_changes_applied(&mut self, event: &UiEvent) -> bool {
@@ -296,7 +321,7 @@ impl QueryWorkbench {
         } else if *rolled_back {
             message.clone()
         } else {
-            format!("{message}. Reload the live rows before discarding these staged values.")
+            format!("{message}. Reload the live rows before discarding these staged changes.")
         });
         preview.table_state = None;
         preview.table_subscription = None;

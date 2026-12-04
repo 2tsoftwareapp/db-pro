@@ -58,6 +58,8 @@
 - [x] Visually verify query tabs and results in Light/Dark at 1280×800, 1440×900 and 1920×1080; reduce editor height to keep the first result row visible at 1280×800.
 - [x] Pass the stable query-tab ID through `RunQuery` and `RunQueryMulti`; SQLite runtime smoke remains successful. PostgreSQL/MySQL transaction begin/commit/rollback and session teardown stay pending.
 - [ ] Nâng các major dependency versions còn bị manifest giới hạn sau `cargo update --dry-run --verbose`; xử lý API/compiler compatibility theo từng lát và build `--locked`.
+  - [x] Làm mới `Cargo.lock` lên các bản mới nhất tương thích với manifest ngày 2026-12-04; `cargo update --dry-run --verbose` cho thấy 5 cập nhật và `cargo check --workspace --locked` đã qua trước lát code hiện tại. Chi tiết ở `VERIFICATION.md`.
+  - [ ] Rà soát dependency trực tiếp để xác định major release mới hơn ngoài giới hạn manifest; chưa hoàn tất.
   - [x] Nâng lát database access lên SQLx 0.9.1, rusqlite 0.43.0 và ipnetwork 0.21; cập nhật rustls lockfile lên 0.23.47; vá API tương thích và xác nhận `cargo check --workspace --locked` trên Rust 1.100.1.
   - [x] Nâng `sqlparser` 0.52 lên 0.64; cập nhật AST mapping cho `ORDER BY`, `LIMIT/OFFSET`, object names và projection aliases.
   - [x] Nâng trực tiếp `aes-gcm` lên 0.11.1, `argon2` lên 0.6.0 và `sha2` lên 0.11.3; vá API `aes-gcm` đã deprecated và cập nhật callers.
@@ -107,7 +109,7 @@
 - [x] Enable Oracle single-primary-key scalar row insert/update/delete with per-batch commit, rollback on error/conflict, and same-field optimistic conflict detection; Oracle Free live verification covers conflict rollback, statement-error rollback, commit visibility, and CRUD.
 - [x] Runtime-verify that successful Oracle single-statement DML through the query runner is committed before return; a separate connection observed the external update without an explicit COMMIT.
 - [ ] GPUI preview edit UX: inspect Light/Dark at 1280×800, 1440×900, 1920×1080 and loading/error/empty states; editor fit was visually checked at all sizes/themes, while the full state matrix remains open.
-- [ ] GPUI preview edits: PostgreSQL 18 `TEXT` and Oracle 26ai `VARCHAR2` scalar update/discard were runtime-verified through the UI and direct database reads at 1280×800 Light; PostgreSQL 18 conflict recovery through Discard → Reload is also verified. Unknown-outcome recovery, insert/delete through the preview UI, PostgreSQL/Oracle binary-cell paths, and the remaining visual/error-state matrix are pending.
+- [ ] GPUI preview edits: PostgreSQL 18 `TEXT` and Oracle 26ai `VARCHAR2` scalar update/discard were runtime-verified through the UI and direct database reads at 1280×800 Light; PostgreSQL 18 conflict recovery through Discard → Reload is also verified. GPUI now stages and undoes primary-key row deletes with an explicit confirmation and clamps an invalid page offset after deletion; this code slice has not been compiled or runtime-verified. Insert UI, unknown-outcome recovery, PostgreSQL/Oracle binary-cell paths and the remaining visual/error-state matrix stay open.
 - [x] Show selected-table foreign-key column mappings in the GPUI schema preview using existing protocol metadata; keep long relation lists in a bounded scroll area.
 - [x] Oracle schema introspection returns ordered FK mappings for all owner schemas visible through `ALL_TABLES`; Oracle foreign-key DDL remains disabled.
 - [x] Center schema-overview zero-table empty state and inspect SQLite Light/Dark captures at 1280×800, 1440×900 and 1920×1080.

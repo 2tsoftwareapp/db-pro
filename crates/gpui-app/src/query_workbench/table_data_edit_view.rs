@@ -26,8 +26,11 @@ pub(super) fn render_controls(
     cx: &mut Context<QueryWorkbench>,
 ) -> impl IntoElement {
     let staged_count = preview.edit.staged_count();
+    let staged_cell_count = preview.edit.staged_cell_count();
+    let staged_delete_count = preview.edit.staged_delete_count();
     let selected_cell = preview.edit.selected_cell();
     let editing_cell = preview.edit.editing_cell();
+    let delete_confirmation_open = preview.edit.delete_confirmation_open();
     let metadata_ready = preview.table_info.is_some();
     let table_has_key = preview
         .table_info
@@ -39,6 +42,10 @@ pub(super) fn render_controls(
         && metadata_ready
         && !preview.edit.outcome_unknown
         && !preview.edit.conflict_requires_discard;
+    let selected_row_delete_staged = match (selected_cell, preview.result.as_ref(), preview.table_info.as_ref()) {
+        (Some((row, _)), Some(result), Some(info)) => preview.edit.is_row_delete_staged(result, info, row),
+        _ => false,
+    };
     let mut controls = div().flex().flex_col().gap_2();
 
     if let Some((row, column)) = editing_cell {
@@ -100,14 +107,30 @@ pub(super) fn render_controls(
                             cx.notify();
                         })),
                 )
+                .child(
+                    Button::new("toggle-delete-selected-table-row")
+                        .secondary()
+                        .label(if selected_row_delete_staged {
+                            "Undo delete"
+                        } else {
+                            "Stage delete"
+                        })
+                        .disabled(
+                            !writable || request_pending || preview.edit.is_pending() || delete_confirmation_open,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.toggle_table_preview_selected_row_delete();
+                            cx.notify();
+                        })),
+                )
                 .child(Label::new(if read_only {
                     "This connection is read-only."
                 } else if !metadata_ready {
                     "Loading table structure…"
                 } else if !table_has_key {
-                    "Editing needs a primary key."
+                    "Row edits need a primary key."
                 } else {
-                    "Double-click a text cell or select it and choose Edit cell."
+                    "Select a cell to edit its value or stage its row for deletion."
                 })),
         );
     }
@@ -118,12 +141,25 @@ pub(super) fn render_controls(
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(Label::new(format!("{staged_count} staged cell change(s)")))
+                .child(
+                    Label::new(match (staged_cell_count, staged_delete_count) {
+                        (0, deletes) => format!("{deletes} row(s) marked for deletion"),
+                        (cells, 0) => format!("{cells} staged cell change(s)"),
+                        (cells, deletes) => format!("{cells} cell change(s) · {deletes} row(s) to delete"),
+                    })
+                    .text_color(if staged_delete_count > 0 {
+                        cx.theme().danger
+                    } else {
+                        cx.theme().muted_foreground
+                    }),
+                )
                 .child(
                     Button::new("apply-table-cell-edits")
                         .primary()
                         .label("Apply changes")
-                        .disabled(!writable || request_pending || preview.edit.is_pending())
+                        .disabled(
+                            !writable || request_pending || preview.edit.is_pending() || delete_confirmation_open,
+                        )
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.apply_table_preview_edits();
                             cx.notify();
@@ -143,6 +179,13 @@ pub(super) fn render_controls(
                         })),
                 ),
         );
+    }
+    if delete_confirmation_open {
+        controls = controls.child(actions::render_delete_confirmation(
+            &format!("{}.{}", preview.schema, preview.table),
+            staged_delete_count,
+            cx,
+        ));
     }
     if let Some(error) = &preview.edit.error {
         controls = controls.child(div().text_color(cx.theme().danger).child(Label::new(error.clone())));

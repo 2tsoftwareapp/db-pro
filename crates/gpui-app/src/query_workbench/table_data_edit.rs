@@ -5,6 +5,7 @@ use gpui_kit::{App, AppContext as _, Context, Entity, Window};
 use super::QueryWorkbench;
 
 mod identity;
+mod deletion;
 mod values;
 use identity::{editable_column, row_key};
 
@@ -38,6 +39,8 @@ pub(super) struct TableDataEdit {
     editing_cell: Option<(usize, usize)>,
     editor: Option<CellEditor>,
     staged: Vec<RowChange>,
+    staged_deletes: Vec<RowKey>,
+    delete_confirmation_open: bool,
     pub(super) apply_request: Option<RequestId>,
     pub(super) outcome_unknown: bool,
     pub(super) refreshed_after_unknown: bool,
@@ -52,6 +55,8 @@ impl TableDataEdit {
             editing_cell: None,
             editor: None,
             staged: Vec::new(),
+            staged_deletes: Vec::new(),
+            delete_confirmation_open: false,
             apply_request: None,
             outcome_unknown: false,
             refreshed_after_unknown: false,
@@ -83,6 +88,10 @@ impl TableDataEdit {
     }
 
     pub(super) fn staged_count(&self) -> usize {
+        self.staged_cell_count() + self.staged_delete_count()
+    }
+
+    pub(super) fn staged_cell_count(&self) -> usize {
         self.staged.iter().map(|row| row.cells.len()).sum()
     }
 
@@ -227,6 +236,9 @@ impl TableDataEdit {
             .cloned()
             .ok_or_else(|| "The selected cell is unavailable or truncated".to_owned())?;
         let key = row_key(result, info, row)?;
+        if self.is_key_delete_staged(&key) {
+            return Err("This row is staged for deletion. Undo the deletion before editing it".to_owned());
+        }
         self.stage_value(
             key,
             CellChange {
@@ -314,7 +326,8 @@ impl TableDataEdit {
     }
 
     pub(super) fn mutations(&self) -> Vec<UiTableMutation> {
-        self.staged
+        let mut mutations = self
+            .staged
             .iter()
             .map(|row| UiTableMutation::Update {
                 columns: row.cells.iter().map(|cell| cell.column.clone()).collect(),
@@ -325,11 +338,14 @@ impl TableDataEdit {
                 pk_values: row.key.values.clone(),
                 pk_data_types: row.key.data_types.clone(),
             })
-            .collect()
+            .collect::<Vec<_>>();
+        mutations.extend(self.delete_mutations());
+        mutations
     }
 
     pub(super) fn clear(&mut self) {
         self.staged.clear();
+        self.clear_deletes();
         self.outcome_unknown = false;
         self.refreshed_after_unknown = false;
         self.conflict_requires_discard = false;
