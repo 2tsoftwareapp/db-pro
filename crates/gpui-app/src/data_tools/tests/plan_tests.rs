@@ -130,3 +130,27 @@ fn csv_export_does_not_emit_spreadsheet_formulas() {
     assert_eq!(csv_field("=1+1"), "'=1+1");
     assert_eq!(csv_field("-42"), "-42");
 }
+
+#[test]
+fn synthetic_sql_carries_no_transaction_control() {
+    let plan = db_pro_core::domain::synthetic_data::SyntheticPlan {
+        schema: "main".to_owned(),
+        table: "t".to_owned(),
+        columns: vec![db_pro_core::domain::synthetic_data::ColumnSpec {
+            name: "id".to_owned(),
+            data_type: "integer".to_owned(),
+            nullable: false,
+            is_primary_key: true,
+            generator: db_pro_core::domain::synthetic_data::infer_generator("integer"),
+            fk_values: Vec::new(),
+        }],
+        row_count: 2,
+        seed: 1,
+        null_rate_pct: 0,
+    };
+    let (sql, rows) = build_synthetic_insert_sql(&plan).expect("builds");
+    assert_eq!(rows, 2);
+    assert_eq!(sql.matches("INSERT INTO").count(), 2);
+    assert!(!sql.contains("BEGIN;"));
+    assert!(!sql.contains("COMMIT;"));
+}

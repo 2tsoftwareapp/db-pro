@@ -11,7 +11,10 @@ impl MonitoringPanel {
         session: MonitorSession,
         cx: &mut Context<Self>,
     ) {
-        self.confirmation = Some(MonitoringConfirmation::Backend { action, session });
+        self.confirmation = Some(MonitoringConfirmation::Backend {
+            action,
+            session: Box::new(session),
+        });
         self.notice = None;
         cx.notify();
     }

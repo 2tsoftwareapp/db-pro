@@ -990,7 +990,8 @@ Pending: everything behind the native folder/save dialogs (file tree, search, cr
 
 ## GPUI schema compare and data tools — 2026-12-04
 
-- `cargo build --locked -p db-pro-gpui`: passed, no warnings. `cargo test --locked -p db-pro-gpui`: 12 passed (run before the input-label change). Clippy not run.
+- `cargo build --locked -p db-pro-gpui`: passed, no warnings. `cargo test --locked -p db-pro-gpui`: 12 passed (run before the input-label change). Later at the follow-up commit: 13 tests passed and `cargo clippy --locked -p db-pro-gpui --all-targets -- -D warnings` passed.
 - Defect found before wiring: both INSERT builders wrapped the script in `BEGIN`/`COMMIT`, which `execute_multi` refuses. GPUI now omits them; the runtime wraps the batch. CSV export now applies `guard_csv_field`.
 - Runtime, SQLite at 1280x800 light: CSV import wrote 2 rows (quote preserved); synthetic seed wrote 100 rows; "Build INSERT SQL" opened a query tab; schema compare reported an added table and column and produced a migration preview.
-- Not verified: PostgreSQL, keyed table data diff, query export save dialog, migration handoff to editor, dark mode, other sizes, a mid-batch failure rollback.
+- Not verified: PostgreSQL, keyed table data diff, query export save dialog, migration handoff to editor, dark mode, other sizes.
+- Mid-batch failure verified: a CSV import whose second row duplicated a primary key showed the error, and the first row was rolled back (`count(*)` = 0).

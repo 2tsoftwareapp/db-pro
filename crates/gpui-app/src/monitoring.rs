@@ -25,7 +25,7 @@ enum BackendAction {
 enum MonitoringConfirmation {
     Backend {
         action: BackendAction,
-        session: MonitorSession,
+        session: Box<MonitorSession>,
     },
     Maintenance {
         action: MaintenanceAction,
