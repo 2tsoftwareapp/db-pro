@@ -33,6 +33,7 @@ impl MigrationShell {
             .gap_4()
             .child(self.render_editor_header(title, cx))
             .child(body)
+            .child(self.render_feedback(&editor, cx))
             .child(footer)
             .into_any_element()
     }
@@ -77,7 +78,6 @@ impl MigrationShell {
         if matches!(editor.template.driver, UiDriver::Postgres | UiDriver::Mysql) {
             body = body.child(self.render_auth_options(editor, cx));
         }
-        body = body.child(self.render_feedback(editor, cx));
         body = body.child(self.render_metadata_options(editor, cx));
         body.pb_4().overflow_y_scrollbar().into_any_element()
     }
@@ -243,6 +243,10 @@ impl MigrationShell {
                     .text_color(cx.theme().danger)
                     .child(Label::new(error).text_color(cx.theme().danger)),
             );
+        }
+        if editor.error.is_some() && editor.editing_id.is_some() && editor.template.driver != UiDriver::Sqlite {
+            let hint = "Test connection uses only the password typed here, not the saved one.";
+            feedback = feedback.child(Label::new(hint).text_color(cx.theme().muted_foreground));
         }
         if editor.test_valid && editor.test_matches_current(cx) {
             feedback = feedback.child(div().text_color(cx.theme().success).child(

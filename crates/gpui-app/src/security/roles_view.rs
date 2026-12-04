@@ -24,12 +24,35 @@ impl SecurityPanel {
                 section = section.child(muted("No roles found on this server.".to_owned(), cx));
             }
             Some(users) => {
-                for user in users {
+                let system = users.iter().filter(|user| user.is_predefined).count();
+                for user in users
+                    .iter()
+                    .filter(|user| self.show_system_roles || !user.is_predefined)
+                {
                     section = section.child(self.render_role_row(user, cx));
+                }
+                if system > 0 {
+                    section = section.child(self.render_system_roles_toggle(system, cx));
                 }
             }
         }
         section.child(self.render_create_role(cx)).into_any_element()
+    }
+
+    fn render_system_roles_toggle(&self, count: usize, cx: &mut Context<Self>) -> AnyElement {
+        let verb = if self.show_system_roles { "Hide" } else { "Show" };
+        div()
+            .flex()
+            .child(
+                Button::new("security-system-roles")
+                    .ghost()
+                    .label(format!("{verb} {count} system roles"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.show_system_roles = !this.show_system_roles;
+                        cx.notify();
+                    })),
+            )
+            .into_any_element()
     }
 
     fn render_role_row(&self, user: &DatabaseUser, cx: &mut Context<Self>) -> AnyElement {

@@ -954,3 +954,12 @@ Không dùng compile spike làm bằng chứng runtime; chưa kết luận lát 
 - Change: `render_controls` now composes focused renderers for row actions, insert controls, staged changes and status messages. Existing action order, permission gates and messages are preserved; no visual behavior change is claimed.
 - Validation: targeted Rust formatting and `git diff --check` passed. No build, test or runtime launch was performed per the user's instruction.
 - Limits: this is source-only refactoring; compile and rendered UI remain unverified. The table-preview and full GPUI migration acceptance rows stay open.
+
+## GPUI admin panels, agent, explain, DDL and schema sidebar — 2026-12-04
+
+Source: `7c83d9fd`, `0729f169` and the follow-up commit containing this entry. Linux, Xvfb; `cargo build --locked -p db-pro-gpui` passed. No `cargo test`, clippy or workspace check was run.
+
+- SQLite (isolated data dir): connection create/open/delete; query and query error; destructive confirmation; schema sidebar filter/select/reload; Explain; table DDL opens a new tab; Monitoring local state and ANALYZE; Agent panel unconfigured state.
+- PostgreSQL 18.7 (fixture `dbpro-postgres-params`, temporary non-superuser login and database, both dropped afterwards): connect; schema list; query error; Explain; Monitoring snapshot; Security role list and RLS inspection with one policy; Server settings load; Objects FDW empty state. Light and Dark at 1280×800.
+- Pending: any admin mutation on PostgreSQL (role/privilege changes, backend cancel/terminate, VACUUM, settings SET/RESET, FDW/replication/event-trigger actions); Replication and Event trigger tabs; backup/restore and its close blocker; live Agent run and API key save; CSV export save dialog (did not open under Xvfb); Oracle/MySQL/SQL Server for the new surfaces; 1440×900 and 1920×1080 for the new surfaces.
+- Known gaps: sidebar lists no views or functions; Test connection while editing does not reuse the stored password (same as egui).

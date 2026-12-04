@@ -170,7 +170,7 @@ impl QueryWorkbench {
         let tab_id = explain.tab_id.clone();
         let lines = text
             .lines()
-            .map(|line| div().child(Label::new(line.to_owned())))
+            .map(|line| div().child(Label::new(line.to_owned()).text_color(color)))
             .collect::<Vec<_>>();
         Some(
             div()
@@ -201,7 +201,6 @@ impl QueryWorkbench {
                         .min_h(px(0.))
                         .overflow_y_scrollbar()
                         .text_size(px(12.))
-                        .text_color(color)
                         .font_family(cx.theme().mono_font_family.clone())
                         .children(lines),
                 )

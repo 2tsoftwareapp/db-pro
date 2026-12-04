@@ -5,11 +5,30 @@ use super::{ConnectionOperation, MigrationShell};
 
 impl MigrationShell {
     pub(super) fn handle_runtime_event(&mut self, event: &UiEvent, cx: &mut Context<Self>) -> bool {
-        if matches!(event, UiEvent::AgentProviderReady { .. }) {
-            self.agent_provider = Some(event.clone());
-        }
         let mut changed = self.notify_workspaces(event, cx);
+        changed |= self.share_agent_provider(event, cx);
         changed |= self.handle_connection_event(event, cx);
+        changed
+    }
+
+    /// The provider is app-wide, but key changes answer only the panel that asked.
+    fn share_agent_provider(&mut self, event: &UiEvent, cx: &mut Context<Self>) -> bool {
+        let (provider, detail) = match event {
+            UiEvent::AgentProviderReady { provider, detail } | UiEvent::AgentConfigured { provider, detail, .. } => {
+                (provider.clone(), detail.clone())
+            }
+            UiEvent::AgentForgotten { .. } => (
+                "Offline draft".to_owned(),
+                "AI provider not configured · local drafts stay unexecuted".to_owned(),
+            ),
+            _ => return false,
+        };
+        let ready = UiEvent::AgentProviderReady { provider, detail };
+        let mut changed = false;
+        for workspace in &self.workspaces {
+            changed |= workspace.agent.update(cx, |panel, cx| panel.on_event(&ready, cx));
+        }
+        self.agent_provider = Some(ready);
         changed
     }
 
