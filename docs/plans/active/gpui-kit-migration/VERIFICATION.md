@@ -979,3 +979,7 @@ Pending: builder JOIN/column/filter/order controls and PostgreSQL; theme persist
 `cargo build --locked -p db-pro-gpui` passed without `gpui-app` warnings; no tests or clippy. PostgreSQL 18.7 temporary database (dropped afterwards): Enable RLS showed the quoted SQL, required acknowledgement, applied, and `pg_class.relrowsecurity` became true; Disable RLS preview shown pinned above the panel and not applied. Files section: empty state only.
 
 Pending: everything behind the native folder/save dialogs (file tree, search, create/delete, git stage/commit, audit export), which did not open under Xvfb; RLS force/no-force and policy create/alter/drop.
+
+## GPUI explorer views, routines and triggers — 2026-12-04
+
+`cargo build` and `cargo test -p db-pro-gpui` passed; the package has 0 tests. SQLite in Xvfb: a view and a trigger are listed, opening the view shows its definition in a new tab; Ctrl+K inside the SQL editor leaves the text unchanged. Routines (PostgreSQL) were not exercised.

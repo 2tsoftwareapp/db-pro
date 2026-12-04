@@ -129,11 +129,16 @@ impl QueryWorkbench {
     }
 
     pub(crate) fn open_sql(&mut self, sql: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // Staged table edits keep the preview open; a new tab would hide behind it.
+        self.close_table_preview();
+        if self.table_preview.is_some() {
+            cx.notify();
+            return;
+        }
         let tab_count = self.tabs.len();
         self.add_query_tab(window, cx);
         if self.tabs.len() > tab_count {
             self.active_tab_mut().replace_sql(sql, window, cx);
-            self.close_table_preview();
             self.show_schema_overview = false;
             self.schema_diagram_focus = None;
         }

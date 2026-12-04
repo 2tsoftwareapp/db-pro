@@ -29,6 +29,7 @@ mod schema_diagram_view;
 mod schema_overview_view;
 mod schema_relations_view;
 mod schema_view;
+mod sidebar_objects;
 mod sidebar_view;
 mod tab_state;
 mod table_data_edit;

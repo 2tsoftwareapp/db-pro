@@ -31,7 +31,13 @@ impl MigrationShell {
     pub(super) fn bind_palette_shortcut(&mut self, cx: &mut Context<Self>) {
         self.palette._shortcut = Some(cx.observe_keystrokes(|shell, event, window, cx| {
             let keystroke = &event.keystroke;
-            if keystroke.key == "k" && (keystroke.modifiers.control || keystroke.modifiers.platform) {
+            // Plain Ctrl+K deletes to the end of line in macOS text fields.
+            let modifier = if cfg!(target_os = "macos") {
+                keystroke.modifiers.platform
+            } else {
+                keystroke.modifiers.control
+            };
+            if keystroke.key == "k" && modifier {
                 shell.toggle_palette(window, cx);
             }
         }));

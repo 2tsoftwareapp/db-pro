@@ -15,11 +15,13 @@ use gpui_kit::{
 use std::rc::Rc;
 
 use super::QueryWorkbench;
+use super::sidebar_objects::ObjectKind;
 
 const ROW_HEIGHT: f32 = 28.;
 
 #[derive(Default)]
 pub(super) struct SchemaSidebar {
+    pub(super) kind: ObjectKind,
     filter: Option<(Entity<InputState>, Subscription)>,
 }
 
@@ -28,7 +30,7 @@ impl QueryWorkbench {
         if self.sidebar.filter.is_some() {
             return;
         }
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Filter tables"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Filter by name"));
         let subscription = cx.subscribe(&input, |_, _, event, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
@@ -45,7 +47,8 @@ impl QueryWorkbench {
             .min_h(px(0.))
             .gap_2()
             .pr_2()
-            .child(self.render_schema_control(cx));
+            .child(self.render_schema_control(cx))
+            .child(self.render_object_kinds(cx));
         if let Some((filter, _)) = &self.sidebar.filter {
             sidebar = sidebar.child(
                 div()
@@ -56,11 +59,22 @@ impl QueryWorkbench {
                     .child(self.render_schema_reload(cx)),
             );
         }
-        sidebar
-            .child(self.render_table_list(cx))
-            .child(self.render_table_columns(cx))
-            .child(self.render_schema_overview_action(cx))
-            .into_any_element()
+        sidebar = if self.sidebar.kind == ObjectKind::Tables {
+            sidebar
+                .child(self.render_table_list(cx))
+                .child(self.render_table_columns(cx))
+        } else {
+            sidebar.child(self.render_object_list(&self.sidebar_filter_text(cx), cx))
+        };
+        sidebar.child(self.render_schema_overview_action(cx)).into_any_element()
+    }
+
+    fn sidebar_filter_text(&self, cx: &Context<Self>) -> String {
+        self.sidebar
+            .filter
+            .as_ref()
+            .map(|(filter, _)| filter.read(cx).value().trim().to_lowercase())
+            .unwrap_or_default()
     }
 
     fn render_schema_reload(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -82,12 +96,7 @@ impl QueryWorkbench {
         let Some(summary) = self.active_tab().query_schema.summary.clone() else {
             return div().flex_1().into_any_element();
         };
-        let query = self
-            .sidebar
-            .filter
-            .as_ref()
-            .map(|(filter, _)| filter.read(cx).value().trim().to_lowercase())
-            .unwrap_or_default();
+        let query = self.sidebar_filter_text(cx);
         let visible = summary
             .table_details
             .iter()
