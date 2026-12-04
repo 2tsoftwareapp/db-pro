@@ -30,6 +30,8 @@ pub(crate) struct SavedTasks {
     path: Option<PathBuf>,
     pending: HashMap<RequestId, PendingRun>,
     error: Option<String>,
+    /// Finished runs not yet announced: succeeded, and the line to show.
+    announcements: Vec<(bool, String)>,
 }
 
 /// Why this build will not run `task`, if it will not.
@@ -69,7 +71,12 @@ impl SavedTasks {
             path: None,
             pending: HashMap::new(),
             error: None,
+            announcements: Vec::new(),
         }
+    }
+
+    pub(crate) fn take_announcements(&mut self) -> Vec<(bool, String)> {
+        std::mem::take(&mut self.announcements)
     }
 
     pub(crate) fn load(&mut self, data_dir: &std::path::Path) {
@@ -195,6 +202,14 @@ impl SavedTasks {
             Ok(message) => (SavedTaskRunStatus::Success, message),
             Err(message) => (SavedTaskRunStatus::Failed, message),
         };
+        let name = self
+            .store
+            .tasks
+            .iter()
+            .find(|task| task.id == run.task_id)
+            .map_or_else(|| "Saved task".to_owned(), |task| task.name.clone());
+        self.announcements
+            .push((status == SavedTaskRunStatus::Success, format!("{name}: {message}")));
         let record = SavedTaskRun {
             id: Uuid::new_v4(),
             task_id: run.task_id,

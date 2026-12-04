@@ -154,5 +154,5 @@ A runtime-command comparison cannot see these.
 - [x] SQL snippets (command palette; tab-stop navigation not ported).
 - [ ] Result charts: bar chart done (first 40 rows); line, area, scatter, pie and aggregation not ported.
 - [ ] Application keyboard shortcuts: Ctrl+T, Ctrl+W, Ctrl+Shift+T done; compare the rest of the egui set.
-- [ ] Notifications.
+- [ ] Notifications: finished saved tasks raise a toast. Other outcomes (connection errors, table apply, Agent) show inline only; egui also toasts them.
 - [x] Reopen a closed query tab (text only, last 10, not persisted).

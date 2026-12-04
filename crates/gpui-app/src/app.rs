@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use db_pro_protocol::{RequestId, TaskBridge, UiCommand, UiConnectionDraft, UiConnectionSummary};
-use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::{notification::Notification, ActiveTheme as _, WindowExt as _};
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use tokio::runtime::Runtime;
@@ -302,6 +302,7 @@ impl Render for MigrationShell {
 
 impl MigrationShell {
     fn apply_pending_view_state(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.announce_finished_tasks(window, cx);
         self.take_handed_sql(window, cx);
         if let Some(connection) = self.connected_connection.take() {
             self.add_workspace(connection, window, cx);
@@ -309,6 +310,19 @@ impl MigrationShell {
         if let Some((connection_id, draft)) = self.loaded_editor_draft.take() {
             self.editor = Some(ConnectionEditor::new(draft, Some(connection_id), window, cx));
             self.confirm_discard = false;
+        }
+    }
+
+    /// A run can finish while another section is on screen.
+    fn announce_finished_tasks(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let finished = self.saved_tasks.update(cx, |tasks, _| tasks.take_announcements());
+        for (succeeded, message) in finished {
+            let note = if succeeded {
+                Notification::success(message)
+            } else {
+                Notification::error(message)
+            };
+            window.push_notification(note, cx);
         }
     }
 

@@ -1071,3 +1071,7 @@ SQLite, 1280×800 Light: clicking the integer column ordered 11,10,2,1 then 1,2,
 - At 1000x700 the Run button was clipped; the saved-query name field now shrinks and Run is fully visible.
 - Follow-up: a task run is refused while a query tab holds a transaction (same guard as the editor; read-only is enforced by the connector). Verified with `begin`. A ~22 s recursive CTE showed "Running…" with Delete disabled, and Close connection was refused.
 - Not verified: PostgreSQL task runs, a real user's egui store.
+
+## 2026-12-04: task notifications
+
+SQLite, 1280x800 Light: running a task and switching to Query showed a success toast. Clippy clean, 25 tests passed. Failure toast not captured.
