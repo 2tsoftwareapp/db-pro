@@ -1018,3 +1018,10 @@ Pending: everything behind the native folder/save dialogs (file tree, search, cr
 ## GPUI CSV file load — 2026-12-04
 
 - clippy clean; unit tests cover the size limit, non-UTF-8 input and byte-order mark. The button renders. The native file dialog was NOT verified (it does not open under Xvfb).
+
+## GPUI compare layout and format — 2026-12-04
+
+- The crate is now formatted with `cargo +nightly fmt -p db-pro-gpui` (earlier commits used a 2024-edition rustfmt that disagrees with the repository config). `--check` is clean; clippy and 18 tests passed after formatting.
+- The "Table" field in row comparison was squeezed to a few characters; fields now have a fixed width.
+- Keyed row diff verified between two SQLite files: 1 changed, 3 equal, matching the data.
+- Screenshots with two connections open: Data at 1920x1080 dark, Compare at 1440x900 light and 1280x800 dark. Other surfaces were not recaptured at these sizes after the header change.

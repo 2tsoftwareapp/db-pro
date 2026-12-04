@@ -9,7 +9,7 @@ use gpui_kit::component::{
     select::{Select, SelectState},
     ActiveTheme as _, Disableable as _, IndexPath,
 };
-use gpui_kit::{div, App, AppContext as _, Context, Div, Entity, ParentElement as _, Styled as _, Window};
+use gpui_kit::{div, px, App, AppContext as _, Context, Div, Entity, ParentElement as _, Styled as _, Window};
 
 use super::view::{action_row, section, sql_preview};
 use super::{connection_label, provider, qualified, Confirmation, SchemaComparePanel, CHANNEL_CLOSED};
@@ -380,6 +380,8 @@ impl SchemaComparePanel {
 
 fn labeled_input(label: &'static str, state: &Entity<InputState>, disabled: bool) -> Div {
     div()
+        // Without a fixed width the middle field collapses to a few characters.
+        .w(px(240.))
         .flex()
         .flex_col()
         .gap_1()
