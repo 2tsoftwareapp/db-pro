@@ -63,7 +63,12 @@ impl QueryWorkbench {
                 .child(self.render_table_list(cx))
                 .child(self.render_table_columns(cx))
         } else {
-            sidebar.child(self.render_object_list(&self.sidebar_filter_text(cx), cx))
+            let sidebar = sidebar.child(self.render_object_list(&self.sidebar_filter_text(cx), cx));
+            if self.sidebar.kind == ObjectKind::Functions {
+                sidebar.child(self.render_routine_debug(cx))
+            } else {
+                sidebar
+            }
         };
         sidebar.child(self.render_schema_overview_action(cx)).into_any_element()
     }

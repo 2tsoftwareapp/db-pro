@@ -24,6 +24,7 @@ mod lifecycle;
 mod parameters;
 mod parameters_view;
 mod results_view;
+mod routine_debug;
 mod saved_queries;
 mod schema;
 mod schema_diagram_view;
@@ -93,6 +94,7 @@ pub(crate) struct QueryWorkbench {
     show_schema_overview: bool,
     schema_overview_filter: Entity<InputState>,
     sidebar: sidebar_view::SchemaSidebar,
+    routine_debug: routine_debug::RoutineDebug,
     extras: extras::Extras,
     schema_diagram_focus: Option<(String, String)>,
     schema_diagram_zoom: f32,
@@ -148,6 +150,7 @@ impl QueryWorkbench {
             table_preview: None,
             show_schema_overview: false,
             sidebar: sidebar_view::SchemaSidebar::default(),
+            routine_debug: routine_debug::RoutineDebug::default(),
             extras: extras::Extras::default(),
             schema_overview_filter: cx
                 .new(|cx| InputState::new(window, cx).placeholder("Search tables by schema or name")),
@@ -169,6 +172,9 @@ impl QueryWorkbench {
     }
 
     pub(crate) fn on_event(&mut self, event: &UiEvent) -> bool {
+        if self.on_routine_debug_event(event) {
+            return true;
+        }
         if self.on_extras_event(event) {
             return true;
         }
