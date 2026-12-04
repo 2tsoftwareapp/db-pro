@@ -8,6 +8,7 @@ use crate::files::FilesPanel;
 use crate::monitoring::MonitoringPanel;
 use crate::query_builder::QueryBuilderPanel;
 use crate::query_workbench::QueryWorkbench;
+use crate::saved_tasks::TasksPanel;
 use crate::schema_compare::SchemaComparePanel;
 use crate::security::SecurityPanel;
 use crate::server_admin::ServerAdminPanel;
@@ -30,6 +31,7 @@ pub(super) struct ConnectionWorkspace {
     pub(super) backup: Entity<BackupPanel>,
     pub(super) compare: Entity<SchemaComparePanel>,
     pub(super) data: Entity<DataToolsPanel>,
+    pub(super) tasks: Entity<TasksPanel>,
     pub(super) section: WorkspaceSection,
 }
 
@@ -61,7 +63,9 @@ impl MigrationShell {
         let backup = cx.new(|_| BackupPanel::new(self.bridge.sender(), connection.clone()));
         let compare = cx.new(|_| SchemaComparePanel::new(self.bridge.sender(), connection.clone()));
         let data = cx.new(|_| DataToolsPanel::new(self.bridge.sender(), connection.clone()));
+        let tasks = cx.new(|cx| TasksPanel::new(self.saved_tasks.clone(), query.clone(), connection.clone(), cx));
         self.workspaces.push(ConnectionWorkspace {
+            tasks,
             connection,
             query,
             builder,

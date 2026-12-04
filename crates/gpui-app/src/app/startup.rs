@@ -13,7 +13,8 @@ use super::{preferences, MigrationShell};
 pub(crate) fn run() -> Result<(), Box<dyn Error>> {
     init_tracing();
     let runtime = Builder::new_multi_thread().enable_all().build()?;
-    let db_runtime = runtime.block_on(DbProRuntime::new(resolve_data_dir()))?;
+    let data_dir = resolve_data_dir();
+    let db_runtime = runtime.block_on(DbProRuntime::new(data_dir.clone()))?;
     match runtime.block_on(crate::legacy_diagram_layout::import(
         &db_runtime.schema_diagram_layout_api(),
     )) {
@@ -54,6 +55,7 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
                     let mut shell = MigrationShell::new(bridge, runtime, window, cx);
                     shell.default_connection_id = settings.default_connection_id.clone();
                     shell.settings_store = Some(settings_store);
+                    shell.saved_tasks.update(cx, |tasks, _| tasks.load(&data_dir));
                     shell
                 })
             },

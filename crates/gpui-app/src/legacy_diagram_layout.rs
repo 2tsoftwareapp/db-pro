@@ -50,7 +50,7 @@ pub async fn import(api: &SchemaDiagramLayoutApi) -> Result<usize, String> {
 }
 
 #[cfg(target_os = "linux")]
-fn legacy_storage_file() -> Option<PathBuf> {
+pub(crate) fn legacy_storage_file() -> Option<PathBuf> {
     let data_dir = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
@@ -59,13 +59,13 @@ fn legacy_storage_file() -> Option<PathBuf> {
 }
 
 #[cfg(target_os = "macos")]
-fn legacy_storage_file() -> Option<PathBuf> {
+pub(crate) fn legacy_storage_file() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
     Some(PathBuf::from(home).join("Library/Application Support/DB-Pro/app.ron"))
 }
 
 #[cfg(target_os = "windows")]
-fn legacy_storage_file() -> Option<PathBuf> {
+pub(crate) fn legacy_storage_file() -> Option<PathBuf> {
     let roaming = std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join("AppData/Roaming")))?;
@@ -73,6 +73,6 @@ fn legacy_storage_file() -> Option<PathBuf> {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-fn legacy_storage_file() -> Option<PathBuf> {
+pub(crate) fn legacy_storage_file() -> Option<PathBuf> {
     None
 }

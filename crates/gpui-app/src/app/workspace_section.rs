@@ -19,11 +19,12 @@ pub(super) enum WorkspaceSection {
     Backup,
     Compare,
     Data,
+    Tasks,
     Settings,
 }
 
 impl WorkspaceSection {
-    pub(super) const ALL: [Self; 12] = [
+    pub(super) const ALL: [Self; 13] = [
         Self::Query,
         Self::Builder,
         Self::Files,
@@ -35,6 +36,7 @@ impl WorkspaceSection {
         Self::Backup,
         Self::Compare,
         Self::Data,
+        Self::Tasks,
         Self::Settings,
     ];
 
@@ -51,6 +53,7 @@ impl WorkspaceSection {
             Self::Backup => "Backup",
             Self::Compare => "Compare",
             Self::Data => "Data",
+            Self::Tasks => "Tasks",
             Self::Settings => "Settings",
         }
     }
@@ -91,7 +94,7 @@ impl MigrationShell {
         };
         workspace.section = section;
         match section {
-            WorkspaceSection::Query => {}
+            WorkspaceSection::Query | WorkspaceSection::Tasks => {}
             WorkspaceSection::Builder => workspace.builder.update(cx, |panel, cx| panel.ensure_loaded(cx)),
             WorkspaceSection::Files => workspace.files.update(cx, |panel, cx| panel.ensure_loaded(cx)),
             WorkspaceSection::Settings => {
@@ -149,5 +152,6 @@ pub(super) fn render_section_body(workspace: &ConnectionWorkspace) -> AnyElement
         WorkspaceSection::Backup => body.child(workspace.backup.clone()).into_any_element(),
         WorkspaceSection::Compare => body.child(workspace.compare.clone()).into_any_element(),
         WorkspaceSection::Data => body.child(workspace.data.clone()).into_any_element(),
+        WorkspaceSection::Tasks => body.child(workspace.tasks.clone()).into_any_element(),
     }
 }

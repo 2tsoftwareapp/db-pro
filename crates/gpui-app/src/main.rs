@@ -9,6 +9,7 @@ mod legacy_diagram_layout;
 mod monitoring;
 mod query_builder;
 mod query_workbench;
+mod saved_tasks;
 mod schema_compare;
 mod security;
 mod server_admin;

@@ -45,6 +45,9 @@ impl MigrationShell {
             .workspaces
             .iter()
             .find(|workspace| workspace.connection.id == connection_id)?;
+        if self.saved_tasks.read(cx).is_running_on(connection_id) {
+            return Some("Wait for the saved task to finish before closing this connection.");
+        }
         if workspace.backup.read(cx).is_busy() {
             return Some("Wait for the backup or restore to finish before closing this connection.");
         }

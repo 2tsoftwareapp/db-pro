@@ -64,12 +64,15 @@ struct MigrationShell {
     /// Opened once, after the first connection list arrives.
     default_connection_id: Option<String>,
     palette: command_palette::Palette,
+    saved_tasks: Entity<crate::saved_tasks::SavedTasks>,
     _runtime: Runtime,
 }
 
 impl MigrationShell {
     fn new(bridge: TaskBridge, runtime: Runtime, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let saved_tasks = cx.new(|_| crate::saved_tasks::SavedTasks::new(bridge.sender()));
         let mut shell = Self {
+            saved_tasks,
             bridge,
             connections: None,
             pending_list_request: None,

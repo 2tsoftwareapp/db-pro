@@ -1063,3 +1063,10 @@ Temporary non-superuser role and database, removed afterwards.
 ## Query result sorting — 2026-12-04
 
 SQLite, 1280×800 Light: clicking the integer column ordered 11,10,2,1 then 1,2,10,11. Clippy clean, 22 tests passed. PostgreSQL types and large results not measured.
+
+## 2026-12-04: saved tasks (first slice) and narrow-window toolbar
+
+- `cargo clippy -p db-pro-gpui --all-targets -D warnings`, `test` (25 passed) and `build`: passed.
+- Runtime, SQLite, Xvfb, with `XDG_DATA_HOME` pointing at a seeded fake egui `app.ron`: legacy task imported with its schedule fields kept; backup task shown with Run disabled; read task ran; write task asked for confirmation first; failing SQL recorded as Failed; delete asked for confirmation; tasks and history survived a restart.
+- At 1000x700 the Run button was clipped; the saved-query name field now shrinks and Run is fully visible.
+- Not verified: PostgreSQL task runs, a real user's egui store, the close refusal while a task is running.

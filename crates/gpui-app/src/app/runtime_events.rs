@@ -7,6 +7,7 @@ impl MigrationShell {
     pub(super) fn handle_runtime_event(&mut self, event: &UiEvent, cx: &mut Context<Self>) -> bool {
         let mut changed = self.notify_workspaces(event, cx);
         changed |= self.share_agent_provider(event, cx);
+        changed |= self.saved_tasks.update(cx, |tasks, cx| tasks.on_event(event, cx));
         changed |= self.handle_connection_event(event, cx);
         changed
     }

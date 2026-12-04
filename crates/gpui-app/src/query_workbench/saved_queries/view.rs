@@ -82,7 +82,14 @@ impl QueryWorkbench {
             .flex()
             .items_center()
             .gap_2()
-            .child(div().w(px(260.)).child(Input::new(&self.saved_query_name)))
+            .min_w(px(0.))
+            .child(
+                div()
+                    .w(px(260.))
+                    .min_w(px(0.))
+                    .flex_shrink(1.)
+                    .child(Input::new(&self.saved_query_name)),
+            )
             .child(
                 Button::new("save-query")
                     .secondary()
