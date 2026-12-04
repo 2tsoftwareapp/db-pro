@@ -124,7 +124,7 @@ impl QueryWorkbench {
         tab.status = format!("Loaded {}", query.name);
     }
 
-    fn save_query(&mut self, cx: &App) {
+    pub(crate) fn save_query(&mut self, cx: &App) {
         if self.save_query_request.is_some() {
             return;
         }

@@ -1079,3 +1079,7 @@ SQLite, 1280x800 Light: running a task and switching to Query showed a success t
 ## 2026-12-04: line and area result charts
 
 SQLite, 1280x800 Light: Type button cycles Bar, Line, Area; straight segments. Clippy clean, 25 tests passed.
+
+## 2026-12-04: query shortcuts
+
+SQLite, 1280x800 Light: F5 ran, Ctrl+Shift+F formatted, Ctrl+S saved the named query, Ctrl+N opened the connection form. Clippy clean, 25 tests passed. macOS modifier not run.

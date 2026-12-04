@@ -209,7 +209,7 @@ impl QueryWorkbench {
         self.on_execution_event(event)
     }
 
-    fn run(&mut self, cx: &App) {
+    pub(crate) fn run(&mut self, cx: &App) {
         if self.active_tab().running_request.is_some() {
             return;
         }

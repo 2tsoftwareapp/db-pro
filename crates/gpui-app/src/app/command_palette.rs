@@ -22,6 +22,10 @@ enum PaletteAction {
     CloseQuery,
     ReopenQuery,
     Snippet(&'static str),
+    RunQuery,
+    FormatQuery,
+    SaveQuery,
+    NewConnection,
     Connect(UiConnectionSummary),
     ToggleTheme,
 }
@@ -36,6 +40,10 @@ impl MigrationShell {
     pub(super) fn bind_palette_shortcut(&mut self, cx: &mut Context<Self>) {
         self.palette._shortcut = Some(cx.observe_keystrokes(|shell, event, window, cx| {
             let keystroke = &event.keystroke;
+            if keystroke.key == "f5" && !keystroke.modifiers.modified() {
+                shell.run_query_shortcut(PaletteAction::RunQuery, window, cx);
+                return;
+            }
             // Plain Ctrl+K deletes to the end of line in macOS text fields.
             let modifier = if cfg!(target_os = "macos") {
                 keystroke.modifiers.platform
@@ -51,6 +59,12 @@ impl MigrationShell {
                 "t" if shift => shell.run_query_shortcut(PaletteAction::ReopenQuery, window, cx),
                 "t" => shell.run_query_shortcut(PaletteAction::NewQuery, window, cx),
                 "w" if !shift => shell.run_query_shortcut(PaletteAction::CloseQuery, window, cx),
+                "f" if shift => shell.run_query_shortcut(PaletteAction::FormatQuery, window, cx),
+                "s" if !shift => shell.run_query_shortcut(PaletteAction::SaveQuery, window, cx),
+                // An open form keeps its unsaved input.
+                "n" if !shift && shell.editor.is_none() && shell.palette.state.is_none() => {
+                    shell.open_new_connection(window, cx)
+                }
                 _ => {}
             }
         }));
@@ -76,7 +90,7 @@ impl MigrationShell {
     }
 
     fn palette_actions(&self) -> Vec<(String, PaletteAction)> {
-        let mut actions = Vec::new();
+        let mut actions = vec![("New connection · Ctrl+N".to_owned(), PaletteAction::NewConnection)];
         if self.active_workspace().is_some() {
             actions.push(("New query tab · Ctrl+T".to_owned(), PaletteAction::NewQuery));
             actions.push(("Close query tab · Ctrl+W".to_owned(), PaletteAction::CloseQuery));
@@ -84,6 +98,9 @@ impl MigrationShell {
                 "Reopen closed tab · Ctrl+Shift+T".to_owned(),
                 PaletteAction::ReopenQuery,
             ));
+            actions.push(("Run script · F5".to_owned(), PaletteAction::RunQuery));
+            actions.push(("Format SQL · Ctrl+Shift+F".to_owned(), PaletteAction::FormatQuery));
+            actions.push(("Save query · Ctrl+S".to_owned(), PaletteAction::SaveQuery));
             for (name, sql) in SNIPPETS {
                 actions.push((format!("Snippet: {name}"), PaletteAction::Snippet(sql)));
             }
@@ -109,6 +126,10 @@ impl MigrationShell {
             }
             PaletteAction::CloseQuery => self.with_query(window, cx, QueryWorkbench::request_close_active_tab),
             PaletteAction::ReopenQuery => self.with_query(window, cx, QueryWorkbench::reopen_closed_tab),
+            PaletteAction::RunQuery => self.with_query(window, cx, |query, _, cx| query.run(cx)),
+            PaletteAction::FormatQuery => self.with_query(window, cx, QueryWorkbench::format_active_query),
+            PaletteAction::SaveQuery => self.with_query(window, cx, |query, _, cx| query.save_query(cx)),
+            PaletteAction::NewConnection => self.open_new_connection(window, cx),
             PaletteAction::Connect(connection) => self.open_connection(connection, cx),
             PaletteAction::ToggleTheme => self.toggle_theme(window, cx),
         }

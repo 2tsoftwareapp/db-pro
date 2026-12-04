@@ -18,7 +18,10 @@ impl QueryWorkbench {
             }))
     }
 
-    fn format_active_query(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn format_active_query(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.active_tab().running_request.is_some() {
+            return;
+        }
         let driver = self.connection.driver.to_ascii_lowercase();
         let backslash_escapes = matches!(driver.as_str(), "mysql" | "sqlserver" | "mssql");
         let editor = self.active_tab().editor.clone();
