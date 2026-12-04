@@ -317,6 +317,7 @@ impl MigrationShell {
             let connection_id = connection.id.clone();
             let query = cx.new(|cx| QueryWorkbench::new(self.bridge.sender(), connection.clone(), window, cx));
             let agent = cx.new(|_| AgentPanel::new(self.bridge.sender(), connection.clone()));
+            agent.update(cx, |panel, _| panel.attach_query(query.clone()));
             if let Some(event) = &self.agent_provider {
                 agent.update(cx, |panel, cx| panel.on_event(event, cx));
             }

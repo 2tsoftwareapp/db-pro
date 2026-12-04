@@ -14,6 +14,7 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::{App, AppContext as _, Context, Entity, Window};
 
 mod completion;
+mod document;
 mod export;
 mod extras;
 mod formatting;

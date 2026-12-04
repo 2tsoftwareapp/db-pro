@@ -7,6 +7,7 @@ use gpui_kit::{Context, Entity, Subscription, Window};
 
 mod actions;
 mod confirmation_view;
+mod document;
 mod events;
 mod model;
 mod view;
@@ -19,6 +20,8 @@ pub(crate) struct AgentPanel {
     pub(in crate::agent) bridge: TaskBridgeSender,
     pub(in crate::agent) connection: UiConnectionSummary,
     pub(in crate::agent) document: AgentDocumentSnapshot,
+    query: Option<Entity<crate::query_workbench::QueryWorkbench>>,
+    document_tab: Option<String>,
     pub(in crate::agent) session: AgentSession,
     pub(in crate::agent) session_state: AgentSessionState,
     pub(in crate::agent) provider_label: String,
@@ -62,6 +65,8 @@ impl AgentPanel {
             bridge,
             connection,
             document,
+            query: None,
+            document_tab: None,
             session,
             session_state: AgentSessionState::Idle,
             provider_label: "Provider status pending".to_owned(),

@@ -153,10 +153,18 @@ impl AgentPanel {
                 );
             }
             AgentConfirmationKind::ApplyPatch => {
-                card = card.child(muted(
-                    "Applying a SQL patch requires a query document, which this panel does not own. Reject the patch and use the query editor to review changes.".to_owned(),
-                    cx,
-                ));
+                if let Some(AgentToolOutput::PatchPreview { original, proposed, .. }) = &pending.preview {
+                    let replaced = if original.is_empty() {
+                        "(insertion)"
+                    } else {
+                        original.as_str()
+                    };
+                    card = card
+                        .child(muted("Replaces".to_owned(), cx))
+                        .child(Label::new(replaced.to_owned()).text_color(cx.theme().danger))
+                        .child(muted("With".to_owned(), cx))
+                        .child(Label::new(proposed.clone()).text_color(cx.theme().success));
+                }
             }
         }
         card

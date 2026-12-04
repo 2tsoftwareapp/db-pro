@@ -983,3 +983,7 @@ Pending: everything behind the native folder/save dialogs (file tree, search, cr
 ## GPUI explorer views, routines and triggers — 2026-12-04
 
 `cargo build` and `cargo test -p db-pro-gpui` passed; the package has 0 tests. SQLite in Xvfb: a view and a trigger are listed, opening the view shows its definition in a new tab; Ctrl+K inside the SQL editor leaves the text unchanged. Routines (PostgreSQL) were not exercised.
+
+## GPUI Agent query document and SQL patch — 2026-12-04
+
+`cargo build --locked -p db-pro-gpui` passed. The Agent panel now snapshots the active query tab and can apply an approved patch to it. Runtime check is limited to opening the Agent section; no provider key was available, so submit, patch preview, apply and revert are NOT verified.

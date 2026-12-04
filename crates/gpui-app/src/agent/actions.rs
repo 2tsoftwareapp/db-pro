@@ -48,7 +48,7 @@ impl AgentPanel {
             document_version: self.document.document_version,
             connection_id: Some(self.connection.id.clone()),
             schema: None,
-            current_sql: String::new(),
+            current_sql: self.document.sql.clone(),
             user_request: prompt.clone(),
             selected_range: None,
             referenced_tables: Vec::new(),
@@ -133,7 +133,6 @@ impl AgentPanel {
             return false;
         };
         if self.cancel_request_id.is_some()
-            || pending.kind == db_pro_core::domain::agent_workflow::AgentConfirmationKind::ApplyPatch
             || self.active_run_id != Some(pending.run_id)
             || pending.document_id != self.document.document_id
             || pending.document_version != self.document.document_version
@@ -165,12 +164,27 @@ impl AgentPanel {
             return;
         }
         let request_id = self.bridge.next_request_id();
+        // The runtime validates the pre-patch document, so capture it before applying.
+        let current_document = self.document.clone();
+        let applied =
+            if approved && pending.kind == db_pro_core::domain::agent_workflow::AgentConfirmationKind::ApplyPatch {
+                match self.apply_patch(&pending, window, cx) {
+                    Ok(applied) => Some(applied),
+                    Err(error) => {
+                        self.error = Some(error);
+                        cx.notify();
+                        return;
+                    }
+                }
+            } else {
+                None
+            };
         let command = UiCommand::ContinueAgentRun {
             request_id,
             run_id: pending.run_id,
             approved,
-            current_document: Some(self.document.clone()),
-            applied_patch: None,
+            current_document: Some(current_document),
+            applied_patch: applied.as_ref().map(|applied| applied.output.clone()),
             confirmation_request_hash: pending.request_hash,
         };
         self.pending_confirmation = None;
@@ -183,6 +197,9 @@ impl AgentPanel {
         }
         self.destructive_typed_hash = None;
         if !self.dispatch(command) {
+            if let Some(applied) = &applied {
+                self.revert_patch(applied, window, cx);
+            }
             self.fail_run("Agent continuation could not reach the runtime".to_owned());
         }
         cx.notify();

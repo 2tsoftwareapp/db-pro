@@ -93,7 +93,10 @@ impl MigrationShell {
                     panel.update(cx, |panel, cx| panel.ensure_loaded(cx));
                 }
             }
-            WorkspaceSection::Agent => workspace.agent.update(cx, |panel, cx| panel.ensure_loaded(cx)),
+            WorkspaceSection::Agent => workspace.agent.update(cx, |panel, cx| {
+                panel.ensure_loaded(cx);
+                panel.sync_document(cx);
+            }),
             WorkspaceSection::Monitoring => workspace.monitoring.update(cx, |panel, cx| panel.ensure_loaded(cx)),
             WorkspaceSection::Security => workspace.security.update(cx, |panel, cx| panel.ensure_loaded(cx)),
             WorkspaceSection::Server => workspace.server.update(cx, |panel, cx| panel.ensure_loaded(cx)),
