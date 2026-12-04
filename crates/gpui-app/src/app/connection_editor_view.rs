@@ -11,9 +11,9 @@ use gpui_kit::{div, px, AnyElement, Context, IntoElement as _, ParentElement as 
 
 use super::connection_fields::{field_visible, render_field};
 use super::{ConnectionOperation, MigrationShell};
-use crate::connection_editor::ConnectionEditor;
-#[path = "connection_editor_view/sqlite_picker.rs"]
-mod sqlite_picker;
+use crate::connection_editor::{ConnectionEditor, FieldKey};
+#[path = "connection_editor_view/path_picker.rs"]
+mod path_picker;
 
 impl MigrationShell {
     pub(super) fn render_connection_editor(&self, editor: ConnectionEditor, cx: &mut Context<Self>) -> AnyElement {
@@ -86,10 +86,12 @@ impl MigrationShell {
         let mut fields = div().flex().flex_wrap().gap_4().w_full();
         for field in &editor.fields {
             if field_visible(field.key, &editor.template) {
-                let element = if editor.template.driver == UiDriver::Sqlite
-                    && field.key == crate::connection_editor::FieldKey::Database
-                {
-                    sqlite_picker::render_database_field(field, cx)
+                let browsable = match field.key {
+                    FieldKey::Database => editor.template.driver == UiDriver::Sqlite,
+                    key => key == FieldKey::SshPrivateKey,
+                };
+                let element = if browsable {
+                    path_picker::render_path_field(field, cx)
                 } else {
                     render_field(field)
                 };

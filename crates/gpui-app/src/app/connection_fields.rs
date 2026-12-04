@@ -3,6 +3,7 @@ use gpui_kit::component::{
     input::{Input, Textarea},
     label::Label,
 };
+use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{div, px, AnyElement, IntoElement as _, ParentElement as _, Styled as _};
 
 use crate::connection_editor::{FieldInput, FieldKey, FieldState};
@@ -49,7 +50,7 @@ pub(super) fn render_field(field: &FieldInput) -> AnyElement {
         .into_any_element()
 }
 
-pub(super) fn render_sqlite_database_field(
+pub(super) fn render_path_field(
     field: &FieldInput,
     browse_button: AnyElement,
     muted_foreground: gpui_kit::gpui::Hsla,
@@ -73,11 +74,11 @@ pub(super) fn render_sqlite_database_field(
                 .child(Input::new(state).flex_1())
                 .child(browse_button),
         )
-        .child(
-            div().text_size(px(12.)).text_color(muted_foreground).child(
+        .when(field.key == FieldKey::Database, |view| {
+            view.child(div().text_size(px(12.)).text_color(muted_foreground).child(
                 Label::new("Choose an existing file or enter a path to create one.").text_color(muted_foreground),
-            ),
-        )
+            ))
+        })
         .into_any_element()
 }
 

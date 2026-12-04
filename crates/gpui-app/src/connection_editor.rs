@@ -238,8 +238,15 @@ impl ConnectionEditor {
         self.test_valid = valid;
     }
 
-    pub(crate) fn set_database_path<T: 'static>(&mut self, path: String, window: &mut Window, cx: &mut Context<T>) {
-        let Some(field) = self.fields.iter().find(|field| field.key == FieldKey::Database) else {
+    /// Writes a path chosen in a file dialog and invalidates the last connection test.
+    pub(crate) fn set_path<T: 'static>(
+        &mut self,
+        key: FieldKey,
+        path: String,
+        window: &mut Window,
+        cx: &mut Context<T>,
+    ) {
+        let Some(field) = self.fields.iter().find(|field| field.key == key) else {
             return;
         };
         let FieldState::Single(state) = &field.state else {
@@ -251,7 +258,7 @@ impl ConnectionEditor {
         self.tested_draft = None;
     }
 
-    pub(crate) fn set_database_path_error(&mut self, message: String) {
+    pub(crate) fn set_path_error(&mut self, message: String) {
         self.error = Some(message);
         self.test_valid = false;
         self.tested_draft = None;
