@@ -10,6 +10,7 @@ use super::workspace::ConnectionWorkspace;
 pub(super) enum WorkspaceSection {
     Query,
     Builder,
+    Files,
     Agent,
     Monitoring,
     Security,
@@ -20,9 +21,10 @@ pub(super) enum WorkspaceSection {
 }
 
 impl WorkspaceSection {
-    pub(super) const ALL: [Self; 9] = [
+    pub(super) const ALL: [Self; 10] = [
         Self::Query,
         Self::Builder,
+        Self::Files,
         Self::Agent,
         Self::Monitoring,
         Self::Security,
@@ -36,6 +38,7 @@ impl WorkspaceSection {
         match self {
             Self::Query => "Query",
             Self::Builder => "Builder",
+            Self::Files => "Files",
             Self::Agent => "Agent",
             Self::Monitoring => "Monitoring",
             Self::Security => "Security",
@@ -84,6 +87,7 @@ impl MigrationShell {
         match section {
             WorkspaceSection::Query => {}
             WorkspaceSection::Builder => workspace.builder.update(cx, |panel, cx| panel.ensure_loaded(cx)),
+            WorkspaceSection::Files => workspace.files.update(cx, |panel, cx| panel.ensure_loaded(cx)),
             WorkspaceSection::Settings => {
                 if let Some(panel) = &workspace.settings {
                     panel.update(cx, |panel, cx| panel.ensure_loaded(cx));
@@ -101,10 +105,14 @@ impl MigrationShell {
 }
 
 impl MigrationShell {
-    /// The builder hands over SQL as a new editor tab; nothing is executed.
-    pub(super) fn take_builder_sql(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The builder and the file tree hand over SQL as a new editor tab; nothing is executed.
+    pub(super) fn take_handed_sql(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for workspace in &mut self.workspaces {
-            let Some(sql) = workspace.builder.update(cx, |panel, _| panel.take_sql()) else {
+            let sql = workspace
+                .builder
+                .update(cx, |panel, _| panel.take_sql())
+                .or_else(|| workspace.files.update(cx, |panel, _| panel.take_sql()));
+            let Some(sql) = sql else {
                 continue;
             };
             workspace.query.update(cx, |query, cx| query.open_sql(&sql, window, cx));
@@ -118,6 +126,7 @@ pub(super) fn render_section_body(workspace: &ConnectionWorkspace) -> AnyElement
     match workspace.section {
         WorkspaceSection::Query => workspace.query.clone().into_any_element(),
         WorkspaceSection::Builder => body.child(workspace.builder.clone()).into_any_element(),
+        WorkspaceSection::Files => body.child(workspace.files.clone()).into_any_element(),
         WorkspaceSection::Settings => body.children(workspace.settings.clone()).into_any_element(),
         WorkspaceSection::Agent => body.child(workspace.agent.clone()).into_any_element(),
         WorkspaceSection::Monitoring => body.child(workspace.monitoring.clone()).into_any_element(),

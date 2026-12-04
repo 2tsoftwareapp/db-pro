@@ -2,6 +2,7 @@ use db_pro_core::domain::audit::{AuditPage, AuditSourceKind};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
+    checkbox::Checkbox,
     input::Input,
     label::Label,
 };
@@ -75,6 +76,7 @@ pub(super) fn render_audit(panel: &ServerAdminPanel, cx: &mut Context<ServerAdmi
                                 .disabled(panel.audit_request.is_some())
                                 .on_click(cx.listener(|this, _, _, cx| this.refresh_audit(cx))),
                         )
+                        .child(export_button(panel, cx))
                         .child(filter_status(panel, cx)),
                 ),
         );
@@ -94,6 +96,20 @@ pub(super) fn render_audit(panel: &ServerAdminPanel, cx: &mut Context<ServerAdmi
         return section.into_any_element();
     };
     section.child(render_page(panel, page, cx)).into_any_element()
+}
+
+fn export_button(panel: &ServerAdminPanel, cx: &mut Context<ServerAdminPanel>) -> AnyElement {
+    let exportable_count = panel.audit_exportable_count();
+    Button::new("server-admin-audit-export")
+        .primary()
+        .label(if panel.audit_export_pending {
+            "Choosing export file…".to_owned()
+        } else {
+            format!("Export selected/bookmarked ({exportable_count})")
+        })
+        .disabled(exportable_count == 0 || panel.audit_export_pending)
+        .on_click(cx.listener(|this, _, _, cx| this.export_selected_audit_events(cx)))
+        .into_any_element()
 }
 
 fn filter_status(panel: &ServerAdminPanel, cx: &Context<ServerAdminPanel>) -> AnyElement {
@@ -186,6 +202,10 @@ fn render_page(panel: &ServerAdminPanel, page: &AuditPage, cx: &mut Context<Serv
             event.username.as_deref().unwrap_or("—"),
             event.database.as_deref().unwrap_or("—"),
         );
+        let event_id = event.id.clone();
+        let bookmark_event_id = event.id.clone();
+        let selected = panel.audit_selected.contains(&event.id);
+        let bookmarked = panel.audit_bookmarks.contains(&event.id);
         let mut row = div()
             .flex()
             .flex_col()
@@ -194,8 +214,24 @@ fn render_page(panel: &ServerAdminPanel, page: &AuditPage, cx: &mut Context<Serv
             .p_2()
             .border_b_1()
             .border_color(cx.theme().border)
-            .child(Label::new(metadata))
-            .child(Label::new(event.message.clone()));
+            .child(
+                Checkbox::new(format!("server-admin-audit-select-{}", event.id))
+                    .label("Include in export")
+                    .checked(selected)
+                    .on_change(
+                        cx.listener(move |this, _, _, cx| this.toggle_audit_event_selection(event_id.clone(), cx)),
+                    ),
+            )
+            .child(Label::new(metadata).text_color(cx.theme().foreground))
+            .child(Label::new(event.message.clone()).text_color(cx.theme().foreground))
+            .child(
+                Button::new(format!("server-admin-audit-bookmark-{}", event.id))
+                    .ghost()
+                    .label(if bookmarked { "Unbookmark" } else { "Bookmark" })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.toggle_audit_event_bookmark(bookmark_event_id.clone(), cx)
+                    })),
+            );
         if event.redacted {
             row = row.child(
                 div()

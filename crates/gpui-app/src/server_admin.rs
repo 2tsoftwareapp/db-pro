@@ -2,7 +2,9 @@ use db_pro_core::domain::{audit::AuditFilter, pg_settings::PgSettingsSnapshot};
 use db_pro_protocol::{RequestId, TaskBridgeSender, UiCommand, UiConnectionSummary, UiEvent};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Window};
+use std::collections::HashSet;
 
+mod audit_export;
 mod audit_view;
 mod settings_view;
 mod view;
@@ -25,6 +27,9 @@ pub(crate) struct ServerAdminPanel {
     audit_applied_filter: Option<AuditFilter>,
     audit_page_index: usize,
     audit_error: Option<String>,
+    audit_selected: HashSet<String>,
+    audit_bookmarks: HashSet<String>,
+    audit_export_pending: bool,
     notice: Option<String>,
     settings_filter: Option<Entity<InputState>>,
     setting_value: Option<Entity<InputState>>,
@@ -52,6 +57,9 @@ impl ServerAdminPanel {
             audit_applied_filter: None,
             audit_page_index: 0,
             audit_error: None,
+            audit_selected: HashSet::new(),
+            audit_bookmarks: HashSet::new(),
+            audit_export_pending: false,
             notice: None,
             settings_filter: None,
             setting_value: None,
@@ -198,6 +206,10 @@ impl ServerAdminPanel {
                 page,
             } if self.audit_request == Some(*request_id) && connection_id == &self.connection.id => {
                 self.audit_request = None;
+                self.audit_selected
+                    .retain(|selected| page.events.iter().any(|event| event.id == *selected));
+                self.audit_bookmarks
+                    .retain(|bookmarked| page.events.iter().any(|event| event.id == *bookmarked));
                 self.audit_page = Some(page.clone());
                 self.audit_page_index = 0;
                 self.audit_applied_filter = self.audit_request_filter.take();

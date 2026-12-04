@@ -64,6 +64,10 @@ impl SecurityPanel {
                 }
                 true
             }
+            UiEvent::DdlCompleted { request_id, .. } if self.action_request == Some(*request_id) => {
+                self.complete_rls_mutation(cx);
+                true
+            }
             UiEvent::QueryFailed { request_id, message } => self.on_failure(*request_id, message),
             _ => false,
         };

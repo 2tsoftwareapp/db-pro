@@ -1,0 +1,255 @@
+//! Local workspace browser. Opening SQL hands text to the owning editor.
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+
+use gpui_kit::component::input::InputState;
+use gpui_kit::{Context, Entity};
+
+mod git;
+mod git_view;
+mod view;
+mod workspace;
+
+use git::{GitDiff, GitStatus};
+use workspace::{FileNode, SearchHit, Workspace};
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Tab {
+    #[default]
+    Files,
+    Search,
+    Git,
+}
+
+enum Confirmation {
+    Delete { relative: PathBuf, directory: bool },
+    Commit { message: String, status: GitStatus },
+}
+
+#[derive(Default)]
+pub(crate) struct FilesPanel {
+    workspace: Option<Workspace>,
+    recent: Vec<PathBuf>,
+    expanded: HashSet<PathBuf>,
+    tab: Tab,
+    picking: bool,
+    busy: Option<&'static str>,
+    error: Option<String>,
+    notice: Option<String>,
+    confirmation: Option<Confirmation>,
+    pending_sql: Option<String>,
+    create_name: Option<Entity<InputState>>,
+    search_query: Option<Entity<InputState>>,
+    search_result: Option<(String, Vec<SearchHit>)>,
+    git_message: Option<Entity<InputState>>,
+    git_enabled: bool,
+    git_status: Option<GitStatus>,
+    git_diff: Option<GitDiff>,
+}
+
+impl FilesPanel {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    /// The initial state needs no I/O until the user selects a folder.
+    pub(crate) fn ensure_loaded(&mut self, _cx: &mut Context<Self>) {}
+
+    pub(crate) fn take_sql(&mut self) -> Option<String> {
+        self.pending_sql.take()
+    }
+
+    fn blocked(&self) -> bool {
+        self.picking || self.busy.is_some() || self.confirmation.is_some()
+    }
+
+    fn pick_folder(&mut self, cx: &mut Context<Self>) {
+        if self.blocked() {
+            return;
+        }
+        self.picking = true;
+        self.error = None;
+        self.notice = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let selection = rfd::AsyncFileDialog::new()
+                .set_title("Open workspace folder")
+                .pick_folder()
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.picking = false;
+                if let Some(folder) = selection {
+                    this.load(folder.path().to_path_buf(), cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn run<T: Send + 'static>(
+        &mut self,
+        label: &'static str,
+        work: impl FnOnce() -> Result<T, String> + Send + 'static,
+        apply: impl FnOnce(&mut Self, T) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        if self.blocked() {
+            return;
+        }
+        self.busy = Some(label);
+        self.error = None;
+        self.notice = None;
+        let task = cx.background_executor().spawn(async move { work() });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.busy = None;
+                match result {
+                    Ok(value) => apply(this, value),
+                    Err(error) => this.error = Some(error),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn load(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.run(
+            "Loading workspace…",
+            move || Workspace::load(&path),
+            Self::set_workspace,
+            cx,
+        );
+    }
+
+    fn set_workspace(&mut self, workspace: Workspace) {
+        if self
+            .workspace
+            .as_ref()
+            .is_none_or(|current| current.root != workspace.root)
+        {
+            self.expanded.clear();
+            self.git_enabled = false;
+            self.tab = Tab::Files;
+        }
+        self.recent.retain(|path| *path != workspace.root);
+        self.recent.insert(0, workspace.root.clone());
+        self.recent.truncate(12);
+        self.workspace = Some(workspace);
+        self.search_result = None;
+        self.git_status = None;
+        self.git_diff = None;
+    }
+
+    fn close(&mut self, cx: &mut Context<Self>) {
+        if self.blocked() {
+            return;
+        }
+        self.workspace = None;
+        self.expanded.clear();
+        self.confirmation = None;
+        self.pending_sql = None;
+        self.search_result = None;
+        self.git_enabled = false;
+        self.git_status = None;
+        self.git_diff = None;
+        self.error = None;
+        self.notice = None;
+        self.tab = Tab::Files;
+        cx.notify();
+    }
+
+    fn open_sql(&mut self, relative: PathBuf, cx: &mut Context<Self>) {
+        let Some(root) = self.root() else { return };
+        if self.blocked() {
+            return;
+        }
+        self.pending_sql = None;
+        self.run(
+            "Opening SQL…",
+            move || workspace::open_sql(&root, &relative),
+            |this, sql| this.pending_sql = Some(sql),
+            cx,
+        );
+    }
+
+    fn create(&mut self, directory: bool, cx: &mut Context<Self>) {
+        let Some(root) = self.root() else { return };
+        let Some(input) = &self.create_name else { return };
+        let name = input.read(cx).value().trim().to_owned();
+        self.change_workspace(
+            "Creating…",
+            move |root| workspace::create(root, &name, directory),
+            root,
+            cx,
+        );
+    }
+
+    fn find(&mut self, cx: &mut Context<Self>) {
+        let Some(root) = self.root() else { return };
+        let Some(input) = &self.search_query else { return };
+        let query = input.read(cx).value().trim().to_owned();
+        if query.is_empty() || self.blocked() {
+            return;
+        }
+        self.search_result = None;
+        self.run(
+            "Searching workspace…",
+            move || workspace::search(&root, &query).map(|hits| (query, hits)),
+            |this, result| this.search_result = Some(result),
+            cx,
+        );
+    }
+
+    fn confirm(&mut self, cx: &mut Context<Self>) {
+        let Some(root) = self.root() else { return };
+        match self.confirmation.take() {
+            Some(Confirmation::Delete { relative, directory }) => {
+                self.change_workspace(
+                    "Deleting…",
+                    move |root| workspace::delete(root, &relative, directory),
+                    root,
+                    cx,
+                );
+            }
+            Some(Confirmation::Commit { message, status }) => {
+                self.change_git(git::Change::Commit { message, status }, cx);
+            }
+            None => {}
+        }
+    }
+
+    fn change_workspace(
+        &mut self,
+        label: &'static str,
+        change: impl FnOnce(&std::path::Path) -> Result<(), String> + Send + 'static,
+        root: PathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        self.run(
+            label,
+            move || {
+                change(&root)?;
+                Ok(Workspace::load(&root))
+            },
+            |this, refreshed| {
+                this.search_result = None;
+                this.git_status = None;
+                this.git_diff = None;
+                match refreshed {
+                    Ok(workspace) => this.set_workspace(workspace),
+                    Err(error) => this.error = Some(format!("Change applied. Refresh failed: {error}")),
+                }
+            },
+            cx,
+        );
+    }
+
+    fn root(&self) -> Option<PathBuf> {
+        self.workspace.as_ref().map(|workspace| workspace.root.clone())
+    }
+}

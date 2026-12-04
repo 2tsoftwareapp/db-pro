@@ -26,6 +26,7 @@ use crate::agent::AgentPanel;
 use crate::backup::BackupPanel;
 use crate::connection_editor::ConnectionEditor;
 use crate::db_objects::DbObjectsPanel;
+use crate::files::FilesPanel;
 use crate::monitoring::MonitoringPanel;
 use crate::query_builder::QueryBuilderPanel;
 use crate::query_workbench::QueryWorkbench;
@@ -311,7 +312,7 @@ impl Render for MigrationShell {
 
 impl MigrationShell {
     fn apply_pending_view_state(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.take_builder_sql(window, cx);
+        self.take_handed_sql(window, cx);
         if let Some(connection) = self.connected_connection.take() {
             let connection_id = connection.id.clone();
             let query = cx.new(|cx| QueryWorkbench::new(self.bridge.sender(), connection.clone(), window, cx));
@@ -319,6 +320,8 @@ impl MigrationShell {
             if let Some(event) = &self.agent_provider {
                 agent.update(cx, |panel, cx| panel.on_event(event, cx));
             }
+            let files = cx.new(|_| FilesPanel::new());
+            cx.observe(&files, |_, _, cx| cx.notify()).detach();
             let builder = cx.new(|_| QueryBuilderPanel::new(self.bridge.sender(), connection.clone()));
             let settings = self.settings_store.as_ref().map(|store| {
                 cx.new(|_| SettingsPanel::new(connection.clone(), store.repository.clone(), store.handle.clone()))
@@ -332,6 +335,7 @@ impl MigrationShell {
                 connection,
                 query,
                 builder,
+                files,
                 settings,
                 agent,
                 monitoring,

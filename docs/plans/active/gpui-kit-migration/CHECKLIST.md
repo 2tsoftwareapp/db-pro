@@ -138,4 +138,5 @@
 - [ ] Runtime-verify PostgreSQL admin mutations, backup/restore, live Agent run and the export save dialog.
 - [x] Port settings and visual query builder (runtime coverage in VERIFICATION 2026-12-04).
 - [x] Port the command palette (sections, connections, new query, theme).
-- [ ] Port files/git, schema compare, audit export and RLS mutations.
+- [x] Port files/git, audit export and RLS mutations (runtime gaps in VERIFICATION 2026-12-04).
+- [ ] Port schema compare.

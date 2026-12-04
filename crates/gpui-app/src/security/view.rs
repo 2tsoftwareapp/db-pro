@@ -24,6 +24,7 @@ impl Render for SecurityPanel {
             .child(self.render_header(cx))
             .child(self.render_feedback(cx))
             .child(self.render_confirmation(cx))
+            .child(self.render_rls_preview(cx))
             .child(
                 div()
                     .flex_1()

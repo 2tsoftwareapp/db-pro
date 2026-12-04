@@ -9,6 +9,8 @@ use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Window};
 mod actions;
 mod details_view;
 mod events;
+mod rls_actions;
+mod rls_plan;
 mod rls_view;
 mod roles_view;
 mod view;
@@ -75,6 +77,15 @@ pub(crate) struct SecurityPanel {
     rls_request: Option<RequestId>,
     rls_schema: Option<Entity<InputState>>,
     rls_table: Option<Entity<InputState>>,
+    rls_policy_name: Option<Entity<InputState>>,
+    rls_command: Option<Entity<InputState>>,
+    rls_roles: Option<Entity<InputState>>,
+    rls_using: Option<Entity<InputState>>,
+    rls_with_check: Option<Entity<InputState>>,
+    rls_preview_sql: String,
+    rls_preview_target: Option<String>,
+    rls_confirm_apply: bool,
+    rls_restrictive: bool,
     users_request: Option<RequestId>,
     privileges_request: Option<RequestId>,
     memberships_request: Option<RequestId>,
@@ -107,6 +118,15 @@ impl SecurityPanel {
             rls_request: None,
             rls_schema: None,
             rls_table: None,
+            rls_policy_name: None,
+            rls_command: None,
+            rls_roles: None,
+            rls_using: None,
+            rls_with_check: None,
+            rls_preview_sql: String::new(),
+            rls_preview_target: None,
+            rls_confirm_apply: false,
+            rls_restrictive: false,
             users_request: None,
             privileges_request: None,
             memberships_request: None,
@@ -198,6 +218,45 @@ impl SecurityPanel {
             window,
             cx,
             |window, cx| InputState::new(window, cx).placeholder("Table"),
+        );
+        Self::ensure_input_slot(
+            &mut self.rls_policy_name,
+            &mut self.input_subscriptions,
+            window,
+            cx,
+            |window, cx| InputState::new(window, cx).placeholder("Policy name"),
+        );
+        Self::ensure_input_slot(
+            &mut self.rls_command,
+            &mut self.input_subscriptions,
+            window,
+            cx,
+            |window, cx| {
+                InputState::new(window, cx)
+                    .placeholder("Command (ALL/SELECT/INSERT/UPDATE/DELETE)")
+                    .default_value("SELECT")
+            },
+        );
+        Self::ensure_input_slot(
+            &mut self.rls_roles,
+            &mut self.input_subscriptions,
+            window,
+            cx,
+            |window, cx| InputState::new(window, cx).placeholder("Roles (comma; empty=PUBLIC)"),
+        );
+        Self::ensure_input_slot(
+            &mut self.rls_using,
+            &mut self.input_subscriptions,
+            window,
+            cx,
+            |window, cx| InputState::new(window, cx).placeholder("USING expression"),
+        );
+        Self::ensure_input_slot(
+            &mut self.rls_with_check,
+            &mut self.input_subscriptions,
+            window,
+            cx,
+            |window, cx| InputState::new(window, cx).placeholder("WITH CHECK expression"),
         );
     }
 

@@ -3,6 +3,7 @@ mod app;
 mod backup;
 mod connection_editor;
 mod db_objects;
+mod files;
 mod legacy_diagram_layout;
 mod monitoring;
 mod query_builder;

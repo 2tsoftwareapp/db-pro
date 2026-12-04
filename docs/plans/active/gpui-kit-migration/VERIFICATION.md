@@ -973,3 +973,9 @@ Pending: builder JOIN/column/filter/order controls and PostgreSQL; theme persist
 ## GPUI command palette — 2026-12-04
 
 `cargo build --locked -p db-pro-gpui` passed. SQLite in Xvfb at 1280×800 Light: Ctrl+K opens, filtering and Enter switch section, Escape closes. Connection, new-tab and theme entries, Dark mode and the macOS ⌘ key were not exercised.
+
+## GPUI files/git, RLS mutations and audit export — 2026-12-04
+
+`cargo build --locked -p db-pro-gpui` passed without `gpui-app` warnings; no tests or clippy. PostgreSQL 18.7 temporary database (dropped afterwards): Enable RLS showed the quoted SQL, required acknowledgement, applied, and `pg_class.relrowsecurity` became true; Disable RLS preview shown pinned above the panel and not applied. Files section: empty state only.
+
+Pending: everything behind the native folder/save dialogs (file tree, search, create/delete, git stage/commit, audit export), which did not open under Xvfb; RLS force/no-force and policy create/alter/drop.
