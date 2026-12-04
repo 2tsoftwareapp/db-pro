@@ -1,5 +1,5 @@
 //! App-wide saved tasks. Tasks name a connection, so one store serves every workspace.
-//! Only SQL tasks run here, by hand; this build has no scheduler.
+//! Tasks run by hand; this build has no scheduler.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -8,10 +8,12 @@ use chrono::{DateTime, Utc};
 use db_pro_core::domain::saved_task::{
     SavedTask, SavedTaskPayload, SavedTaskRun, SavedTaskRunStatus, SavedTaskRunTrigger, SavedTaskStore,
 };
-use db_pro_protocol::{RequestId, TaskBridgeSender, UiCommand, UiEvent, UiQueryExecutionOutput};
+use db_pro_protocol::{RequestId, TaskBridgeSender, UiConnectionSummary, UiEvent, UiQueryExecutionOutput};
 use gpui_kit::Context;
 use uuid::Uuid;
 
+mod export;
+mod plan;
 mod storage;
 mod view;
 
@@ -21,6 +23,7 @@ struct PendingRun {
     task_id: Uuid,
     connection_id: String,
     started_at: DateTime<Utc>,
+    export: Option<(PathBuf, &'static str)>,
 }
 
 pub(crate) struct SavedTasks {
@@ -32,19 +35,6 @@ pub(crate) struct SavedTasks {
     error: Option<String>,
     /// Finished runs not yet announced: succeeded, and the line to show.
     announcements: Vec<(bool, String)>,
-}
-
-/// Why this build will not run `task`, if it will not.
-fn run_blocker(task: &SavedTask, driver: &str) -> Option<String> {
-    let SavedTaskPayload::Sql { sql } = &task.payload else {
-        return Some(format!("{} tasks cannot run in this build yet.", task.kind().label()));
-    };
-    if sql.trim().is_empty() {
-        return Some("The task has no SQL.".to_owned());
-    }
-    db_pro_core::domain::query::sql_parameters::discover_sql_parameters_for_driver(sql, driver)
-        .first()
-        .map(|parameter| format!("Tasks cannot use bind parameters ({}).", parameter.name))
 }
 
 fn outcome(output: &UiQueryExecutionOutput) -> Result<String, String> {
@@ -158,33 +148,35 @@ impl SavedTasks {
     }
 
     /// Runs on the task's own connection, outside every editor tab and its transaction.
-    fn run(&mut self, task_id: Uuid, driver: &str, cx: &mut Context<Self>) {
+    fn run(&mut self, task_id: Uuid, connection: &UiConnectionSummary, cx: &mut Context<Self>) {
         let Some(task) = self.store.tasks.iter().find(|task| task.id == task_id) else {
             return;
         };
-        if self.is_running(task_id) || run_blocker(task, driver).is_some() {
+        if self.is_running(task_id) || task.connection_id != connection.id {
             return;
         }
-        let SavedTaskPayload::Sql { sql } = &task.payload else {
+        let Ok(action) = plan::plan(task, connection) else {
             return;
         };
+        let export = self
+            .path
+            .as_deref()
+            .and_then(std::path::Path::parent)
+            .and_then(|data_dir| action.export_target(data_dir, task_id));
         let request_id = self.bridge.next_request_id();
-        let connection_id = task.connection_id.clone();
-        let command = UiCommand::RunQueryMulti {
-            request_id,
-            connection_id: connection_id.clone(),
-            sql: sql.clone(),
-            schema: None,
-            session_id: None,
-        };
-        if self.bridge.send(command).is_ok() {
+        if self
+            .bridge
+            .send(action.command(request_id, connection.id.clone()))
+            .is_ok()
+        {
             self.error = None;
             self.pending.insert(
                 request_id,
                 PendingRun {
                     task_id,
-                    connection_id,
+                    connection_id: connection.id.clone(),
                     started_at: Utc::now(),
+                    export,
                 },
             );
         } else {
@@ -229,7 +221,32 @@ impl SavedTasks {
 
     pub(crate) fn on_event(&mut self, event: &UiEvent, cx: &mut Context<Self>) -> bool {
         let handled = match event {
-            UiEvent::QueryMultiCompleted { request_id, output } => self.finish(*request_id, outcome(output)),
+            UiEvent::QueryMultiCompleted { request_id, output } => {
+                let export = self.pending.get(request_id).and_then(|run| run.export.as_ref());
+                let result = match export {
+                    Some((path, format)) => export::write(path, format, output),
+                    None => outcome(output),
+                };
+                self.finish(*request_id, result)
+            }
+            UiEvent::BackupCompleted {
+                request_id,
+                output_path,
+                size_bytes,
+            } => self.finish(
+                *request_id,
+                Ok(format!("Backup written to {output_path} ({size_bytes} bytes)")),
+            ),
+            UiEvent::MonitoringActionCompleted {
+                request_id, succeeded, ..
+            } => self.finish(
+                *request_id,
+                if *succeeded {
+                    Ok("Maintenance completed.".to_owned())
+                } else {
+                    Err("Maintenance did not complete.".to_owned())
+                },
+            ),
             UiEvent::QueryFailed { request_id, message }
             | UiEvent::QueryFailedDetailed {
                 request_id, message, ..

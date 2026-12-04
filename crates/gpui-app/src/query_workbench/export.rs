@@ -8,28 +8,29 @@ use gpui_kit::{AnyElement, Context, IntoElement as _};
 use super::QueryWorkbench;
 
 /// RFC 4180 with the shared spreadsheet formula guard; NULL becomes an empty field.
-fn csv_field(value: &str) -> String {
+fn csv_field(value: &str, delimiter: char) -> String {
     let guarded = guard_csv_field(value);
-    if guarded.contains([',', '"', '\n', '\r']) {
+    if guarded.contains([delimiter, '"', '\n', '\r']) {
         format!("\"{}\"", guarded.replace('"', "\"\""))
     } else {
         guarded.into_owned()
     }
 }
 
-fn csv(result: &UiQueryResult) -> String {
-    let header = result.columns.iter().map(|column| csv_field(&column.name));
-    let mut output = header.collect::<Vec<_>>().join(",");
+pub(crate) fn delimited(result: &UiQueryResult, delimiter: char) -> String {
+    let separator = delimiter.to_string();
+    let header = result.columns.iter().map(|column| csv_field(&column.name, delimiter));
+    let mut output = header.collect::<Vec<_>>().join(&separator);
     output.push_str("\r\n");
     for row in &result.rows {
         let fields = row.iter().map(|cell| match cell {
             UiCell::Null => String::new(),
             UiCell::Boolean(value) => value.to_string(),
             UiCell::Number(value) | UiCell::Text(value) | UiCell::Json(value) | UiCell::Bytes(value) => {
-                csv_field(value)
+                csv_field(value, delimiter)
             }
         });
-        output.push_str(&fields.collect::<Vec<_>>().join(","));
+        output.push_str(&fields.collect::<Vec<_>>().join(&separator));
         output.push_str("\r\n");
     }
     output
@@ -43,7 +44,7 @@ impl QueryWorkbench {
             .as_ref()
             .and_then(|output| output.statements.get(tab.selected_statement))
             .and_then(|statement| statement.result_set.as_ref())
-            .map(csv)
+            .map(|result| delimited(result, ','))
         else {
             return;
         };

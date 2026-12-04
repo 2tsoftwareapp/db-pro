@@ -14,7 +14,7 @@ use gpui_kit::{App, AppContext as _, Context, Entity, Window};
 mod completion;
 mod document;
 mod execution_events;
-mod export;
+pub(crate) mod export;
 mod extras;
 mod formatting;
 mod history;

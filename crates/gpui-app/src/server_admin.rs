@@ -4,7 +4,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Window};
 use std::collections::HashSet;
 
-mod audit_export;
+pub(crate) mod audit_export;
 mod audit_view;
 mod settings_view;
 mod view;

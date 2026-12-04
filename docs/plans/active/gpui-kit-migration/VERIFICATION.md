@@ -1083,3 +1083,7 @@ SQLite, 1280x800 Light: Type button cycles Bar, Line, Area; straight segments. C
 ## 2026-12-04: query shortcuts
 
 SQLite, 1280x800 Light: F5 ran, Ctrl+Shift+F formatted, Ctrl+S saved the named query, Ctrl+N opened the connection form. Clippy clean, 25 tests passed. macOS modifier not run.
+
+## 2026-12-04: export, backup and maintenance task runs
+
+Clippy (-D warnings), 25 tests and build of db-pro-gpui passed. Runtime: only the task list for the three kinds was seen (SQLite); none of the three was run.

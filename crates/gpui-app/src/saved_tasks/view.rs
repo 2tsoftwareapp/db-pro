@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 use uuid::Uuid;
 
-use super::{run_blocker, SavedTasks};
+use super::{plan, SavedTasks};
 use crate::query_workbench::QueryWorkbench;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -65,18 +65,18 @@ impl TasksPanel {
         }
     }
 
-    fn run(&mut self, task_id: Uuid, confirmed: bool, destructive: bool, cx: &mut Context<Self>) {
+    fn run(&mut self, task_id: Uuid, confirmed: bool, needs_confirmation: bool, cx: &mut Context<Self>) {
         self.refusal = None;
         // Same guard as the editor: a run must not interleave with an open transaction.
         if self.query.read(cx).holds_transaction() {
             self.confirm = None;
             self.refusal = Some("A query tab has an open transaction. Commit or roll it back first.");
-        } else if destructive && !confirmed {
+        } else if needs_confirmation && !confirmed {
             self.confirm = Some(Confirm::Run(task_id));
         } else {
             self.confirm = None;
-            let driver = self.connection.driver.clone();
-            self.tasks.update(cx, |tasks, cx| tasks.run(task_id, &driver, cx));
+            let connection = self.connection.clone();
+            self.tasks.update(cx, |tasks, cx| tasks.run(task_id, &connection, cx));
         }
         cx.notify();
     }
@@ -84,11 +84,18 @@ impl TasksPanel {
     fn render_task(&self, task: &SavedTask, running: bool, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let id = task.id;
-        let destructive = task.payload.is_destructive();
-        let blocker = run_blocker(task, &self.connection.driver);
+        let warning = plan::warning(task, &self.connection.driver);
+        let destructive = warning.is_some();
+        let blocker = plan::plan(task, &self.connection).err();
         let detail = match &task.payload {
             SavedTaskPayload::Sql { sql } => sql.split_whitespace().collect::<Vec<_>>().join(" "),
-            _ => format!("{} task", task.kind().label()),
+            SavedTaskPayload::Export { table, format } => {
+                format!("Export {} as {format}", table.as_deref().unwrap_or("(no table)"))
+            }
+            SavedTaskPayload::Backup { output_path, .. } => format!("Back up to {output_path}"),
+            SavedTaskPayload::Maintenance { operation, target } => {
+                format!("{operation} {}", target.as_deref().unwrap_or("(whole database)"))
+            }
         };
         let mut text = div()
             .flex()
@@ -134,7 +141,7 @@ impl TasksPanel {
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(Label::new("This task changes data.").text_color(cx.theme().warning))
+                .child(Label::new(warning.unwrap_or("Run this task?")).text_color(cx.theme().warning))
                 .child(
                     Button::new(format!("task-run-confirm-{id}"))
                         .danger()
@@ -219,10 +226,7 @@ impl Render for TasksPanel {
             .min_h(px(0.))
             .gap_3()
             .child(div().text_size(px(16.)).child(Label::new("Saved tasks")))
-            .child(
-                Label::new("Run by hand. Schedules and export, backup and maintenance tasks are not run yet.")
-                    .text_color(muted),
-            )
+            .child(Label::new("Run by hand. Schedules are not run by this build.").text_color(muted))
             .child(
                 div()
                     .flex()
