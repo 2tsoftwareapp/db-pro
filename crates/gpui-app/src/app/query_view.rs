@@ -20,8 +20,7 @@ impl MigrationShell {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(div().flex_1().child(self.render_workspace_tabs(cx)))
-                    .child(self.render_section_switcher(workspace.section, cx))
+                    .child(div().flex_1().min_w(px(0.)).child(self.render_workspace_tabs(cx)))
                     .child(
                         Button::new("back-to-connections")
                             .secondary()
@@ -32,6 +31,8 @@ impl MigrationShell {
                             })),
                     ),
             )
+            // Its own row: beside the connection tabs, a second connection pushed buttons off screen.
+            .child(div().flex().child(self.render_section_switcher(workspace.section, cx)))
             .child(self.render_workspace_feedback(cx))
             .child(
                 if self.pending_disconnect.as_ref().is_some_and(|(_, connection_id)| {

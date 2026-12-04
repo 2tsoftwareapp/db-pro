@@ -109,6 +109,7 @@ impl DataToolsPanel {
             .child(self.render_synthetic(cx))
             .child(self.render_import(cx))
             .child(self.render_export(cx))
+            .child(self.render_copy(cx))
             .into_any_element()
     }
 

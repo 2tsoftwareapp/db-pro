@@ -142,4 +142,5 @@
 - [x] Port schema compare (SQLite snapshot, diff and migration preview verified; keyed data diff and PostgreSQL not runtime-verified).
 - [x] Port synthetic data seed, pasted-CSV import and query export (SQLite writes verified; export save dialog not verified).
 - [x] Port masked query export (redact, hash, partial); verified Partial on SQLite.
-- [ ] Port DB-to-DB copy and file-based transfer (no bridge command yet).
+- [x] Port table copy between open connections (SQLite to SQLite verified).
+- [ ] Port CSV file import.

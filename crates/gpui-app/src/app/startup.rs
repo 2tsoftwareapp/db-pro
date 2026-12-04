@@ -31,6 +31,7 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
             tracing::warn!(%error, "could not load settings; using defaults");
             Default::default()
         });
+    let copy_port = crate::table_copy_port::live(db_runtime.clone(), runtime.handle().clone());
     let (runtime_tx, runtime_rx) = runtime.block_on(async { spawn_worker(db_runtime, 64) });
     let (bridge, command_rx, event_tx) = TaskBridge::with_channels();
     spawn_command_pump(command_rx, runtime_tx, runtime.handle().clone());
@@ -38,6 +39,7 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
 
     application().with_assets(assets::Assets).run(move |cx| {
         init(cx);
+        cx.set_global(copy_port);
         preferences::apply_theme(&settings, cx);
         cx.set_global(preferences::AppSettings(settings.clone()));
         let (width, height) = window_size();

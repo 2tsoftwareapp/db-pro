@@ -26,6 +26,12 @@ impl DataToolsPanel {
         if self.mask_columns.is_none() {
             self.mask_columns = Some(self.new_input(window, cx, "Columns to mask (empty = detect)", ""));
         }
+        if self.copy.tables.is_none() {
+            self.copy.tables = Some(self.new_input(window, cx, "Tables (comma, schema.table)", ""));
+        }
+        if self.copy.key_columns.is_none() {
+            self.copy.key_columns = Some(self.new_input(window, cx, "Key columns (comma)", ""));
+        }
         if self.export_sql_input.is_none() {
             self.export_sql_input = Some(self.new_textarea(window, cx, "SELECT …"));
         }

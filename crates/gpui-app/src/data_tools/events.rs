@@ -9,6 +9,10 @@ use super::{DataToolsPanel, MAX_EXPORT_ROWS};
 
 impl DataToolsPanel {
     pub(crate) fn on_event(&mut self, event: &UiEvent, cx: &mut Context<Self>) -> bool {
+        if self.on_copy_connections(event) {
+            cx.notify();
+            return false;
+        }
         let handled = match event {
             UiEvent::SchemaLoaded { request_id, schema } if self.schema_request == Some(*request_id) => {
                 self.schema_request = None;

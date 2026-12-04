@@ -13,6 +13,7 @@ mod schema_compare;
 mod security;
 mod server_admin;
 mod settings;
+mod table_copy_port;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     app::run()

@@ -1001,3 +1001,11 @@ Pending: everything behind the native folder/save dialogs (file tree, search, cr
 - `clippy -p db-pro-gpui --all-targets -D warnings` passed; 16 tests passed.
 - SQLite runtime: Partial mask on detected `email`, NULL preserved. Redact and Hash only covered by unit test or not at all (Hash not exercised in the app); file save not verified.
 - The key is `masking.key` in the runtime data directory. On macOS and Windows that directory name differs from the egui one, so hashes differ between the two apps there.
+
+## GPUI table copy and header layout — 2026-12-04
+
+- `clippy -p db-pro-gpui --all-targets -D warnings` passed; 16 tests passed.
+- The adapter is ported from `native-app/src/table_copy_port.rs`; no protocol change.
+- SQLite to SQLite: a missing target column failed with "RolledBack" and wrote nothing; after adding it, "Skip existing" kept the conflicting row and wrote the other three.
+- Not verified: PostgreSQL, Abort and Replace policies, several tables at once, a production target.
+- Header: with two connections open the Connections button was clipped at 1280px; section tabs now sit on their own row.

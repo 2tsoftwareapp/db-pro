@@ -15,6 +15,7 @@ use gpui_kit::component::{searchable_list::SearchableVec, select::SelectState};
 use gpui_kit::{Context, Entity, Subscription};
 
 mod actions;
+mod copy;
 mod events;
 mod inputs;
 mod masking;
@@ -62,6 +63,7 @@ pub(crate) struct DataToolsPanel {
     import_table: Option<Entity<InputState>>,
     import_csv: Option<Entity<TextareaState>>,
     export_sql_input: Option<Entity<TextareaState>>,
+    copy: copy::CopyState,
     input_subscriptions: Vec<Subscription>,
     synthetic_preview: Option<SyntheticPreview>,
     synthetic_error: Option<String>,
@@ -109,6 +111,7 @@ impl DataToolsPanel {
             import_table: None,
             import_csv: None,
             export_sql_input: None,
+            copy: Default::default(),
             input_subscriptions: Vec::new(),
             synthetic_preview: None,
             synthetic_error: None,
@@ -163,7 +166,7 @@ impl DataToolsPanel {
     }
 
     pub(crate) fn is_busy(&self) -> bool {
-        self.write_request.is_some()
+        self.write_request.is_some() || self.copy.running
     }
 
     pub(super) fn is_production(&self) -> bool {
