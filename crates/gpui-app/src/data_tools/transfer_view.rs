@@ -39,6 +39,12 @@ impl DataToolsPanel {
                     cx.notify();
                 })),
         );
+        row = row.child(
+            Button::new("data-tools-import-file")
+                .secondary()
+                .label("Load CSV file…")
+                .on_click(cx.listener(|this, _, window, cx| this.load_csv_file(window, cx))),
+        );
         section = section.child(row);
         if let Some(csv) = &self.import_csv {
             section = section.child(

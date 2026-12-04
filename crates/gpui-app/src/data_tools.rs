@@ -17,6 +17,7 @@ use gpui_kit::{Context, Entity, Subscription};
 mod actions;
 mod copy;
 mod events;
+mod file_load;
 mod inputs;
 mod masking;
 mod plan;

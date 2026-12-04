@@ -1014,3 +1014,7 @@ Pending: everything behind the native folder/save dialogs (file tree, search, cr
 
 - The export preview now lays out the first 200 lines; the saved file keeps every row.
 - Measured on the debug build under Xvfb, 5000-row export on screen, 60 wheel steps, process CPU time: before 2.88 s and 2.89 s; after 2.01 s and 2.10 s. No release-build or frame-time measurement.
+
+## GPUI CSV file load — 2026-12-04
+
+- clippy clean; unit tests cover the size limit, non-UTF-8 input and byte-order mark. The button renders. The native file dialog was NOT verified (it does not open under Xvfb).

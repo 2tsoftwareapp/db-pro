@@ -143,4 +143,4 @@
 - [x] Port synthetic data seed, pasted-CSV import and query export (SQLite writes verified; export save dialog not verified).
 - [x] Port masked query export (redact, hash, partial); verified Partial on SQLite.
 - [x] Port table copy between open connections (SQLite to SQLite verified).
-- [ ] Port CSV file import.
+- [x] Port CSV file import into the previewed, confirmed import (native file dialog not verified).
