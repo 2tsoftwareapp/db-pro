@@ -24,6 +24,7 @@ mod lifecycle;
 mod parameters;
 mod parameters_view;
 mod prediction;
+mod result_chart;
 mod result_sort;
 mod results_view;
 mod routine_debug;
@@ -99,6 +100,7 @@ pub(crate) struct QueryWorkbench {
     routine_debug: routine_debug::RoutineDebug,
     /// Text of recently closed tabs, newest last.
     closed_tabs: Vec<String>,
+    chart: result_chart::ResultChart,
     prediction: prediction::SqlPrediction,
     extras: extras::Extras,
     schema_diagram_focus: Option<(String, String)>,
@@ -157,6 +159,7 @@ impl QueryWorkbench {
             sidebar: sidebar_view::SchemaSidebar::default(),
             routine_debug: routine_debug::RoutineDebug::default(),
             closed_tabs: Vec::new(),
+            chart: result_chart::ResultChart::default(),
             prediction: prediction::SqlPrediction::default(),
             extras: extras::Extras::default(),
             schema_overview_filter: cx

@@ -152,7 +152,7 @@ A runtime-command comparison cannot see these.
 - [x] Query result column sorting (typed, NULLs last). Export CSV still writes fetch order.
 - [ ] Saved tasks.
 - [x] SQL snippets (command palette; tab-stop navigation not ported).
-- [ ] Result charts.
+- [ ] Result charts: bar chart done (first 40 rows); line, area, scatter, pie and aggregation not ported.
 - [ ] Application keyboard shortcuts: Ctrl+T, Ctrl+W, Ctrl+Shift+T done; compare the rest of the egui set.
 - [ ] Notifications.
 - [x] Reopen a closed query tab (text only, last 10, not persisted).

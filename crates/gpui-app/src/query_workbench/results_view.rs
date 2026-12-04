@@ -125,16 +125,27 @@ impl QueryWorkbench {
             .flex_1()
             .min_h(px(0.))
             .gap_2()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(summary)
-                    .when(statement.result_set.is_some(), |row| {
-                        row.child(self.render_export_action(cx))
-                    }),
-            )
+            .child(div().flex().items_center().justify_between().child(summary).when(
+                statement.result_set.is_some(),
+                |row| {
+                    let label = if self.chart.visible { "Show table" } else { "Show chart" };
+                    row.child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(
+                                Button::new("toggle-chart")
+                                    .secondary()
+                                    .label(label)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.chart.visible = !this.chart.visible;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(self.render_export_action(cx)),
+                    )
+                },
+            ))
             .child(body)
             .into_any_element()
     }
@@ -151,7 +162,10 @@ impl QueryWorkbench {
                 .child(Label::new(error.message.clone()).text_color(cx.theme().danger))
                 .into_any_element();
         }
-        if statement.result_set.is_some() {
+        if let Some(result) = &statement.result_set {
+            if self.chart.visible {
+                return self.render_result_chart(result, cx);
+            }
             self.ensure_result_table(window, cx);
             if let Some(table) = &self.active_tab().result_table {
                 return div()
