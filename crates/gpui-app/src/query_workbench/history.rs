@@ -98,13 +98,17 @@ impl QueryWorkbench {
         let mut contents = div().flex().flex_col().gap_2();
         contents = contents.child(div().w_full().child(Input::new(&self.query_history_filter)));
         if let Some(error) = &self.query_history_error {
-            contents = contents.child(div().text_color(cx.theme().danger).child(Label::new(error.clone())));
+            contents = contents.child(
+                div()
+                    .text_color(cx.theme().danger)
+                    .child(Label::new(error.clone()).text_color(cx.theme().danger)),
+            );
         }
         if self.query_history_request.is_some() {
             contents = contents.child(
                 div()
                     .text_color(cx.theme().muted_foreground)
-                    .child(Label::new("Loading query history…")),
+                    .child(Label::new("Loading query history…").text_color(cx.theme().muted_foreground)),
             );
         }
         if let Some(entries) = &self.query_history {
@@ -121,7 +125,11 @@ impl QueryWorkbench {
                 } else {
                     "No history entries match this filter."
                 };
-                contents = contents.child(div().text_color(cx.theme().muted_foreground).child(Label::new(message)));
+                contents = contents.child(
+                    div()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(Label::new(message).text_color(cx.theme().muted_foreground)),
+                );
             } else {
                 let list = matches
                     .into_iter()
@@ -155,7 +163,7 @@ impl QueryWorkbench {
                         div()
                             .text_size(px(11.))
                             .text_color(cx.theme().muted_foreground)
-                            .child(Label::new(history_detail(&entry))),
+                            .child(Label::new(history_detail(&entry)).text_color(cx.theme().muted_foreground)),
                     ),
             )
             .child(self.render_history_actions(entry, cx))

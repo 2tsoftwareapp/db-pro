@@ -1,5 +1,6 @@
 //! Per-connection security administration: roles, memberships and privileges.
 
+use db_pro_core::domain::rls::TableRlsState;
 use db_pro_core::domain::user::{DatabaseUser, Privilege, PrivilegeObjectKind, RoleAttributes, RoleMembership};
 use db_pro_protocol::{RequestId, TaskBridgeSender, UiCommand, UiConnectionSummary};
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -8,6 +9,7 @@ use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Window};
 mod actions;
 mod details_view;
 mod events;
+mod rls_view;
 mod roles_view;
 mod view;
 
@@ -69,6 +71,10 @@ pub(crate) struct SecurityPanel {
     selected_role: Option<String>,
     privileges: Option<Vec<Privilege>>,
     memberships: Option<Vec<RoleMembership>>,
+    rls_state: Option<TableRlsState>,
+    rls_request: Option<RequestId>,
+    rls_schema: Option<Entity<InputState>>,
+    rls_table: Option<Entity<InputState>>,
     users_request: Option<RequestId>,
     privileges_request: Option<RequestId>,
     memberships_request: Option<RequestId>,
@@ -96,6 +102,10 @@ impl SecurityPanel {
             selected_role: None,
             privileges: None,
             memberships: None,
+            rls_state: None,
+            rls_request: None,
+            rls_schema: None,
+            rls_table: None,
             users_request: None,
             privileges_request: None,
             memberships_request: None,
@@ -168,6 +178,24 @@ impl SecurityPanel {
                     .placeholder("Privilege (SELECT/USAGE/CONNECT/…)")
                     .default_value("SELECT")
             },
+        );
+        Self::ensure_input_slot(
+            &mut self.rls_schema,
+            &mut self.input_subscriptions,
+            window,
+            cx,
+            |window, cx| {
+                InputState::new(window, cx)
+                    .placeholder("Schema")
+                    .default_value("public")
+            },
+        );
+        Self::ensure_input_slot(
+            &mut self.rls_table,
+            &mut self.input_subscriptions,
+            window,
+            cx,
+            |window, cx| InputState::new(window, cx).placeholder("Table"),
         );
     }
 

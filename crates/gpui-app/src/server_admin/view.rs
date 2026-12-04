@@ -38,13 +38,10 @@ impl ServerAdminPanel {
             .gap_2()
             .child(div().text_size(px(16.)).child(Label::new("Server administration")))
             .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(cx.theme().muted_foreground)
-                    .child(Label::new(format!(
-                        "{} · {}",
-                        self.connection.driver, self.connection.name
-                    ))),
+                div().text_size(px(12.)).text_color(cx.theme().muted_foreground).child(
+                    Label::new(format!("{} · {}", self.connection.driver, self.connection.name))
+                        .text_color(cx.theme().muted_foreground),
+                ),
             )
             .into_any_element()
     }
@@ -55,7 +52,7 @@ impl ServerAdminPanel {
         };
         div()
             .text_color(cx.theme().muted_foreground)
-            .child(Label::new(notice.clone()))
+            .child(Label::new(notice.clone()).text_color(cx.theme().muted_foreground))
             .into_any_element()
     }
 }

@@ -17,7 +17,7 @@ pub(super) fn render_table_data_filter(
     let Some(selector) = filter.selector() else {
         return div()
             .text_color(cx.theme().muted_foreground)
-            .child(Label::new("No text columns to filter."))
+            .child(Label::new("No text columns to filter.").text_color(cx.theme().muted_foreground))
             .into_any_element();
     };
     let can_clear = filter.applied().is_some() || !filter.input().read(cx).value().trim().is_empty();
@@ -62,7 +62,7 @@ pub(super) fn render_table_data_filter(
             div()
                 .text_size(px(12.))
                 .text_color(cx.theme().muted_foreground)
-                .child(Label::new(format!("Active filter: {description}"))),
+                .child(Label::new(format!("Active filter: {description}")).text_color(cx.theme().muted_foreground)),
         );
     }
     content.into_any_element()

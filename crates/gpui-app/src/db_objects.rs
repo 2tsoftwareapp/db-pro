@@ -193,6 +193,10 @@ impl DbObjectsPanel {
     }
 
     /// Loads the visible inventory when the panel is first shown; later reloads are explicit.
+    pub(crate) fn is_busy(&self) -> bool {
+        self.action_request.is_some()
+    }
+
     pub(crate) fn ensure_loaded(&mut self, cx: &mut Context<Self>) {
         if !self.supports_database_objects() {
             return;

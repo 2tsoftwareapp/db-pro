@@ -78,6 +78,9 @@ impl QueryWorkbench {
     }
 
     fn render_results(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(plan) = self.render_plan(cx) {
+            return plan;
+        }
         let Some(output) = self.active_tab().output.clone() else {
             return div()
                 .flex()
@@ -89,7 +92,7 @@ impl QueryWorkbench {
                     div()
                         .text_size(px(13.))
                         .text_color(cx.theme().muted_foreground)
-                        .child(Label::new("Results")),
+                        .child(Label::new("Results").text_color(cx.theme().muted_foreground)),
                 )
                 .child(
                     Empty::new().flex_1().min_h(px(0.)).header(
@@ -148,7 +151,7 @@ impl QueryWorkbench {
         let summary = div()
             .text_size(px(13.))
             .text_color(cx.theme().muted_foreground)
-            .child(Label::new(statement_summary(statement)));
+            .child(Label::new(statement_summary(statement)).text_color(cx.theme().muted_foreground));
         let body = self.render_statement_body(statement, window, cx);
         div()
             .flex()
@@ -156,7 +159,16 @@ impl QueryWorkbench {
             .flex_1()
             .min_h(px(0.))
             .gap_2()
-            .child(summary)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(summary)
+                    .when(statement.result_set.is_some(), |row| {
+                        row.child(self.render_export_action(cx))
+                    }),
+            )
             .child(body)
             .into_any_element()
     }
@@ -170,7 +182,7 @@ impl QueryWorkbench {
         if let Some(error) = &statement.error {
             return div()
                 .text_color(cx.theme().danger)
-                .child(Label::new(error.message.clone()))
+                .child(Label::new(error.message.clone()).text_color(cx.theme().danger))
                 .into_any_element();
         }
         if statement.result_set.is_some() {
@@ -188,7 +200,7 @@ impl QueryWorkbench {
             .flex_1()
             .min_h(px(0.))
             .text_color(cx.theme().muted_foreground)
-            .child(Label::new("This statement did not return rows."))
+            .child(Label::new("This statement did not return rows.").text_color(cx.theme().muted_foreground))
             .into_any_element()
     }
 }
@@ -207,6 +219,7 @@ impl QueryWorkbench {
                     Toolbar::new("query-actions")
                         .content(Label::new(self.active_tab().status.clone()))
                         .content(self.render_format_action(cx))
+                        .content(self.render_explain_action(cx))
                         .content(self.render_run_action(cx)),
                 ),
             )
@@ -260,7 +273,7 @@ impl QueryWorkbench {
         match &self.active_tab().error {
             Some(error) => div()
                 .text_color(cx.theme().danger)
-                .child(Label::new(error.clone()))
+                .child(Label::new(error.clone()).text_color(cx.theme().danger))
                 .into_any_element(),
             None => div().into_any_element(),
         }
@@ -292,6 +305,7 @@ fn query_editor_height(window: &Window, has_parameters: bool) -> f32 {
 impl Render for QueryWorkbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_sidebar_filter(window, cx);
+        self.open_loaded_ddl(window, cx);
         let driver = self.connection.driver.clone();
         let schema = &mut self.active_tab_mut().query_schema;
         schema.ensure_selector(&driver, window, cx);
@@ -459,7 +473,7 @@ impl TableDelegate for QueryResultTable {
             .px_2()
             .text_size(px(13.))
             .text_color(cx.theme().foreground)
-            .child(Label::new(text))
+            .child(Label::new(text).text_color(cx.theme().foreground))
     }
 
     fn cell_label(&self, row_ix: usize, col_ix: usize, _: &gpui_kit::App) -> Option<gpui_kit::SharedString> {

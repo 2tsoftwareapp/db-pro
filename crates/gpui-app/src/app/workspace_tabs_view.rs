@@ -73,7 +73,7 @@ impl MigrationShell {
     fn render_workspace_message(&self, message: &str, color: gpui_kit::Hsla) -> AnyElement {
         div()
             .text_color(color)
-            .child(Label::new(message.to_owned()))
+            .child(Label::new(message.to_owned()).text_color(color))
             .into_any_element()
     }
 

@@ -49,12 +49,10 @@ impl MigrationShell {
                     .gap_1()
                     .child(div().text_size(px(24.)).child(Label::new(title.to_owned())))
                     .child(
-                        div()
-                            .text_size(px(13.))
-                            .text_color(cx.theme().muted_foreground)
-                            .child(Label::new(
-                                "Connection settings are stored by the existing DB Pro runtime.",
-                            )),
+                        div().text_size(px(13.)).text_color(cx.theme().muted_foreground).child(
+                            Label::new("Connection settings are stored by the existing DB Pro runtime.")
+                                .text_color(cx.theme().muted_foreground),
+                        ),
                     ),
             )
             .into_any_element()
@@ -240,14 +238,16 @@ impl MigrationShell {
     fn render_feedback(&self, editor: &ConnectionEditor, cx: &mut Context<Self>) -> AnyElement {
         let mut feedback = div().flex().flex_col().gap_2();
         if let Some(error) = editor.error.clone() {
-            feedback = feedback.child(div().text_color(cx.theme().danger).child(Label::new(error)));
-        }
-        if editor.test_valid && editor.test_matches_current(cx) {
             feedback = feedback.child(
                 div()
-                    .text_color(cx.theme().success)
-                    .child(Label::new("Connection test succeeded for the current form values.")),
+                    .text_color(cx.theme().danger)
+                    .child(Label::new(error).text_color(cx.theme().danger)),
             );
+        }
+        if editor.test_valid && editor.test_matches_current(cx) {
+            feedback = feedback.child(div().text_color(cx.theme().success).child(
+                Label::new("Connection test succeeded for the current form values.").text_color(cx.theme().success),
+            ));
         }
         if self.confirm_discard {
             feedback = feedback.child(self.render_discard_confirmation(cx));

@@ -74,10 +74,9 @@ pub(super) fn render_sqlite_database_field(
                 .child(browse_button),
         )
         .child(
-            div()
-                .text_size(px(12.))
-                .text_color(muted_foreground)
-                .child(Label::new("Choose an existing file or enter a path to create one.")),
+            div().text_size(px(12.)).text_color(muted_foreground).child(
+                Label::new("Choose an existing file or enter a path to create one.").text_color(muted_foreground),
+            ),
         )
         .into_any_element()
 }

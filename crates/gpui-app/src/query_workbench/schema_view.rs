@@ -29,6 +29,16 @@ impl QueryWorkbench {
             .into_any_element()
     }
 
+    fn render_ddl_action(&self, schema: String, table: String, cx: &mut Context<Self>) -> impl IntoElement {
+        Button::new("view-table-ddl")
+            .ghost()
+            .label("DDL")
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.load_table_ddl(schema.clone(), table.clone());
+                cx.notify();
+            }))
+    }
+
     pub(super) fn render_schema_control(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let schema = &self.active_tab().query_schema;
         if let Some(selector) = &schema.selector {
@@ -75,10 +85,10 @@ impl QueryWorkbench {
                         .gap_2()
                         .child(Label::new(column.name.clone()))
                         .child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(cx.theme().muted_foreground)
-                                .child(Label::new(format!("{} · {}", column.data_type, constraint))),
+                            div().text_size(px(12.)).text_color(cx.theme().muted_foreground).child(
+                                Label::new(format!("{} · {}", column.data_type, constraint))
+                                    .text_color(cx.theme().muted_foreground),
+                            ),
                         ),
                 )
             },
@@ -102,6 +112,7 @@ impl QueryWorkbench {
             .items_center()
             .justify_between()
             .child(Label::new(format!("{schema}.{table}")))
+            .child(self.render_ddl_action(schema.clone(), table.clone(), cx))
             .child(
                 Button::new("view-table-rows")
                     .secondary()
@@ -118,5 +129,5 @@ fn schema_status(message: &str, color: gpui_kit::gpui::Hsla) -> impl IntoElement
     div()
         .text_size(px(12.))
         .text_color(color)
-        .child(Label::new(message.to_owned()))
+        .child(Label::new(message.to_owned()).text_color(color))
 }

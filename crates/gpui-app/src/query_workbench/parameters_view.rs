@@ -47,7 +47,7 @@ impl QueryWorkbench {
                         div()
                             .text_size(px(12.))
                             .text_color(cx.theme().muted_foreground)
-                            .child(Label::new("Values are bound as text.")),
+                            .child(Label::new("Values are bound as text.").text_color(cx.theme().muted_foreground)),
                     ),
             )
             .child(rows)

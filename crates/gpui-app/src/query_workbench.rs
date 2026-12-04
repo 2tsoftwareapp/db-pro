@@ -14,6 +14,8 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::{App, AppContext as _, Context, Entity, Window};
 
 mod completion;
+mod export;
+mod extras;
 mod formatting;
 mod history;
 mod keyboard;
@@ -89,6 +91,7 @@ pub(crate) struct QueryWorkbench {
     show_schema_overview: bool,
     schema_overview_filter: Entity<InputState>,
     sidebar: sidebar_view::SchemaSidebar,
+    extras: extras::Extras,
     schema_diagram_focus: Option<(String, String)>,
     schema_diagram_zoom: f32,
     schema_diagram_pan: schema_diagram_view::pan::DiagramPan,
@@ -143,6 +146,7 @@ impl QueryWorkbench {
             table_preview: None,
             show_schema_overview: false,
             sidebar: sidebar_view::SchemaSidebar::default(),
+            extras: extras::Extras::default(),
             schema_overview_filter: cx
                 .new(|cx| InputState::new(window, cx).placeholder("Search tables by schema or name")),
             schema_diagram_focus: None,
@@ -163,6 +167,9 @@ impl QueryWorkbench {
     }
 
     pub(crate) fn on_event(&mut self, event: &UiEvent) -> bool {
+        if self.on_extras_event(event) {
+            return true;
+        }
         if self.on_schema_diagram_layout_event(event) {
             return true;
         }
@@ -385,6 +392,8 @@ impl QueryWorkbench {
     }
 
     fn clear_output(&mut self) {
+        let tab_id = self.active_tab().id.clone();
+        self.extras.clear_plan(&tab_id);
         let tab = self.active_tab_mut();
         tab.output = None;
         tab.output_request = None;

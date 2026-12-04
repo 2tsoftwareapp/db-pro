@@ -51,6 +51,12 @@ impl MigrationShell {
         if workspace.security.read(cx).mutation_busy() {
             return Some("Wait for the security change to finish before closing this connection.");
         }
+        if workspace.objects.read(cx).is_busy() {
+            return Some("Wait for the database object change to finish before closing this connection.");
+        }
+        if workspace.agent.read(cx).is_busy() {
+            return Some("Stop the Agent run or answer its confirmation before closing this connection.");
+        }
         workspace.query.read(cx).connection_close_blocker()
     }
 

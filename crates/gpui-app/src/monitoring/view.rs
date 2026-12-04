@@ -1,4 +1,4 @@
-use db_pro_core::domain::monitoring::{MonitorSession, MonitoringSnapshot};
+use db_pro_core::domain::monitoring::MonitorSession;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
@@ -8,10 +8,12 @@ use gpui_kit::component::{
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px};
 
-use super::{BackendAction, MonitoringPanel};
+use super::sections::{muted, or_dash, render_locks, render_relations, render_server, section};
+use super::{BackendAction, MonitoringConfirmation, MonitoringPanel, maintenance_target_label};
 
 impl Render for MonitoringPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.ensure_inputs(window, cx);
         div()
             .flex()
             .flex_col()
@@ -79,7 +81,14 @@ impl MonitoringPanel {
     fn render_feedback(&self, cx: &Context<Self>) -> AnyElement {
         let mut feedback = div().flex().flex_col().gap_1();
         if let Some(error) = &self.error {
-            feedback = feedback.child(div().text_color(cx.theme().danger).child(Label::new(error.clone())));
+            feedback = feedback.child(
+                div()
+                    .text_color(cx.theme().danger)
+                    .child(Label::new(error.clone()).text_color(cx.theme().danger)),
+            );
+        }
+        if self.action_request.is_some() {
+            feedback = feedback.child(muted("Applying monitoring action…".to_owned(), cx));
         }
         if let Some(notice) = &self.notice {
             feedback = feedback.child(muted(notice.clone(), cx));
@@ -88,28 +97,72 @@ impl MonitoringPanel {
     }
 
     fn render_confirmation(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some((action, session)) = &self.confirmation else {
+        let Some(pending) = &self.confirmation else {
             return div().into_any_element();
         };
-        let (verb, effect) = match action {
-            BackendAction::Cancel => ("Cancel query", "stops its running query"),
-            BackendAction::Terminate => ("Terminate session", "closes the session and rolls back its transaction"),
-        };
-        let summary = format!(
-            "{verb} on backend {} ({} · {})? This {effect}.",
-            session.backend_id,
-            or_dash(&session.username),
-            or_dash(&session.database),
-        );
-        div()
+        match pending {
+            MonitoringConfirmation::Backend { action, session } => {
+                let (verb, effect) = match action {
+                    BackendAction::Cancel => ("Cancel query", "stops its running query"),
+                    BackendAction::Terminate => {
+                        ("Terminate session", "closes the session and rolls back its transaction")
+                    }
+                };
+                self.confirmation_frame(
+                    format!(
+                        "{verb} on backend {} ({} · {})? This {effect}.",
+                        session.backend_id,
+                        or_dash(&session.username),
+                        or_dash(&session.database),
+                    ),
+                    Some(query_preview(session)),
+                    verb.to_owned(),
+                    cx,
+                )
+            }
+            MonitoringConfirmation::Maintenance { action, schema, table } => {
+                let target = maintenance_target_label(schema, table);
+                self.confirmation_frame(
+                    format!("Run {} on {target}?", action.as_label()),
+                    Some(
+                        "Long-running VACUUM can take locks. SQL is built by the backend service with quoted identifiers."
+                            .to_owned(),
+                    ),
+                    action.as_label().to_owned(),
+                    cx,
+                )
+            }
+            MonitoringConfirmation::ResetStatements => self.confirmation_frame(
+                format!(
+                    "Reset all pg_stat_statements statistics on the server reached through connection `{}`?",
+                    self.connection.name,
+                ),
+                Some("This clears all accumulated statement statistics on the server and cannot be undone.".to_owned()),
+                "Reset statistics".to_owned(),
+                cx,
+            ),
+        }
+    }
+
+    fn confirmation_frame(
+        &self,
+        summary: String,
+        detail: Option<String>,
+        confirm_label: String,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut frame = div()
             .flex()
             .flex_col()
             .gap_2()
             .p_3()
             .border_1()
             .border_color(cx.theme().warning)
-            .child(Label::new(summary))
-            .child(muted(query_preview(session), cx))
+            .child(Label::new(summary));
+        if let Some(detail) = detail {
+            frame = frame.child(muted(detail, cx));
+        }
+        frame
             .child(
                 div()
                     .flex()
@@ -117,13 +170,14 @@ impl MonitoringPanel {
                     .child(
                         Button::new("monitoring-confirm")
                             .danger()
-                            .label(verb)
+                            .label(confirm_label)
+                            .disabled(self.action_request.is_some())
                             .on_click(cx.listener(|this, _, _, cx| this.confirm_action(cx))),
                     )
                     .child(
                         Button::new("monitoring-dismiss")
                             .secondary()
-                            .label("Keep running")
+                            .label("Cancel")
                             .on_click(cx.listener(|this, _, _, cx| this.dismiss_confirmation(cx))),
                     ),
             )
@@ -131,21 +185,26 @@ impl MonitoringPanel {
     }
 
     fn render_body(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(snapshot) = &self.snapshot else {
+        let mut body = div().flex().flex_col().gap_4();
+        if let Some(snapshot) = &self.snapshot {
+            body = body.child(render_server(snapshot, cx));
+            if snapshot.local.is_none() {
+                body = body
+                    .child(self.render_sessions(&snapshot.sessions, cx))
+                    .child(render_locks(snapshot, cx));
+            }
+            body = body.child(render_relations(snapshot, cx));
+        } else {
             let message = if self.snapshot_request.is_some() {
                 "Loading monitoring snapshot…"
             } else {
                 "No monitoring snapshot. Use Refresh to load one."
             };
-            return muted(message.to_owned(), cx);
-        };
-        let mut body = div().flex().flex_col().gap_4().child(render_server(snapshot, cx));
-        if snapshot.local.is_none() {
-            body = body
-                .child(self.render_sessions(&snapshot.sessions, cx))
-                .child(render_locks(snapshot, cx));
+            body = body.child(section("Snapshot".to_owned()).child(muted(message.to_owned(), cx)));
         }
-        body.child(render_relations(snapshot, cx)).into_any_element()
+        body.child(self.render_maintenance(cx))
+            .child(self.render_workload(cx))
+            .into_any_element()
     }
 
     fn render_sessions(&self, sessions: &[MonitorSession], cx: &mut Context<Self>) -> AnyElement {
@@ -219,102 +278,6 @@ impl MonitoringPanel {
     }
 }
 
-fn render_server(snapshot: &MonitoringSnapshot, cx: &Context<MonitoringPanel>) -> AnyElement {
-    let mut section = section("Server".to_owned());
-    if !snapshot.message.is_empty() {
-        section = section.child(muted(snapshot.message.clone(), cx));
-    }
-    if let Some(server) = &snapshot.server {
-        section = section.child(Label::new(format!(
-            "{} · {} · connections {} / {} · size {}",
-            or_dash(&server.version),
-            or_dash(&server.current_database),
-            number(server.current_connections),
-            number(server.max_connections),
-            server.database_size_bytes.map(bytes).unwrap_or_else(|| "—".to_owned()),
-        )));
-    }
-    if let Some(local) = &snapshot.local {
-        section = section
-            .child(Label::new(format!(
-                "Journal {} · pages {} × {} B · free pages {} · file {}",
-                or_dash(&local.journal_mode),
-                number(local.page_count),
-                number(local.page_size),
-                number(local.freelist_count),
-                local.file_size_bytes.map(bytes).unwrap_or_else(|| "—".to_owned()),
-            )))
-            .child(muted(local.note.clone(), cx));
-    }
-    section.into_any_element()
-}
-
-fn render_locks(snapshot: &MonitoringSnapshot, cx: &Context<MonitoringPanel>) -> AnyElement {
-    let section = section(format!("Locks · {}", snapshot.locks.len()));
-    if let Some(error) = &snapshot.lock_error {
-        return section
-            .child(div().text_color(cx.theme().danger).child(Label::new(error.clone())))
-            .into_any_element();
-    }
-    if snapshot.locks.is_empty() {
-        return section
-            .child(muted("No locks reported.".to_owned(), cx))
-            .into_any_element();
-    }
-    section
-        .children(snapshot.locks.iter().map(|lock| {
-            Label::new(format!(
-                "PID {} · {} · {} · {}{}",
-                lock.locked_pid,
-                or_dash(&lock.relation),
-                or_dash(&lock.mode),
-                if lock.granted { "granted" } else { "waiting" },
-                lock.blocker_pid
-                    .map(|pid| format!(" · blocked by {pid}"))
-                    .unwrap_or_default(),
-            ))
-        }))
-        .into_any_element()
-}
-
-fn render_relations(snapshot: &MonitoringSnapshot, cx: &Context<MonitoringPanel>) -> AnyElement {
-    let section = section(format!("Relation sizes · {}", snapshot.relation_sizes.len()));
-    if snapshot.relation_sizes.is_empty() {
-        return section
-            .child(muted("No relation size data.".to_owned(), cx))
-            .into_any_element();
-    }
-    section
-        .children(snapshot.relation_sizes.iter().map(|relation| {
-            Label::new(format!(
-                "{}.{} · {} · total {} · table {} · indexes {}",
-                relation.schema,
-                relation.name,
-                relation.kind,
-                bytes(relation.total_bytes),
-                bytes(relation.table_bytes),
-                bytes(relation.index_bytes),
-            ))
-        }))
-        .into_any_element()
-}
-
-fn section(title: String) -> gpui_kit::Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .child(div().text_size(px(14.)).child(Label::new(title)))
-}
-
-fn muted(text: String, cx: &Context<MonitoringPanel>) -> AnyElement {
-    div()
-        .text_size(px(12.))
-        .text_color(cx.theme().muted_foreground)
-        .child(Label::new(text))
-        .into_any_element()
-}
-
 fn query_preview(session: &MonitorSession) -> String {
     session
         .query_text
@@ -323,27 +286,4 @@ fn query_preview(session: &MonitorSession) -> String {
         .filter(|query| !query.is_empty())
         .map(|query| query.chars().take(240).collect())
         .unwrap_or_else(|| "No query text".to_owned())
-}
-
-fn or_dash(value: &Option<String>) -> &str {
-    value.as_deref().unwrap_or("—")
-}
-
-fn number(value: Option<u64>) -> String {
-    value.map(|value| value.to_string()).unwrap_or_else(|| "—".to_owned())
-}
-
-fn bytes(value: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
-    let mut size = value as f64;
-    let mut unit = 0;
-    while size >= 1024. && unit < UNITS.len() - 1 {
-        size /= 1024.;
-        unit += 1;
-    }
-    if unit == 0 {
-        format!("{value} B")
-    } else {
-        format!("{size:.1} {}", UNITS[unit])
-    }
 }

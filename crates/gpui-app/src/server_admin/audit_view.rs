@@ -123,7 +123,7 @@ fn render_page(panel: &ServerAdminPanel, page: &AuditPage, cx: &mut Context<Serv
         section = section.child(
             div()
                 .text_color(cx.theme().warning)
-                .child(Label::new(page.source.guidance.clone())),
+                .child(Label::new(page.source.guidance.clone()).text_color(cx.theme().warning)),
         );
     }
     if page.events.is_empty() {
@@ -200,7 +200,7 @@ fn render_page(panel: &ServerAdminPanel, page: &AuditPage, cx: &mut Context<Serv
             row = row.child(
                 div()
                     .text_color(cx.theme().warning)
-                    .child(Label::new("Sensitive content redacted")),
+                    .child(Label::new("Sensitive content redacted").text_color(cx.theme().warning)),
             );
         }
         if let Some(query) = &event.query {
@@ -227,14 +227,14 @@ fn muted(text: String, cx: &Context<ServerAdminPanel>) -> AnyElement {
     div()
         .text_size(px(12.))
         .text_color(cx.theme().muted_foreground)
-        .child(Label::new(text))
+        .child(Label::new(text).text_color(cx.theme().muted_foreground))
         .into_any_element()
 }
 
 fn error_label(text: &str, cx: &Context<ServerAdminPanel>) -> AnyElement {
     div()
         .text_color(cx.theme().danger)
-        .child(Label::new(text.to_owned()))
+        .child(Label::new(text.to_owned()).text_color(cx.theme().danger))
         .into_any_element()
 }
 

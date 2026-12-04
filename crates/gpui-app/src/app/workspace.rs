@@ -1,5 +1,6 @@
 use gpui_kit::Entity;
 
+use crate::agent::AgentPanel;
 use crate::backup::BackupPanel;
 use crate::db_objects::DbObjectsPanel;
 use crate::monitoring::MonitoringPanel;
@@ -13,6 +14,7 @@ use super::workspace_section::WorkspaceSection;
 pub(super) struct ConnectionWorkspace {
     pub(super) connection: db_pro_protocol::UiConnectionSummary,
     pub(super) query: Entity<QueryWorkbench>,
+    pub(super) agent: Entity<AgentPanel>,
     pub(super) monitoring: Entity<MonitoringPanel>,
     pub(super) security: Entity<SecurityPanel>,
     pub(super) server: Entity<ServerAdminPanel>,

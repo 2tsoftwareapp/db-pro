@@ -68,7 +68,7 @@ fn detail_group(title: &str, entries: Vec<String>, cx: &Context<QueryWorkbench>)
             div()
                 .text_size(px(12.))
                 .text_color(cx.theme().muted_foreground)
-                .child(Label::new(row))
+                .child(Label::new(row).text_color(cx.theme().muted_foreground))
         }))
         .into_any_element()
 }
@@ -139,6 +139,6 @@ fn check_details(constraint: &UiCheckConstraint) -> String {
 fn structure_message(message: &str, cx: &Context<QueryWorkbench>) -> AnyElement {
     div()
         .text_color(cx.theme().muted_foreground)
-        .child(Label::new(message.to_owned()))
+        .child(Label::new(message.to_owned()).text_color(cx.theme().muted_foreground))
         .into_any_element()
 }

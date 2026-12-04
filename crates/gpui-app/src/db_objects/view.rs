@@ -90,7 +90,11 @@ impl DbObjectsPanel {
     fn render_feedback(&self, cx: &Context<Self>) -> AnyElement {
         let mut feedback = div().flex().flex_col().gap_1();
         if let Some(error) = &self.error {
-            feedback = feedback.child(div().text_color(cx.theme().danger).child(Label::new(error.clone())));
+            feedback = feedback.child(
+                div()
+                    .text_color(cx.theme().danger)
+                    .child(Label::new(error.clone()).text_color(cx.theme().danger)),
+            );
         }
         if self.action_request.is_some() {
             feedback = feedback.child(muted("Applying database object change…".to_owned(), cx));
@@ -175,7 +179,7 @@ pub(super) fn muted(text: String, cx: &Context<DbObjectsPanel>) -> AnyElement {
     div()
         .text_size(px(12.))
         .text_color(cx.theme().muted_foreground)
-        .child(Label::new(text))
+        .child(Label::new(text).text_color(cx.theme().muted_foreground))
         .into_any_element()
 }
 

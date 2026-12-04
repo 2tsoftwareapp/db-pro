@@ -44,6 +44,15 @@ impl SecurityPanel {
                 self.memberships = Some(memberships.clone());
                 true
             }
+            UiEvent::TableRlsLoaded {
+                request_id,
+                connection_id,
+                state,
+            } if self.rls_request == Some(*request_id) && connection_id == &self.connection.id => {
+                self.rls_request = None;
+                self.rls_state = Some(state.clone());
+                true
+            }
             UiEvent::OperationCompleted { request_id, operation }
                 if self.action_request == Some(*request_id) && is_security_operation(operation) =>
             {
@@ -76,6 +85,10 @@ impl SecurityPanel {
         }
         if self.memberships_request == Some(request_id) {
             self.memberships_request = None;
+            handled = true;
+        }
+        if self.rls_request == Some(request_id) {
+            self.rls_request = None;
             handled = true;
         }
         if self.action_request == Some(request_id) {

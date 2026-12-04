@@ -106,7 +106,7 @@ impl TableDelegate for TableDataRows {
             .px_2()
             .text_size(px(13.))
             .text_color(cx.theme().foreground)
-            .child(Label::new(text))
+            .child(Label::new(text).text_color(cx.theme().foreground))
     }
 
     fn cell_label(&self, row_index: usize, column_index: usize, _: &App) -> Option<gpui_kit::SharedString> {

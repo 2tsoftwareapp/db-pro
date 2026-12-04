@@ -1,3 +1,4 @@
+mod agent;
 mod app;
 mod backup;
 mod connection_editor;

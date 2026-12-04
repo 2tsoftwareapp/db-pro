@@ -42,7 +42,7 @@ impl QueryWorkbench {
             );
             return div()
                 .text_color(cx.theme().muted_foreground)
-                .child(Label::new(message))
+                .child(Label::new(message).text_color(cx.theme().muted_foreground))
                 .into_any_element();
         }
         div()

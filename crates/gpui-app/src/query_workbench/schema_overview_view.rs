@@ -85,7 +85,7 @@ fn render_overview_header(
                     div()
                         .text_size(px(12.))
                         .text_color(cx.theme().muted_foreground)
-                        .child(Label::new(table_summary)),
+                        .child(Label::new(table_summary).text_color(cx.theme().muted_foreground)),
                 ),
         )
         .child(
@@ -113,7 +113,7 @@ fn render_overview_body(
             .items_center()
             .justify_center()
             .text_color(cx.theme().muted_foreground)
-            .child(Label::new("No accessible tables found."))
+            .child(Label::new("No accessible tables found.").text_color(cx.theme().muted_foreground))
             .into_any_element()
     } else if no_matches {
         div()
@@ -122,7 +122,7 @@ fn render_overview_body(
             .items_center()
             .justify_center()
             .text_color(cx.theme().muted_foreground)
-            .child(Label::new(format!("No tables match ‘{query}’.")))
+            .child(Label::new(format!("No tables match ‘{query}’.")).text_color(cx.theme().muted_foreground))
             .into_any_element()
     } else {
         div().flex_1().min_h(px(0.)).child(rows).into_any_element()

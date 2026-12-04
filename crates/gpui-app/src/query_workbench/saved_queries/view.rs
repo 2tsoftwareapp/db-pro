@@ -49,22 +49,24 @@ impl QueryWorkbench {
     fn render_saved_query_state(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let mut state = div().flex().flex_col().gap_2();
         if let Some(error) = &self.saved_queries_error {
-            state = state.child(div().text_color(cx.theme().danger).child(Label::new(error.clone())));
+            state = state.child(
+                div()
+                    .text_color(cx.theme().danger)
+                    .child(Label::new(error.clone()).text_color(cx.theme().danger)),
+            );
         }
         if self.saved_queries_request.is_some() {
             state = state.child(
                 div()
                     .text_color(cx.theme().muted_foreground)
-                    .child(Label::new("Loading saved queries…")),
+                    .child(Label::new("Loading saved queries…").text_color(cx.theme().muted_foreground)),
             );
         }
         if let Some(queries) = &self.saved_queries {
             if queries.is_empty() && self.saved_queries_request.is_none() {
-                state = state.child(
-                    div()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(Label::new("No saved queries for this connection.")),
-                );
+                state = state.child(div().text_color(cx.theme().muted_foreground).child(
+                    Label::new("No saved queries for this connection.").text_color(cx.theme().muted_foreground),
+                ));
             } else if !queries.is_empty() {
                 state = state.child(self.render_saved_query_rows(queries, cx));
             }

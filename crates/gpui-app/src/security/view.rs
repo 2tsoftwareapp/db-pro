@@ -56,7 +56,11 @@ impl SecurityPanel {
     fn render_feedback(&self, cx: &Context<Self>) -> AnyElement {
         let mut feedback = div().flex().flex_col().gap_1();
         if let Some(error) = &self.error {
-            feedback = feedback.child(div().text_color(cx.theme().danger).child(Label::new(error.clone())));
+            feedback = feedback.child(
+                div()
+                    .text_color(cx.theme().danger)
+                    .child(Label::new(error.clone()).text_color(cx.theme().danger)),
+            );
         }
         if self.action_request.is_some() {
             feedback = feedback.child(muted("Applying security change…".to_owned(), cx));
@@ -103,13 +107,17 @@ impl SecurityPanel {
     fn render_body(&self, cx: &mut Context<Self>) -> AnyElement {
         if !self.supports_security() {
             let driver = &self.connection.driver;
-            return section("Security administration".to_owned())
-                .child(muted(
+            return div()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(section("Security administration".to_owned()).child(muted(
                     format!(
                         "Role and privilege administration is PostgreSQL-only. {driver} connections are not supported."
                     ),
                     cx,
-                ))
+                )))
+                .child(self.render_rls(cx))
                 .into_any_element();
         }
         let selected = self.selected_role.clone();
@@ -122,7 +130,7 @@ impl SecurityPanel {
                 cx,
             )));
         }
-        body.into_any_element()
+        body.child(self.render_rls(cx)).into_any_element()
     }
 }
 
@@ -138,6 +146,6 @@ pub(super) fn muted(text: String, cx: &Context<SecurityPanel>) -> AnyElement {
     div()
         .text_size(px(12.))
         .text_color(cx.theme().muted_foreground)
-        .child(Label::new(text))
+        .child(Label::new(text).text_color(cx.theme().muted_foreground))
         .into_any_element()
 }

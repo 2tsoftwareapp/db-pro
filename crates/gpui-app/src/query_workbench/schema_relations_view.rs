@@ -18,15 +18,15 @@ pub(super) fn render_table_relations(table: &UiTableSummary, cx: &mut Context<Qu
                 format!("{}.{}", foreign_key.to_schema, foreign_key.to_table)
             };
             rows.child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(cx.theme().muted_foreground)
-                    .child(Label::new(format!(
+                div().text_size(px(12.)).text_color(cx.theme().muted_foreground).child(
+                    Label::new(format!(
                         "{} → {} ({})",
                         foreign_key.from_columns.join(", "),
                         target,
                         foreign_key.to_columns.join(", ")
-                    ))),
+                    ))
+                    .text_color(cx.theme().muted_foreground),
+                ),
             )
         },
     );

@@ -7,13 +7,13 @@ pub(super) fn render(preview: &TableDataPreview, cx: &mut Context<QueryWorkbench
     if let Some(error) = &preview.edit.error {
         return div()
             .text_color(cx.theme().danger)
-            .child(Label::new(error.clone()))
+            .child(Label::new(error.clone()).text_color(cx.theme().danger))
             .into_any_element();
     }
     if preview.edit.is_pending() {
         return div()
             .text_color(cx.theme().muted_foreground)
-            .child(Label::new("Applying staged changes…"))
+            .child(Label::new("Applying staged changes…").text_color(cx.theme().muted_foreground))
             .into_any_element();
     }
     if preview.edit.outcome_unknown {
@@ -24,7 +24,7 @@ pub(super) fn render(preview: &TableDataPreview, cx: &mut Context<QueryWorkbench
         };
         return div()
             .text_color(cx.theme().danger)
-            .child(Label::new(message))
+            .child(Label::new(message).text_color(cx.theme().danger))
             .into_any_element();
     }
     div().into_any_element()

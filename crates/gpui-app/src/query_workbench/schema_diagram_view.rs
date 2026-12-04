@@ -89,7 +89,7 @@ impl QueryWorkbench {
                         div()
                             .text_size(px(12.))
                             .text_color(cx.theme().muted_foreground)
-                            .child(Label::new(helper)),
+                            .child(Label::new(helper).text_color(cx.theme().muted_foreground)),
                     ),
             )
             .child(self.render_diagram_controls(zoom, cx))
@@ -148,19 +148,19 @@ impl QueryWorkbench {
         if let Some(error) = &self.schema_diagram_error {
             return div()
                 .text_color(cx.theme().danger)
-                .child(Label::new(error.clone()))
+                .child(Label::new(error.clone()).text_color(cx.theme().danger))
                 .into_any_element();
         }
         if self.schema_diagram_layout_save_request.is_some() {
             return div()
                 .text_color(cx.theme().muted_foreground)
-                .child(Label::new("Saving layout…"))
+                .child(Label::new("Saving layout…").text_color(cx.theme().muted_foreground))
                 .into_any_element();
         }
         if self.schema_diagram_layout_load_request.is_some() {
             return div()
                 .text_color(cx.theme().muted_foreground)
-                .child(Label::new("Loading saved layout…"))
+                .child(Label::new("Loading saved layout…").text_color(cx.theme().muted_foreground))
                 .into_any_element();
         }
         div().into_any_element()

@@ -23,11 +23,9 @@ pub(super) fn render(
         .child(div().w_full().child(Textarea::new(editor).h(px(132.)).w_full()))
         .child(render_edit_actions(nullable, stage_disabled, cx))
         .child(
-            div()
-                .text_size(px(12.))
-                .text_color(cx.theme().muted_foreground)
-                .child(Label::new(
-                    "Hex bytes up to 32 KiB; spaces and \\x are optional. Blank means empty, not NULL.",
-                )),
+            div().text_size(px(12.)).text_color(cx.theme().muted_foreground).child(
+                Label::new("Hex bytes up to 32 KiB; spaces and \\x are optional. Blank means empty, not NULL.")
+                    .text_color(cx.theme().muted_foreground),
+            ),
         )
 }

@@ -20,6 +20,7 @@ mod workspace_lifecycle;
 mod workspace_section;
 mod workspace_tabs_view;
 
+use crate::agent::AgentPanel;
 use crate::backup::BackupPanel;
 use crate::connection_editor::ConnectionEditor;
 use crate::db_objects::DbObjectsPanel;
@@ -63,6 +64,8 @@ struct MigrationShell {
     confirm_discard: bool,
     delete: ConnectionDelete,
     event_task: Option<Task<()>>,
+    /// Sent once at startup, before any workspace exists.
+    agent_provider: Option<db_pro_protocol::UiEvent>,
     _runtime: Runtime,
 }
 
@@ -87,6 +90,7 @@ impl MigrationShell {
             confirm_discard: false,
             delete: ConnectionDelete::default(),
             event_task: None,
+            agent_provider: None,
             _runtime: runtime,
         };
         shell.reload_connections();
@@ -295,6 +299,10 @@ impl MigrationShell {
         if let Some(connection) = self.connected_connection.take() {
             let connection_id = connection.id.clone();
             let query = cx.new(|cx| QueryWorkbench::new(self.bridge.sender(), connection.clone(), window, cx));
+            let agent = cx.new(|_| AgentPanel::new(self.bridge.sender(), connection.clone()));
+            if let Some(event) = &self.agent_provider {
+                agent.update(cx, |panel, cx| panel.on_event(event, cx));
+            }
             let monitoring = cx.new(|_| MonitoringPanel::new(self.bridge.sender(), connection.clone()));
             let security = cx.new(|_| SecurityPanel::new(self.bridge.sender(), connection.clone()));
             let server = cx.new(|_| ServerAdminPanel::new(self.bridge.sender(), connection.clone()));
@@ -303,6 +311,7 @@ impl MigrationShell {
             self.workspaces.push(ConnectionWorkspace {
                 connection,
                 query,
+                agent,
                 monitoring,
                 security,
                 server,

@@ -50,14 +50,11 @@ impl QueryWorkbench {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(
-                        div().flex().flex_col().child(Label::new(title)).child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(cx.theme().muted_foreground)
-                                .child(Label::new("Preview rows, stage edits, then apply")),
+                    .child(div().flex().flex_col().child(Label::new(title)).child(
+                        div().text_size(px(12.)).text_color(cx.theme().muted_foreground).child(
+                            Label::new("Preview rows, stage edits, then apply").text_color(cx.theme().muted_foreground),
                         ),
-                    )
+                    ))
                     .child(
                         div()
                             .flex()
@@ -142,7 +139,12 @@ fn preview_status(
         .flex()
         .items_center()
         .justify_between()
-        .child(div().text_size(px(12.)).text_color(color).child(Label::new(label)))
+        .child(
+            div()
+                .text_size(px(12.))
+                .text_color(color)
+                .child(Label::new(label).text_color(color)),
+        )
         .child(
             div()
                 .flex()
@@ -244,7 +246,7 @@ fn centered_message(message: impl Into<String>, color: gpui_kit::gpui::Hsla) -> 
         .items_center()
         .justify_center()
         .text_color(color)
-        .child(Label::new(message.into()))
+        .child(Label::new(message.into()).text_color(color))
 }
 
 fn centered_loading_preview(cx: &Context<QueryWorkbench>) -> impl IntoElement {

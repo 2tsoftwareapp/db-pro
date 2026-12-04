@@ -49,21 +49,15 @@ impl QueryWorkbench {
                         .justify_between()
                         .gap_2()
                         .child(Label::new(column.name.clone()))
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(cx.theme().muted_foreground)
-                                .child(Label::new(format!("{}{key}", column.data_type))),
-                        ),
+                        .child(div().text_size(px(12.)).text_color(cx.theme().muted_foreground).child(
+                            Label::new(format!("{}{key}", column.data_type)).text_color(cx.theme().muted_foreground),
+                        )),
                 )
             });
         if column_count > 5 {
-            fields = fields.child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(cx.theme().muted_foreground)
-                    .child(Label::new(format!("+ {} more columns", column_count - 5))),
-            );
+            fields = fields.child(div().text_size(px(12.)).text_color(cx.theme().muted_foreground).child(
+                Label::new(format!("+ {} more columns", column_count - 5)).text_color(cx.theme().muted_foreground),
+            ));
         }
         let is_focus = node.table_index == layout.focus_index;
         div()

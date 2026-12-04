@@ -90,7 +90,7 @@ impl MigrationShell {
             .child(
                 div()
                     .text_color(cx.theme().danger)
-                    .child(Label::new("Delete this saved connection?")),
+                    .child(Label::new("Delete this saved connection?").text_color(cx.theme().danger)),
             )
             .child(
                 Button::new(format!("confirm-delete-{connection_id}"))

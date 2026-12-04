@@ -154,7 +154,11 @@ fn render_fdw_status(inventory: &FdwInventory, cx: &Context<DbObjectsPanel>) -> 
         section = section.child(muted(inventory.message.clone(), cx));
     }
     if let Some(hint) = &inventory.extension_hint {
-        section = section.child(div().text_color(cx.theme().warning).child(Label::new(hint.clone())));
+        section = section.child(
+            div()
+                .text_color(cx.theme().warning)
+                .child(Label::new(hint.clone()).text_color(cx.theme().warning)),
+        );
     }
     section.into_any_element()
 }

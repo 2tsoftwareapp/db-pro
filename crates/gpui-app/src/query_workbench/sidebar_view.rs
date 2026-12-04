@@ -109,7 +109,7 @@ impl QueryWorkbench {
                 .flex_1()
                 .text_size(px(12.))
                 .text_color(cx.theme().muted_foreground)
-                .child(Label::new(message))
+                .child(Label::new(message).text_color(cx.theme().muted_foreground))
                 .into_any_element();
         }
         let selected = self

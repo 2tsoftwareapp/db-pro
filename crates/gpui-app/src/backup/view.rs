@@ -69,7 +69,11 @@ impl BackupPanel {
             ));
         }
         if let Some(error) = &self.error {
-            feedback = feedback.child(div().text_color(cx.theme().danger).child(Label::new(error.clone())));
+            feedback = feedback.child(
+                div()
+                    .text_color(cx.theme().danger)
+                    .child(Label::new(error.clone()).text_color(cx.theme().danger)),
+            );
         }
         if let Some(notice) = &self.notice {
             feedback = feedback.child(muted(notice.clone(), cx));
@@ -218,6 +222,6 @@ fn muted(text: String, cx: &Context<BackupPanel>) -> AnyElement {
     div()
         .text_size(px(12.))
         .text_color(cx.theme().muted_foreground)
-        .child(Label::new(text))
+        .child(Label::new(text).text_color(cx.theme().muted_foreground))
         .into_any_element()
 }

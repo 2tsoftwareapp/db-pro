@@ -138,14 +138,14 @@ fn render_setting(panel: &ServerAdminPanel, setting: &PgSetting, cx: &mut Contex
         row = row.child(
             div()
                 .text_color(cx.theme().warning)
-                .child(Label::new("Pending restart")),
+                .child(Label::new("Pending restart").text_color(cx.theme().warning)),
         );
     }
     if setting.sensitive {
         row = row.child(
             div()
                 .text_color(cx.theme().warning)
-                .child(Label::new("Sensitive value redacted")),
+                .child(Label::new("Sensitive value redacted").text_color(cx.theme().warning)),
         );
     }
     if let Some(description) = &setting.short_desc {
@@ -311,13 +311,13 @@ fn muted(text: String, cx: &Context<ServerAdminPanel>) -> AnyElement {
     div()
         .text_size(px(12.))
         .text_color(cx.theme().muted_foreground)
-        .child(Label::new(text))
+        .child(Label::new(text).text_color(cx.theme().muted_foreground))
         .into_any_element()
 }
 
 fn error_label(text: &str, cx: &Context<ServerAdminPanel>) -> AnyElement {
     div()
         .text_color(cx.theme().danger)
-        .child(Label::new(text.to_owned()))
+        .child(Label::new(text.to_owned()).text_color(cx.theme().danger))
         .into_any_element()
 }

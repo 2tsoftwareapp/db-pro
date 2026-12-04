@@ -45,7 +45,7 @@ impl QueryWorkbench {
                         div()
                             .text_size(px(12.))
                             .text_color(cx.theme().muted_foreground)
-                            .child(Label::new(metadata)),
+                            .child(Label::new(metadata).text_color(cx.theme().muted_foreground)),
                     ),
             )
             .child(

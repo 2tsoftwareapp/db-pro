@@ -5,6 +5,9 @@ use super::{ConnectionOperation, MigrationShell};
 
 impl MigrationShell {
     pub(super) fn handle_runtime_event(&mut self, event: &UiEvent, cx: &mut Context<Self>) -> bool {
+        if matches!(event, UiEvent::AgentProviderReady { .. }) {
+            self.agent_provider = Some(event.clone());
+        }
         let mut changed = self.notify_workspaces(event, cx);
         changed |= self.handle_connection_event(event, cx);
         changed
@@ -19,6 +22,14 @@ impl MigrationShell {
         let mut changed = false;
         for query in workspaces {
             changed |= query.update(cx, |query, _| query.on_event(event));
+        }
+        let agents = self
+            .workspaces
+            .iter()
+            .map(|workspace| workspace.agent.clone())
+            .collect::<Vec<_>>();
+        for agent in agents {
+            changed |= agent.update(cx, |panel, cx| panel.on_event(event, cx));
         }
         let panels = self
             .workspaces

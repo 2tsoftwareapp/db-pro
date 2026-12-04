@@ -34,17 +34,17 @@ impl MigrationShell {
             .gap_2()
             .child(div().text_size(px(16.)).child(Label::new(connection.name.clone())))
             .child(
-                div()
-                    .text_size(px(13.))
-                    .text_color(cx.theme().muted_foreground)
-                    .child(Label::new(format!("{} / {}", connection.driver, connection.database))),
+                div().text_size(px(13.)).text_color(cx.theme().muted_foreground).child(
+                    Label::new(format!("{} / {}", connection.driver, connection.database))
+                        .text_color(cx.theme().muted_foreground),
+                ),
             )
             .when(!connection.driver.eq_ignore_ascii_case("sqlite"), |this| {
                 this.child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(cx.theme().muted_foreground)
-                        .child(Label::new(format!("{}:{}", connection.host, connection.port))),
+                    div().text_size(px(12.)).text_color(cx.theme().muted_foreground).child(
+                        Label::new(format!("{}:{}", connection.host, connection.port))
+                            .text_color(cx.theme().muted_foreground),
+                    ),
                 )
             })
             .into_any_element()
@@ -104,10 +104,18 @@ impl MigrationShell {
                 this.child(Label::new(self.displayed_connection_status(status)))
             })
             .when_some(self.error.as_ref(), |this, error| {
-                this.child(div().text_color(cx.theme().danger).child(Label::new(error.clone())))
+                this.child(
+                    div()
+                        .text_color(cx.theme().danger)
+                        .child(Label::new(error.clone()).text_color(cx.theme().danger)),
+                )
             })
             .when_some(self.delete.error.as_ref(), |this, error| {
-                this.child(div().text_color(cx.theme().danger).child(Label::new(error.clone())))
+                this.child(
+                    div()
+                        .text_color(cx.theme().danger)
+                        .child(Label::new(error.clone()).text_color(cx.theme().danger)),
+                )
             })
             .when(self.connections.as_ref().is_some_and(Vec::is_empty), |this| {
                 this.child(self.render_empty_connections(cx))
@@ -159,7 +167,7 @@ impl MigrationShell {
                         div()
                             .text_size(px(13.))
                             .text_color(cx.theme().muted_foreground)
-                            .child(Label::new("Saved database connections")),
+                            .child(Label::new("Saved database connections").text_color(cx.theme().muted_foreground)),
                     ),
             )
             .child(

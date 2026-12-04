@@ -9,6 +9,7 @@ use super::workspace::ConnectionWorkspace;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum WorkspaceSection {
     Query,
+    Agent,
     Monitoring,
     Security,
     Server,
@@ -17,8 +18,9 @@ pub(super) enum WorkspaceSection {
 }
 
 impl WorkspaceSection {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Query,
+        Self::Agent,
         Self::Monitoring,
         Self::Security,
         Self::Server,
@@ -29,6 +31,7 @@ impl WorkspaceSection {
     fn label(self) -> &'static str {
         match self {
             Self::Query => "Query",
+            Self::Agent => "Agent",
             Self::Monitoring => "Monitoring",
             Self::Security => "Security",
             Self::Server => "Server",
@@ -74,6 +77,7 @@ impl MigrationShell {
         workspace.section = section;
         match section {
             WorkspaceSection::Query => {}
+            WorkspaceSection::Agent => workspace.agent.update(cx, |panel, cx| panel.ensure_loaded(cx)),
             WorkspaceSection::Monitoring => workspace.monitoring.update(cx, |panel, cx| panel.ensure_loaded(cx)),
             WorkspaceSection::Security => workspace.security.update(cx, |panel, cx| panel.ensure_loaded(cx)),
             WorkspaceSection::Server => workspace.server.update(cx, |panel, cx| panel.ensure_loaded(cx)),
@@ -88,6 +92,7 @@ pub(super) fn render_section_body(workspace: &ConnectionWorkspace) -> AnyElement
     let body = div().flex().flex_col().flex_1().min_h(px(0.));
     match workspace.section {
         WorkspaceSection::Query => workspace.query.clone().into_any_element(),
+        WorkspaceSection::Agent => body.child(workspace.agent.clone()).into_any_element(),
         WorkspaceSection::Monitoring => body.child(workspace.monitoring.clone()).into_any_element(),
         WorkspaceSection::Security => body.child(workspace.security.clone()).into_any_element(),
         WorkspaceSection::Server => body.child(workspace.server.clone()).into_any_element(),

@@ -1,0 +1,128 @@
+//! GPUI Kit Agent thread bound to one database connection.
+
+use db_pro_core::domain::agent::{AgentDocumentSnapshot, AgentSession, AgentSessionState};
+use db_pro_protocol::{RequestId, TaskBridgeSender, UiCommand, UiConnectionSummary};
+use gpui_kit::component::input::{InputState, TextareaState};
+use gpui_kit::{Context, Entity, Subscription, Window};
+
+mod actions;
+mod confirmation_view;
+mod events;
+mod model;
+mod view;
+
+use model::{AgentActivity, AgentPendingConfirmation, AgentThreadMessage};
+
+const CHANNEL_CLOSED: &str = "Runtime command channel is closed";
+
+pub(crate) struct AgentPanel {
+    pub(in crate::agent) bridge: TaskBridgeSender,
+    pub(in crate::agent) connection: UiConnectionSummary,
+    pub(in crate::agent) document: AgentDocumentSnapshot,
+    pub(in crate::agent) session: AgentSession,
+    pub(in crate::agent) session_state: AgentSessionState,
+    pub(in crate::agent) provider_label: String,
+    pub(in crate::agent) provider_detail: String,
+    pub(in crate::agent) provider_configured: Option<bool>,
+    pub(in crate::agent) messages: Vec<AgentThreadMessage>,
+    pub(in crate::agent) activities: Vec<AgentActivity>,
+    pub(in crate::agent) streaming_text: String,
+    pub(in crate::agent) active_run_id: Option<db_pro_core::domain::agent::AgentRunId>,
+    pub(in crate::agent) active_request_id: Option<RequestId>,
+    pub(in crate::agent) cancel_request_id: Option<RequestId>,
+    pub(in crate::agent) workflow_request_ids: Vec<RequestId>,
+    pub(in crate::agent) configure_request: Option<RequestId>,
+    pub(in crate::agent) pending_confirmation: Option<AgentPendingConfirmation>,
+    pub(in crate::agent) prompt: Option<Entity<TextareaState>>,
+    pub(in crate::agent) api_key: Option<Entity<InputState>>,
+    pub(in crate::agent) destructive_typed: Option<Entity<InputState>>,
+    pub(in crate::agent) destructive_typed_hash: Option<String>,
+    pub(in crate::agent) input_subscriptions: Vec<Subscription>,
+    pub(in crate::agent) settings_open: bool,
+    pub(in crate::agent) destructive_acknowledged: bool,
+    pub(in crate::agent) loaded: bool,
+    pub(in crate::agent) notice: Option<String>,
+    pub(in crate::agent) error: Option<String>,
+}
+
+impl AgentPanel {
+    pub(crate) fn new(bridge: TaskBridgeSender, connection: UiConnectionSummary) -> Self {
+        let document_id = format!("gpui-agent:{}", connection.id);
+        let session = AgentSession::new(document_id.clone(), Some(connection.id.clone()), None);
+        let document = AgentDocumentSnapshot {
+            document_id,
+            document_version: 0,
+            sql: String::new(),
+            cursor_offset: 0,
+            selection: None,
+            current_statement: None,
+        };
+
+        Self {
+            bridge,
+            connection,
+            document,
+            session,
+            session_state: AgentSessionState::Idle,
+            provider_label: "Provider status pending".to_owned(),
+            provider_detail: "Waiting for Agent provider status".to_owned(),
+            provider_configured: None,
+            messages: Vec::new(),
+            activities: Vec::new(),
+            streaming_text: String::new(),
+            active_run_id: None,
+            active_request_id: None,
+            cancel_request_id: None,
+            workflow_request_ids: Vec::new(),
+            configure_request: None,
+            pending_confirmation: None,
+            prompt: None,
+            api_key: None,
+            destructive_typed: None,
+            destructive_typed_hash: None,
+            input_subscriptions: Vec::new(),
+            settings_open: false,
+            destructive_acknowledged: false,
+            loaded: false,
+            notice: None,
+            error: None,
+        }
+    }
+
+    pub(crate) fn is_busy(&self) -> bool {
+        self.active_request_id.is_some() || self.pending_confirmation.is_some()
+    }
+
+    pub(crate) fn ensure_loaded(&mut self, cx: &mut Context<Self>) {
+        if !self.loaded {
+            self.loaded = true;
+            cx.notify();
+        }
+    }
+
+    pub(in crate::agent) fn supports_database_provider(&self) -> bool {
+        ["PostgreSQL", "SQLite", "MySQL", "SQL Server", "Oracle"]
+            .iter()
+            .any(|driver| self.connection.driver.eq_ignore_ascii_case(driver))
+    }
+
+    pub(in crate::agent) fn dispatch(&mut self, command: UiCommand) -> bool {
+        self.error = None;
+        match self.bridge.send(command) {
+            Ok(()) => true,
+            Err(_) => {
+                self.error = Some(CHANNEL_CLOSED.to_owned());
+                false
+            }
+        }
+    }
+
+    pub(in crate::agent) fn requires_typed_destructive_confirmation(&self, pending: &AgentPendingConfirmation) -> bool {
+        db_pro_core::domain::safety::split_statements(pending.sql.as_deref().unwrap_or("")).len() > 1
+            || self.connection.environment != db_pro_core::domain::connection::ConnectionEnvironment::Development
+    }
+
+    pub(in crate::agent) fn clear_input(input: &Entity<InputState>, window: &mut Window, cx: &mut Context<Self>) {
+        input.update(cx, |input, cx| input.set_value("", window, cx));
+    }
+}
