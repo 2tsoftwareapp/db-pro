@@ -2,10 +2,11 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, div, px};
 
 use super::MigrationShell;
+use super::workspace_section::render_section_body;
 
 impl MigrationShell {
     pub(super) fn render_query(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(query) = self.active_query() else {
+        let Some(workspace) = self.active_workspace() else {
             return div().into_any_element();
         };
         div()
@@ -20,6 +21,7 @@ impl MigrationShell {
                     .items_center()
                     .gap_2()
                     .child(div().flex_1().child(self.render_workspace_tabs(cx)))
+                    .child(self.render_section_switcher(workspace.section, cx))
                     .child(
                         Button::new("back-to-connections")
                             .secondary()
@@ -37,7 +39,7 @@ impl MigrationShell {
                 }) {
                     div().flex_1().child("Disconnecting…").into_any_element()
                 } else {
-                    query.clone().into_any_element()
+                    render_section_body(workspace)
                 },
             )
             .into_any_element()

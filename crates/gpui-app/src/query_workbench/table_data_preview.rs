@@ -263,9 +263,7 @@ impl QueryWorkbench {
                     }
                     true
                 }
-                UiEvent::QueryFailed { request_id, message }
-                    if preview.table_info_request == Some(*request_id) =>
-                {
+                UiEvent::QueryFailed { request_id, message } if preview.table_info_request == Some(*request_id) => {
                     preview.table_info_request = None;
                     preview.table_info_error = Some(message.clone());
                     true

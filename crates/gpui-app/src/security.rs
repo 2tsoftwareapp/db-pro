@@ -1,0 +1,249 @@
+//! Per-connection security administration: roles, memberships and privileges.
+
+use db_pro_core::domain::user::{DatabaseUser, Privilege, PrivilegeObjectKind, RoleAttributes, RoleMembership};
+use db_pro_protocol::{RequestId, TaskBridgeSender, UiCommand, UiConnectionSummary};
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Window};
+
+mod actions;
+mod details_view;
+mod events;
+mod roles_view;
+mod view;
+
+const CHANNEL_CLOSED: &str = "Runtime command channel is closed";
+
+#[derive(Clone, PartialEq, Eq)]
+enum SecurityConfirmation {
+    DropRole { role: String },
+    EnableAttribute { role: String, attributes: RoleAttributes },
+    RevokeMembership { role: String, member: String },
+    RevokePrivilege { role: String, privilege: Privilege },
+}
+
+impl SecurityConfirmation {
+    fn prompt(&self) -> String {
+        match self {
+            Self::DropRole { role } => format!("Drop role `{role}`? This cannot be undone."),
+            Self::EnableAttribute { role, attributes } => {
+                let flag = if attributes.createdb == Some(true) {
+                    "CREATEDB"
+                } else {
+                    "CREATEROLE"
+                };
+                format!("Enable {flag} for `{role}`? This grants broad database administration capability.")
+            }
+            Self::RevokeMembership { role, member } => {
+                format!("Revoke membership in `{role}` from `{member}`?")
+            }
+            Self::RevokePrivilege { role, privilege } => format!(
+                "Revoke {} on {} from `{role}`?",
+                privilege.privilege_type,
+                privilege_target(privilege),
+            ),
+        }
+    }
+
+    fn confirm_label(&self) -> &'static str {
+        match self {
+            Self::DropRole { .. } => "Drop role",
+            Self::EnableAttribute { .. } => "Enable attribute",
+            Self::RevokeMembership { .. } | Self::RevokePrivilege { .. } => "Revoke",
+        }
+    }
+}
+
+fn privilege_target(privilege: &Privilege) -> String {
+    match privilege.object_kind {
+        PrivilegeObjectKind::Database | PrivilegeObjectKind::Schema => privilege.object_name.clone(),
+        PrivilegeObjectKind::Table | PrivilegeObjectKind::Sequence => {
+            format!("{}.{}", privilege.schema, privilege.object_name)
+        }
+    }
+}
+
+pub(crate) struct SecurityPanel {
+    bridge: TaskBridgeSender,
+    connection: UiConnectionSummary,
+    users: Option<Vec<DatabaseUser>>,
+    selected_role: Option<String>,
+    privileges: Option<Vec<Privilege>>,
+    memberships: Option<Vec<RoleMembership>>,
+    users_request: Option<RequestId>,
+    privileges_request: Option<RequestId>,
+    memberships_request: Option<RequestId>,
+    action_request: Option<RequestId>,
+    confirmation: Option<SecurityConfirmation>,
+    new_role: Option<Entity<InputState>>,
+    new_role_login: bool,
+    password: Option<Entity<InputState>>,
+    membership_role: Option<Entity<InputState>>,
+    grant_kind: PrivilegeObjectKind,
+    grant_schema: Option<Entity<InputState>>,
+    grant_object: Option<Entity<InputState>>,
+    grant_privilege: Option<Entity<InputState>>,
+    input_subscriptions: Vec<Subscription>,
+    notice: Option<String>,
+    error: Option<String>,
+}
+
+impl SecurityPanel {
+    pub(crate) fn new(bridge: TaskBridgeSender, connection: UiConnectionSummary) -> Self {
+        Self {
+            bridge,
+            connection,
+            users: None,
+            selected_role: None,
+            privileges: None,
+            memberships: None,
+            users_request: None,
+            privileges_request: None,
+            memberships_request: None,
+            action_request: None,
+            confirmation: None,
+            new_role: None,
+            new_role_login: true,
+            password: None,
+            membership_role: None,
+            grant_kind: PrivilegeObjectKind::Table,
+            grant_schema: None,
+            grant_object: None,
+            grant_privilege: None,
+            input_subscriptions: Vec::new(),
+            notice: None,
+            error: None,
+        }
+    }
+
+    /// Loads roles when the panel is first shown; later reloads are explicit.
+    pub(crate) fn ensure_loaded(&mut self, cx: &mut Context<Self>) {
+        if self.supports_security() && self.users.is_none() {
+            self.refresh(cx);
+        }
+    }
+
+    fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        Self::ensure_input_slot(
+            &mut self.new_role,
+            &mut self.input_subscriptions,
+            window,
+            cx,
+            |window, cx| InputState::new(window, cx).placeholder("Role name"),
+        );
+        Self::ensure_input_slot(
+            &mut self.password,
+            &mut self.input_subscriptions,
+            window,
+            cx,
+            |window, cx| InputState::new(window, cx).placeholder("New password").masked(true),
+        );
+        Self::ensure_input_slot(
+            &mut self.membership_role,
+            &mut self.input_subscriptions,
+            window,
+            cx,
+            |window, cx| InputState::new(window, cx).placeholder("Role to grant"),
+        );
+        Self::ensure_input_slot(
+            &mut self.grant_schema,
+            &mut self.input_subscriptions,
+            window,
+            cx,
+            |window, cx| InputState::new(window, cx).placeholder("Schema"),
+        );
+        Self::ensure_input_slot(
+            &mut self.grant_object,
+            &mut self.input_subscriptions,
+            window,
+            cx,
+            |window, cx| InputState::new(window, cx).placeholder("Object name"),
+        );
+        Self::ensure_input_slot(
+            &mut self.grant_privilege,
+            &mut self.input_subscriptions,
+            window,
+            cx,
+            |window, cx| {
+                InputState::new(window, cx)
+                    .placeholder("Privilege (SELECT/USAGE/CONNECT/…)")
+                    .default_value("SELECT")
+            },
+        );
+    }
+
+    fn ensure_input_slot(
+        slot: &mut Option<Entity<InputState>>,
+        subscriptions: &mut Vec<Subscription>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        build: impl FnOnce(&mut Window, &mut Context<InputState>) -> InputState,
+    ) {
+        if slot.is_none() {
+            let state = cx.new(|cx| build(window, cx));
+            let subscription = cx.subscribe(&state, |_, _, event, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            });
+            *slot = Some(state);
+            subscriptions.push(subscription);
+        }
+    }
+
+    pub(super) fn supports_security(&self) -> bool {
+        self.connection.driver == "PostgreSQL"
+    }
+
+    pub(super) fn refresh(&mut self, cx: &mut Context<Self>) {
+        if self.users_request.is_some() {
+            return;
+        }
+        let request_id = self.bridge.next_request_id();
+        let command = UiCommand::ListUsers {
+            request_id,
+            connection_id: self.connection.id.clone(),
+        };
+        if self.dispatch(command) {
+            self.users_request = Some(request_id);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn dispatch(&mut self, command: UiCommand) -> bool {
+        self.error = None;
+        match self.bridge.send(command) {
+            Ok(()) => true,
+            Err(_) => {
+                self.error = Some(CHANNEL_CLOSED.to_owned());
+                false
+            }
+        }
+    }
+
+    pub(super) fn input_value(input: &Option<Entity<InputState>>, cx: &App) -> String {
+        input
+            .as_ref()
+            .map(|input| input.read(cx).value().to_string())
+            .unwrap_or_default()
+    }
+
+    pub(super) fn clear_input(input: &Entity<InputState>, window: &mut Window, cx: &mut Context<Self>) {
+        input.update(cx, |input, cx| input.set_value("", window, cx));
+    }
+
+    pub(super) fn send_mutation(&mut self, request_id: RequestId, command: UiCommand) -> bool {
+        if self.action_request.is_some() {
+            return false;
+        }
+        if !self.dispatch(command) {
+            return false;
+        }
+        self.action_request = Some(request_id);
+        self.notice = None;
+        true
+    }
+
+    pub(crate) fn mutation_busy(&self) -> bool {
+        self.action_request.is_some()
+    }
+}

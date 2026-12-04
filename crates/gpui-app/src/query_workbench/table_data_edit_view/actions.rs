@@ -1,5 +1,5 @@
 use gpui_kit::component::{
-    Disableable as _,
+    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     label::Label,
 };

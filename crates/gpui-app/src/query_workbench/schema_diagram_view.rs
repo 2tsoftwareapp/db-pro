@@ -1,10 +1,10 @@
 use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     label::Label,
     scroll::ScrollableElement as _,
-    ActiveTheme as _, Disableable as _,
 };
-use gpui_kit::{div, px, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _};
+use gpui_kit::{Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div, px};
 
 mod edges;
 mod layout;
@@ -17,10 +17,10 @@ mod zoom;
 
 use super::QueryWorkbench;
 use edges::render_relation_edges;
-use layout::{focused_table, DiagramLayout, CANVAS_HEIGHT, CANVAS_WIDTH};
+use layout::{CANVAS_HEIGHT, CANVAS_WIDTH, DiagramLayout, focused_table};
 use relations::render_relationships;
 use table_node::NodeRenderContext;
-use zoom::{adjust_zoom, scroll_zoom, DEFAULT_ZOOM, MAX_ZOOM, MIN_ZOOM};
+use zoom::{DEFAULT_ZOOM, MAX_ZOOM, MIN_ZOOM, adjust_zoom, scroll_zoom};
 
 impl QueryWorkbench {
     pub(super) fn render_schema_diagram(&mut self, cx: &mut Context<Self>) -> impl IntoElement {

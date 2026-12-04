@@ -8,7 +8,7 @@ use gpui_kit::component::{
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyTitle},
     input::Editor,
     label::Label,
-    resizable::{resizable_panel, v_resizable},
+    resizable::{h_resizable, resizable_panel, v_resizable},
     scroll::ScrollableElement as _,
     table::{Column, DataTable, TableDelegate, TableState},
     toolbar::Toolbar,
@@ -19,10 +19,10 @@ use gpui_kit::{
     Styled as _, Window, div, px,
 };
 
+const SIDEBAR_WIDTH: f32 = 260.;
 const SQL_EDITOR_MIN_HEIGHT: f32 = 100.;
-const SQL_EDITOR_MAX_HEIGHT: f32 = 200.;
-const SQL_EDITOR_VIEWPORT_SCALE: f32 = 0.25;
-const SQL_EDITOR_HEIGHT_OFFSET: f32 = 100.;
+const SQL_EDITOR_MAX_HEIGHT: f32 = 420.;
+const SQL_EDITOR_VIEWPORT_SCALE: f32 = 0.32;
 const PARAMETERIZED_EDITOR_HEIGHT_REDUCTION: f32 = 20.;
 
 impl QueryWorkbench {
@@ -199,29 +199,16 @@ impl QueryWorkbench {
             .flex()
             .items_center()
             .justify_between()
+            .gap_2()
             .w_full()
+            .child(self.render_save_query(cx))
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(div().text_size(px(22.)).child(Label::new("Query")))
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .text_color(cx.theme().muted_foreground)
-                            .child(Label::new(format!(
-                                "{} · {} · {}",
-                                self.connection.name, self.connection.driver, self.connection.database
-                            ))),
-                    )
-                    .child(self.render_query_schema(cx)),
-            )
-            .child(
-                Toolbar::new("query-actions")
-                    .content(Label::new(self.active_tab().status.clone()))
-                    .content(self.render_format_action(cx))
-                    .content(self.render_run_action(cx)),
+                div().flex_shrink_0().child(
+                    Toolbar::new("query-actions")
+                        .content(Label::new(self.active_tab().status.clone()))
+                        .content(self.render_format_action(cx))
+                        .content(self.render_run_action(cx)),
+                ),
             )
     }
 
@@ -293,8 +280,7 @@ impl QueryWorkbench {
 
 fn query_editor_height(window: &Window, has_parameters: bool) -> f32 {
     let viewport_height = f32::from(window.viewport_size().height);
-    let height = (viewport_height * SQL_EDITOR_VIEWPORT_SCALE - SQL_EDITOR_HEIGHT_OFFSET)
-        .clamp(SQL_EDITOR_MIN_HEIGHT, SQL_EDITOR_MAX_HEIGHT);
+    let height = (viewport_height * SQL_EDITOR_VIEWPORT_SCALE).clamp(SQL_EDITOR_MIN_HEIGHT, SQL_EDITOR_MAX_HEIGHT);
     if has_parameters {
         (height - PARAMETERIZED_EDITOR_HEIGHT_REDUCTION)
             .max(SQL_EDITOR_MIN_HEIGHT - PARAMETERIZED_EDITOR_HEIGHT_REDUCTION)
@@ -305,16 +291,42 @@ fn query_editor_height(window: &Window, has_parameters: bool) -> f32 {
 
 impl Render for QueryWorkbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.table_preview.is_some() {
-            return self.render_table_data_preview(window, cx).into_any_element();
-        }
-        if self.schema_diagram_focus.is_some() {
-            return self.render_schema_diagram(cx).into_any_element();
-        }
-        if self.show_schema_overview {
-            return self.render_schema_overview(cx).into_any_element();
-        }
-        self.render_query_surface(window, cx)
+        self.ensure_sidebar_filter(window, cx);
+        let driver = self.connection.driver.clone();
+        let schema = &mut self.active_tab_mut().query_schema;
+        schema.ensure_selector(&driver, window, cx);
+        schema.ensure_table_selector(window, cx);
+        let content = if self.table_preview.is_some() {
+            self.render_table_data_preview(window, cx).into_any_element()
+        } else if self.schema_diagram_focus.is_some() {
+            self.render_schema_diagram(cx).into_any_element()
+        } else if self.show_schema_overview {
+            self.render_schema_overview(cx).into_any_element()
+        } else {
+            self.render_query_surface(window, cx)
+        };
+        // The explorer stays put while the right side switches between query, data and diagram.
+        div().flex_1().min_h(px(0.)).w_full().child(
+            h_resizable("query-explorer")
+                .child(
+                    resizable_panel()
+                        .size(px(SIDEBAR_WIDTH))
+                        .size_range(px(200.)..px(420.))
+                        .child(self.render_sidebar(cx)),
+                )
+                .child(
+                    resizable_panel().child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .size_full()
+                            .min_h(px(0.))
+                            .min_w(px(0.))
+                            .pl_2()
+                            .child(content),
+                    ),
+                ),
+        )
     }
 }
 
@@ -326,11 +338,10 @@ impl QueryWorkbench {
             .flex_col()
             .flex_1()
             .min_h(px(0.))
-            .gap_3()
-            .child(self.render_header(cx))
-            .child(self.render_save_query(cx))
-            .child(self.render_query_library(cx))
+            .gap_2()
             .child(self.render_query_tabs(cx))
+            .child(self.render_header(cx))
+            .child(self.render_query_library(cx))
             .child(self.render_close_confirmation(cx))
             .child(self.render_query_editor_results(editor_height, window, cx))
             .into_any_element()

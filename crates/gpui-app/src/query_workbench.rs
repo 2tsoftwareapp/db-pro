@@ -27,6 +27,7 @@ mod schema_diagram_view;
 mod schema_overview_view;
 mod schema_relations_view;
 mod schema_view;
+mod sidebar_view;
 mod tab_state;
 mod table_data_edit;
 mod table_data_edit_actions;
@@ -87,6 +88,7 @@ pub(crate) struct QueryWorkbench {
     table_preview: Option<table_data_preview::TableDataPreview>,
     show_schema_overview: bool,
     schema_overview_filter: Entity<InputState>,
+    sidebar: sidebar_view::SchemaSidebar,
     schema_diagram_focus: Option<(String, String)>,
     schema_diagram_zoom: f32,
     schema_diagram_pan: schema_diagram_view::pan::DiagramPan,
@@ -140,6 +142,7 @@ impl QueryWorkbench {
             query_history_expanded: false,
             table_preview: None,
             show_schema_overview: false,
+            sidebar: sidebar_view::SchemaSidebar::default(),
             schema_overview_filter: cx
                 .new(|cx| InputState::new(window, cx).placeholder("Search tables by schema or name")),
             schema_diagram_focus: None,

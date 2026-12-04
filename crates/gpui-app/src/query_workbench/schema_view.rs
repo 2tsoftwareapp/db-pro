@@ -11,24 +11,12 @@ use super::QueryWorkbench;
 use super::schema_relations_view::render_table_relations;
 
 impl QueryWorkbench {
-    pub(super) fn render_query_schema(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(self.render_schema_control(cx))
-            .child(self.render_table_picker(cx))
-            .child(self.render_table_columns(cx))
-            .child(self.render_schema_overview_action(cx))
-            .into_any_element()
-    }
-
-    fn render_schema_overview_action(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_schema_overview_action(&self, cx: &mut Context<Self>) -> impl IntoElement {
         if self.active_tab().query_schema.summary.is_none() {
             return div().into_any_element();
         }
         div()
-            .w(px(180.))
+            .flex_shrink_0()
             .child(
                 Button::new("open-schema-overview")
                     .secondary()
@@ -41,20 +29,16 @@ impl QueryWorkbench {
             .into_any_element()
     }
 
-    fn render_schema_control(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_schema_control(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let schema = &self.active_tab().query_schema;
         if let Some(selector) = &schema.selector {
             return div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(Label::new("Schema"))
                 .child(
                     Select::new(selector)
                         .placeholder("Connection default")
                         .accessibility_label("Query schema")
                         .cleanable(true)
-                        .w(px(220.)),
+                        .w_full(),
                 )
                 .into_any_element();
         }
@@ -70,34 +54,7 @@ impl QueryWorkbench {
         div().into_any_element()
     }
 
-    fn render_table_picker(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let schema = &self.active_tab().query_schema;
-        if let Some(selector) = &schema.table_selector {
-            return div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(Label::new("Browse table"))
-                .child(
-                    Select::new(selector)
-                        .placeholder("Search tables")
-                        .accessibility_label("Browse database tables")
-                        .w(px(260.)),
-                )
-                .into_any_element();
-        }
-        if schema
-            .summary
-            .as_ref()
-            .is_some_and(|summary| summary.table_details.is_empty())
-        {
-            return schema_status("No tables found on this connection.", cx.theme().muted_foreground)
-                .into_any_element();
-        }
-        div().into_any_element()
-    }
-
-    fn render_table_columns(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_table_columns(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(table) = self.active_tab().query_schema.selected_table(cx) else {
             return div().into_any_element();
         };
@@ -132,6 +89,7 @@ impl QueryWorkbench {
             .flex()
             .flex_col()
             .gap_1()
+            .text_size(px(13.))
             .child(self.render_table_header(schema_name, table_name, cx))
             .child(columns)
             .child(render_table_relations(table, cx))

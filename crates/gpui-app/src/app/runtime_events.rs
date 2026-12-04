@@ -20,6 +20,32 @@ impl MigrationShell {
         for query in workspaces {
             changed |= query.update(cx, |query, _| query.on_event(event));
         }
+        let panels = self
+            .workspaces
+            .iter()
+            .map(|workspace| workspace.monitoring.clone())
+            .collect::<Vec<_>>();
+        for panel in panels {
+            changed |= panel.update(cx, |panel, cx| panel.on_event(event, cx));
+        }
+        let panels = self
+            .workspaces
+            .iter()
+            .map(|workspace| (workspace.security.clone(), workspace.server.clone()))
+            .collect::<Vec<_>>();
+        for (security, server) in panels {
+            changed |= security.update(cx, |panel, cx| panel.on_event(event, cx));
+            changed |= server.update(cx, |panel, cx| panel.on_event(event, cx));
+        }
+        let panels = self
+            .workspaces
+            .iter()
+            .map(|workspace| (workspace.objects.clone(), workspace.backup.clone()))
+            .collect::<Vec<_>>();
+        for (objects, backup) in panels {
+            changed |= objects.update(cx, |panel, cx| panel.on_event(event, cx));
+            changed |= backup.update(cx, |panel, cx| panel.on_event(event, cx));
+        }
         changed
     }
 
@@ -87,6 +113,7 @@ impl MigrationShell {
 
     fn handle_query_failed(&mut self, request_id: RequestId, message: &str) -> bool {
         self.fail_disconnect(request_id, message)
+            || self.fail_delete(request_id, message)
             || self.handle_connect_failed(request_id, message)
             || self.handle_connection_list_failed(request_id, message)
             || self.handle_editor_load_failed(request_id, message)
@@ -145,7 +172,7 @@ impl MigrationShell {
     }
 
     fn handle_operation_completed(&mut self, request_id: RequestId, operation: &str, cx: &mut Context<Self>) -> bool {
-        if self.finish_disconnect(request_id, operation) {
+        if self.finish_disconnect(request_id, operation) || self.finish_delete(request_id, operation) {
             return true;
         }
         if !self

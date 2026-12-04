@@ -1,12 +1,24 @@
 use gpui_kit::Entity;
 
+use crate::backup::BackupPanel;
+use crate::db_objects::DbObjectsPanel;
+use crate::monitoring::MonitoringPanel;
 use crate::query_workbench::QueryWorkbench;
+use crate::security::SecurityPanel;
+use crate::server_admin::ServerAdminPanel;
 
 use super::MigrationShell;
+use super::workspace_section::WorkspaceSection;
 
 pub(super) struct ConnectionWorkspace {
     pub(super) connection: db_pro_protocol::UiConnectionSummary,
     pub(super) query: Entity<QueryWorkbench>,
+    pub(super) monitoring: Entity<MonitoringPanel>,
+    pub(super) security: Entity<SecurityPanel>,
+    pub(super) server: Entity<ServerAdminPanel>,
+    pub(super) objects: Entity<DbObjectsPanel>,
+    pub(super) backup: Entity<BackupPanel>,
+    pub(super) section: WorkspaceSection,
 }
 
 impl MigrationShell {
@@ -17,10 +29,6 @@ impl MigrationShell {
             .find(|workspace| workspace.connection.id == connection_id)
     }
 
-    pub(super) fn active_query(&self) -> Option<&Entity<QueryWorkbench>> {
-        self.active_workspace().map(|workspace| &workspace.query)
-    }
-
     pub(super) fn select_workspace(&mut self, connection_id: &str) {
         if self
             .workspaces
@@ -29,6 +37,7 @@ impl MigrationShell {
         {
             self.active_workspace_id = Some(connection_id.to_owned());
             self.workspace_close_confirmation = None;
+            self.delete.error = None;
         }
     }
 

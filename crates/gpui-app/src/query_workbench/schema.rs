@@ -18,13 +18,25 @@ pub(super) struct QuerySchema {
 
 impl QuerySchema {
     pub(super) fn load(&mut self, bridge: &TaskBridgeSender, connection: &UiConnectionSummary) {
+        self.request(bridge, connection, false);
+    }
+
+    /// Bypasses the runtime's schema cache after objects changed outside this session.
+    pub(super) fn reload(&mut self, bridge: &TaskBridgeSender, connection: &UiConnectionSummary) {
+        if self.request_id.is_none() {
+            self.error = None;
+            self.request(bridge, connection, true);
+        }
+    }
+
+    fn request(&mut self, bridge: &TaskBridgeSender, connection: &UiConnectionSummary, force: bool) {
         let request_id = bridge.next_request_id();
         if bridge
             .send(UiCommand::IntrospectSchema {
                 request_id,
                 connection_id: connection.id.clone(),
-                force_refresh: false,
-                invalidate_cache: false,
+                force_refresh: force,
+                invalidate_cache: force,
             })
             .is_ok()
         {

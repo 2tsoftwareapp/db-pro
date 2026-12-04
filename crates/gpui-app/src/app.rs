@@ -5,9 +5,11 @@ use db_pro_protocol::{RequestId, TaskBridge, UiCommand, UiConnectionDraft, UiCon
 use db_pro_runtime::{DbProRuntime, resolve_data_dir, spawn_worker};
 use db_pro_ui_adapter::{spawn_command_pump, spawn_event_pump};
 use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode};
+use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use tokio::runtime::{Builder, Runtime};
 
+mod connection_delete;
 mod connection_editor_view;
 mod connection_fields;
 mod connection_list_view;
@@ -15,12 +17,20 @@ mod query_view;
 mod runtime_events;
 mod workspace;
 mod workspace_lifecycle;
+mod workspace_section;
 mod workspace_tabs_view;
 
+use crate::backup::BackupPanel;
 use crate::connection_editor::ConnectionEditor;
+use crate::db_objects::DbObjectsPanel;
+use crate::monitoring::MonitoringPanel;
 use crate::query_workbench::QueryWorkbench;
+use crate::security::SecurityPanel;
+use crate::server_admin::ServerAdminPanel;
+use connection_delete::ConnectionDelete;
 use connection_fields::validate_connection_draft;
 use workspace::ConnectionWorkspace;
+use workspace_section::WorkspaceSection;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ConnectionOperation {
@@ -51,6 +61,7 @@ struct MigrationShell {
     error: Option<String>,
     editor: Option<ConnectionEditor>,
     confirm_discard: bool,
+    delete: ConnectionDelete,
     event_task: Option<Task<()>>,
     _runtime: Runtime,
 }
@@ -74,6 +85,7 @@ impl MigrationShell {
             error: None,
             editor: None,
             confirm_discard: false,
+            delete: ConnectionDelete::default(),
             event_task: None,
             _runtime: runtime,
         };
@@ -254,11 +266,8 @@ impl Render for MigrationShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.apply_pending_view_state(window, cx);
         let content = self.render_active_view(self.connection_status(), cx);
-        let content_width = if self.active_workspace().is_some() {
-            1760.
-        } else {
-            1120.
-        };
+        // A workspace is a tool surface and uses the whole window; forms stay a readable column.
+        let in_workspace = self.editor.is_none() && self.active_workspace().is_some();
 
         div()
             .flex()
@@ -272,11 +281,10 @@ impl Render for MigrationShell {
                     .w_full()
                     .h_full()
                     .min_h(px(0.))
-                    .max_w(px(content_width))
-                    .mx_auto()
-                    .px_8()
-                    .py_8()
-                    .gap_6()
+                    .when(in_workspace, |this| this.px_3().py_2().gap_2())
+                    .when(!in_workspace, |this| {
+                        this.max_w(px(1120.)).mx_auto().px_8().py_8().gap_6()
+                    })
                     .child(content),
             )
     }
@@ -287,7 +295,21 @@ impl MigrationShell {
         if let Some(connection) = self.connected_connection.take() {
             let connection_id = connection.id.clone();
             let query = cx.new(|cx| QueryWorkbench::new(self.bridge.sender(), connection.clone(), window, cx));
-            self.workspaces.push(ConnectionWorkspace { connection, query });
+            let monitoring = cx.new(|_| MonitoringPanel::new(self.bridge.sender(), connection.clone()));
+            let security = cx.new(|_| SecurityPanel::new(self.bridge.sender(), connection.clone()));
+            let server = cx.new(|_| ServerAdminPanel::new(self.bridge.sender(), connection.clone()));
+            let objects = cx.new(|_| DbObjectsPanel::new(self.bridge.sender(), connection.clone()));
+            let backup = cx.new(|_| BackupPanel::new(self.bridge.sender(), connection.clone()));
+            self.workspaces.push(ConnectionWorkspace {
+                connection,
+                query,
+                monitoring,
+                security,
+                server,
+                objects,
+                backup,
+                section: WorkspaceSection::Query,
+            });
             self.select_workspace(&connection_id);
         }
         if let Some((connection_id, draft)) = self.loaded_editor_draft.take() {

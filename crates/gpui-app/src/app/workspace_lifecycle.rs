@@ -14,7 +14,7 @@ impl MigrationShell {
         else {
             return;
         };
-        let blocker = query.read(cx).connection_close_blocker();
+        let blocker = self.close_blocker(&connection_id, cx);
         if let Some(message) = blocker {
             self.workspace_close_error = Some((connection_id, message.to_owned()));
             self.workspace_close_confirmation = None;
@@ -32,19 +32,26 @@ impl MigrationShell {
         let Some(connection_id) = self.workspace_close_confirmation.take() else {
             return;
         };
-        let Some(query) = self
-            .workspaces
-            .iter()
-            .find(|workspace| workspace.connection.id == connection_id)
-            .map(|workspace| workspace.query.clone())
-        else {
-            return;
-        };
-        if let Some(message) = query.read(cx).connection_close_blocker() {
+        if let Some(message) = self.close_blocker(&connection_id, cx) {
             self.workspace_close_error = Some((connection_id, message.to_owned()));
             return;
         }
         self.disconnect_workspace(connection_id);
+    }
+
+    /// Disconnecting would abort work that is still changing the database.
+    fn close_blocker(&self, connection_id: &str, cx: &Context<Self>) -> Option<&'static str> {
+        let workspace = self
+            .workspaces
+            .iter()
+            .find(|workspace| workspace.connection.id == connection_id)?;
+        if workspace.backup.read(cx).is_busy() {
+            return Some("Wait for the backup or restore to finish before closing this connection.");
+        }
+        if workspace.security.read(cx).mutation_busy() {
+            return Some("Wait for the security change to finish before closing this connection.");
+        }
+        workspace.query.read(cx).connection_close_blocker()
     }
 
     pub(super) fn cancel_close_workspace(&mut self) {

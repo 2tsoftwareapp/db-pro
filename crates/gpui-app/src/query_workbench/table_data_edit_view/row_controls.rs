@@ -71,7 +71,7 @@ fn render_editing_cell(
         .map(|column| format!("Edit {} · row {}", column.name, preview.offset + row as u64 + 1))
         .unwrap_or_else(|| "Edit cell".to_owned());
     if let Some(editor) = preview.edit.binary_editor() {
-        return binary_editor::render(editor, label, nullable, !row_writable || request_pending).into_any_element();
+        return binary_editor::render(editor, label, nullable, !row_writable || request_pending, cx).into_any_element();
     }
     if let Some(editor) = preview.edit.input_editor() {
         return div()

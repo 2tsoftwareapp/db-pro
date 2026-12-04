@@ -1,6 +1,6 @@
 use db_pro_protocol::UiConnectionSummary;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Theme, ThemeMode,
     button::{Button, ButtonVariants},
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     label::Label,
@@ -79,6 +79,7 @@ impl MigrationShell {
                         this.open_edit_connection(selected_for_edit.id.clone(), cx);
                     })),
             )
+            .child(self.render_delete_action(&connection.id, cx))
             .into_any_element()
     }
 
@@ -103,6 +104,9 @@ impl MigrationShell {
                 this.child(Label::new(self.displayed_connection_status(status)))
             })
             .when_some(self.error.as_ref(), |this, error| {
+                this.child(div().text_color(cx.theme().danger).child(Label::new(error.clone())))
+            })
+            .when_some(self.delete.error.as_ref(), |this, error| {
                 this.child(div().text_color(cx.theme().danger).child(Label::new(error.clone())))
             })
             .when(self.connections.as_ref().is_some_and(Vec::is_empty), |this| {
@@ -163,6 +167,24 @@ impl MigrationShell {
                     .flex()
                     .items_center()
                     .gap_2()
+                    .child(
+                        Button::new("toggle-theme")
+                            .ghost()
+                            .label(if cx.theme().is_dark() {
+                                "Light mode"
+                            } else {
+                                "Dark mode"
+                            })
+                            .on_click(cx.listener(|_, _, window, cx| {
+                                let mode = if cx.theme().is_dark() {
+                                    ThemeMode::Light
+                                } else {
+                                    ThemeMode::Dark
+                                };
+                                Theme::change(mode, Some(window), cx);
+                                cx.notify();
+                            })),
+                    )
                     .child(
                         Button::new("reload-connections")
                             .secondary()
