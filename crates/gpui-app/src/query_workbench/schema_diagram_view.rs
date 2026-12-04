@@ -1,10 +1,10 @@
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants},
     label::Label,
     scroll::ScrollableElement as _,
+    ActiveTheme as _, Disableable as _,
 };
-use gpui_kit::{Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{div, px, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _};
 
 mod edges;
 mod layout;
@@ -17,10 +17,10 @@ mod zoom;
 
 use super::QueryWorkbench;
 use edges::render_relation_edges;
-use layout::{CANVAS_HEIGHT, CANVAS_WIDTH, DiagramLayout, focused_table};
+use layout::{focused_table, DiagramLayout, CANVAS_HEIGHT, CANVAS_WIDTH};
 use relations::render_relationships;
 use table_node::NodeRenderContext;
-use zoom::{DEFAULT_ZOOM, MAX_ZOOM, MIN_ZOOM, adjust_zoom, scroll_zoom};
+use zoom::{adjust_zoom, scroll_zoom, DEFAULT_ZOOM, MAX_ZOOM, MIN_ZOOM};
 
 impl QueryWorkbench {
     pub(super) fn render_schema_diagram(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -174,6 +174,8 @@ impl QueryWorkbench {
         pan: (f32, f32),
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let canvas_width = CANVAS_WIDTH * zoom + pan.0.max(0.);
+        let canvas_height = CANVAS_HEIGHT * zoom + pan.1.max(0.);
         div()
             .flex_1()
             .min_h(px(0.))
@@ -223,12 +225,15 @@ impl QueryWorkbench {
                 }
             }))
             .child(
-                div()
-                    .relative()
-                    .w(px(CANVAS_WIDTH * zoom + pan.0.max(0.)))
-                    .h(px(CANVAS_HEIGHT * zoom + pan.1.max(0.)))
-                    .child(edge_layer)
-                    .children(nodes),
+                div().flex().justify_center().w_full().min_w(px(canvas_width)).child(
+                    div()
+                        .relative()
+                        .flex_shrink_0()
+                        .w(px(canvas_width))
+                        .h(px(canvas_height))
+                        .child(edge_layer)
+                        .children(nodes),
+                ),
             )
     }
 }

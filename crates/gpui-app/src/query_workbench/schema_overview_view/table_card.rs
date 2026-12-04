@@ -1,9 +1,9 @@
 use gpui_kit::component::{
-    ActiveTheme as _,
     button::{Button, ButtonVariants},
     label::Label,
+    ActiveTheme as _,
 };
-use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{div, px, Context, IntoElement, ParentElement as _, Styled as _};
 
 use super::super::QueryWorkbench;
 
@@ -49,22 +49,28 @@ impl QueryWorkbench {
                     ),
             )
             .child(
-                Button::new(format!("view-overview-{schema}-{table_name}"))
-                    .secondary()
-                    .label("View rows")
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.open_table_preview(preview_schema.clone(), preview_table.clone(), window, cx);
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new(format!("diagram-overview-{schema}-{table_name}"))
-                    .secondary()
-                    .label("Diagram")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.open_schema_diagram(schema.clone(), table_name.clone());
-                        cx.notify();
-                    })),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        Button::new(format!("view-overview-{schema}-{table_name}"))
+                            .secondary()
+                            .label("View rows")
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.open_table_preview(preview_schema.clone(), preview_table.clone(), window, cx);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new(format!("diagram-overview-{schema}-{table_name}"))
+                            .secondary()
+                            .label("Diagram")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.open_schema_diagram(schema.clone(), table_name.clone());
+                                cx.notify();
+                            })),
+                    ),
             )
     }
 }

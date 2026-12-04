@@ -315,13 +315,13 @@
 - Visual evidence: SQLite form inspected in Light/Dark at 1280×800, 1440×900 and 1920×1080. The field, Browse action and helper stay grouped at each size; the large viewport leaves deliberate whitespace around the centered form.
 - Limits: Xvfb screenshots show the form, but clicking Browse did not produce a native dialog in this environment because no file-dialog portal/backend was available. File selection, cancellation and platform-native behavior remain pending. PostgreSQL and Oracle were not changed.
 
-## F43 — GPUI did not read the legacy egui ER node positions (implemented; viewport compatibility pending)
+## F43 — GPUI did not read the legacy egui ER node positions (implemented; legacy viewport explicitly dispositioned)
 
 - Evidence: native eframe stores a RON `HashMap<String, String>` in `DB Pro/app.ron`; the `dbpro.native.er-layouts-v1` value is JSON keyed by connection ID, with node positions keyed by `schema.table`. GPUI reads/writes per-focus positions in metadata SQLite and previously ignored the eframe file.
 - Severity/scope: P2 state compatibility before UI cutover. Import only the legacy node positions into metadata settings; keep existing per-focus GPUI layouts higher priority. No eframe dependency is added to the GPUI binary.
 - UX decision: apply saved positions only to nodes in the current schema summary; keep the neighborhood bounded and let GPUI's existing layout fill nodes that have no legacy position. This retains recognizable table placement without importing a connection-wide canvas viewport into a different focused view.
 - Runtime evidence: isolated `app.ron` fixture imported one connection snapshot, its positions appeared in the SQLite ER neighborhood, and an existing per-focus layout overrode the legacy fallback. Light/Dark screenshots inspected at 1280×800, 1440×900 and 1920×1080.
-- Limits: legacy zoom/pan are not transferred; the GPUI neighborhood currently has different viewport semantics. Windows/macOS path resolution was source-checked only. Keep final cutover open until viewport disposition and other ER/provider gates are resolved.
+- Limits: legacy zoom/pan are intentionally not transferred because the GPUI per-focus neighborhood has different viewport semantics. Windows/macOS path resolution was source-checked only; PostgreSQL/Oracle ER runtime and other migration gates remain open.
 
 ## F44 — Oracle schema browsing omitted foreign-key metadata (P2, source slice implemented; runtime pending)
 
@@ -431,3 +431,16 @@
 - Change: map `rows_affected` when Oracle returns no result columns; keep SELECT row counts based on returned rows. A separate unit test covers the DML shape.
 - Runtime evidence: Oracle 26ai GPUI `UPDATE param_fixture SET label = :value WHERE id = 1` with `after` completed; query history stored `row_count=1`, and an independent SQLPlus session read back `after`.
 - Limits: empty-string and parameter-error behavior are not runtime-verified here; PostgreSQL parameter runtime remains open.
+
+## F56 — GPUI ER neighborhood was left-weighted and its FK edge was too faint (P2, fixed locally)
+- Evidence: the initial 1920×1080 captures left the two-node map on the left half of the viewport; `theme.border` with a 1.5 px stroke made the FK edge hard to distinguish. Source at the final local snapshot: `schema_diagram_view.rs` blob `774d24b2deb03a181b6ea5a9a3a948ec2ace7176`, `schema_diagram_view/layout.rs` `46a15579c253fb6e7a7555f9bd6db1c0a5a01d8a`, and `schema_diagram_view/edges.rs` `8d663d06b9e4ef2bdc1f36acb90b343ae9347189`.
+- Change: center the node bounds inside the virtual canvas, center that canvas when the viewport has spare width, and draw FK edges with the theme link token at 2 px.
+- Runtime evidence: final source inspected in Light/Dark at 1280×800, 1440×900 and 1920×1080 on the SQLite parent/child fixture. Captures are under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-er-layout/`.
+- Limits: Oracle ER runtime remains pending. The large SQLite schema persistence matrix is still Light 1280×800 only.
+
+## F57 — GPUI ER arrow direction could disappear after moving a node (P2, fixed locally)
+- Failure scenario: after dragging the focused table to the right and down, the old vertical-only edge path entered the target node from an unsuitable side; the arrowhead was hidden under the node card.
+- Root cause: `edges.rs` always selected top/bottom anchors, regardless of the nodes' relative positions; final source blob `8d663d06b9e4ef2bdc1f36acb90b343ae9347189`.
+- Change: choose horizontal or vertical node-edge anchors based on the dominant center-to-center axis while preserving source-to-target direction.
+- Runtime evidence: dragged the focused node by 96×80 px on the isolated SQLite fixture, restarted GPUI, and confirmed both restored position and visible arrow to the parent. The dragged and reopened Dark 1920×1080 captures are in `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-er-layout/`.
+- Limits: overlap avoidance for manually stacked nodes and Oracle provider rendering are not covered by this fix.

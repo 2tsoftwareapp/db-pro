@@ -5095,3 +5095,418 @@
 ### 6. Tổng kết
 
 Đã xác minh trên PostgreSQL 18: hủy xác nhận `DELETE` giữ nguyên hàng; chỉ thao tác được xác nhận mới xóa hàng. Hủy `SELECT pg_sleep(20)` chuyển UI sang `Query cancelled`, lưu history và không còn câu lệnh chạy trên server. Các provider khác và kiểm tra giao diện rộng hơn vẫn còn mở.
+
+## Agent evidence — GPUI schema overview row action grouping (2026-12-04)
+
+### 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · implementation |
+| Issue(s) | n/a |
+| Task state | In Progress |
+| Baseline SHA | `35fc381b59d1bbe5921188ff6c2f51400ed2cc7c` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Keep per-table View rows and Diagram actions visually grouped in the GPUI schema directory and verify the SQLite route plus the required overview theme/viewport captures. |
+| Out of scope | PostgreSQL/Oracle verification, empty/loading/error provider matrix, and egui/eframe cutover. |
+
+### 2. Progress checkpoint
+
+- Current HEAD: `35fc381b59d1bbe5921188ff6c2f51400ed2cc7c`.
+- Completed acceptance rows: [x] grouped per-row actions; [x] inspected the SQLite overview at Light/Dark × 1280×800/1440×900/1920×1080; [x] opened the SQLite customer preview and matched its row to a direct read.
+- Remaining acceptance rows: [ ] PostgreSQL overview/preview matrix; [ ] overview loading/error/empty matrix across supported providers; [ ] broader migration gates and cutover.
+- Findings / risks: introduced P0/P1/P2 = 0/0/0. Existing P2 migration gates remain open; this increment does not establish provider parity.
+- Tests already run: no automated tests run. `env -u RUSTUP_TOOLCHAIN cargo +stable check --locked -p db-pro-gpui` PASS, exit 0; `env -u RUSTUP_TOOLCHAIN cargo +stable build --locked -p db-pro-gpui` initially failed to link because `libxkbcommon-x11.so` is absent; retry with `LIBRARY_PATH=/tmp/db-pro-gpui-link-libs` PASS, exit 0. Targeted rustfmt and `git diff --check` PASS. Package-wide fmt check reports import-order diffs in untouched files.
+- Dependency / blocker changes: none.
+
+### 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | source blob `a155fb3e5425c930b89f21f4194e837a30ffec37`; committed HEAD `35fc381b59d1bbe5921188ff6c2f51400ed2cc7c` |
+| Commit list | none |
+| File / surface inventory | `crates/gpui-app/src/query_workbench/schema_overview_view/table_card.rs:51-74` groups the two existing action buttons; migration `CHECKLIST.md` and `VERIFICATION.md` record the partial acceptance and limits. |
+| Acceptance mapping | Grouped actions → source blob and six overview screenshots; SQLite View rows route → `table-preview-dark-1920x1080.png` plus independent `sqlite3` result. |
+| Commands and counts | `env -u RUSTUP_TOOLCHAIN cargo +stable check --locked -p db-pro-gpui` PASS; initial build without `LIBRARY_PATH` failed on missing `-lxkbcommon-x11`; retry with temporary `LIBRARY_PATH` PASS; targeted rustfmt PASS; `git diff --check` PASS; automated tests not run. |
+| CI run IDs / status | not run |
+| Known limitations | PostgreSQL and Oracle are not verified in this increment; overview loading/error/empty states and full provider matrix remain open. |
+| Migrations / config implications | none; runtime used temporary `DB_PRO_DATA_DIR` and SQLite fixture, both removed after capture. |
+| Out-of-scope changes | no runtime/provider behavior or dependency changes; egui/eframe remain until all migration gates pass. |
+
+### 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — no independent review |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced 0 / 0 / 0; inherited migration gaps not fully audited in this increment |
+| Findings | no new correctness finding; provider and UI-state verification remain open |
+| CI disposition | not run |
+| Next task(s) unblocked | Continue the PostgreSQL overview/preview runtime matrix. |
+
+### 5. Research / audit handoff
+
+- Source date: 2026-12-04.
+- Source URLs / references: source blob `a155fb3e5425c930b89f21f4194e837a30ffec37`; six screenshots and interaction captures in `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-schema-overview-layout/`.
+- Factual findings: four SQLite tables loaded in the GPUI overview; View rows opened `main.customer`, showing `1 | Aster`; a direct read returned `1|Aster`. The two table actions render as a contiguous group in both themes and all three captures sizes.
+- Inference: placing both actions together reduces eye travel while preserving the existing table scan order; screenshots do not establish PostgreSQL or Oracle behavior.
+- Decision / recommendation: retain migration state `IMPLEMENTING`; verify PostgreSQL and remaining overview states before considering parity.
+- Unresolved questions: PostgreSQL/Oracle runtime, overview error/loading/empty presentation, and broad UI/accessibility matrix.
+- Downstream tasks activated: none.
+
+### 6. Tổng kết
+
+Đã gom `View rows` và `Diagram` theo từng bảng; SQLite preview hiển thị đúng hàng đã đối chiếu trực tiếp. Overview đã được xem ở Light/Dark và ba kích thước. PostgreSQL/Oracle, các trạng thái lỗi/loading/rỗng và cutover egui vẫn còn mở.
+
+## Agent evidence — GPUI PostgreSQL schema overview runtime (2026-12-04)
+
+### 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · runtime verification |
+| Issue(s) | n/a |
+| Task state | In Progress |
+| Baseline SHA | `35fc381b59d1bbe5921188ff6c2f51400ed2cc7c` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Runtime-verify the GPUI schema overview to View rows path against PostgreSQL and collect the required theme/viewport captures. |
+| Out of scope | Oracle runtime, other PostgreSQL feature families, overview empty/loading/error states, and egui/eframe cutover. |
+
+### 2. Progress checkpoint
+
+- Current HEAD: `35fc381b59d1bbe5921188ff6c2f51400ed2cc7c`.
+- Completed acceptance rows: [x] PostgreSQL 18.7 connection and schema introspection; [x] filtered overview showed the fixture table; [x] View rows displayed the expected persisted row; [x] overview and preview captured Light/Dark × 1280×800/1440×900/1920×1080.
+- Remaining acceptance rows: [ ] Oracle overview/preview runtime; [ ] schema overview empty/loading/error behavior across providers; [ ] remaining migration matrix and final cutover.
+- Findings / risks: introduced P0/P1/P2 = 0/0/0. This provider slice does not prove Oracle behavior or close the broader migration gates.
+- Tests already run: no automated tests or builds in this runtime-only increment. Direct database read via `docker --host unix:///run/kiri/docker.sock exec dbpro-postgres-params psql -U dbpro -d gpui_params -Atc "SELECT id || '|' || label FROM public.gpui_overview_1c5891ac23 ORDER BY id;"` returned `1|PostgreSQL fixture`.
+- Dependency / blocker changes: none.
+
+### 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | source blob `a155fb3e5425c930b89f21f4194e837a30ffec37`; committed HEAD `35fc381b59d1bbe5921188ff6c2f51400ed2cc7c` |
+| Commit list | none |
+| File / surface inventory | No source changed. `CHECKLIST.md` and `VERIFICATION.md` record PostgreSQL runtime evidence and remaining gates. |
+| Acceptance mapping | PG overview and View rows → 12 Light/Dark screenshots under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-schema-overview-layout/`; direct row agreement → the `psql` read above. |
+| Commands and counts | Manual GPUI runtime path PASS; direct read PASS; fixture cleanup catalog check `false|false`; no tests, checks, builds or CI run in this increment. |
+| CI run IDs / status | not run |
+| Known limitations | Oracle and empty/loading/error states were not verified in this increment. |
+| Migrations / config implications | none; temporary PostgreSQL login/table and isolated GPUI app-data were removed. The existing Kiri fixture container remains running. |
+| Out-of-scope changes | no source/dependency edits; no changes to the existing fixture container or its pre-existing table. |
+
+### 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — runtime handoff; no independent review |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced 0 / 0 / 0; inherited migration gaps not audited in this increment |
+| Findings | no new runtime failure observed; Oracle and error/empty-state evidence remain absent |
+| CI disposition | not run |
+| Next task(s) unblocked | Continue Oracle overview/preview runtime and the remaining provider state matrix. |
+
+### 5. Research / audit handoff
+
+- Source date: 2026-12-04.
+- Source URLs / references: source blob `a155fb3e5425c930b89f21f4194e837a30ffec37`; six overview and six preview captures in `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-schema-overview-layout/`; current container listing and PostgreSQL catalog cleanup check.
+- Factual findings: PostgreSQL 18.7 schema introspection returned two visible public tables. Filtering selected only the temporary fixture table. GPUI preview displayed `1 | PostgreSQL fixture`; direct psql returned the same row. The temporary table/login were absent after cleanup.
+- Inference: the tested GPUI route reached PostgreSQL through the runtime and rendered the selected table's persisted row; this does not establish Oracle or other provider parity.
+- Decision / recommendation: keep migration `IMPLEMENTING`; continue remaining provider/state checks before cutover.
+- Unresolved questions: Oracle overview/preview behavior and schema overview empty/loading/error states.
+- Downstream tasks activated: none.
+
+### 6. Tổng kết
+
+Đã chạy đủ ma trận overview và preview PostgreSQL 18.7 ở Light/Dark, ba kích thước; hàng hiển thị khớp truy vấn trực tiếp. Đã xóa bảng/user tạm, giữ nguyên container dùng chung. Oracle và các trạng thái lỗi/loading/rỗng vẫn còn mở.
+
+## Agent evidence — GPUI Oracle schema context parser and runtime (2026-12-04)
+
+### 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · implementation and runtime verification |
+| Issue(s) | n/a |
+| Task state | In Progress |
+| Baseline SHA | `35fc381b59d1bbe5921188ff6c2f51400ed2cc7c` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Fix TTC server-side piggyback response parsing exposed by GPUI Oracle custom-schema selection, then verify successful, denied, and reset paths. |
+| Out of scope | Full Oracle selector visual matrix, timeout restoration, other providers, and egui/eframe cutover. |
+
+### 2. Progress checkpoint
+
+- Current HEAD: `35fc381b59d1bbe5921188ff6c2f51400ed2cc7c`.
+- Current source blobs: `connection.rs` `1c596d322f5157d0040099bf9eff624c808cde84`; `connection/server_piggyback.rs` `0ef8f89a801cc4a6d91bb7129e4d72e020eaaf8b`. GPUI UI captures were produced before extracting the parser module, from `connection.rs` blob `68ff191d842dbc188df441b61136c0f95f128349`; the TTC SYNC branch was unchanged by extraction.
+- Completed acceptance rows: [x] GPUI selected `DBPRO_CUSTOM`; [x] custom table query returned `1 | custom schema`; [x] restricted query displayed `ORA-00942`; [x] provider-level reset after denial returned the expected `DBPRO_META.DEFAULT_ROWS` row.
+- Remaining acceptance rows: [ ] GPUI default-schema restoration after error/timeout; [ ] Oracle selector Light/Dark at 1280×800, 1440×900 and 1920×1080; [ ] remaining GPUI migration gates.
+- Findings / risks: introduced P0/P1/P2 = 0/0/0; resolved one Oracle-specific provider correctness failure in this scope. The unresolved UI timeout/restoration matrix remains open.
+- Validation: current GPUI package build passed; direct current-source provider runtime assertions passed. No automated tests were added or run.
+- Dependency / blocker changes: none.
+
+### 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | `connection.rs` blob `1c596d322f5157d0040099bf9eff624c808cde84`; `server_piggyback.rs` blob `0ef8f89a801cc4a6d91bb7129e4d72e020eaaf8b`; baseline HEAD `35fc381b59d1bbe5921188ff6c2f51400ed2cc7c` |
+| Commit list | none |
+| File / surface inventory | `vendor/oracle-rs/src/connection.rs` dispatches TTC type 23; `vendor/oracle-rs/src/connection/server_piggyback.rs` parses known server opcodes. Checklist and verification record the partial gate and runtime evidence. |
+| Acceptance mapping | GPUI custom row and permission error → two Light 1280×800 captures under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-oracle-schema-selector/`; current provider custom/error/reset assertions → `oracle-driver-runtime.txt`. |
+| Commands and counts | `env -u RUSTUP_TOOLCHAIN LIBRARY_PATH=/tmp/db-pro-linker-libs cargo +stable build --locked -p db-pro-gpui` PASS; `rustfmt +stable --edition 2021 --check vendor/oracle-rs/src/connection/server_piggyback.rs` PASS; `git diff --check` PASS; provider runtime assertions 3/3 PASS; no automated tests. Rustfmt on the existing `connection.rs` reports broad pre-existing differences. |
+| CI run IDs / status | not run |
+| Known limitations | GPUI reset-after-error and timeout path not captured; visual matrix partial. |
+| Migrations / config implications | none; no dependency or database schema migration. Disposable Oracle fixture and isolated app data are removed after runtime verification. |
+| Out-of-scope changes | no commit, no changes to shared PostgreSQL fixture, no GPUI component changes in this increment. |
+
+### 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — no independent review |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced 0 / 0 / 0; resolved 0 / 1 / 0 in this scope |
+| Findings | Oracle TTC SYNC parsing previously failed during schema selection; custom query and Oracle permission error now pass through GPUI. |
+| CI disposition | not run |
+| Next task(s) unblocked | Complete GPUI default-schema restoration after error/timeout and the selector theme/viewport captures. |
+
+### 5. Research / audit handoff
+
+- Source date: 2026-12-04.
+- Source URLs / references: source blobs above; `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-oracle-schema-selector/`.
+- Factual findings: Oracle Free 23 sent server-side piggyback `SYNC` with `CURRENT_SCHEMA` after the session change. GPUI returned the custom schema row and rendered `ORA-00942` for the ungranted table. The current provider source then reset to `DBPRO_META` and returned the default table row.
+- Inference: consuming the server-side message at its actual TTC framing restores the runtime connection for subsequent operations; the UI screenshots cover the successful and permission-denied paths at Light 1280×800.
+- Decision / recommendation: keep lifecycle `IMPLEMENTING`; leave the selector checklist open for UI restoration after timeout/error and the visual matrix.
+- Unresolved questions: GPUI schema restoration after a query error or timeout and Light/Dark captures at all required sizes.
+- Downstream tasks activated: none.
+
+### 6. Tổng kết
+
+Đã tách parser TTC piggyback khỏi `connection.rs`, sửa luồng chọn schema Oracle trên GPUI, xác nhận truy vấn schema tùy chỉnh và lỗi quyền hiển thị đúng. Driver hiện tại cũng đổi lại `DBPRO_META` sau lỗi và đọc đúng bảng mặc định. Khôi phục schema trên UI sau timeout/lỗi và ma trận giao diện vẫn còn mở.
+
+## Agent evidence — legacy GPUI ER viewport disposition (2026-12-04)
+
+### 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · migration audit |
+| Issue(s) | n/a |
+| Task state | In Progress |
+| Baseline SHA | `35fc381b59d1bbe5921188ff6c2f51400ed2cc7c` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Resolve the checklist requirement to preserve or explicitly disposition legacy ER viewport zoom/pan. |
+| Out of scope | Changing GPUI canvas behavior, completing provider parity, or egui/eframe cutover. |
+
+### 2. Progress checkpoint
+
+- Current HEAD: `35fc381b59d1bbe5921188ff6c2f51400ed2cc7c`.
+- Completed acceptance row: legacy viewport state is explicitly dispositioned; node positions remain imported as fallback.
+- Remaining acceptance rows: PostgreSQL/Oracle ER runtime, Windows/macOS import paths, and the broader GPUI migration matrix.
+- Findings / risks: introduced P0/P1/P2 = 0/0/0. No runtime or source behavior changed.
+- Validation: prior isolated legacy-layout runtime and six visual captures were reused; `git diff --check` is recorded after this documentation update.
+- Dependency / blocker changes: none.
+
+### 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | `legacy_diagram_layout.rs` blob `e44219c519257e1bd972787d9c547a063d084e03`; `schema_diagram_view/persistence.rs` blob `430b69f020c9cba7f127dac4a127dad5ab9a79b7`; HEAD `35fc381b59d1bbe5921188ff6c2f51400ed2cc7c` |
+| Commit list | none |
+| File / surface inventory | Updated migration checklist, F43 disposition wording, and verification record; no source changes. |
+| Acceptance mapping | Legacy viewport requirement → explicit non-transfer decision; node-position import and per-focus precedence evidence → F43 and `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-legacy-layout/`. |
+| Commands and counts | `git diff --check` PASS; no build or automated tests run for this docs-only update. |
+| CI run IDs / status | not run |
+| Known limitations | Windows/macOS path resolution and PostgreSQL/Oracle ER runtime remain unverified. |
+| Migrations / config implications | no schema/config changes; persisted node positions are retained, legacy viewport transform is intentionally ignored by the new per-focus view. |
+| Out-of-scope changes | no source/dependency edits, no runtime fixture changes, no commit. |
+
+### 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — no independent review |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced 0 / 0 / 0; no code finding resolved in this documentation update |
+| Findings | F43 now states the legacy viewport disposition; remaining provider/platform gates stay open. |
+| CI disposition | not run |
+| Next task(s) unblocked | Continue GPUI ER provider/runtime verification and remaining product-flow migration gates. |
+
+### 5. Research / audit handoff
+
+- Source date: 2026-12-04.
+- Source URLs / references: `crates/gpui-app/src/legacy_diagram_layout.rs:9-13`; `crates/gpui-app/src/query_workbench/schema_diagram_view/persistence.rs:7-12`; F43; the legacy-layout runtime capture set.
+- Factual findings: the legacy importer reads node positions only; opening a GPUI focus resets its zoom to 1.0 and pan to zero. Prior SQLite runtime evidence confirms imported positions and per-focus precedence, with Light/Dark screenshots at three sizes.
+- Inference: carrying a connection-wide transform into a bounded per-focus neighborhood could frame the wrong content; this is why the transform is not migrated.
+- Decision / recommendation: close only the explicit viewport-disposition checklist row; keep lifecycle `IMPLEMENTING` until provider, platform, review and cutover gates pass.
+- Unresolved questions: PostgreSQL/Oracle ER runtime and Windows/macOS legacy path behavior.
+- Downstream tasks activated: none.
+
+### 6. Tổng kết
+
+Đã chốt cách xử lý viewport ER cũ: giữ vị trí node đã nhập, không áp dụng zoom/pan toàn schema vào neighborhood theo từng bảng của GPUI. Đã đồng bộ checklist và F43 bằng bằng chứng runtime đã có. PostgreSQL/Oracle, Windows/macOS và các cổng migration khác vẫn còn mở.
+
+## Agent evidence — GPUI large SQLite schema layout restore (2026-12-04)
+
+### 1. Claim
+
+| Field | Value |
+|---|---|
+| Agent identity | Codex · GPUI migration runtime verification |
+| Issue(s) | n/a |
+| Task state | In Progress |
+| Baseline SHA | `35fc381b59d1bbe5921188ff6c2f51400ed2cc7c` |
+| Branch / PR | `main` / no PR |
+| Scope interpretation | Verify large-schema filter/selection and per-focus ER node-position persistence across GPUI restart on SQLite. |
+| Out of scope | PostgreSQL/Oracle parity, complete theme/viewport/state matrix, and egui/eframe cutover. |
+
+### 2. Progress checkpoint
+
+- Current HEAD: `35fc381b59d1bbe5921188ff6c2f51400ed2cc7c`.
+- Completed acceptance row: SQLite schema with 256 tables; `table_255` filtered to one match, opened its ER view, and restored a dragged node layout after application restart.
+- Remaining acceptance rows: PostgreSQL/Oracle ER runtime, Dark and 1440×900/1920×1080 captures, remaining product flows and final cutover gates.
+- Findings / risks: introduced P0/P1/P2 = 0/0/0. No code defect was observed in this path.
+- Validation: locked GPUI build PASS; SQLite GPUI runtime PASS; screenshot SHA before/after restart identical; no automated tests run.
+- Dependency / blocker changes: none.
+
+### 3. Implementation handoff / review request
+
+| Field | Value |
+|---|---|
+| Exact SHA | `table_search.rs` blob `451ac605afc1851dfb733414adee77cf5a608ad4`; `table_card.rs` `a155fb3e5425c930b89f21f4194e837a30ffec37`; `schema_diagram_view.rs` `fcc0dda6dd557425d320cdcde8919e4ace8bcc97`; `node_drag.rs` `509e8001f7ca15f8b71488fde1c2dddcb821b931`; `persistence.rs` `430b69f020c9cba7f127dac4a127dad5ab9a79b7`; HEAD `35fc381b59d1bbe5921188ff6c2f51400ed2cc7c` |
+| Commit list | none |
+| File / surface inventory | Updated `CHECKLIST.md`, `VERIFICATION.md` and this evidence handoff; no source change in this increment. |
+| Acceptance mapping | 256-table overview/filter and focused FK neighborhood → screenshots under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-er-large-schema/`; persisted node restore → identical dragged/reopened screenshot SHA and matching metadata positions. |
+| Commands and counts | Locked GPUI build PASS with 17 existing `generic_array` warnings; metadata row confirmed after restart; `git diff --check` run after documentation update; no automated tests. |
+| CI run IDs / status | not run |
+| Known limitations | SQLite only at Light 1280×800; PostgreSQL/Oracle, Dark, 1440×900 and 1920×1080 remain unverified for this ER path. |
+| Migrations / config implications | no source/schema/dependency change; temporary SQLite connection, fixture and app data removed. |
+| Out-of-scope changes | no commit, no shared provider fixture changes, no UI code changes. |
+
+### 4. Review outcome
+
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — no independent review |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced 0 / 0 / 0 |
+| Findings | No failure observed in the tested SQLite path; broader ER/provider and visual gates remain open. |
+| CI disposition | not run |
+| Next task(s) unblocked | Continue ER provider/theme/viewport runtime verification and remaining product migration gates. |
+
+### 5. Research / audit handoff
+
+- Source date: 2026-12-04.
+- Source URLs / references: source blobs above; `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-er-large-schema/`.
+- Factual findings: GPUI introspected 256 SQLite tables; filter `table_255` returned one match and its ER diagram rendered the relation to `table_254`. A dragged layout was stored in the isolated metadata DB and restored after restarting GPUI; before/after diagram PNGs are byte-identical.
+- Inference: persistence and filtering work end-to-end for this SQLite fixture. This does not establish provider parity or the broader visual/state matrix.
+- Decision / recommendation: check the large-schema persistence/filter row for SQLite only; leave the full ER runtime and migration lifecycle open.
+- Unresolved questions: PostgreSQL/Oracle ER behavior and remaining viewport/theme states.
+- Downstream tasks activated: none.
+
+### 6. Tổng kết
+
+Đã kiểm tra schema SQLite 256 bảng: lọc đúng `table_255`, mở đúng ER neighborhood và khôi phục vị trí node sau khi khởi động lại GPUI; ảnh trước/sau trùng SHA-256. Chỉ xác nhận Light 1280×800 trên SQLite; provider và ma trận giao diện còn lại vẫn mở.
+
+## Agent evidence — GPUI ER PostgreSQL and layout polish (2026-12-04)
+
+### 1. Claim
+- The GPUI ER route was runtime-verified with PostgreSQL 18.7: a generated `child.parent_id` FK rendered toward `parent.id` after saved connection open and schema introspection.
+- Visual review found two P2 issues in the ER canvas: node bounds were left-weighted on wide screens and the FK connector had weak contrast. Dragging a node could also hide its arrow because the path always used top/bottom anchors. These are fixed locally.
+- Current source blobs: `schema_diagram_view.rs` `774d24b2deb03a181b6ea5a9a3a948ec2ace7176`; `schema_diagram_view/layout.rs` `46a15579c253fb6e7a7555f9bd6db1c0a5a01d8a`; `schema_diagram_view/edges.rs` `8d663d06b9e4ef2bdc1f36acb90b343ae9347189`; `schema_overview_view/table_card.rs` `a155fb3e5425c930b89f21f4194e837a30ffec37`; PostgreSQL introspection `e57101dd63889bec51b282760dcab295140acaa9`. HEAD: `35fc381b59d1bbe5921188ff6c2f51400ed2cc7c`.
+
+### 2. Progress checkpoint
+| Field | Value |
+|---|---|
+| Task state | In Progress |
+| Feature lifecycle | IMPLEMENTING; Oracle ER runtime and broader states remain open |
+| PR state | Draft / not created |
+| Plan | `docs/plans/active/gpui-kit-migration/PLAN.md`, `CHECKLIST.md`, `VERIFICATION.md` |
+| Decision | Keep the combined SQLite/PostgreSQL/Oracle ER gate unchecked until Oracle runtime evidence is collected. |
+
+### 3. Implementation handoff / review request
+| Field | Value |
+|---|---|
+| Commit list | none |
+| Files changed in this slice | `schema_diagram_view.rs`, `schema_diagram_view/layout.rs`, `schema_diagram_view/edges.rs`, `CHECKLIST.md`, `FINDINGS.md`, `VERIFICATION.md`, this evidence file |
+| Change | Center default node bounds; center the virtual canvas when it fits the viewport; render connector paths with the theme link token at 2 px; choose edge anchors from node relative positions. |
+| Provider acceptance | PostgreSQL 18.7 connected and introspected 3 tables; the focused child ER view showed one FK relation to parent. Temporary schema/role were removed and catalog-checked absent. |
+| Visual acceptance | SQLite parent/child ER view inspected at Light/Dark 1280×800, 1440×900 and 1920×1080; dark dragged/reopened 1920×1080 confirms visible direction after persistence. Artifacts: `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-er-layout/` and `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-postgres-er/`. |
+| Commands and counts | Locked GPUI debug build PASS with 17 existing `generic_array` warnings; targeted stable rustfmt PASS; `git diff --check` PASS; workspace `cargo +stable fmt --all -- --check` FAIL with formatting differences across workspace files; automated tests not run. |
+| Migration/config impact | No dependency or persistent schema change in this slice. GPUI metadata layout persistence remains unchanged. |
+| Known limitations | Oracle ER UI runtime remains pending. Loading/error/empty states and large-schema Dark/wide screenshots remain open. PostgreSQL UI screenshots were captured before visual polishing; provider introspection code was unchanged, and the final UI matrix was separately verified on SQLite. |
+
+### 4. Review outcome
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — no independent review |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | open 0 / 0 / 0; fixed locally 0 / 0 / 2 |
+| Findings | F56 (viewport balance/connector contrast) and F57 (arrow visibility after node movement) are fixed locally. Oracle ER behavior is not established by this slice. |
+| CI disposition | not run |
+
+### 5. Research / audit handoff
+- Source date: 2026-12-04.
+- Source references: final source hashes above; PostgreSQL provider-run hashes and captures are recorded in `VERIFICATION.md`.
+- Factual findings: PostgreSQL 18.7 returned the FK metadata and GPUI showed the child-to-parent relation. The final SQLite runtime matrix showed a centered diagram and higher-contrast connector in both themes at all three required viewports. Dragging the focus node by 96×80 px and reopening restored the node; the updated horizontal edge route showed its arrow at the parent boundary.
+- Inference: the layout/edge drawing path is provider-independent after schema metadata reaches GPUI. This is not Oracle runtime evidence.
+- Decision / recommendation: retain the combined ER gate as open; next verify the GPUI Oracle connection and the same relationship direction on an Oracle fixture.
+- Unresolved questions: Oracle GPUI ER runtime, loading/error/empty behavior, and the 256-table Dark and wide viewport matrix.
+- Downstream task(s): Oracle ER provider runtime verification.
+
+### 6. Tổng kết
+Đã xác minh ER flow trên PostgreSQL 18.7, cân giữa bố cục theo viewport, tăng tương phản cạnh FK và sửa hướng nối khi kéo node; ảnh SQLite Light/Dark đủ ba kích thước và vị trí node được khôi phục sau restart. Oracle ER runtime cùng các trạng thái loading/error/empty vẫn còn mở; chưa commit.
+
+## Agent evidence — GPUI Oracle Free ER runtime (2026-12-04)
+
+### 1. Claim
+| Field | Value |
+|---|---|
+| Agent identity | root · runtime verification |
+| Issue(s) | n/a |
+| Task state | Done for the Oracle ER provider slice; migration remains In Progress |
+| Baseline SHA | `35fc381b59d1bbe5921188ff6c2f51400ed2cc7c`; exact working-tree blob hashes are recorded in `VERIFICATION.md` |
+| Branch / PR | `main`; no PR created |
+| Scope interpretation | Verify GPUI saved-connection open, Oracle schema introspection and FK direction in the ER map against Oracle Free 23.0.0.0.0. |
+| Out of scope | Oracle Dark screenshots, full ER state matrix, remaining GPUI product-flow gates and egui cutover. |
+
+### 2. Progress checkpoint
+- Completed acceptance rows: [x] Oracle Free connection/open and schema introspection; [x] `CHILD.PARENT_ID → PARENT.ID` rendered in GPUI ER; [x] Light captures at 1280×800, 1440×900 and 1920×1080.
+- Remaining acceptance rows: [ ] Oracle Dark and ER loading/error/empty; [ ] full provider/theme/viewport matrix; [ ] final GPUI flow review and egui cutover.
+- Findings / risks: no P0/P1 found in this runtime slice; P2 validation gap remains for Oracle Dark and ER states.
+- Tests already run: no automated tests; runtime provider verification and visual captures are recorded in `VERIFICATION.md`.
+- Dependency / blocker changes: temporary Oracle Free 23 container was available, used, then stopped and removed; no external blocker remains for this provider slice.
+
+### 3. Implementation handoff / review request
+| Field | Value |
+|---|---|
+| Exact SHA | HEAD `35fc381b59d1bbe5921188ff6c2f51400ed2cc7c`; provider/UI source blobs listed in `VERIFICATION.md` |
+| Commit list | none |
+| File / surface inventory | This slice changed `CHECKLIST.md`, `VERIFICATION.md` and this evidence file. Runtime source includes Oracle connector/schema/FK introspection, vendored Oracle server-piggyback parsing and the final GPUI ER renderer; exact hashes are in `VERIFICATION.md`. |
+| Acceptance mapping | Oracle ER provider row in `CHECKLIST.md` → Oracle Free 23 runtime, schema overview and FK-direction captures in `VERIFICATION.md`. |
+| Commands and counts | Locked GPUI build PASS with 17 existing warnings; targeted rustfmt PASS; `git diff --check` PASS; workspace fmt check FAILED on existing formatting drift; automated tests not run. |
+| CI run IDs / status | not run |
+| Known limitations | Oracle captures are Light only; loading/error/empty and full state matrix remain open. |
+| Migrations / config implications | No persistent database migration or configuration change in this runtime slice. |
+| Out-of-scope changes | No egui removal or broad migration cutover. |
+
+### 4. Review outcome
+| Field | Value |
+|---|---|
+| Reviewed SHA | n/a — no independent review |
+| Verdict | n/a |
+| P0 / P1 / P2 counts | introduced 0 / 0 / 0; open validation gaps 0 / 0 / 1 |
+| Findings | No provider failure observed. Oracle Dark and state-matrix coverage remain a P2 validation gap. |
+| CI disposition | not run |
+| Next task(s) unblocked | Continue the remaining GPUI product-flow and provider/theme/state acceptance gates. |
+
+### 5. Research / audit handoff
+- Source date: 2026-12-04.
+- Source references: exact current Oracle connector/schema/FK, Oracle wire parser and GPUI diagram blobs are listed in `VERIFICATION.md`; screenshots are under `/home/vietis/.agents/outputs/db-pro/artifacts/gpui-oracle-er/`.
+- Factual findings: Oracle Free returned server version `23.0.0.0.0`; the fixture contained two tables and one FK; GPUI opened the saved connection, introspected 53 tables and rendered the child-to-parent relation. Light captures were inspected at all three required viewport sizes.
+- Inference: GPUI's final ER renderer consumes the Oracle FK metadata correctly. This does not establish Oracle Dark presentation or loading/error/empty behavior.
+- Decision / recommendation: mark the Oracle provider runtime sub-row complete and keep the combined ER acceptance gate and lifecycle open.
+- Unresolved questions: Oracle Dark ER presentation and the remaining provider/theme/viewport/state matrix.
+- Downstream task(s): complete the remaining product-flow acceptance gates before cutover.
+
+### 6. Tổng kết
+Đã xác minh Oracle Free 23.0 trên GPUI: mở connection đã lưu, introspection 53 bảng và ER hiển thị đúng `CHILD.PARENT_ID → PARENT.ID`; đã chụp Light ở ba kích thước. Đã dừng container và xóa dữ liệu tạm. Oracle Dark cùng các gate migration còn mở; chưa commit.

@@ -48,6 +48,8 @@ use crate::row::{Row, Value};
 use crate::statement::{BindParam, ColumnInfo, Statement, StatementType};
 use crate::types::{LobData, LobLocator, LobValue};
 use crate::statement_cache::StatementCache;
+#[path = "connection/server_piggyback.rs"]
+mod server_piggyback;
 
 /// Connection state
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -3897,6 +3899,11 @@ impl Connection {
                 // Parameter (8) - return parameters
                 x if x == MessageType::Parameter as u8 => {
                     self.parse_return_parameters(&mut buf)?;
+                }
+
+                // Server-side piggyback (23), currently including session SYNC.
+                x if x == MessageType::ServerSidePiggyback as u8 => {
+                    server_piggyback::parse(&mut buf)?;
                 }
 
                 // Status (9) - call status

@@ -32,7 +32,8 @@
 - [x] Chuyển query đã lưu giữa folders/Unfiled và xóa folder rỗng có xác nhận; repository chặn xóa folder còn query; SQLite runtime verified.
 - [x] Query parameters trong GPUI dùng GPUI Kit `Input`, gửi typed `QueryParam` qua `RunQuery`, giữ `RunQueryMulti` cho scripts không bind, chặn parameterized multi-statement và xử lý `QueryCompleted`; SQLite `SELECT :value` với value `42` đã runtime-verify.
 - [x] GPUI tải schema summary theo connection và hiển thị searchable schema selector cho PostgreSQL/Oracle; Oracle liệt kê accessible owners, chọn mặc định `CURRENT_SCHEMA`, và connector khôi phục schema mặc định sau query. SQLite không mở selector.
-- [ ] Runtime-verify Oracle custom schema query, privilege-denied path, and default-schema restoration after query error/timeout; capture Oracle selector in Light/Dark at 1280×800, 1440×900 and 1920×1080.
+- [x] GPUI Oracle schema selector: custom-schema query succeeds and a privilege-denied query renders the Oracle error.
+- [ ] Runtime-verify GPUI default-schema restoration after query error/timeout; capture Oracle selector in Light/Dark at 1280×800, 1440×900 and 1920×1080. A direct provider probe already confirms reset after the denied query.
 - [x] Thêm table browser có tìm kiếm trong query header; chọn bảng để xem cột, kiểu dữ liệu, khóa chính và nullable/required từ schema summary hiện có.
 - [x] Runtime-verify schema có bảng trên SQLite; picker hiển thị 2 bảng, chọn `main.customers` xem cột/type/PK/nullability; capture Light/Dark ở 1280×800, 1440×900, 1920×1080.
 - [x] Runtime-verify schema rỗng và lỗi introspection trên SQLite; xác nhận `tables=0`, hiển thị thông báo rỗng/lỗi và capture Light/Dark ở ba kích thước.
@@ -112,17 +113,21 @@
 - [x] Center schema-overview zero-table empty state and inspect SQLite Light/Dark captures at 1280×800, 1440×900 and 1920×1080.
 - [ ] Verify foreign-key mappings and empty/loading/error behavior on SQLite, PostgreSQL and Oracle; inspect Light/Dark at 1280×800, 1440×900 and 1920×1080.
 - [x] Add a GPUI schema overview directory with table/column/relationship counts and a direct View rows action; virtualize rows for large schemas.
-- [ ] Runtime-verify overview navigation and row preview on SQLite and PostgreSQL; inspect Light/Dark at 1280×800, 1440×900 and 1920×1080.
+- [x] Keep each table's View rows and Diagram actions grouped at the row edge; runtime-inspect overview in Light/Dark at all three required sizes. SQLite View rows opened its fixture row at 1920×1080 Dark.
+- [x] Runtime-verify overview navigation and row preview on SQLite and PostgreSQL; inspect overview Light/Dark at 1280×800, 1440×900 and 1920×1080. PostgreSQL 18.7 overview and preview were captured at all six combinations; SQLite's View rows route was also opened and matched to a direct read. See `VERIFICATION.md` (2026-12-04).
 - [x] Add a focused GPUI ER neighborhood map from the table directory: directed FK connectors, selected table plus up to four related nodes, column summaries and existing guarded View rows action.
 - [x] Add accessible ER zoom controls, 75%–150% bounded zoom, Ctrl/Cmd+wheel and trackpad pinch; regular scroll and scrollbars navigate the canvas.
 - [x] Add bounded middle-drag pan on the ER canvas without intercepting the left-click View rows action.
 - [x] Drag table titles to rearrange nodes within the current GPUI workbench session; FK connectors follow the moved nodes.
 - [x] Persist GPUI ER node positions per connection/schema/focused table through metadata migration v6; restore on open and show save/error feedback.
 - [ ] Runtime-verify the ER map and FK direction on SQLite/PostgreSQL/Oracle; inspect Light/Dark at 1280×800, 1440×900 and 1920×1080.
+  - [x] SQLite FK diagram visually checked on the final GPUI source at Light/Dark across all three viewports; dragged node and routed FK arrow restored after app restart.
+  - [x] PostgreSQL 18.7 connection/introspection and child-to-parent FK direction runtime-verified; Light/Dark captures exist at all three viewports from the provider run.
+  - [x] Oracle Free 23.0 GPUI saved/open, schema introspection and child-to-parent FK direction verified; Light captures at 1280×800, 1440×900 and 1920×1080. Oracle Dark and the full state matrix remain open.
 - [x] Add a searchable GPUI schema directory with case-insensitive schema/table filtering, match counts, a clear action and an explicit no-match state; keep the filtered rows virtualized.
-- [ ] Runtime-verify persisted layout across reopen and validate directory filtering/selection on a genuinely large schema. The current ER map remains a bounded neighborhood.
+- [x] Runtime-verify persisted layout across reopen and directory filtering/selection on SQLite with 256 tables: `table_255` filters to one result and opens its ER neighborhood; dragged node positions restore after app restart. See `VERIFICATION.md` (2026-12-04). Oracle ER runtime is recorded separately; 256-table Dark/wide viewports and the broader state matrix remain open.
 - [x] Import legacy `dbpro.native.er-layouts-v1` node positions into GPUI's fallback layout store; per-focus GPUI positions retain precedence. SQLite ER view visually verified at required sizes/themes.
-- [ ] Preserve or explicitly disposition legacy ER viewport zoom/pan; the old connection-wide viewport and GPUI's neighborhood canvas have different coordinate semantics.
+- [x] Explicitly disposition legacy ER viewport zoom/pan: retain imported node positions, but do not apply the old connection-wide transform to GPUI's per-focus neighborhood; see F43 and the 2026-12-04 verification note.
 - [ ] Hoàn tất ma trận luồng sản phẩm, rà soát độc lập, rồi mới cutover và gỡ egui/eframe.
 - [x] Gom Saved queries và Query history thành một dải điều khiển, bỏ khung lặp, giảm cột nhãn parameter; runtime-visual-verify Light/Dark ở 1280×800. Các viewport 1440×900 và 1920×1080 vẫn mở.
 - [x] Làm rõ Results empty state và giới hạn chiều rộng Schema overview; xem ảnh runtime Light/Dark ở 1280×800, 1440×900 và 1920×1080. Review tổng thể GPUI vẫn mở.

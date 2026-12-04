@@ -115,13 +115,23 @@ fn place_nodes(focus: usize, neighbors: &[usize]) -> Vec<TableNode> {
         x: 390.,
         y: 24.,
     };
-    std::iter::once(focus_node)
+    let mut nodes = std::iter::once(focus_node)
         .chain(neighbors.iter().enumerate().map(|(index, table_index)| TableNode {
             table_index: *table_index,
             x: 20. + (index % 3) as f32 * 360.,
             y: 310. + (index / 3) as f32 * 260.,
         }))
-        .collect()
+        .collect::<Vec<_>>();
+    let left = nodes.iter().map(|node| node.x).fold(f32::INFINITY, f32::min);
+    let right = nodes
+        .iter()
+        .map(|node| node.x + NODE_WIDTH)
+        .fold(f32::NEG_INFINITY, f32::max);
+    let offset = ((CANVAS_WIDTH - (right - left)) / 2. - left).max(0.);
+    for node in &mut nodes {
+        node.x += offset;
+    }
+    nodes
 }
 
 fn relation_edges(

@@ -1,5 +1,5 @@
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{Context, IntoElement, PathBuilder, Styled as _, Window, canvas, point, px};
+use gpui_kit::{canvas, point, px, Context, IntoElement, PathBuilder, Styled as _, Window};
 
 use super::super::QueryWorkbench;
 use super::layout::{DiagramLayout, NODE_HEIGHT, NODE_WIDTH};
@@ -24,7 +24,7 @@ pub(super) fn render_relation_edges(
         .iter()
         .filter_map(|edge| edge_path(layout, edge))
         .collect::<Vec<_>>();
-    let color = cx.theme().border;
+    let color = cx.theme().link;
     canvas(
         |_, _, _| (),
         move |bounds, _, window: &mut Window, _| paint_edges(&paths, color, bounds.origin, zoom, pan, window),
@@ -47,24 +47,59 @@ fn edge_path(layout: &DiagramLayout, edge: &super::layout::RelationEdge) -> Opti
             control_b: (target.x + NODE_WIDTH + 44., target.y + NODE_HEIGHT * 0.65),
         });
     }
-    let (start, end) = if edge.source_index == layout.focus_index {
-        (
-            (source.x + NODE_WIDTH / 2., source.y + NODE_HEIGHT),
-            (target.x + NODE_WIDTH / 2., target.y),
-        )
+    let dx = target.x - source.x;
+    let dy = target.y - source.y;
+    if dx.abs() > dy.abs() {
+        let source_is_left = dx > 0.;
+        let start = (
+            if source_is_left {
+                source.x + NODE_WIDTH
+            } else {
+                source.x
+            },
+            source.y + NODE_HEIGHT / 2.,
+        );
+        let end = (
+            if source_is_left {
+                target.x
+            } else {
+                target.x + NODE_WIDTH
+            },
+            target.y + NODE_HEIGHT / 2.,
+        );
+        let middle_x = (start.0 + end.0) / 2.;
+        Some(EdgePath {
+            start,
+            end,
+            control_a: (middle_x, start.1),
+            control_b: (middle_x, end.1),
+        })
     } else {
-        (
-            (source.x + NODE_WIDTH / 2., source.y),
-            (target.x + NODE_WIDTH / 2., target.y + NODE_HEIGHT),
-        )
-    };
-    let middle_y = (start.1 + end.1) / 2.;
-    Some(EdgePath {
-        start,
-        end,
-        control_a: (start.0, middle_y),
-        control_b: (end.0, middle_y),
-    })
+        let source_is_above = dy > 0.;
+        let start = (
+            source.x + NODE_WIDTH / 2.,
+            if source_is_above {
+                source.y + NODE_HEIGHT
+            } else {
+                source.y
+            },
+        );
+        let end = (
+            target.x + NODE_WIDTH / 2.,
+            if source_is_above {
+                target.y
+            } else {
+                target.y + NODE_HEIGHT
+            },
+        );
+        let middle_y = (start.1 + end.1) / 2.;
+        Some(EdgePath {
+            start,
+            end,
+            control_a: (start.0, middle_y),
+            control_b: (end.0, middle_y),
+        })
+    }
 }
 
 fn paint_edges(
@@ -75,7 +110,7 @@ fn paint_edges(
     pan: (f32, f32),
     window: &mut Window,
 ) {
-    let mut path = PathBuilder::stroke(px(1.5 * zoom));
+    let mut path = PathBuilder::stroke(px(2. * zoom));
     for edge in paths {
         let start = origin + point(px(edge.start.0 * zoom + pan.0), px(edge.start.1 * zoom + pan.1));
         let end = origin + point(px(edge.end.0 * zoom + pan.0), px(edge.end.1 * zoom + pan.1));
