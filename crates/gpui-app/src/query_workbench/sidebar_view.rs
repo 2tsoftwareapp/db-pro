@@ -14,7 +14,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, size, AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _,
+    div, px, size, AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
 };
 
@@ -184,6 +184,11 @@ impl QueryWorkbench {
         }
         cx.notify();
     }
+
+    fn insert_sidebar_column(&mut self, column_name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let escaped = column_name.replace('$', "\\$");
+        self.insert_snippet_template(&escaped, window, cx);
+    }
 }
 
 fn render_sidebar_table_entry(
@@ -195,6 +200,8 @@ fn render_sidebar_table_entry(
 ) -> AnyElement {
     let toggle_key = key.clone();
     let select_key = key.clone();
+    let preview_schema = table.schema.clone();
+    let preview_name = table.name.clone();
     let colors = cx.theme().colors;
     let chevron = if is_expanded {
         LucideIcon::ChevronDown
@@ -245,23 +252,56 @@ fn render_sidebar_table_entry(
                     .text_color(colors.muted_foreground)
                     .child(count.to_string()),
             )
+        })
+        .when(is_selected, |row| {
+            row.child(
+                div()
+                    .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        Button::new(format!("sidebar-preview-{key}"))
+                            .ghost()
+                            .xsmall()
+                            .icon(LucideIcon::Eye)
+                            .tooltip("View rows")
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.open_table_preview(preview_schema.clone(), preview_name.clone(), window, cx);
+                                cx.notify();
+                            })),
+                    ),
+            )
         });
 
     let mut container = div().flex().flex_col().w_full().child(header);
     if is_expanded {
-        let cols = table
-            .columns
+        let fk_cols: HashSet<&str> = table
+            .foreign_keys
             .iter()
-            .fold(div().flex().flex_col().pl_5().pr_1().pb_1(), |list, col| {
-                list.child(render_sidebar_column_row(col, cx))
-            });
+            .flat_map(|fk| fk.from_columns.iter().map(String::as_str))
+            .collect();
+        let cols =
+            table
+                .columns
+                .iter()
+                .enumerate()
+                .fold(div().flex().flex_col().pl_5().pr_1().pb_1(), |list, (idx, col)| {
+                    let is_fk = fk_cols.contains(col.name.as_str());
+                    list.child(render_sidebar_column_row(&key, idx, col, is_fk, cx))
+                });
         container = container.child(cols);
     }
     container.into_any_element()
 }
 
-fn render_sidebar_column_row(column: &UiSchemaColumn, cx: &App) -> AnyElement {
+fn render_sidebar_column_row(
+    table_key: &str,
+    index: usize,
+    column: &UiSchemaColumn,
+    is_fk: bool,
+    cx: &mut Context<QueryWorkbench>,
+) -> AnyElement {
+    let col_name = column.name.clone();
     div()
+        .id(format!("sidebar-col-{table_key}-{index}"))
         .flex()
         .items_center()
         .justify_between()
@@ -271,6 +311,11 @@ fn render_sidebar_column_row(column: &UiSchemaColumn, cx: &App) -> AnyElement {
         .px_1p5()
         .rounded(px(4.))
         .text_size(px(11.))
+        .cursor_pointer()
+        .hover(|row| row.bg(cx.theme().colors.secondary_hover))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.insert_sidebar_column(&col_name, window, cx);
+        }))
         .child(
             div()
                 .flex()
@@ -281,6 +326,7 @@ fn render_sidebar_column_row(column: &UiSchemaColumn, cx: &App) -> AnyElement {
                 .when(column.is_primary_key, |row| {
                     row.child(Tag::warning().outline().xsmall().child("PK"))
                 })
+                .when(is_fk, |row| row.child(Tag::info().outline().xsmall().child("FK")))
                 .child(
                     div()
                         .truncate()

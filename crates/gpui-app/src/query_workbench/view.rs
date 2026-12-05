@@ -27,7 +27,7 @@ use crate::app::notifications::FeedbackLevel;
 pub(super) use super::results_view::QueryResultTable;
 
 const SQL_EDITOR_MIN_HEIGHT: f32 = 100.;
-const SQL_EDITOR_MAX_HEIGHT: f32 = 420.;
+const SQL_EDITOR_MAX_HEIGHT: f32 = 560.;
 const SQL_EDITOR_VIEWPORT_SCALE: f32 = 0.32;
 const PARAMETERIZED_EDITOR_HEIGHT_REDUCTION: f32 = 20.;
 
@@ -89,14 +89,25 @@ impl QueryWorkbench {
     }
 
     fn render_primary_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let script_tooltip = if cfg!(target_os = "macos") {
+            "Execute entire SQL script (⌘⇧↵)"
+        } else {
+            "Execute entire SQL script (Ctrl+Shift+Enter)"
+        };
+        let save_tooltip = if cfg!(target_os = "macos") {
+            "Save query (⌘S / ⌘⇧S)"
+        } else {
+            "Save query (Ctrl+S / Ctrl+Shift+S)"
+        };
         Toolbar::new("query-primary-actions")
             .content(self.render_run_action(cx))
             .content(
                 Button::new("run-script")
                     .ghost()
                     .xsmall()
+                    .icon(LucideIcon::ScrollText)
                     .label("Run Script")
-                    .tooltip("Execute entire SQL script (⌘⇧↵)")
+                    .tooltip(script_tooltip)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.run_script(cx);
                         cx.notify();
@@ -112,7 +123,7 @@ impl QueryWorkbench {
                     .xsmall()
                     .icon(LucideIcon::Save)
                     .label("Save")
-                    .tooltip("Save query (⌘S / ⌘⇧S)")
+                    .tooltip(save_tooltip)
                     .selected(self.save_as_open)
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.save_as_open = !this.save_as_open;
@@ -523,10 +534,11 @@ impl QueryWorkbench {
     ) -> impl IntoElement {
         div().flex_1().min_h(px(0.)).w_full().child(
             v_resizable("query-editor-results")
+                .with_state(&self.editor_resizable)
                 .child(
                     resizable_panel()
                         .size(px(editor_height))
-                        .size_range(px(SQL_EDITOR_MIN_HEIGHT)..px(420.))
+                        .size_range(px(SQL_EDITOR_MIN_HEIGHT)..px(SQL_EDITOR_MAX_HEIGHT))
                         .child(self.render_query_editor(cx)),
                 )
                 .child(

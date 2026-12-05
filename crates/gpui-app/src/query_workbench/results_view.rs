@@ -216,12 +216,18 @@ impl QueryWorkbench {
             .into_any_element()
     }
 
-    fn render_statement_tabs(&self, output: &UiQueryExecutionOutput, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_statement_tabs(&self, output: &UiQueryExecutionOutput, cx: &mut Context<Self>) -> AnyElement {
+        let visible: Vec<usize> = output
+            .statements
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, stmt)| statement_has_output(stmt).then_some(idx))
+            .collect();
+        if visible.len() <= 1 {
+            return div().into_any_element();
+        }
         let mut tabs = div().flex().items_center().gap_1p5().w_full();
-        for (statement_index, statement) in output.statements.iter().enumerate() {
-            if !statement_has_output(statement) {
-                continue;
-            }
+        for statement_index in visible {
             let selected = self.active_tab().selected_statement == statement_index;
             let btn = Button::new(format!("statement-{statement_index}"))
                 .xsmall()
@@ -232,7 +238,7 @@ impl QueryWorkbench {
                 }));
             tabs = tabs.child(if selected { btn.primary() } else { btn.secondary() });
         }
-        tabs
+        tabs.into_any_element()
     }
 
     fn render_selected_statement(

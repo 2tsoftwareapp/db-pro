@@ -6,6 +6,7 @@ use gpui_kit::component::{
     tag::Tag,
     ActiveTheme as _, Sizable as _,
 };
+use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{div, px, AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _};
 
 use super::tab_state::QueryTab;
@@ -29,17 +30,40 @@ impl QueryWorkbench {
                 cx.notify();
             }))
             .suffix(
-                div().flex().items_center().gap_1().pr_1().child(
-                    Button::new("new-query-tab")
-                        .ghost()
-                        .xsmall()
-                        .icon(LucideIcon::Plus)
-                        .tooltip("New query tab")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.add_query_tab(window, cx);
-                            cx.notify();
-                        })),
-                ),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .pr_1()
+                    .when(!self.closed_tabs.is_empty(), |row| {
+                        let tooltip = if cfg!(target_os = "macos") {
+                            "Reopen closed tab (⌘⇧T)"
+                        } else {
+                            "Reopen closed tab (Ctrl+Shift+T)"
+                        };
+                        row.child(
+                            Button::new("reopen-query-tab")
+                                .ghost()
+                                .xsmall()
+                                .icon(LucideIcon::RotateCcw)
+                                .tooltip(tooltip)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.reopen_closed_tab(window, cx);
+                                    cx.notify();
+                                })),
+                        )
+                    })
+                    .child(
+                        Button::new("new-query-tab")
+                            .ghost()
+                            .xsmall()
+                            .icon(LucideIcon::Plus)
+                            .tooltip("New query tab")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.add_query_tab(window, cx);
+                                cx.notify();
+                            })),
+                    ),
             )
     }
 

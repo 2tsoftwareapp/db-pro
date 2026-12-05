@@ -118,6 +118,7 @@ pub(crate) struct QueryWorkbench {
     sidebar_width: f32,
     sidebar_resizable: Entity<ResizableState>,
     _sidebar_resize_sub: Subscription,
+    editor_resizable: Entity<ResizableState>,
     routine_debug: routine_debug::RoutineDebug,
     /// Text of recently closed tabs, newest last.
     closed_tabs: Vec<String>,
@@ -152,6 +153,7 @@ impl QueryWorkbench {
         let mut first_tab = QueryTab::new("query-1".to_owned(), "Query 1".to_owned(), "SELECT 1;", window, cx);
         first_tab.set_driver(&connection.driver, cx);
         let sidebar_resizable = cx.new(|_| ResizableState::default());
+        let editor_resizable = cx.new(|_| ResizableState::default());
         let sidebar_resize_sub = cx.subscribe(&sidebar_resizable, |this, state, event: &ResizablePanelEvent, cx| {
             if matches!(event, ResizablePanelEvent::Resized) {
                 if let Some(first) = state.read(cx).sizes().first() {
@@ -211,6 +213,7 @@ impl QueryWorkbench {
             sidebar_width: DEFAULT_SIDEBAR_WIDTH,
             sidebar_resizable,
             _sidebar_resize_sub: sidebar_resize_sub,
+            editor_resizable,
             routine_debug: routine_debug::RoutineDebug::default(),
             closed_tabs: Vec::new(),
             chart: result_chart::ResultChart::default(),

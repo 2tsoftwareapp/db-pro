@@ -1,9 +1,10 @@
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     label::Label,
     scroll::ScrollableElement as _,
     select::Select,
-    ActiveTheme as _,
+    ActiveTheme as _, Sizable as _,
 };
 use gpui_kit::{div, px, Context, IntoElement, ParentElement as _, Styled as _};
 
@@ -20,7 +21,10 @@ impl QueryWorkbench {
             .child(
                 Button::new("open-schema-overview")
                     .secondary()
-                    .label("Schema overview")
+                    .xsmall()
+                    .icon(LucideIcon::Network)
+                    .label("Overview")
+                    .tooltip("Schema overview & ER diagram")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.show_schema_overview = true;
                         cx.notify();
@@ -32,6 +36,7 @@ impl QueryWorkbench {
     fn render_ddl_action(&self, schema: String, table: String, cx: &mut Context<Self>) -> impl IntoElement {
         Button::new("view-table-ddl")
             .ghost()
+            .xsmall()
             .label("DDL")
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.load_table_ddl(schema.clone(), table.clone());
@@ -61,7 +66,12 @@ impl QueryWorkbench {
         if schema.schemas.as_ref().is_some_and(Vec::is_empty) {
             return schema_status("Using connection default.", cx.theme().muted_foreground).into_any_element();
         }
-        div().into_any_element()
+        div()
+            .text_size(px(12.))
+            .text_color(cx.theme().muted_foreground)
+            .pl_1()
+            .child(Label::new("Explorer").text_color(cx.theme().muted_foreground))
+            .into_any_element()
     }
 
     pub(super) fn render_table_columns(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -116,6 +126,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("view-table-rows")
                     .secondary()
+                    .xsmall()
                     .label("View rows")
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_table_preview(schema.clone(), table.clone(), window, cx);
