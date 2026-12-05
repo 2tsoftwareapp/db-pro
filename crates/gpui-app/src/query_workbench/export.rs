@@ -271,6 +271,51 @@ impl QueryWorkbench {
         export_result_dialog(&result, format, target, cx);
     }
 
+    pub(crate) fn export_table_preview_as(&mut self, format: ExportFormat, cx: &mut Context<Self>) {
+        let Some(preview) = self.table_preview.as_ref() else {
+            return;
+        };
+        let Some(result) = preview.result.clone() else {
+            return;
+        };
+        let driver = self.connection.driver.clone();
+        let schema = preview.schema.clone();
+        let table = preview.table.clone();
+        let target = ExportTarget {
+            table_name: &table,
+            schema_name: (!schema.is_empty()).then_some(schema.as_str()),
+            driver: &driver,
+            null_mode: ExportNullMode::PostgresSentinel,
+        };
+        export_result_dialog(&result, format, target, cx);
+    }
+
+    pub(super) fn render_preview_export_action(&self, cx: &mut Context<Self>) -> AnyElement {
+        let view = cx.entity().downgrade();
+        DropdownButton::new("export-preview-menu")
+            .ghost()
+            .xsmall()
+            .button(
+                Button::new("export-preview-csv")
+                    .ghost()
+                    .xsmall()
+                    .label("Export CSV")
+                    .on_click(cx.listener(|this, _, _, cx| this.export_table_preview_as(ExportFormat::Csv, cx))),
+            )
+            .dropdown_menu(move |mut menu: PopupMenu, _, _| {
+                for format in WORKBENCH_EXPORT_FORMATS {
+                    let view = view.clone();
+                    menu = menu.item(PopupMenuItem::new(format!("Export {}", format.label())).on_click(
+                        move |_, _, cx| {
+                            let _ = view.update(cx, |this, cx| this.export_table_preview_as(format, cx));
+                        },
+                    ));
+                }
+                menu
+            })
+            .into_any_element()
+    }
+
     pub(crate) fn copy_active_result_rows(&mut self, include_headers: bool, cx: &mut Context<Self>) {
         let snapshot = self
             .active_tab()

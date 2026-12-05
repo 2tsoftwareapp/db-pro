@@ -4,7 +4,7 @@ use super::{table_data_preview::TableDataPreview, QueryWorkbench};
 
 mod actions;
 mod binary_editor;
-mod insertion;
+pub(super) mod insertion;
 mod row_controls;
 mod staged_changes;
 mod status;
@@ -39,16 +39,6 @@ pub(super) fn render_controls(
 
     if !insert_form_open && row_controls_visible {
         controls = controls.child(row_controls::render(preview, read_only, request_pending, cx));
-    }
-
-    if !insert_form_open {
-        controls = controls.child(insertion::render_add_row_button(
-            preview,
-            read_only,
-            request_pending,
-            mutation_allowed,
-            cx,
-        ));
     }
     if let Some(form) = insert_form {
         controls = controls.child(insertion::render(form, !mutation_allowed || request_pending, cx));

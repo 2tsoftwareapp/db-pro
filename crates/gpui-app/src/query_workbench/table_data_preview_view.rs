@@ -10,7 +10,11 @@ use gpui_kit::component::{
     table::DataTable,
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _,
 };
-use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _, Window};
+use gpui_kit::gpui::prelude::FluentBuilder as _;
+use gpui_kit::{
+    div, px, AnyElement, Context, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Styled as _,
+    Window,
+};
 
 use super::cell_inspector_view::{render_record_inspector_drawer, RecordInspectorEvent, RecordInspectorInput};
 use super::table_data_preview::TablePreviewMode;
@@ -37,10 +41,11 @@ impl QueryWorkbench {
         prepare_editor(preview, window, cx);
         table_data_preview::ensure_table_state(preview, window, cx, workbench);
 
-        let header = render_preview_header(preview, cx);
-        let mode = preview.mode;
-        match mode {
+        let header = self.render_preview_header(cx);
+        let mode = self.table_preview.as_ref().map_or(TablePreviewMode::Data, |p| p.mode);
+        let body = match mode {
             TablePreviewMode::Profile => {
+                let preview = self.table_preview.as_ref().expect("checked above");
                 let profile_body =
                     render_table_profile_view(preview.result.as_ref(), preview.profile_table.as_ref(), cx);
                 div()
@@ -53,17 +58,56 @@ impl QueryWorkbench {
                     .child(profile_body)
                     .into_any_element()
             }
-            TablePreviewMode::Structure => div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_h(px(0.))
-                .gap_2()
-                .child(header)
-                .child(render_table_structure(preview, cx))
-                .into_any_element(),
+            TablePreviewMode::Structure => {
+                let preview = self.table_preview.as_ref().expect("checked above");
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h(px(0.))
+                    .gap_2()
+                    .child(header)
+                    .child(render_table_structure(preview, cx))
+                    .into_any_element()
+            }
             TablePreviewMode::Data => self.render_preview_data_body(header, cx),
+        };
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.))
+            .w_full()
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                if event.keystroke.key.eq_ignore_ascii_case("escape") && this.handle_table_preview_escape() {
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
+            .child(body)
+            .into_any_element()
+    }
+
+    fn handle_table_preview_escape(&mut self) -> bool {
+        if self.value_inspector.is_some() {
+            self.value_inspector = None;
+            return true;
         }
+        let Some(preview) = self.table_preview.as_mut() else {
+            return false;
+        };
+        if preview.record_inspector_row.take().is_some() {
+            return true;
+        }
+        if preview.edit.insert_form().is_some() {
+            preview.edit.cancel_insert_form();
+            return true;
+        }
+        if preview.edit.editing_cell().is_none() && preview.edit.staged_count() == 0 {
+            self.close_table_preview();
+            return true;
+        }
+        false
     }
 
     fn render_preview_data_body(&self, header: AnyElement, cx: &mut Context<Self>) -> AnyElement {
@@ -167,73 +211,93 @@ impl QueryWorkbench {
         );
         Some(drawer)
     }
-}
+    fn render_preview_header(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(preview) = self.table_preview.as_ref() else {
+            return div().into_any_element();
+        };
+        let title = format!("{}.{}", preview.schema, preview.table);
+        let mode_index = TablePreviewMode::ALL
+            .iter()
+            .position(|m| *m == preview.mode)
+            .unwrap_or(0);
+        let mode_tabs = TabBar::new("table-preview-mode-tabs")
+            .segmented()
+            .xsmall()
+            .selected_index(mode_index)
+            .children(TablePreviewMode::ALL.into_iter().map(|m| Tab::new().label(m.label())))
+            .on_click(cx.listener(|this, index: &usize, _, cx| {
+                if let Some(mode) = TablePreviewMode::ALL.get(*index).copied() {
+                    this.set_table_preview_mode(mode);
+                    cx.notify();
+                }
+            }));
 
-fn render_preview_header(
-    preview: &table_data_preview::TableDataPreview,
-    cx: &mut Context<QueryWorkbench>,
-) -> AnyElement {
-    let title = format!("{}.{}", preview.schema, preview.table);
-    let mode_index = TablePreviewMode::ALL
-        .iter()
-        .position(|m| *m == preview.mode)
-        .unwrap_or(0);
-    let mode_tabs = TabBar::new("table-preview-mode-tabs")
-        .segmented()
-        .xsmall()
-        .selected_index(mode_index)
-        .children(TablePreviewMode::ALL.into_iter().map(|m| Tab::new().label(m.label())))
-        .on_click(cx.listener(|this, index: &usize, _, cx| {
-            if let Some(mode) = TablePreviewMode::ALL.get(*index).copied() {
-                this.set_table_preview_mode(mode);
-                cx.notify();
-            }
-        }));
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(div().text_size(px(14.)).font_semibold().child(title))
+                    .child(mode_tabs),
+            )
+            .child(self.render_preview_header_actions(preview, cx))
+            .into_any_element()
+    }
 
-    let busy = preview.request_id.is_some() || preview.table_info_request.is_some() || preview.edit.is_pending();
-    div()
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .child(div().text_size(px(14.)).font_semibold().child(title))
-                .child(mode_tabs),
-        )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .child(
-                    Button::new("reload-table-preview")
-                        .secondary()
-                        .xsmall()
-                        .icon(LucideIcon::RefreshCw)
-                        .label("Reload")
-                        .disabled(busy)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.reload_table_preview();
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    Button::new("back-to-query")
-                        .secondary()
-                        .xsmall()
-                        .label("Back to query")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.close_table_preview();
-                            cx.notify();
-                        })),
-                ),
-        )
-        .into_any_element()
+    fn render_preview_header_actions(
+        &self,
+        preview: &table_data_preview::TableDataPreview,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let busy = preview.request_id.is_some() || preview.table_info_request.is_some() || preview.edit.is_pending();
+        let show_data_actions = preview.mode == TablePreviewMode::Data;
+        let has_result = preview.result.is_some();
+        div()
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .when(show_data_actions, |row| {
+                row.child(super::table_data_edit_view::insertion::render_add_row_button(
+                    preview,
+                    self.connection.readonly,
+                    preview.request_id.is_some(),
+                    cx,
+                ))
+            })
+            .when(show_data_actions && has_result, |row| {
+                row.child(self.render_preview_export_action(cx))
+            })
+            .child(
+                Button::new("reload-table-preview")
+                    .secondary()
+                    .xsmall()
+                    .icon(LucideIcon::RefreshCw)
+                    .label("Reload")
+                    .disabled(busy)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.reload_table_preview();
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::new("back-to-query")
+                    .secondary()
+                    .xsmall()
+                    .icon(LucideIcon::ArrowLeft)
+                    .label("Back to query")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.close_table_preview();
+                        cx.notify();
+                    })),
+            )
+            .into_any_element()
+    }
 }
 
 fn preview_status(
@@ -342,6 +406,7 @@ fn preview_status(
                     Button::new("previous-table-page")
                         .secondary()
                         .xsmall()
+                        .icon(LucideIcon::ChevronLeft)
                         .label("Previous")
                         .disabled(!previous_enabled)
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -353,6 +418,7 @@ fn preview_status(
                     Button::new("next-table-page")
                         .secondary()
                         .xsmall()
+                        .icon(LucideIcon::ChevronRight)
                         .label("Next")
                         .disabled(!next_enabled)
                         .on_click(cx.listener(|this, _, _, cx| {
