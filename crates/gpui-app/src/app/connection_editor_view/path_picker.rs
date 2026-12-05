@@ -8,41 +8,39 @@ use gpui_kit::{AnyElement, AppContext as _, Context, IntoElement as _};
 use super::{super::connection_fields, super::MigrationShell};
 use crate::connection_editor::{FieldInput, FieldKey};
 
-/// A path field with a Browse button, for the SQLite database and the SSH private key.
-pub(super) fn render_path_field(field: &FieldInput, cx: &mut Context<MigrationShell>) -> AnyElement {
+/// A path field with a Browse button, for SQLite, SSH private key, and TLS certificates.
+pub(super) fn render_path_field(field: &FieldInput, driver: UiDriver, cx: &mut Context<MigrationShell>) -> AnyElement {
     let key = field.key;
-    let title = if key == FieldKey::SshPrivateKey {
-        "Choose SSH private key"
-    } else {
-        "Choose SQLite database file"
+    let (id, title) = match key {
+        FieldKey::SshPrivateKey => ("ssh-private-key-browse", "Choose SSH private key"),
+        FieldKey::SslRootCertPath => ("ssl-root-cert-browse", "Choose TLS root certificate"),
+        FieldKey::SslClientCertPath => ("ssl-client-cert-browse", "Choose TLS client certificate"),
+        FieldKey::SslClientKeyPath => ("ssl-client-key-browse", "Choose TLS client private key"),
+        _ => ("sqlite-database-browse", "Choose SQLite database file"),
     };
-    let browse_button = Button::new(if key == FieldKey::SshPrivateKey {
-        "ssh-private-key-browse"
-    } else {
-        "sqlite-database-browse"
-    })
-    .label("Browse…")
-    .secondary()
-    .on_click(cx.listener(move |_, _, window, cx| {
-        let window = window.window_handle();
-        cx.spawn(async move |this, cx| {
-            let file = rfd::AsyncFileDialog::new().set_title(title).pick_file().await;
-            let Some(file) = file else {
-                return;
-            };
-            let path = file.path().to_str().map(str::to_owned);
-            let _ = cx.update_window(window, |_, window, app| {
-                this.update(app, |this, app| {
-                    apply_selected_path(this, key, path, window, app);
-                    app.notify();
-                })
-            });
-        })
-        .detach();
-    }))
-    .into_any_element();
+    let browse_button = Button::new(id)
+        .label("Browse…")
+        .secondary()
+        .on_click(cx.listener(move |_, _, window, cx| {
+            let window = window.window_handle();
+            cx.spawn(async move |this, cx| {
+                let file = rfd::AsyncFileDialog::new().set_title(title).pick_file().await;
+                let Some(file) = file else {
+                    return;
+                };
+                let path = file.path().to_str().map(str::to_owned);
+                let _ = cx.update_window(window, |_, window, app| {
+                    this.update(app, |this, app| {
+                        apply_selected_path(this, key, path, window, app);
+                        app.notify();
+                    })
+                });
+            })
+            .detach();
+        }))
+        .into_any_element();
 
-    connection_fields::render_path_field(field, browse_button, cx.theme().muted_foreground)
+    connection_fields::render_path_field(field, driver, browse_button, cx.theme().muted_foreground)
 }
 
 fn apply_selected_path(

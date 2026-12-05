@@ -2,7 +2,7 @@ use db_pro_protocol::{RequestId, UiCommand};
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     label::Label,
-    ActiveTheme as _, Disableable as _,
+    ActiveTheme as _, Disableable as _, Sizable as _,
 };
 use gpui_kit::{div, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _};
 
@@ -76,6 +76,7 @@ impl MigrationShell {
         if self.delete.confirming.as_deref() != Some(connection_id) {
             return Button::new(format!("delete-{connection_id}"))
                 .secondary()
+                .small()
                 .label("Delete")
                 .disabled(self.delete.is_pending())
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -95,12 +96,14 @@ impl MigrationShell {
             .child(
                 Button::new(format!("confirm-delete-{connection_id}"))
                     .danger()
+                    .small()
                     .label("Delete")
                     .on_click(cx.listener(|this, _, _, cx| this.confirm_delete_connection(cx))),
             )
             .child(
                 Button::new(format!("cancel-delete-{connection_id}"))
                     .secondary()
+                    .small()
                     .label("Keep")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.delete.confirming = None;

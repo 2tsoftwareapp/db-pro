@@ -478,7 +478,7 @@ impl SettingsPanel {
             .into_any_element()
     }
 
-    fn reload(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
         self.reset_load_state();
         self.ensure_loaded(cx);
     }

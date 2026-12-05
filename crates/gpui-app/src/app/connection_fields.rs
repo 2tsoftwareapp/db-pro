@@ -1,4 +1,4 @@
-use db_pro_protocol::{UiConnectionDraft, UiDriver};
+use db_pro_protocol::{UiConnectionDraft, UiDriver, UiSslMode};
 use gpui_kit::component::{
     input::{Input, Textarea},
     label::Label,
@@ -18,7 +18,7 @@ pub(super) fn field_visible(key: FieldKey, draft: &UiConnectionDraft) -> bool {
         | FieldKey::SshPrivateKey
         | FieldKey::SshProfileId => draft.driver != UiDriver::Sqlite && draft.ssh_tunnel_enabled,
         FieldKey::SslRootCertPath | FieldKey::SslClientCertPath | FieldKey::SslClientKeyPath => {
-            draft.driver != UiDriver::Sqlite
+            draft.driver != UiDriver::Sqlite && draft.ssl_mode != UiSslMode::Disable
         }
         FieldKey::CloudPreset | FieldKey::CloudSnippet | FieldKey::CloudGuidance => {
             matches!(draft.driver, UiDriver::Postgres | UiDriver::Mysql)
@@ -26,7 +26,7 @@ pub(super) fn field_visible(key: FieldKey, draft: &UiConnectionDraft) -> bool {
     }
 }
 
-pub(super) fn render_field(field: &FieldInput) -> AnyElement {
+pub(super) fn render_field(field: &FieldInput, driver: UiDriver) -> AnyElement {
     let control = match &field.state {
         FieldState::Single(state) => {
             let input = Input::new(state);
@@ -45,18 +45,19 @@ pub(super) fn render_field(field: &FieldInput) -> AnyElement {
         .gap_2()
         .flex_1()
         .min_w(px(320.))
-        .child(Label::new(field.key.label()))
+        .child(Label::new(field.key.label_for_driver(driver)))
         .child(control)
         .into_any_element()
 }
 
 pub(super) fn render_path_field(
     field: &FieldInput,
+    driver: UiDriver,
     browse_button: AnyElement,
     muted_foreground: gpui_kit::gpui::Hsla,
 ) -> AnyElement {
     let FieldState::Single(state) = &field.state else {
-        return render_field(field);
+        return render_field(field, driver);
     };
     div()
         .flex()
@@ -64,7 +65,7 @@ pub(super) fn render_path_field(
         .gap_2()
         .flex_1()
         .min_w(px(320.))
-        .child(Label::new(field.key.label()))
+        .child(Label::new(field.key.label_for_driver(driver)))
         .child(
             div()
                 .flex()

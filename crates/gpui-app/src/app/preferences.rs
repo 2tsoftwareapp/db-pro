@@ -45,7 +45,43 @@ pub(super) struct SettingsStore {
     pub(super) handle: Handle,
 }
 
+pub(super) fn pinned_default_connection_id(cx: &App) -> Option<String> {
+    cx.try_global::<AppSettings>()
+        .and_then(|settings| settings.0.default_connection_id.clone())
+}
+
 impl MigrationShell {
+    pub(super) fn toggle_pinned_default_connection(&mut self, connection_id: String, cx: &mut Context<Self>) {
+        let next = if pinned_default_connection_id(cx).as_deref() == Some(connection_id.as_str()) {
+            None
+        } else {
+            Some(connection_id)
+        };
+        if cx.try_global::<AppSettings>().is_some() {
+            cx.update_global::<AppSettings, _>(|settings, _| {
+                settings.0.default_connection_id = next.clone();
+            });
+        }
+        if let Some(store) = self.settings_store.clone() {
+            store.handle.spawn(async move {
+                let result = match store.repository.load().await {
+                    Ok(mut settings) => {
+                        settings.default_connection_id = next;
+                        store.repository.save(&settings).await
+                    }
+                    Err(error) => Err(error),
+                };
+                if let Err(error) = result {
+                    tracing::warn!(%error, "could not save startup default connection");
+                }
+            });
+        }
+        if let Some(panel) = &self.hub_settings {
+            panel.update(cx, |panel, cx| panel.reload(cx));
+        }
+        cx.notify();
+    }
+
     pub(super) fn toggle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (mode, name) = if gpui_kit::component::ActiveTheme::theme(&**cx).is_dark() {
             (ThemeMode::Light, "light")

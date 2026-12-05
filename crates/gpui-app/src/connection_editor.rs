@@ -1,4 +1,6 @@
-use db_pro_protocol::UiConnectionDraft;
+use db_pro_core::domain::cloud_presets::parse_connection_snippet;
+use db_pro_core::domain::connection::{DriverType, SslMode};
+use db_pro_protocol::{UiConnectionDraft, UiDriver, UiSslMode};
 use gpui_kit::component::input::{InputState, TextareaState};
 use gpui_kit::{App, AppContext as _, Context, Entity, Window};
 
@@ -72,12 +74,23 @@ impl FieldKey {
         }
     }
 
+    pub(crate) fn label_for_driver(self, driver: UiDriver) -> &'static str {
+        if self == Self::Database {
+            return if driver == UiDriver::Sqlite {
+                "SQLite file path"
+            } else {
+                "Database name"
+            };
+        }
+        self.label()
+    }
+
     pub(crate) fn placeholder(self) -> &'static str {
         match self {
             Self::Name => "Production analytics",
             Self::Host => "db.example.com",
             Self::Port => "5432",
-            Self::Database => "/path/to/database.db or database name",
+            Self::Database => "postgres",
             Self::Username => "Database user",
             Self::Password => "Stored securely by the operating system",
             Self::Group => "Team or project",
@@ -169,6 +182,8 @@ pub(crate) struct FieldInput {
 pub(crate) struct ConnectionEditor {
     pub(crate) template: UiConnectionDraft,
     pub(crate) fields: Vec<FieldInput>,
+    pub(crate) uri_input: Entity<InputState>,
+    pub(crate) uri_error: Option<String>,
     pub(crate) editing_id: Option<String>,
     pub(crate) baseline: UiConnectionDraft,
     pub(crate) error: Option<String>,
@@ -205,9 +220,13 @@ impl ConnectionEditor {
                 FieldInput { key, state }
             })
             .collect();
+        let uri_input = cx
+            .new(|cx| InputState::new(window, cx).placeholder("postgres://user:pass@host:5432/dbname?sslmode=require"));
         Self {
             template: draft.clone(),
             fields,
+            uri_input,
+            uri_error: None,
             editing_id,
             baseline: draft,
             error: None,
@@ -282,6 +301,8 @@ impl ConnectionEditor {
                 FieldState::Multi(state) => state.update(cx, |state, cx| state.set_value(value, window, cx)),
             }
         }
+        self.uri_input.update(cx, |state, cx| state.set_value("", window, cx));
+        self.uri_error = None;
         self.template = draft.clone();
         self.baseline = draft;
         self.editing_id = editing_id;
@@ -289,4 +310,136 @@ impl ConnectionEditor {
         self.test_valid = false;
         self.tested_draft = None;
     }
+
+    pub(crate) fn switch_driver<T: 'static>(&mut self, driver: UiDriver, window: &mut Window, cx: &mut Context<T>) {
+        self.template.driver = driver;
+        if let Some(port_field) = self.fields.iter().find(|field| field.key == FieldKey::Port) {
+            if let FieldState::Single(state) = &port_field.state {
+                let current = state.read(cx).value().trim().to_owned();
+                if current.is_empty() || is_known_default_port(&current) {
+                    let next_port = default_port_for_driver(driver).to_owned();
+                    state.update(cx, |input, cx| input.set_value(next_port, window, cx));
+                }
+            }
+        }
+        self.test_valid = false;
+        self.tested_draft = None;
+        self.error = None;
+    }
+
+    pub(crate) fn apply_uri_input<T: 'static>(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<T>,
+    ) -> Result<(), String> {
+        let raw = self.uri_input.read(cx).value().trim().to_owned();
+        let parsed = parse_connection_uri(&raw).inspect_err(|err| {
+            self.uri_error = Some(err.clone());
+        })?;
+        self.template.driver = parsed.driver;
+        if let Some(ssl) = parsed.ssl_mode {
+            self.template.ssl_mode = ssl;
+        }
+        self.write_single_field(FieldKey::Host, parsed.host, window, cx);
+        self.write_single_field(FieldKey::Port, parsed.port, window, cx);
+        self.write_single_field(FieldKey::Database, parsed.database, window, cx);
+        self.write_single_field(FieldKey::Username, parsed.username, window, cx);
+        if let Some(password) = parsed.password {
+            self.write_single_field(FieldKey::Password, password, window, cx);
+        }
+        self.uri_error = None;
+        self.error = None;
+        self.test_valid = false;
+        self.tested_draft = None;
+        Ok(())
+    }
+
+    fn write_single_field<T: 'static>(&self, key: FieldKey, value: String, window: &mut Window, cx: &mut Context<T>) {
+        let Some(field) = self.fields.iter().find(|field| field.key == key) else {
+            return;
+        };
+        if let FieldState::Single(state) = &field.state {
+            state.update(cx, |input, cx| input.set_value(value, window, cx));
+        }
+    }
 }
+
+pub(crate) fn default_port_for_driver(driver: UiDriver) -> &'static str {
+    match driver {
+        UiDriver::Postgres => "5432",
+        UiDriver::Mysql => "3306",
+        UiDriver::SqlServer => "1433",
+        UiDriver::Oracle => "1521",
+        UiDriver::Sqlite => "",
+    }
+}
+
+fn is_known_default_port(port: &str) -> bool {
+    matches!(port, "5432" | "3306" | "1433" | "1521")
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ParsedUriFields {
+    pub(crate) driver: UiDriver,
+    pub(crate) host: String,
+    pub(crate) port: String,
+    pub(crate) database: String,
+    pub(crate) username: String,
+    pub(crate) password: Option<String>,
+    pub(crate) ssl_mode: Option<UiSslMode>,
+}
+
+pub(crate) fn parse_connection_uri(raw: &str) -> Result<ParsedUriFields, String> {
+    let trimmed = raw.trim();
+    if let Some(path) = trimmed
+        .strip_prefix("sqlite://")
+        .or_else(|| trimmed.strip_prefix("sqlite3://"))
+    {
+        let cleaned = path.split('?').next().unwrap_or(path).trim();
+        if cleaned.is_empty() {
+            return Err("SQLite URI is missing a file path".to_owned());
+        }
+        return Ok(ParsedUriFields {
+            driver: UiDriver::Sqlite,
+            host: String::new(),
+            port: String::new(),
+            database: cleaned.to_owned(),
+            username: String::new(),
+            password: None,
+            ssl_mode: None,
+        });
+    }
+    let parsed = parse_connection_snippet(trimmed)?;
+    Ok(ParsedUriFields {
+        driver: map_driver_type(parsed.driver),
+        host: parsed.host,
+        port: parsed.port.to_string(),
+        database: parsed.database,
+        username: parsed.username,
+        password: parsed.password,
+        ssl_mode: parsed.ssl_mode.map(map_ssl_mode),
+    })
+}
+
+fn map_driver_type(driver: DriverType) -> UiDriver {
+    match driver {
+        DriverType::Postgres => UiDriver::Postgres,
+        DriverType::SQLite => UiDriver::Sqlite,
+        DriverType::Mysql => UiDriver::Mysql,
+        DriverType::SqlServer => UiDriver::SqlServer,
+        DriverType::Oracle => UiDriver::Oracle,
+    }
+}
+
+fn map_ssl_mode(mode: SslMode) -> UiSslMode {
+    match mode {
+        SslMode::Disable => UiSslMode::Disable,
+        SslMode::Require => UiSslMode::Require,
+        SslMode::VerifyCa => UiSslMode::VerifyCa,
+        SslMode::VerifyFull => UiSslMode::VerifyFull,
+    }
+}
+
+#[cfg(test)]
+#[path = "tests/connection_editor_tests.rs"]
+mod tests;

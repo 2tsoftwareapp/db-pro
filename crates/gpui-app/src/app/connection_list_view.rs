@@ -17,6 +17,7 @@ use gpui_kit::{
 };
 
 use super::i18n::tr;
+use super::preferences::pinned_default_connection_id;
 use super::theme::{driver_accent_color, driver_short_tag, environment_badge_color};
 use super::MigrationShell;
 
@@ -35,6 +36,7 @@ pub(super) struct ConnectionFilter {
     search: Option<(Entity<InputState>, Subscription)>,
     driver: Option<&'static str>,
     environment: Option<&'static str>,
+    favorites_only: bool,
 }
 
 impl MigrationShell {
@@ -52,6 +54,9 @@ impl MigrationShell {
     }
 
     fn connection_matches_filter(&self, connection: &UiConnectionSummary, cx: &Context<Self>) -> bool {
+        if self.connection_filter.favorites_only && !connection.favorite {
+            return false;
+        }
         if let Some(driver) = self.connection_filter.driver {
             if !driver_matches(&connection.driver, driver) {
                 return false;
@@ -72,12 +77,14 @@ impl MigrationShell {
             return true;
         }
         let haystack = format!(
-            "{} {} {} {} {}",
+            "{} {} {} {} {} {} {}",
             connection.name,
             connection.driver,
             connection.database,
             connection.host,
-            connection.environment.as_label()
+            connection.environment.as_label(),
+            connection.group.as_deref().unwrap_or(""),
+            connection.tags.join(" ")
         )
         .to_lowercase();
         haystack.contains(&query)
@@ -88,6 +95,8 @@ impl MigrationShell {
             .workspaces
             .iter()
             .any(|workspace| workspace.connection.id == connection.id);
+        let is_startup = pinned_default_connection_id(cx).as_deref() == Some(connection.id.as_str());
+        let accent = driver_accent_color(&connection.driver, cx.theme());
 
         div()
             .flex()
@@ -104,8 +113,9 @@ impl MigrationShell {
                 cx.theme().border
             })
             .bg(cx.theme().colors.list)
-            .child(self.render_connection_details(connection, is_open, cx))
-            .child(self.render_connection_actions(connection, is_open, cx))
+            .child(div().w(px(3.)).h(px(36.)).rounded(px(2.)).flex_shrink_0().bg(accent))
+            .child(self.render_connection_details(connection, is_open, is_startup, cx))
+            .child(self.render_connection_actions(connection, is_open, is_startup, cx))
             .into_any_element()
     }
 
@@ -113,19 +123,56 @@ impl MigrationShell {
         &self,
         connection: &UiConnectionSummary,
         is_open: bool,
+        is_startup: bool,
         cx: &Context<Self>,
     ) -> AnyElement {
         let driver_color = driver_accent_color(&connection.driver, cx.theme());
         let env_label = connection.environment.as_label();
         let env_color = environment_badge_color(env_label, cx.theme());
         let subtitle = if connection.driver.eq_ignore_ascii_case("sqlite") {
-            format!("{} · {}", connection.driver, connection.database)
+            connection.database.clone()
         } else {
-            format!(
-                "{} · {} · {}:{}",
-                connection.driver, connection.database, connection.host, connection.port
-            )
+            format!("{} · {}:{}", connection.database, connection.host, connection.port)
         };
+        let mut title_row = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(div().text_size(px(15.)).child(Label::new(connection.name.clone())))
+            .when(connection.favorite, |this| {
+                this.child(Icon::new(LucideIcon::Star).size(px(13.)).text_color(cx.theme().warning))
+            })
+            .child(render_pill(env_label, env_color, cx.theme().secondary))
+            .when(is_startup, |this| {
+                this.child(render_pill("Startup", cx.theme().primary, cx.theme().secondary))
+            })
+            .when(connection.readonly, |this| {
+                this.child(render_pill(
+                    "Read-only",
+                    cx.theme().muted_foreground,
+                    cx.theme().secondary,
+                ))
+            })
+            .when(is_open, |this| {
+                this.child(render_pill("Connected", cx.theme().success, cx.theme().list_active))
+            });
+        if let Some(group) = connection.group.as_deref().map(str::trim).filter(|g| !g.is_empty()) {
+            title_row = title_row.child(render_pill(group, cx.theme().muted_foreground, cx.theme().secondary));
+        }
+        for tag in connection
+            .tags
+            .iter()
+            .map(String::as_str)
+            .filter(|t| !t.trim().is_empty())
+            .take(3)
+        {
+            title_row = title_row.child(render_pill(
+                &format!("#{tag}"),
+                cx.theme().muted_foreground,
+                cx.theme().secondary,
+            ));
+        }
 
         div()
             .flex()
@@ -135,39 +182,13 @@ impl MigrationShell {
             .flex_1()
             .child(render_driver_badge(&connection.driver, driver_color, cx))
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .min_w(px(0.))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(div().text_size(px(15.)).child(Label::new(connection.name.clone())))
-                            .when(connection.favorite, |this| {
-                                this.child(Icon::new(LucideIcon::Star).size(px(13.)).text_color(cx.theme().warning))
-                            })
-                            .child(render_pill(env_label, env_color, cx.theme().secondary))
-                            .when(connection.readonly, |this| {
-                                this.child(render_pill(
-                                    "Read-only",
-                                    cx.theme().muted_foreground,
-                                    cx.theme().secondary,
-                                ))
-                            })
-                            .when(is_open, |this| {
-                                this.child(render_pill("Connected", cx.theme().success, cx.theme().list_active))
-                            }),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(cx.theme().muted_foreground)
-                            .truncate()
-                            .child(Label::new(subtitle).text_color(cx.theme().muted_foreground)),
-                    ),
+                div().flex().flex_col().gap_1().min_w(px(0.)).child(title_row).child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(cx.theme().muted_foreground)
+                        .truncate()
+                        .child(Label::new(subtitle).text_color(cx.theme().muted_foreground)),
+                ),
             )
             .into_any_element()
     }
@@ -176,10 +197,13 @@ impl MigrationShell {
         &self,
         connection: &UiConnectionSummary,
         is_open: bool,
+        is_startup: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let selected_for_open = connection.clone();
-        let selected_for_edit = connection.clone();
+        let edit_id = connection.id.clone();
+        let duplicate_id = connection.id.clone();
+        let pin_id = connection.id.clone();
         let open_label = if self.pending_connect.is_some() {
             "Connecting…"
         } else if is_open {
@@ -193,6 +217,31 @@ impl MigrationShell {
             .items_center()
             .flex_shrink_0()
             .gap_2()
+            .child(
+                Button::new(format!("pin-{}", connection.id))
+                    .ghost()
+                    .small()
+                    .icon(LucideIcon::Pin)
+                    .tooltip(if is_startup {
+                        "Clear startup default"
+                    } else {
+                        "Pin as startup default"
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.toggle_pinned_default_connection(pin_id.clone(), cx);
+                    })),
+            )
+            .child(
+                Button::new(format!("duplicate-{}", connection.id))
+                    .ghost()
+                    .small()
+                    .icon(LucideIcon::Copy)
+                    .tooltip("Duplicate connection")
+                    .disabled(self.pending_editor_load_request.is_some())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_duplicate_connection(duplicate_id.clone(), cx);
+                    })),
+            )
             .child(
                 Button::new(format!("open-{}", connection.id))
                     .primary()
@@ -210,7 +259,7 @@ impl MigrationShell {
                     .label("Edit")
                     .disabled(self.pending_editor_load_request.is_some())
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.open_edit_connection(selected_for_edit.id.clone(), cx);
+                        this.open_edit_connection(edit_id.clone(), cx);
                     })),
             )
             .child(self.render_delete_action(&connection.id, cx))
@@ -252,10 +301,15 @@ impl MigrationShell {
         if connections.is_empty() {
             return div().into_any_element();
         }
-        let filtered: Vec<&UiConnectionSummary> = connections
+        let mut filtered: Vec<&UiConnectionSummary> = connections
             .iter()
             .filter(|connection| self.connection_matches_filter(connection, cx))
             .collect();
+        filtered.sort_by(|a, b| {
+            b.favorite
+                .cmp(&a.favorite)
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
         if filtered.is_empty() {
             return self.render_empty_filtered_connections(cx);
         }
@@ -290,6 +344,7 @@ impl MigrationShell {
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.connection_filter.driver = None;
                         this.connection_filter.environment = None;
+                        this.connection_filter.favorites_only = false;
                         if let Some((input, _)) = &this.connection_filter.search {
                             input.update(cx, |input, cx| input.set_value("", window, cx));
                         }
@@ -352,6 +407,20 @@ impl MigrationShell {
                     })),
             );
         }
+        row = row.child(div().w(px(1.)).h(px(14.)).mx_1().bg(cx.theme().border));
+        let fav_selected = self.connection_filter.favorites_only;
+        row = row.child(
+            Button::new("filter-favorites-only")
+                .xsmall()
+                .when(fav_selected, |b| b.primary())
+                .when(!fav_selected, |b| b.secondary())
+                .icon(LucideIcon::Star)
+                .label("Favorites")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.connection_filter.favorites_only = !this.connection_filter.favorites_only;
+                    cx.notify();
+                })),
+        );
         row.into_any_element()
     }
 
@@ -368,9 +437,10 @@ impl MigrationShell {
                         ),
                     )
                     .title(EmptyTitle::new().child(Label::new("No saved connections yet")))
-                    .description(EmptyDescription::new().child(Label::new(
-                        "Create a connection to browse tables and run SQL in DB Pro.",
-                    ))),
+                    .description(
+                        EmptyDescription::new()
+                            .child(Label::new("Add a database connection to browse tables and run SQL.")),
+                    ),
             )
             .child(
                 Button::new("empty-new-connection")

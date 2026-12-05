@@ -7,13 +7,17 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants},
     checkbox::Checkbox,
     group_box::{GroupBox, GroupBoxVariants as _},
+    input::Input,
     label::Label,
     scroll::ScrollableElement as _,
     spinner::Spinner,
     ActiveTheme as _, Disableable as _, Icon, Sizable as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
-use gpui_kit::{div, px, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _};
+use gpui_kit::{
+    div, px, AnyElement, Context, InteractiveElement as _, IntoElement as _, KeyDownEvent, ParentElement as _,
+    Styled as _,
+};
 
 use super::connection_fields::{field_visible, render_field};
 use super::{ConnectionOperation, MigrationShell};
@@ -70,6 +74,23 @@ impl MigrationShell {
             .flex_1()
             .min_h(px(0.))
             .gap_4()
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                let key = event.keystroke.key.as_str();
+                if key.eq_ignore_ascii_case("escape") {
+                    this.request_close_editor(cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                let primary_mod = if cfg!(target_os = "macos") {
+                    event.keystroke.modifiers.platform
+                } else {
+                    event.keystroke.modifiers.control
+                };
+                if primary_mod && key.eq_ignore_ascii_case("s") && this.pending_connection.is_none() {
+                    this.submit_connection(ConnectionOperation::Save, cx);
+                    cx.stop_propagation();
+                }
+            }))
             .child(self.render_editor_header(title, &editor, cx))
             .child(body)
             .child(self.render_feedback(&editor, cx))
@@ -146,6 +167,7 @@ impl MigrationShell {
             .w_full()
             .flex_1()
             .min_h(px(0.))
+            .child(self.render_uri_import_group(editor, cx))
             .child(
                 GroupBox::new()
                     .id("editor-engine-group")
@@ -168,6 +190,44 @@ impl MigrationShell {
 
         body = body.child(self.render_metadata_group(editor, cx));
         body.pb_4().overflow_y_scrollbar().into_any_element()
+    }
+
+    fn render_uri_import_group(&self, editor: &ConnectionEditor, cx: &mut Context<Self>) -> AnyElement {
+        let mut content = div().flex().flex_col().gap_2().child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .w_full()
+                .child(Input::new(&editor.uri_input).flex_1())
+                .child(
+                    Button::new("parse-connection-uri")
+                        .secondary()
+                        .small()
+                        .icon(LucideIcon::WandSparkles)
+                        .label("Parse & Fill")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            if let Some(editor) = &mut this.editor {
+                                let _ = editor.apply_uri_input(window, cx);
+                            }
+                            cx.notify();
+                        })),
+                ),
+        );
+        if let Some(err) = &editor.uri_error {
+            content = content.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(cx.theme().danger)
+                    .child(Label::new(err.clone()).text_color(cx.theme().danger)),
+            );
+        }
+        GroupBox::new()
+            .id("editor-uri-import-group")
+            .outline()
+            .title("Quick import from URL")
+            .child(content)
+            .into_any_element()
     }
 
     fn render_security_group(&self, editor: &ConnectionEditor, cx: &mut Context<Self>) -> AnyElement {
@@ -238,12 +298,16 @@ impl MigrationShell {
             }
             let browsable = match field.key {
                 FieldKey::Database => editor.template.driver == UiDriver::Sqlite,
-                key => key == FieldKey::SshPrivateKey,
+                FieldKey::SshPrivateKey
+                | FieldKey::SslRootCertPath
+                | FieldKey::SslClientCertPath
+                | FieldKey::SslClientKeyPath => true,
+                _ => false,
             };
             let element = if browsable {
-                path_picker::render_path_field(field, cx)
+                path_picker::render_path_field(field, editor.template.driver, cx)
             } else {
-                render_field(field)
+                render_field(field, editor.template.driver)
             };
             fields = fields.child(element);
         }
@@ -266,11 +330,9 @@ impl MigrationShell {
                     .label(label)
                     .when(selected, |button| button.primary())
                     .when(!selected, |button| button.secondary())
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                    .on_click(cx.listener(move |this, _, window, cx| {
                         if let Some(editor) = &mut this.editor {
-                            editor.template.driver = driver;
-                            editor.test_valid = false;
-                            editor.error = None;
+                            editor.switch_driver(driver, window, cx);
                         }
                         cx.notify();
                     })),

@@ -59,6 +59,7 @@ struct MigrationShell {
     connections: Option<Vec<UiConnectionSummary>>,
     pending_list_request: Option<RequestId>,
     pending_editor_load_request: Option<RequestId>,
+    pending_editor_duplicate: bool,
     loaded_editor_draft: Option<(String, UiConnectionDraft)>,
     pending_connection: Option<PendingConnectionOperation>,
     pending_connect: Option<(RequestId, UiConnectionSummary)>,
@@ -123,6 +124,7 @@ impl MigrationShell {
             connections: None,
             pending_list_request: None,
             pending_editor_load_request: None,
+            pending_editor_duplicate: false,
             loaded_editor_draft: None,
             pending_connection: None,
             pending_connect: None,
@@ -200,6 +202,7 @@ impl MigrationShell {
     fn open_new_connection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let draft = UiConnectionDraft::default();
         self.pending_editor_load_request = None;
+        self.pending_editor_duplicate = false;
         self.loaded_editor_draft = None;
         if let Some(editor) = &mut self.editor {
             editor.reset(draft, None, window, cx);
@@ -216,6 +219,19 @@ impl MigrationShell {
         if self.pending_editor_load_request.is_some() {
             return;
         }
+        self.pending_editor_duplicate = false;
+        self.load_editor_draft_request(connection_id, cx);
+    }
+
+    fn open_duplicate_connection(&mut self, connection_id: String, cx: &mut Context<Self>) {
+        if self.pending_editor_load_request.is_some() {
+            return;
+        }
+        self.pending_editor_duplicate = true;
+        self.load_editor_draft_request(connection_id, cx);
+    }
+
+    fn load_editor_draft_request(&mut self, connection_id: String, cx: &mut Context<Self>) {
         let request_id = self.bridge.next_request_id();
         self.pending_editor_load_request = Some(request_id);
         self.error = None;
@@ -228,6 +244,7 @@ impl MigrationShell {
             .is_err()
         {
             self.pending_editor_load_request = None;
+            self.pending_editor_duplicate = false;
             self.error = Some("Runtime command channel is closed".to_owned());
         }
         cx.notify();
@@ -383,8 +400,15 @@ impl MigrationShell {
         if let Some(connection) = self.connected_connection.take() {
             self.add_workspace(connection, window, cx);
         }
-        if let Some((connection_id, draft)) = self.loaded_editor_draft.take() {
-            self.editor = Some(ConnectionEditor::new(draft, Some(connection_id), window, cx));
+        if let Some((connection_id, mut draft)) = self.loaded_editor_draft.take() {
+            let duplicate = std::mem::take(&mut self.pending_editor_duplicate);
+            let editing_id = if duplicate {
+                draft.name = format!("{} (Copy)", draft.name.trim());
+                None
+            } else {
+                Some(connection_id)
+            };
+            self.editor = Some(ConnectionEditor::new(draft, editing_id, window, cx));
             self.confirm_discard = false;
         }
         self.apply_restored_workspace_hints(window, cx);
