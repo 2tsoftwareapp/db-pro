@@ -5,7 +5,7 @@ use std::rc::Rc;
 use db_pro_core::domain::history::Settings;
 use gpui_kit::base::{set_reduce_motion_preference, ReduceMotionPreference};
 use gpui_kit::component::{Theme, ThemeConfig, ThemeMode};
-use gpui_kit::{App, Hsla};
+use gpui_kit::{App, Hsla, Window};
 
 const LIGHT_THEME_JSON: &str = r##"{
   "is_default": true,
@@ -265,13 +265,16 @@ pub(crate) fn install_brand_themes(settings: &Settings, cx: &mut App) {
         theme.dark_theme = dark;
     });
     let theme_name = std::env::var("DB_PRO_GPUI_THEME").unwrap_or_else(|_| settings.theme.clone());
-    let mode = if theme_name.eq_ignore_ascii_case("light") {
-        ThemeMode::Light
-    } else {
-        ThemeMode::Dark
-    };
-    Theme::change(mode, None, cx);
+    apply_theme_preference(&theme_name, None, cx);
     apply_reduce_motion(settings.reduce_motion, cx);
+}
+
+pub(crate) fn apply_theme_preference(theme_name: &str, window: Option<&mut Window>, cx: &mut App) {
+    match theme_name.trim().to_ascii_lowercase().as_str() {
+        "light" => Theme::change(ThemeMode::Light, window, cx),
+        "system" => Theme::sync_system_appearance(window, cx),
+        _ => Theme::change(ThemeMode::Dark, window, cx),
+    }
 }
 
 pub(crate) fn apply_reduce_motion(reduce_motion: bool, cx: &mut App) {

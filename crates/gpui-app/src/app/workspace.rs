@@ -256,11 +256,10 @@ impl MigrationShell {
                 }
             })
             .collect();
-        sync.observe(WorkspaceSession::new(
-            open_ids,
-            self.active_workspace_id.clone(),
-            workspaces,
-        ));
+        sync.observe(
+            WorkspaceSession::new(open_ids, self.active_workspace_id.clone(), workspaces)
+                .with_window_size(self.last_window_size),
+        );
     }
 
     pub(super) fn toggle_active_sidebar(&mut self, cx: &mut Context<Self>) {

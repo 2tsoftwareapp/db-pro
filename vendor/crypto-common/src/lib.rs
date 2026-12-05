@@ -8,6 +8,9 @@
 )]
 #![forbid(unsafe_code)]
 #![warn(missing_docs, rust_2018_idioms)]
+// `crypto-common` 0.1.x intentionally binds to `generic-array` 0.14.x; silence
+// its crate-level deprecation warnings when compiled as a local path patch.
+#![allow(deprecated)]
 
 #[cfg(feature = "std")]
 extern crate std;

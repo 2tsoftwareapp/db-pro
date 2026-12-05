@@ -5,13 +5,12 @@ use db_pro_core::domain::history::Settings;
 use db_pro_core::ports::SettingsRepository;
 use db_pro_protocol::UiConnectionSummary;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::{AppContext as _, Context, Entity, Subscription, Window};
 use tokio::runtime::Handle;
 
 use crate::app::i18n::{tr, UiLanguage};
 use crate::app::keybindings::{reset_all, reset_one, save_override};
-use crate::app::preferences::{apply_language, apply_reduce_motion, AppSettings};
+use crate::app::preferences::{apply_language, apply_reduce_motion, apply_theme_preference, AppSettings};
 
 mod keybindings_view;
 mod view;
@@ -44,6 +43,18 @@ impl SettingsSection {
         Self::Language,
     ];
 
+    pub(in crate::settings) fn icon(self) -> gpui_kit::assets::IconName {
+        use gpui_kit::assets::IconName;
+        match self {
+            Self::General => IconName::SlidersHorizontal,
+            Self::Appearance => IconName::Palette,
+            Self::Editor => IconName::Code,
+            Self::DataGrid => IconName::Table,
+            Self::Keybindings => IconName::Keyboard,
+            Self::Language => IconName::Globe,
+        }
+    }
+
     pub(in crate::settings) fn label(self) -> String {
         match self {
             Self::General => tr("settings.section_general"),
@@ -57,7 +68,7 @@ impl SettingsSection {
 }
 
 enum SettingsUpdate {
-    Theme { dark_mode: bool },
+    Theme { theme: String },
     ReduceMotion { reduce_motion: bool },
     DefaultConnection { connection_id: Option<String> },
     RestoreTabs { restore: bool },
@@ -71,8 +82,8 @@ enum SettingsUpdate {
 impl SettingsUpdate {
     fn apply(self, settings: &mut Settings) {
         match self {
-            Self::Theme { dark_mode } => {
-                settings.theme = if dark_mode { "dark" } else { "light" }.to_owned();
+            Self::Theme { theme } => {
+                settings.theme = theme;
             }
             Self::ReduceMotion { reduce_motion } => settings.reduce_motion = reduce_motion,
             Self::DefaultConnection { connection_id } => settings.default_connection_id = connection_id,
@@ -90,7 +101,7 @@ impl SettingsUpdate {
 }
 
 pub(crate) struct SettingsPanel {
-    pub(in crate::settings) connection: UiConnectionSummary,
+    pub(in crate::settings) connection: Option<UiConnectionSummary>,
     store: Arc<dyn SettingsRepository>,
     runtime_handle: Handle,
     pub(in crate::settings) section: SettingsSection,
@@ -112,6 +123,18 @@ pub(crate) struct SettingsPanel {
 impl SettingsPanel {
     pub(crate) fn new(
         connection: UiConnectionSummary,
+        store: Arc<dyn SettingsRepository>,
+        runtime_handle: Handle,
+    ) -> Self {
+        Self::with_connection(Some(connection), store, runtime_handle)
+    }
+
+    pub(crate) fn new_standalone(store: Arc<dyn SettingsRepository>, runtime_handle: Handle) -> Self {
+        Self::with_connection(None, store, runtime_handle)
+    }
+
+    fn with_connection(
+        connection: Option<UiConnectionSummary>,
         store: Arc<dyn SettingsRepository>,
         runtime_handle: Handle,
     ) -> Self {
@@ -233,13 +256,18 @@ impl SettingsPanel {
         state
     }
 
-    pub(in crate::settings) fn set_dark_mode(&mut self, dark_mode: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::settings) fn set_theme_mode(&mut self, theme: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.loading || self.saving {
             return;
         }
-        let mode = if dark_mode { ThemeMode::Dark } else { ThemeMode::Light };
-        Theme::change(mode, Some(window), cx);
-        self.save_settings(SettingsUpdate::Theme { dark_mode }, "Appearance settings saved", cx);
+        apply_theme_preference(theme, Some(window), cx);
+        self.save_settings(
+            SettingsUpdate::Theme {
+                theme: theme.to_owned(),
+            },
+            "Appearance settings saved",
+            cx,
+        );
     }
 
     pub(in crate::settings) fn set_reduce_motion(&mut self, reduce_motion: bool, cx: &mut Context<Self>) {
@@ -276,15 +304,18 @@ impl SettingsPanel {
         if self.loading || self.saving {
             return;
         }
+        let Some(connection) = &self.connection else {
+            return;
+        };
         let is_default = self
             .settings
             .as_ref()
             .and_then(|settings| settings.default_connection_id.as_deref())
-            == Some(self.connection.id.as_str());
+            == Some(connection.id.as_str());
         let (connection_id, notice) = if is_default {
             (None, "Startup default connection cleared")
         } else {
-            (Some(self.connection.id.clone()), "Startup default connection saved")
+            (Some(connection.id.clone()), "Startup default connection saved")
         };
         self.save_settings(SettingsUpdate::DefaultConnection { connection_id }, notice, cx);
     }
@@ -371,6 +402,44 @@ impl SettingsPanel {
         );
     }
 
+    pub(in crate::settings) fn apply_editor_preset(
+        &mut self,
+        font_size: f32,
+        tab_width: u8,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.loading || self.saving {
+            return;
+        }
+        if let Some(input) = &self.font_size_input {
+            input.update(cx, |state, cx| state.set_value(format!("{font_size}"), window, cx));
+        }
+        if let Some(input) = &self.tab_width_input {
+            input.update(cx, |state, cx| state.set_value(tab_width.to_string(), window, cx));
+        }
+        self.save_settings(
+            SettingsUpdate::Editor { font_size, tab_width },
+            "Editor settings saved",
+            cx,
+        );
+    }
+
+    pub(in crate::settings) fn apply_page_size_preset(
+        &mut self,
+        page_size: u32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.loading || self.saving {
+            return;
+        }
+        if let Some(input) = &self.page_size_input {
+            input.update(cx, |state, cx| state.set_value(page_size.to_string(), window, cx));
+        }
+        self.save_settings(SettingsUpdate::PageSize { page_size }, "Data grid settings saved", cx);
+    }
+
     pub(in crate::settings) fn begin_edit_keybinding(
         &mut self,
         command_id: &str,
@@ -379,9 +448,22 @@ impl SettingsPanel {
         cx: &mut Context<Self>,
     ) {
         self.keybinding_edit_id = Some(command_id.to_owned());
-        self.keybinding_edit_input = Some(self.spawn_input(current_chord, "mod+k", window, cx));
+        self.keybinding_edit_input =
+            Some(self.spawn_input(current_chord, &tr("gpui.keybindings_record_hint"), window, cx));
         self.error = None;
         cx.notify();
+    }
+
+    pub(in crate::settings) fn record_keybinding_chord(
+        &mut self,
+        chord: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(input) = &self.keybinding_edit_input {
+            input.update(cx, |state, cx| state.set_value(chord, window, cx));
+            cx.notify();
+        }
     }
 
     pub(in crate::settings) fn cancel_edit_keybinding(&mut self, cx: &mut Context<Self>) {

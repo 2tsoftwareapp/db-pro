@@ -4,10 +4,11 @@ use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
     label::Label,
-    ActiveTheme as _, Sizable as _,
+    ActiveTheme as _, Sizable as _, TitleBar,
 };
 use gpui_kit::{div, px, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _};
 
+use super::i18n::tr;
 use super::workspace_section::render_section_body;
 use super::MigrationShell;
 
@@ -82,38 +83,39 @@ impl MigrationShell {
     }
 
     fn render_workspace_top_bar(&self, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_2()
+        TitleBar::new()
             .h(px(38.))
-            .px_2()
-            .bg(cx.theme().title_bar)
-            .border_b_1()
-            .border_color(cx.theme().title_bar_border)
             .child(
                 div()
                     .flex()
                     .items_center()
+                    .justify_between()
                     .flex_1()
                     .min_w(px(0.))
-                    .gap_1()
-                    .child(div().flex_1().min_w(px(0.)).child(self.render_workspace_tabs(cx)))
+                    .gap_2()
                     .child(
-                        Button::new("back-to-connections")
-                            .ghost()
-                            .xsmall()
-                            .icon(LucideIcon::Plus)
-                            .label("Connections")
-                            .tooltip("Open Connections Hub")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.show_connections();
-                                cx.notify();
-                            })),
-                    ),
+                        div()
+                            .flex()
+                            .items_center()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .gap_1()
+                            .child(div().flex_1().min_w(px(0.)).child(self.render_workspace_tabs(cx)))
+                            .child(
+                                Button::new("back-to-connections")
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(LucideIcon::Plus)
+                                    .label(tr("gpui.connections_title"))
+                                    .tooltip(tr("gpui.connections_open_hub"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.show_connections();
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(self.render_topbar_actions(cx)),
             )
-            .child(self.render_topbar_actions(cx))
             .into_any_element()
     }
 

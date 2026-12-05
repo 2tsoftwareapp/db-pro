@@ -1,10 +1,13 @@
 use super::*;
 
 #[test]
-fn catalog_has_all_15_commands() {
+fn catalog_has_all_25_commands() {
     let catalog = default_keybinding_catalog();
-    assert_eq!(catalog.len(), 15);
+    assert_eq!(catalog.len(), 25);
     assert_eq!(find_command("editor.comment").unwrap().default_shortcut, "mod+/");
+    assert_eq!(find_command("settings.open").unwrap().default_shortcut, "mod+,");
+    assert_eq!(find_command("query.close").unwrap().default_shortcut, "mod+w");
+    assert_eq!(find_command("section.query").unwrap().default_shortcut, "mod+1");
     assert_eq!(
         find_command("palette.commands").unwrap().default_shortcut,
         "mod+shift+p"
@@ -100,4 +103,31 @@ fn f5_can_be_rebound_via_user_override() {
         key_char: None,
     };
     assert_eq!(match_keystroke_command(&f5, &overrides, true), Some("query.run_all"));
+}
+
+#[test]
+fn keystroke_recorder_and_conflict_peers_work() {
+    let mod_shift_f = Keystroke {
+        modifiers: Modifiers {
+            platform: true,
+            shift: true,
+            ..Modifiers::default()
+        },
+        key: "f".to_owned(),
+        key_char: None,
+    };
+    let recorded = keystroke_to_chord(&mod_shift_f, true).expect("recorded chord");
+    assert_eq!(recorded.canonical_string(), "mod+shift+f");
+
+    let plain_a = Keystroke {
+        modifiers: Modifiers::default(),
+        key: "a".to_owned(),
+        key_char: Some("a".to_owned()),
+    };
+    assert!(keystroke_to_chord(&plain_a, true).is_none());
+
+    let mut overrides = BTreeMap::new();
+    save_override(&mut overrides, "settings.open", "mod+k").unwrap();
+    let peers = conflict_peer_titles(&overrides, "settings.open");
+    assert_eq!(peers, vec!["Quick Open (alternate)"]);
 }

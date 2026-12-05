@@ -5,6 +5,7 @@ use std::error::Error;
 use db_pro_protocol::TaskBridge;
 use db_pro_runtime::{resolve_data_dir, spawn_worker, DbProRuntime};
 use db_pro_ui_adapter::{spawn_command_pump, spawn_event_pump};
+use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 use tokio::runtime::{Builder, Runtime};
 
@@ -46,21 +47,25 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
         } else {
             None
         };
-        let (width, height) = window_size();
+        let (width, height) = window_size(pending_session.as_ref());
         let is_capture = capture_config.is_some();
         if let Err(error) = open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::centered(None, size(px(width), px(height)), cx)),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("DB Pro".into()),
-                    ..Default::default()
-                }),
-                ..WindowOptions::default()
+                window_min_size: Some(size(px(800.), px(560.))),
+                ..TitleBar::window_options()
             },
             cx,
             move |window, cx| {
                 if is_capture {
                     cx.activate(true);
+                }
+                if std::env::var("DB_PRO_GPUI_THEME").is_err()
+                    && cx
+                        .try_global::<preferences::AppSettings>()
+                        .is_some_and(|s| s.0.theme.eq_ignore_ascii_case("system"))
+                {
+                    preferences::apply_theme_preference("system", Some(window), cx);
                 }
                 let window_handle = window.window_handle();
                 cx.new(|cx| {
@@ -168,14 +173,16 @@ fn is_cargo_target_binary() -> bool {
         })
 }
 
-fn window_size() -> (f32, f32) {
-    std::env::var("DB_PRO_WINDOW_SIZE")
-        .ok()
-        .and_then(|raw| {
-            let (width, height) = raw.split_once('x')?;
-            let width = width.parse::<f32>().ok()?;
-            let height = height.parse::<f32>().ok()?;
-            (width.is_finite() && height.is_finite() && width >= 800.0 && height >= 560.0).then_some((width, height))
-        })
-        .unwrap_or((1000.0, 700.0))
+fn window_size(session: Option<&super::session_restore::WorkspaceSession>) -> (f32, f32) {
+    if let Some(env_size) = std::env::var("DB_PRO_WINDOW_SIZE").ok().and_then(|raw| {
+        let (width, height) = raw.split_once('x')?;
+        let width = width.parse::<f32>().ok()?;
+        let height = height.parse::<f32>().ok()?;
+        (width.is_finite() && height.is_finite() && width >= 800.0 && height >= 560.0).then_some((width, height))
+    }) {
+        return env_size;
+    }
+    session
+        .and_then(super::session_restore::WorkspaceSession::saved_window_size)
+        .unwrap_or((1280.0, 800.0))
 }

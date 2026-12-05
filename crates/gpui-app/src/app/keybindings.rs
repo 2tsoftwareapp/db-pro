@@ -12,8 +12,8 @@ pub(crate) struct KeybindingCommand {
     pub(crate) workspace_only: bool,
 }
 
-/// 15-command catalog matching `crates/app/src/settings/settings_model.rs`.
-const CATALOG: [KeybindingCommand; 15] = [
+/// 25-command keybinding catalog covering navigation, query workbench, tabs, settings, and sections.
+const CATALOG: [KeybindingCommand; 25] = [
     KeybindingCommand {
         id: "palette.quick_open",
         title: "Quick Open",
@@ -30,6 +30,12 @@ const CATALOG: [KeybindingCommand; 15] = [
         id: "palette.quick_open_alt",
         title: "Quick Open (alternate)",
         default_shortcut: "mod+k",
+        workspace_only: false,
+    },
+    KeybindingCommand {
+        id: "settings.open",
+        title: "Open Settings",
+        default_shortcut: "mod+,",
         workspace_only: false,
     },
     KeybindingCommand {
@@ -87,6 +93,18 @@ const CATALOG: [KeybindingCommand; 15] = [
         workspace_only: true,
     },
     KeybindingCommand {
+        id: "query.close",
+        title: "Close Query Tab",
+        default_shortcut: "mod+w",
+        workspace_only: true,
+    },
+    KeybindingCommand {
+        id: "query.reopen",
+        title: "Reopen Closed Tab",
+        default_shortcut: "mod+shift+t",
+        workspace_only: true,
+    },
+    KeybindingCommand {
         id: "table.open",
         title: "Open Table",
         default_shortcut: "mod+o",
@@ -102,6 +120,48 @@ const CATALOG: [KeybindingCommand; 15] = [
         id: "editor.comment",
         title: "Toggle Comment",
         default_shortcut: "mod+/",
+        workspace_only: true,
+    },
+    KeybindingCommand {
+        id: "section.query",
+        title: "Go to Query",
+        default_shortcut: "mod+1",
+        workspace_only: true,
+    },
+    KeybindingCommand {
+        id: "section.builder",
+        title: "Go to Query Builder",
+        default_shortcut: "mod+2",
+        workspace_only: true,
+    },
+    KeybindingCommand {
+        id: "section.compare",
+        title: "Go to Schema Compare",
+        default_shortcut: "mod+3",
+        workspace_only: true,
+    },
+    KeybindingCommand {
+        id: "section.data",
+        title: "Go to Data Tools",
+        default_shortcut: "mod+4",
+        workspace_only: true,
+    },
+    KeybindingCommand {
+        id: "section.files",
+        title: "Go to Workspace Files",
+        default_shortcut: "mod+5",
+        workspace_only: true,
+    },
+    KeybindingCommand {
+        id: "section.agent",
+        title: "Go to AI Agent",
+        default_shortcut: "mod+6",
+        workspace_only: true,
+    },
+    KeybindingCommand {
+        id: "section.tasks",
+        title: "Go to Saved Tasks",
+        default_shortcut: "mod+7",
         workspace_only: true,
     },
 ];
@@ -377,7 +437,39 @@ pub(crate) fn conflict_command_ids(overrides: &BTreeMap<String, String>) -> BTre
     find_conflicts(overrides).into_iter().flat_map(|(_, ids)| ids).collect()
 }
 
-/// Resolves a keystroke against user overrides + catalog defaults, plus built-in tab/F5 chords.
+pub(crate) fn conflict_peer_titles(overrides: &BTreeMap<String, String>, command_id: &str) -> Vec<&'static str> {
+    find_conflicts(overrides)
+        .into_iter()
+        .filter(|(_, ids)| ids.iter().any(|id| id == command_id))
+        .flat_map(|(_, ids)| ids)
+        .filter(|id| id != command_id)
+        .filter_map(|id| find_command(&id).map(|cmd| cmd.title))
+        .collect()
+}
+
+/// Converts a live GPUI keystroke into a recordable shortcut chord (ignoring bare modifier presses or plain typing).
+pub(crate) fn keystroke_to_chord(keystroke: &Keystroke, is_macos: bool) -> Option<ShortcutChord> {
+    let want_mod = if is_macos {
+        keystroke.modifiers.platform && !keystroke.modifiers.control
+    } else {
+        keystroke.modifiers.control && !keystroke.modifiers.platform
+    };
+    let want_shift = keystroke.modifiers.shift;
+    let want_alt = keystroke.modifiers.alt;
+    let raw_key = keystroke.key.trim().to_ascii_lowercase();
+    let key = normalize_key_name(&raw_key)?;
+    if !want_mod && !want_alt && !want_shift && !is_function_key(&key) {
+        return None;
+    }
+    Some(ShortcutChord {
+        key,
+        want_mod,
+        want_shift,
+        want_alt,
+    })
+}
+
+/// Resolves a keystroke against user overrides + catalog defaults, plus built-in F5 fallback.
 pub(crate) fn match_keystroke_command(
     keystroke: &Keystroke,
     overrides: &BTreeMap<String, String>,
@@ -393,12 +485,6 @@ pub(crate) fn match_keystroke_command(
     }
     if keystroke.key.eq_ignore_ascii_case("f5") && !keystroke.modifiers.modified() {
         return Some("query.run");
-    }
-    if parse_chord("mod+shift+t").is_some_and(|chord| chord.matches_keystroke(keystroke, is_macos)) {
-        return Some("query.reopen");
-    }
-    if parse_chord("mod+w").is_some_and(|chord| chord.matches_keystroke(keystroke, is_macos)) {
-        return Some("query.close");
     }
     None
 }

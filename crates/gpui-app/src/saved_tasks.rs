@@ -135,6 +135,10 @@ impl SavedTasks {
         self.pending.values().any(|run| run.task_id == task_id)
     }
 
+    pub(crate) fn has_running_tasks(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
     pub(crate) fn is_running_on(&self, connection_id: &str) -> bool {
         self.pending.values().any(|run| run.connection_id == connection_id)
     }

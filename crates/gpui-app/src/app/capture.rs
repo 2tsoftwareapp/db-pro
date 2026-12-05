@@ -519,6 +519,8 @@ const SWIFT_WINDOW_LOOKUP: &str = "\
 import CoreGraphics
 let pid = Int32(CommandLine.arguments[1]) ?? 0
 let opts: CGWindowListOption = [.optionAll]
+var bestWid: UInt32? = nil
+var bestArea: Double = 0
 if let list = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]] {
     for w in list {
         if let owner = w[kCGWindowOwnerPID as String] as? Int32, owner == pid,
@@ -527,10 +529,16 @@ if let list = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: An
            let width = bounds[\"Width\"] as? Double, width >= 200,
            let height = bounds[\"Height\"] as? Double, height >= 200,
            let wid = w[kCGWindowNumber as String] as? UInt32 {
-            print(wid)
-            break
+            let area = width * height
+            if area > bestArea {
+                bestArea = area
+                bestWid = wid
+            }
         }
     }
+}
+if let wid = bestWid {
+    print(wid)
 }";
 
 #[cfg(target_os = "macos")]

@@ -96,3 +96,23 @@ fn command_palette_snippets_use_tab_stop_placeholders() {
         );
     }
 }
+
+#[test]
+fn quick_open_fuzzy_matches_word_boundaries() {
+    let entries = vec![
+        (
+            QuickOpenKind::Table,
+            sample_entry("order_items", "Table · main.order_items"),
+        ),
+        (
+            QuickOpenKind::Column,
+            sample_entry("customer_id", "Column · main.orders"),
+        ),
+        (QuickOpenKind::Table, sample_entry("invoices", "Table · main.invoices")),
+    ];
+    let oi = rank_quick_open_candidates(&entries, "oi", QuickOpenScope::All, 10);
+    assert_eq!(oi.first().map(|e| e.title.as_str()), Some("order_items"));
+
+    let cid = rank_quick_open_candidates(&entries, "cid", QuickOpenScope::All, 10);
+    assert_eq!(cid.first().map(|e| e.title.as_str()), Some("customer_id"));
+}

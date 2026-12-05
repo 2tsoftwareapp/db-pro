@@ -1,29 +1,26 @@
 //! Quick Open (`mod+p` / `mod+k`) and Command Palette (`mod+shift+p`) with scored ranking.
 
+mod candidates;
+mod view;
+
 use std::sync::Arc;
 
-use db_pro_core::application::result_export::{qualified_sql_name, quote_sql_identifier};
 use db_pro_protocol::{UiConnectionSummary, UiQueryHistoryEntry, UiSavedQuerySummary, UiSchemaSummary};
 use gpui_kit::assets::IconName as LucideIcon;
-use gpui_kit::component::{
-    button::{Button, ButtonVariants as _},
-    command::{Command, CommandItem, CommandState},
-    kbd::Kbd,
-    label::Label,
-    ActiveTheme as _, Icon, IndexPath, Sizable as _,
-};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    div, px, AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
-};
+use gpui_kit::component::command::CommandState;
+use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Window};
 
-use super::i18n::tr;
-use super::keybindings::{
-    default_keybinding_catalog, format_chord_label, match_keystroke_command, parse_chord, resolved_shortcut,
-    WorkbenchIntent,
+#[allow(unused_imports)]
+pub(crate) use self::candidates::score_quick_open;
+use self::candidates::{
+    append_workspace_command_entries, collect_cached_candidates, collect_catalog_command_entries, first_line_preview,
 };
+#[allow(unused_imports)]
+pub(super) use self::candidates::{format_open_column_sql, format_open_table_sql, rank_quick_open_candidates};
+use super::i18n::tr;
+use super::keybindings::{match_keystroke_command, WorkbenchIntent};
 use super::preferences::AppSettings;
+#[cfg(test)]
 use super::snippets::SNIPPETS;
 use super::workspace_section::WorkspaceSection;
 use super::MigrationShell;
@@ -61,6 +58,28 @@ impl QuickOpenScope {
             Self::Connections => "Connections",
             Self::Files => "Files",
         }
+    }
+
+    fn localized_label(self) -> String {
+        match self {
+            Self::All => tr("gpui.palette_scope_all"),
+            Self::Tables => tr("gpui.palette_scope_tables"),
+            Self::Columns => tr("gpui.palette_scope_columns"),
+            Self::Queries => tr("gpui.palette_scope_queries"),
+            Self::Connections => tr("gpui.palette_scope_connections"),
+            Self::Files => tr("gpui.palette_scope_files"),
+        }
+    }
+
+    fn step(self, reverse: bool) -> Self {
+        let len = Self::ALL.len();
+        let idx = Self::ALL.iter().position(|s| *s == self).unwrap_or(0);
+        let next = if reverse {
+            (idx + len - 1) % len
+        } else {
+            (idx + 1) % len
+        };
+        Self::ALL[next]
     }
 }
 
@@ -177,6 +196,7 @@ pub(super) enum PaletteAction {
     OpenWorkspaceFile(String),
     NewConnection,
     Connect(UiConnectionSummary),
+    OpenSettings,
     ToggleTheme,
 }
 
@@ -213,6 +233,23 @@ impl MigrationShell {
     }
 
     pub(super) fn dispatch_shortcut_command(&mut self, command_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.dispatch_global_shortcut(command_id, window, cx) {
+            return;
+        }
+        if self.editor.is_some() || self.palette.state.is_some() {
+            return;
+        }
+        let in_workspace = self.active_workspace().is_some();
+        let on_query = self
+            .active_workspace()
+            .is_some_and(|workspace| workspace.section == WorkspaceSection::Query);
+        let allowed = on_query || (in_workspace && (command_id == "table.open" || command_id.starts_with("section.")));
+        if allowed {
+            self.execute_command_id(command_id, window, cx);
+        }
+    }
+
+    fn dispatch_global_shortcut(&mut self, command_id: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match command_id {
             "palette.quick_open" | "palette.quick_open_alt" => {
                 self.toggle_palette_mode(
@@ -222,37 +259,41 @@ impl MigrationShell {
                     window,
                     cx,
                 );
-                return;
+                true
             }
             "palette.commands" => {
                 self.toggle_palette_mode(PaletteMode::Commands, window, cx);
-                return;
+                true
             }
             "connection.new" => {
                 if self.editor.is_none() && self.palette.state.is_none() {
                     self.open_new_connection(window, cx);
                 }
-                return;
+                true
             }
-            _ => {}
+            "settings.open" => {
+                if self.editor.is_none() && self.palette.state.is_none() {
+                    self.open_settings_surface(cx);
+                }
+                true
+            }
+            _ => false,
         }
+    }
 
-        if self.editor.is_some() || self.palette.state.is_some() {
-            return;
+    pub(super) fn cycle_palette_scope(&mut self, reverse: bool) {
+        if let PaletteMode::QuickOpen { scope } = self.palette.mode {
+            self.palette.mode = PaletteMode::QuickOpen {
+                scope: scope.step(reverse),
+            };
         }
-        let on_query = self
-            .active_workspace()
-            .is_some_and(|workspace| workspace.section == WorkspaceSection::Query);
-        let in_workspace = self.active_workspace().is_some();
+    }
 
-        match command_id {
-            "table.open" if in_workspace => {
-                self.execute_command_id(command_id, window, cx);
-            }
-            _ if on_query => {
-                self.execute_command_id(command_id, window, cx);
-            }
-            _ => {}
+    fn open_settings_surface(&mut self, cx: &mut Context<Self>) {
+        if self.active_workspace().is_some() {
+            self.show_section(WorkspaceSection::Settings, cx);
+        } else {
+            self.open_hub_settings(cx);
         }
     }
 
@@ -272,6 +313,14 @@ impl MigrationShell {
             "result.focus" => PaletteAction::FocusResults,
             "editor.comment" => PaletteAction::ToggleComment,
             "connection.new" => PaletteAction::NewConnection,
+            "settings.open" => PaletteAction::OpenSettings,
+            "section.query" => PaletteAction::Section(WorkspaceSection::Query),
+            "section.builder" => PaletteAction::Section(WorkspaceSection::Builder),
+            "section.compare" => PaletteAction::Section(WorkspaceSection::Compare),
+            "section.data" => PaletteAction::Section(WorkspaceSection::Data),
+            "section.files" => PaletteAction::Section(WorkspaceSection::Files),
+            "section.agent" => PaletteAction::Section(WorkspaceSection::Agent),
+            "section.tasks" => PaletteAction::Section(WorkspaceSection::Tasks),
             "palette.quick_open" | "palette.quick_open_alt" => {
                 self.open_palette_mode(
                     PaletteMode::QuickOpen {
@@ -431,6 +480,7 @@ impl MigrationShell {
             }
             PaletteAction::NewConnection => self.open_new_connection(window, cx),
             PaletteAction::Connect(connection) => self.open_connection(connection, cx),
+            PaletteAction::OpenSettings => self.open_settings_surface(cx),
             PaletteAction::ToggleTheme => self.toggle_theme(window, cx),
             PaletteAction::OpenTablePrompt => {}
         }
@@ -489,529 +539,6 @@ impl MigrationShell {
             cx.notify();
         });
         self.show_section(WorkspaceSection::Query, cx);
-    }
-
-    pub(super) fn render_palette(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let command = self.build_palette_command(cx)?;
-        Some(
-            div()
-                .id("command-palette-backdrop")
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .flex()
-                .justify_center()
-                .items_start()
-                .pt(px(84.))
-                .occlude()
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.palette.state = None;
-                    this.palette.query.clear();
-                    cx.notify();
-                }))
-                .child(
-                    div()
-                        .id("command-palette")
-                        .w(px(660.))
-                        .bg(cx.theme().popover)
-                        .border_1()
-                        .border_color(cx.theme().border)
-                        .rounded(cx.theme().radius_lg)
-                        .shadow_lg()
-                        .overflow_hidden()
-                        .on_click(|_, _, cx| cx.stop_propagation())
-                        .child(self.render_palette_header(cx))
-                        .child(command),
-                )
-                .into_any_element(),
-        )
-    }
-
-    fn build_palette_command(&self, cx: &mut Context<Self>) -> Option<Command> {
-        let state = self.palette.state.as_ref()?;
-        let is_quick_open = matches!(self.palette.mode, PaletteMode::QuickOpen { .. });
-        let entries = match self.palette.mode {
-            PaletteMode::QuickOpen { scope } => self.build_quick_open_entries(scope, &self.palette.query, cx),
-            PaletteMode::Commands => self.build_command_entries(cx),
-        };
-        let items: Vec<CommandItem> = entries.iter().map(|entry| palette_entry_to_item(entry, cx)).collect();
-        let confirm = cx.weak_entity();
-        let cancel = cx.weak_entity();
-        let on_query_entity = cx.weak_entity();
-        let placeholder = if is_quick_open {
-            tr("gpui.quick_open_placeholder")
-        } else {
-            tr("gpui.commands_placeholder")
-        };
-
-        Some(
-            Command::new(state)
-                .items(items)
-                .filterable(!is_quick_open)
-                .placeholder(placeholder)
-                .max_h(px(380.))
-                .bordered(true)
-                .on_query(move |query, _, cx| {
-                    let query = query.to_owned();
-                    let _ = on_query_entity.update(cx, |shell, cx| {
-                        if shell.palette.query != query {
-                            shell.palette.query = query;
-                            cx.notify();
-                        }
-                    });
-                })
-                .on_confirm(move |index: IndexPath, window, cx| {
-                    let Some(entry) = entries.get(index.row).cloned() else {
-                        return;
-                    };
-                    let _ = confirm.update(cx, |shell, cx| shell.run_palette_action(entry.action, window, cx));
-                })
-                .on_cancel(move |_, cx| {
-                    let _ = cancel.update(cx, |shell, cx| {
-                        shell.palette.state = None;
-                        shell.palette.query.clear();
-                        cx.notify();
-                    });
-                }),
-        )
-    }
-
-    fn render_palette_header(&self, cx: &mut Context<Self>) -> AnyElement {
-        let is_quick_open = matches!(self.palette.mode, PaletteMode::QuickOpen { .. });
-        let mode_tabs = div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .child(mode_chip(
-                "palette-mode-quick-open",
-                "Quick Open",
-                is_quick_open,
-                cx.listener(|this, _, _, cx| {
-                    this.palette.mode = PaletteMode::QuickOpen {
-                        scope: QuickOpenScope::All,
-                    };
-                    cx.notify();
-                }),
-            ))
-            .child(mode_chip(
-                "palette-mode-commands",
-                "Commands",
-                !is_quick_open,
-                cx.listener(|this, _, _, cx| {
-                    this.palette.mode = PaletteMode::Commands;
-                    cx.notify();
-                }),
-            ));
-
-        div()
-            .flex()
-            .flex_col()
-            .gap_1p5()
-            .px_3()
-            .py_2()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().sidebar)
-            .child(div().flex().items_center().justify_between().gap_2().child(mode_tabs))
-            .children(self.render_scope_chips(cx))
-            .into_any_element()
-    }
-
-    fn render_scope_chips(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let PaletteMode::QuickOpen { scope } = self.palette.mode else {
-            return None;
-        };
-        let mut scopes = div().flex().items_center().gap_1();
-        for candidate in QuickOpenScope::ALL {
-            let id = format!("quick-open-scope-{}", candidate.label().to_ascii_lowercase());
-            scopes = scopes.child(mode_chip(
-                id,
-                candidate.label(),
-                scope == candidate,
-                cx.listener(move |this, _, _, cx| {
-                    this.palette.mode = PaletteMode::QuickOpen { scope: candidate };
-                    cx.notify();
-                }),
-            ));
-        }
-        Some(scopes.into_any_element())
-    }
-}
-
-fn mode_chip(
-    id: impl Into<gpui_kit::ElementId>,
-    label: &str,
-    active: bool,
-    on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
-) -> AnyElement {
-    let btn = Button::new(id).xsmall().label(label.to_owned()).on_click(on_click);
-    if active {
-        btn.primary().into_any_element()
-    } else {
-        btn.ghost().into_any_element()
-    }
-}
-
-fn palette_entry_to_item(entry: &PaletteEntry, cx: &App) -> CommandItem {
-    let icon = entry.icon;
-    let title = entry.title.clone();
-    let subtitle = entry.subtitle.clone();
-    let shortcut = entry.shortcut.clone();
-    let is_macos = cx.platform_info().is_mac();
-    let mut item = CommandItem::new().label(title.clone()).keywords([subtitle.clone()]);
-    item = item.child(move |_, cx| {
-        let mut row = div().flex().items_center().justify_between().gap_3().w_full().child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .min_w(px(0.))
-                .flex_1()
-                .child(Icon::new(icon).small().text_color(cx.theme().muted_foreground))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .min_w(px(0.))
-                        .child(div().text_size(px(13.)).truncate().child(Label::new(title.clone())))
-                        .when(!subtitle.is_empty(), |col| {
-                            col.child(
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(cx.theme().muted_foreground)
-                                    .truncate()
-                                    .child(Label::new(subtitle.clone()).text_color(cx.theme().muted_foreground)),
-                            )
-                        }),
-                ),
-        );
-        if let Some(token) = &shortcut {
-            let kbd = match parse_chord(token) {
-                Some(chord) => Kbd::new(chord.to_keystroke(is_macos)),
-                None => Kbd::label(format_chord_label(token, is_macos)),
-            };
-            row = row.child(kbd);
-        }
-        row
-    });
-    item
-}
-
-fn collect_cached_candidates(
-    cache: &QuickOpenConnectionCache,
-    driver: &str,
-    out: &mut Vec<(QuickOpenKind, PaletteEntry)>,
-) {
-    if let Some(schema) = &cache.schema {
-        collect_schema_candidates(schema, driver, out);
-    }
-    collect_query_and_file_candidates(cache, out);
-}
-
-fn collect_schema_candidates(schema: &UiSchemaSummary, driver: &str, out: &mut Vec<(QuickOpenKind, PaletteEntry)>) {
-    for table in &schema.table_details {
-        let qualified = format!("{}.{}", table.schema, table.name);
-        out.push((
-            QuickOpenKind::Table,
-            PaletteEntry {
-                icon: QuickOpenKind::Table.icon(),
-                title: table.name.clone(),
-                subtitle: format!("Table · {qualified}"),
-                shortcut: None,
-                action: PaletteAction::OpenTable {
-                    schema: table.schema.clone(),
-                    name: table.name.clone(),
-                },
-            },
-        ));
-        for col in &table.columns {
-            out.push((
-                QuickOpenKind::Column,
-                PaletteEntry {
-                    icon: QuickOpenKind::Column.icon(),
-                    title: col.name.clone(),
-                    subtitle: format!("Column · {qualified} ({})", col.data_type),
-                    shortcut: None,
-                    action: PaletteAction::OpenColumn {
-                        schema: table.schema.clone(),
-                        table: table.name.clone(),
-                        column: col.name.clone(),
-                    },
-                },
-            ));
-        }
-    }
-    collect_routine_and_view_candidates(schema, driver, out);
-}
-
-fn collect_routine_and_view_candidates(
-    schema: &UiSchemaSummary,
-    driver: &str,
-    out: &mut Vec<(QuickOpenKind, PaletteEntry)>,
-) {
-    for view in &schema.views {
-        let sql = if view.definition.trim().is_empty() {
-            format_open_table_sql(driver, &view.schema, &view.name)
-        } else {
-            view.definition.clone()
-        };
-        out.push((
-            QuickOpenKind::View,
-            PaletteEntry {
-                icon: QuickOpenKind::View.icon(),
-                title: view.name.clone(),
-                subtitle: format!("View · {}.{}", view.schema, view.name),
-                shortcut: None,
-                action: PaletteAction::OpenSql(sql),
-            },
-        ));
-    }
-    for func in &schema.functions {
-        let sql = if func.definition.trim().is_empty() {
-            format!("-- Function {}.{}({})", func.schema, func.name, func.identity_arguments)
-        } else {
-            func.definition.clone()
-        };
-        out.push((
-            QuickOpenKind::Function,
-            PaletteEntry {
-                icon: QuickOpenKind::Function.icon(),
-                title: func.name.clone(),
-                subtitle: format!("Function · {}.{}({})", func.schema, func.name, func.identity_arguments),
-                shortcut: None,
-                action: PaletteAction::OpenSql(sql),
-            },
-        ));
-    }
-}
-
-fn collect_query_and_file_candidates(cache: &QuickOpenConnectionCache, out: &mut Vec<(QuickOpenKind, PaletteEntry)>) {
-    for saved in &cache.saved_queries {
-        let folder = saved.folder.as_deref().unwrap_or("Saved Queries");
-        out.push((
-            QuickOpenKind::SavedQuery,
-            PaletteEntry {
-                icon: QuickOpenKind::SavedQuery.icon(),
-                title: saved.name.clone(),
-                subtitle: format!("{folder} · {}", first_line_preview(&saved.sql, 56)),
-                shortcut: None,
-                action: PaletteAction::OpenSql(saved.sql.clone()),
-            },
-        ));
-    }
-    for (title, sql) in &cache.tabs {
-        out.push((
-            QuickOpenKind::Tab,
-            PaletteEntry {
-                icon: QuickOpenKind::Tab.icon(),
-                title: title.clone(),
-                subtitle: format!("Tab · {}", first_line_preview(sql, 56)),
-                shortcut: None,
-                action: PaletteAction::OpenSql(sql.clone()),
-            },
-        ));
-    }
-    collect_history_and_file_candidates(cache, out);
-}
-
-fn collect_history_and_file_candidates(cache: &QuickOpenConnectionCache, out: &mut Vec<(QuickOpenKind, PaletteEntry)>) {
-    for entry in cache.history.iter().take(100) {
-        let preview = first_line_preview(&entry.sql, 64);
-        out.push((
-            QuickOpenKind::History,
-            PaletteEntry {
-                icon: QuickOpenKind::History.icon(),
-                title: if preview.is_empty() {
-                    "Query history entry".to_owned()
-                } else {
-                    preview
-                },
-                subtitle: format!("History · {} ms", entry.duration_ms),
-                shortcut: None,
-                action: PaletteAction::OpenSql(entry.sql.clone()),
-            },
-        ));
-    }
-    for path in &cache.workspace_files {
-        out.push((
-            QuickOpenKind::WorkspaceFile,
-            PaletteEntry {
-                icon: QuickOpenKind::WorkspaceFile.icon(),
-                title: path.rsplit('/').next().unwrap_or(path).to_owned(),
-                subtitle: format!("File · {path}"),
-                shortcut: None,
-                action: PaletteAction::OpenWorkspaceFile(path.clone()),
-            },
-        ));
-    }
-}
-
-fn collect_catalog_command_entries(
-    overrides: &std::collections::BTreeMap<String, String>,
-    has_workspace: bool,
-) -> Vec<PaletteEntry> {
-    default_keybinding_catalog()
-        .iter()
-        .filter(|cmd| {
-            (!cmd.workspace_only || has_workspace)
-                && !matches!(
-                    cmd.id,
-                    "palette.quick_open" | "palette.commands" | "palette.quick_open_alt"
-                )
-        })
-        .map(|cmd| PaletteEntry {
-            icon: command_icon(cmd.id),
-            title: cmd.title.to_owned(),
-            subtitle: cmd.id.to_owned(),
-            shortcut: Some(resolved_shortcut(overrides, cmd.id)),
-            action: command_action_for_id(cmd.id),
-        })
-        .collect()
-}
-
-fn append_workspace_command_entries(entries: &mut Vec<PaletteEntry>) {
-    entries.push(PaletteEntry {
-        icon: LucideIcon::X,
-        title: "Close Query Tab".to_owned(),
-        subtitle: "query.close".to_owned(),
-        shortcut: Some("mod+w".to_owned()),
-        action: PaletteAction::CloseQuery,
-    });
-    entries.push(PaletteEntry {
-        icon: LucideIcon::RotateCcw,
-        title: "Reopen Closed Tab".to_owned(),
-        subtitle: "query.reopen".to_owned(),
-        shortcut: Some("mod+shift+t".to_owned()),
-        action: PaletteAction::ReopenQuery,
-    });
-    for (name, sql) in SNIPPETS {
-        entries.push(PaletteEntry {
-            icon: LucideIcon::FileCode,
-            title: format!("Snippet: {name}"),
-            subtitle: "Insert SQL snippet with tab stops".to_owned(),
-            shortcut: None,
-            action: PaletteAction::Snippet(sql),
-        });
-    }
-    for section in WorkspaceSection::ALL {
-        entries.push(PaletteEntry {
-            icon: LucideIcon::Compass,
-            title: format!("Go to {}", section.label()),
-            subtitle: "Switch workspace view".to_owned(),
-            shortcut: None,
-            action: PaletteAction::Section(section),
-        });
-    }
-}
-
-pub(super) fn format_open_table_sql(driver: &str, schema: &str, name: &str) -> String {
-    let target = qualified_sql_name(driver, schema, name);
-    format!("SELECT * FROM {target} LIMIT 100;")
-}
-
-pub(super) fn format_open_column_sql(driver: &str, schema: &str, table: &str, column: &str) -> String {
-    let target = qualified_sql_name(driver, schema, table);
-    let col = quote_sql_identifier(driver, column);
-    format!("SELECT {col} FROM {target} LIMIT 100;")
-}
-
-pub(crate) fn score_quick_open(query: &str, title: &str, subtitle: &str, kind: QuickOpenKind) -> Option<u32> {
-    let q = query.trim().to_ascii_lowercase();
-    if q.is_empty() {
-        return Some(1_000 + kind.rank_boost());
-    }
-    let title_l = title.to_ascii_lowercase();
-    let subtitle_l = subtitle.to_ascii_lowercase();
-    let base_score = if title_l == q {
-        50_000 + kind.exact_match_boost()
-    } else if title_l.starts_with(&q) {
-        40_000 + kind.rank_boost()
-    } else if title_l.contains(&q) {
-        30_000 + kind.rank_boost()
-    } else if subtitle_l.contains(&q) {
-        20_000 + kind.rank_boost()
-    } else {
-        return None;
-    };
-    let brevity = 1_000u32.saturating_sub(title.len() as u32);
-    Some(base_score + brevity)
-}
-
-pub(super) fn rank_quick_open_candidates(
-    entries: &[(QuickOpenKind, PaletteEntry)],
-    query: &str,
-    scope: QuickOpenScope,
-    limit: usize,
-) -> Vec<PaletteEntry> {
-    let mut scored: Vec<(u32, &PaletteEntry)> = entries
-        .iter()
-        .filter(|(kind, _)| kind.matches_scope(scope))
-        .filter_map(|(kind, entry)| {
-            score_quick_open(query, &entry.title, &entry.subtitle, *kind).map(|score| (score, entry))
-        })
-        .collect();
-    scored.sort_by(|(a_score, a_item), (b_score, b_item)| {
-        b_score
-            .cmp(a_score)
-            .then_with(|| {
-                a_item
-                    .title
-                    .to_ascii_lowercase()
-                    .cmp(&b_item.title.to_ascii_lowercase())
-            })
-            .then_with(|| {
-                a_item
-                    .subtitle
-                    .to_ascii_lowercase()
-                    .cmp(&b_item.subtitle.to_ascii_lowercase())
-            })
-    });
-    scored.into_iter().take(limit).map(|(_, entry)| entry.clone()).collect()
-}
-
-fn first_line_preview(sql: &str, max_chars: usize) -> String {
-    let line = sql.lines().find(|line| !line.trim().is_empty()).unwrap_or("").trim();
-    let mut chars = line.chars();
-    let prefix: String = chars.by_ref().take(max_chars).collect();
-    if chars.next().is_some() {
-        format!("{prefix}…")
-    } else {
-        prefix
-    }
-}
-
-fn command_icon(command_id: &str) -> LucideIcon {
-    match command_id {
-        "view.toggle_sidebar" => LucideIcon::PanelLeft,
-        "editor.find" => LucideIcon::Search,
-        "query.save" | "query.save_as" => LucideIcon::Save,
-        "query.run" | "query.run_all" => LucideIcon::Play,
-        "query.format" => LucideIcon::Sparkles,
-        "connection.new" => LucideIcon::Plug,
-        "query.new" => LucideIcon::Plus,
-        "table.open" => LucideIcon::Table,
-        "result.focus" => LucideIcon::Rows3,
-        "editor.comment" => LucideIcon::MessageSquareCode,
-        _ => LucideIcon::Command,
-    }
-}
-
-fn command_action_for_id(command_id: &str) -> PaletteAction {
-    match command_id {
-        "view.toggle_sidebar" => PaletteAction::ToggleSidebar,
-        "editor.find" => PaletteAction::FindInEditor,
-        "query.save" => PaletteAction::SaveQuery,
-        "query.save_as" => PaletteAction::SaveQueryAs,
-        "query.run" => PaletteAction::RunQuery,
-        "query.run_all" => PaletteAction::RunScript,
-        "query.format" => PaletteAction::FormatQuery,
-        "connection.new" => PaletteAction::NewConnection,
-        "query.new" => PaletteAction::NewQuery,
-        "table.open" => PaletteAction::OpenTablePrompt,
-        "result.focus" => PaletteAction::FocusResults,
-        "editor.comment" => PaletteAction::ToggleComment,
-        _ => PaletteAction::ToggleTheme,
     }
 }
 

@@ -2,6 +2,7 @@
 
 use gpui_kit::{div, px, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, Window};
 
+use super::i18n::tr;
 use super::workspace::ConnectionWorkspace;
 use super::MigrationShell;
 
@@ -54,6 +55,24 @@ impl WorkspaceSection {
             Self::Data => "Data",
             Self::Tasks => "Tasks",
             Self::Settings => "Settings",
+        }
+    }
+
+    pub(super) fn localized_label(self) -> String {
+        match self {
+            Self::Query => tr("gpui.section_query"),
+            Self::Builder => tr("gpui.section_builder"),
+            Self::Files => tr("gpui.section_files"),
+            Self::Agent => tr("gpui.section_agent"),
+            Self::Monitoring => tr("gpui.section_monitoring"),
+            Self::Security => tr("gpui.section_security"),
+            Self::Server => tr("gpui.section_server"),
+            Self::Objects => tr("gpui.section_objects"),
+            Self::Backup => tr("gpui.section_backup"),
+            Self::Compare => tr("gpui.section_compare"),
+            Self::Data => tr("gpui.section_data"),
+            Self::Tasks => tr("gpui.section_tasks"),
+            Self::Settings => tr("gpui.section_settings"),
         }
     }
 }

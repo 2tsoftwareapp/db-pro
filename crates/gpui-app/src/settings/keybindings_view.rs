@@ -9,13 +9,16 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
     ActiveTheme as _, Disableable as _, Sizable as _,
 };
-use gpui_kit::{div, px, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _};
+use gpui_kit::{
+    div, px, AnyElement, Context, InteractiveElement as _, IntoElement as _, KeyDownEvent, ParentElement as _,
+    Styled as _,
+};
 
 use super::SettingsPanel;
 use crate::app::i18n::tr;
 use crate::app::keybindings::{
-    conflict_command_ids, default_keybinding_catalog, format_chord_label, parse_chord, resolved_shortcut,
-    KeybindingCommand,
+    conflict_command_ids, conflict_peer_titles, default_keybinding_catalog, format_chord_label, keystroke_to_chord,
+    parse_chord, resolved_shortcut, KeybindingCommand,
 };
 
 impl SettingsPanel {
@@ -34,14 +37,28 @@ impl SettingsPanel {
             .child(self.render_keybindings_toolbar(conflicts.len(), has_overrides, cx));
 
         let mut rows = div().flex().flex_col().gap_1p5();
+        let mut matched = 0usize;
         for cmd in default_keybinding_catalog() {
             let resolved = resolved_shortcut(&settings.keybindings, cmd.id);
             if !matches_filter(*cmd, &resolved, &filter) {
                 continue;
             }
-            let is_conflict = conflicts.contains(cmd.id);
+            matched += 1;
+            let peers = conflict_peer_titles(&settings.keybindings, cmd.id);
             let is_overridden = settings.keybindings.contains_key(cmd.id);
-            rows = rows.child(self.render_keybinding_row(*cmd, &resolved, is_conflict, is_overridden, cx));
+            rows = rows.child(self.render_keybinding_row(*cmd, &resolved, &peers, is_overridden, cx));
+        }
+        if matched == 0 {
+            rows = rows.child(
+                div()
+                    .py_6()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(12.))
+                    .text_color(cx.theme().muted_foreground)
+                    .child(Label::new(tr("gpui.keybindings_empty")).text_color(cx.theme().muted_foreground)),
+            );
         }
 
         box_view = box_view.child(rows);
@@ -92,15 +109,16 @@ impl SettingsPanel {
         &self,
         cmd: KeybindingCommand,
         resolved: &str,
-        is_conflict: bool,
+        conflict_peers: &[&'static str],
         is_overridden: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let is_conflict = !conflict_peers.is_empty();
         let editing = self.keybinding_edit_id.as_deref() == Some(cmd.id);
         let right = if editing {
             self.render_editing_controls(cmd, cx)
         } else {
-            self.render_readonly_controls(cmd, resolved, is_conflict, is_overridden, cx)
+            self.render_readonly_controls(cmd, resolved, conflict_peers, is_overridden, cx)
         };
 
         div()
@@ -133,7 +151,7 @@ impl SettingsPanel {
         &self,
         cmd: KeybindingCommand,
         resolved: &str,
-        is_conflict: bool,
+        conflict_peers: &[&'static str],
         is_overridden: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -146,7 +164,8 @@ impl SettingsPanel {
         let cmd_id = cmd.id;
 
         let mut row = div().flex().items_center().gap_1p5();
-        if is_conflict {
+        if !conflict_peers.is_empty() {
+            let label = format!("{} {}", tr("gpui.keybindings_conflict_with"), conflict_peers.join(", "));
             row = row.child(
                 div()
                     .px_1p5()
@@ -155,7 +174,7 @@ impl SettingsPanel {
                     .bg(cx.theme().secondary)
                     .text_size(px(11.))
                     .text_color(cx.theme().warning)
-                    .child(Label::new("Conflict").text_color(cx.theme().warning)),
+                    .child(Label::new(label).text_color(cx.theme().warning)),
             );
         }
         row = row.child(kbd).child(
@@ -183,15 +202,28 @@ impl SettingsPanel {
 
     fn render_editing_controls(&self, cmd: KeybindingCommand, cx: &mut Context<Self>) -> AnyElement {
         let cmd_id = cmd.id;
+        let is_macos = cx.platform_info().is_mac();
         let input = self
             .keybinding_edit_input
             .as_ref()
-            .map(|input| div().w(px(140.)).child(Input::new(input)).into_any_element())
+            .map(|input| div().w(px(190.)).child(Input::new(input)).into_any_element())
             .unwrap_or_else(|| div().into_any_element());
         div()
             .flex()
             .items_center()
             .gap_1p5()
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    this.cancel_edit_keybinding(cx);
+                } else if event.keystroke.key == "enter" && !event.keystroke.modifiers.modified() {
+                    cx.stop_propagation();
+                    this.commit_keybinding_edit(cmd_id, cx);
+                } else if let Some(chord) = keystroke_to_chord(&event.keystroke, is_macos) {
+                    cx.stop_propagation();
+                    this.record_keybinding_chord(&chord.canonical_string(), window, cx);
+                }
+            }))
             .child(input)
             .child(
                 Button::new(format!("kb-save-{cmd_id}"))

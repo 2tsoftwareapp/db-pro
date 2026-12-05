@@ -14,9 +14,11 @@ use gpui_kit::component::{
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, Anchor, AnyElement, App, Context, IntoElement as _, ParentElement as _, Styled as _, WeakEntity, Window,
+    div, px, Anchor, AnyElement, App, ClipboardItem, Context, IntoElement as _, ParentElement as _, Styled as _,
+    WeakEntity, Window,
 };
 
+use super::i18n::tr;
 use super::MigrationShell;
 
 pub(crate) const MAX_FEEDBACK_ENTRIES: usize = 50;
@@ -127,11 +129,17 @@ pub(crate) struct FeedbackState {
     log: FeedbackLog,
     pending_toasts: Vec<QueuedToast>,
     pub(super) popover_open: bool,
+    pub(super) errors_only: bool,
 }
 
 impl FeedbackState {
     pub(crate) fn notify_success(&mut self, title: impl Into<String>, message: impl Into<String>) {
         self.push_toast(FeedbackLevel::Success, title, message);
+    }
+
+    /// Records a routine success in the log & status bar without popping a floating toast.
+    pub(crate) fn record_success(&mut self, title: impl Into<String>, message: impl Into<String>) {
+        self.log.push(FeedbackLevel::Success, title, message);
     }
 
     pub(crate) fn notify_error(&mut self, title: impl Into<String>, message: impl Into<String>) {
@@ -193,7 +201,8 @@ fn build_notification(toast: QueuedToast) -> Notification {
         FeedbackLevel::Success => Notification::success(toast.message),
         FeedbackLevel::Warning => Notification::warning(toast.message),
         FeedbackLevel::Error => Notification::error(toast.message),
-    };
+    }
+    .placement(Anchor::BottomRight);
     if toast.title.is_empty() {
         note
     } else {
@@ -204,6 +213,7 @@ fn build_notification(toast: QueuedToast) -> Notification {
 impl MigrationShell {
     pub(super) fn render_notifications_bell(&self, id: &'static str, cx: &mut Context<Self>) -> AnyElement {
         let unread = self.feedback.unread_count();
+        let errors_only = self.feedback.errors_only;
         let entries = self.feedback.snapshot_entries();
         let shell = cx.weak_entity();
         let icon = if unread > 0 {
@@ -212,9 +222,9 @@ impl MigrationShell {
             LucideIcon::Bell
         };
         let mut trigger = Button::new(id).ghost().xsmall().icon(icon).tooltip(if unread > 0 {
-            format!("{unread} unread notification(s)")
+            format!("{unread} {}", tr("gpui.notifications_title"))
         } else {
-            "Notifications".to_owned()
+            tr("gpui.notifications_title")
         });
         if unread > 0 {
             trigger = trigger.label(unread.to_string());
@@ -228,14 +238,23 @@ impl MigrationShell {
                 cx.notify();
             }))
             .trigger(trigger)
-            .content(move |_, _, cx| render_feedback_popover(&entries, shell.clone(), cx))
+            .content(move |_, _, cx| render_feedback_popover(&entries, errors_only, shell.clone(), cx))
             .into_any_element()
     }
 }
 
-fn render_feedback_popover(entries: &[FeedbackEntry], shell: WeakEntity<MigrationShell>, cx: &App) -> AnyElement {
-    let header = render_popover_header(entries.len(), shell, cx);
-    let body = if entries.is_empty() {
+fn render_feedback_popover(
+    entries: &[FeedbackEntry],
+    errors_only: bool,
+    shell: WeakEntity<MigrationShell>,
+    cx: &App,
+) -> AnyElement {
+    let visible: Vec<&FeedbackEntry> = entries
+        .iter()
+        .filter(|entry| !errors_only || matches!(entry.level, FeedbackLevel::Error | FeedbackLevel::Warning))
+        .collect();
+    let header = render_popover_header(visible.len(), errors_only, shell, cx);
+    let body = if visible.is_empty() {
         div()
             .py_6()
             .px_4()
@@ -244,11 +263,11 @@ fn render_feedback_popover(entries: &[FeedbackEntry], shell: WeakEntity<Migratio
             .justify_center()
             .text_size(px(12.))
             .text_color(cx.theme().muted_foreground)
-            .child(Label::new("No runtime notifications yet.").text_color(cx.theme().muted_foreground))
+            .child(Label::new(tr("gpui.notifications_empty")).text_color(cx.theme().muted_foreground))
             .into_any_element()
     } else {
         let mut list = div().flex().flex_col().gap_1().w_full();
-        for entry in entries {
+        for entry in visible {
             list = list.child(render_feedback_entry(entry, cx));
         }
         div()
@@ -260,7 +279,7 @@ fn render_feedback_popover(entries: &[FeedbackEntry], shell: WeakEntity<Migratio
     };
 
     div()
-        .w(px(360.))
+        .w(px(380.))
         .flex()
         .flex_col()
         .gap_2()
@@ -269,7 +288,13 @@ fn render_feedback_popover(entries: &[FeedbackEntry], shell: WeakEntity<Migratio
         .into_any_element()
 }
 
-fn render_popover_header(count: usize, shell: WeakEntity<MigrationShell>, cx: &App) -> AnyElement {
+fn render_popover_header(count: usize, errors_only: bool, shell: WeakEntity<MigrationShell>, cx: &App) -> AnyElement {
+    let filter_shell = shell.clone();
+    let filter_label = if errors_only {
+        tr("gpui.notifications_errors")
+    } else {
+        tr("gpui.notifications_all")
+    };
     div()
         .flex()
         .items_center()
@@ -282,21 +307,38 @@ fn render_popover_header(count: usize, shell: WeakEntity<MigrationShell>, cx: &A
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(div().text_size(px(13.)).child(Label::new("Notifications")))
-                .when(count > 0, |this| {
-                    this.child(
-                        div()
-                            .px_1p5()
-                            .py_0p5()
-                            .rounded(px(4.))
-                            .bg(cx.theme().secondary)
-                            .text_size(px(11.))
-                            .text_color(cx.theme().muted_foreground)
-                            .child(format!("{count}")),
-                    )
-                }),
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .child(Label::new(tr("gpui.notifications_title"))),
+                )
+                .when(count > 0, |this| this.child(render_count_badge(count, cx)))
+                .child(
+                    Button::new("notifications-filter-errors")
+                        .ghost()
+                        .xsmall()
+                        .label(filter_label)
+                        .on_click(move |_, _, cx| {
+                            let _ = filter_shell.update(cx, |this, cx| {
+                                this.feedback.errors_only = !this.feedback.errors_only;
+                                cx.notify();
+                            });
+                        }),
+                ),
         )
         .child(render_popover_actions(shell))
+        .into_any_element()
+}
+
+fn render_count_badge(count: usize, cx: &App) -> AnyElement {
+    div()
+        .px_1p5()
+        .py_0p5()
+        .rounded(px(4.))
+        .bg(cx.theme().secondary)
+        .text_size(px(11.))
+        .text_color(cx.theme().muted_foreground)
+        .child(format!("{count}"))
         .into_any_element()
 }
 
@@ -311,7 +353,7 @@ fn render_popover_actions(shell: WeakEntity<MigrationShell>) -> AnyElement {
             Button::new("notifications-mark-read")
                 .ghost()
                 .xsmall()
-                .label("Mark read")
+                .label(tr("gpui.notifications_mark_read"))
                 .on_click(move |_, _, cx| {
                     let _ = read_shell.update(cx, |this, cx| {
                         this.feedback.mark_all_read();
@@ -323,7 +365,7 @@ fn render_popover_actions(shell: WeakEntity<MigrationShell>) -> AnyElement {
             Button::new("notifications-clear")
                 .ghost()
                 .xsmall()
-                .label("Clear")
+                .label(tr("gpui.notifications_clear"))
                 .on_click(move |_, _, cx| {
                     let _ = clear_shell.update(cx, |this, cx| {
                         this.feedback.clear();
@@ -355,20 +397,7 @@ fn render_feedback_entry(entry: &FeedbackEntry, cx: &App) -> AnyElement {
                 .flex()
                 .flex_col()
                 .gap_0p5()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(div().text_size(px(12.)).child(Label::new(entry.title.clone())))
-                        .child(
-                            div()
-                                .text_size(px(11.))
-                                .text_color(cx.theme().muted_foreground)
-                                .child(entry.timestamp.clone()),
-                        ),
-                )
+                .child(render_entry_header(entry, cx))
                 .when(!entry.detail.is_empty(), |this| {
                     this.child(
                         div()
@@ -377,6 +406,43 @@ fn render_feedback_entry(entry: &FeedbackEntry, cx: &App) -> AnyElement {
                             .child(entry.detail.clone()),
                     )
                 }),
+        )
+        .into_any_element()
+}
+
+fn render_entry_header(entry: &FeedbackEntry, cx: &App) -> AnyElement {
+    let copy_payload = if entry.detail.is_empty() {
+        entry.title.clone()
+    } else {
+        format!("{}: {}", entry.title, entry.detail)
+    };
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(div().text_size(px(12.)).child(Label::new(entry.title.clone())))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(cx.theme().muted_foreground)
+                        .child(entry.timestamp.clone()),
+                )
+                .child(
+                    Button::new(("notifications-copy", entry.id))
+                        .ghost()
+                        .xsmall()
+                        .icon(LucideIcon::Copy)
+                        .tooltip(tr("gpui.notifications_copy"))
+                        .on_click(move |_, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(copy_payload.clone()));
+                        }),
+                ),
         )
         .into_any_element()
 }

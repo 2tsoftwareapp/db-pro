@@ -48,6 +48,10 @@ pub(crate) struct WorkspaceSession {
     pub(crate) active_connection_id: Option<String>,
     #[serde(default)]
     pub(crate) workspaces: Vec<SavedConnectionWorkspace>,
+    #[serde(default)]
+    pub(crate) window_width: Option<f32>,
+    #[serde(default)]
+    pub(crate) window_height: Option<f32>,
 }
 
 fn default_version() -> u32 {
@@ -65,7 +69,25 @@ impl WorkspaceSession {
             open_connection_ids,
             active_connection_id,
             workspaces,
+            window_width: None,
+            window_height: None,
         }
+    }
+
+    pub(crate) fn with_window_size(mut self, size: Option<(f32, f32)>) -> Self {
+        if let Some((w, h)) = size {
+            if w.is_finite() && h.is_finite() && w >= 800.0 && h >= 560.0 {
+                self.window_width = Some(w.round());
+                self.window_height = Some(h.round());
+            }
+        }
+        self
+    }
+
+    pub(crate) fn saved_window_size(&self) -> Option<(f32, f32)> {
+        let (w, h) = (self.window_width?, self.window_height?);
+        (w.is_finite() && h.is_finite() && (800.0..=3840.0).contains(&w) && (560.0..=2160.0).contains(&h))
+            .then_some((w, h))
     }
 
     pub(crate) fn workspace_for(&self, connection_id: &str) -> Option<&SavedConnectionWorkspace> {
@@ -103,6 +125,8 @@ impl WorkspaceSession {
             open_connection_ids,
             active_connection_id,
             workspaces,
+            window_width: self.window_width,
+            window_height: self.window_height,
         })
     }
 }

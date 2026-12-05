@@ -289,7 +289,7 @@ impl MigrationShell {
             let name = connection.name.clone();
             self.connected_connection = Some(connection);
             self.feedback
-                .notify_success("Connected", format!("Connected to {name}"));
+                .record_success("Connected", format!("Connected to {name}"));
         }
         self.error = None;
         true

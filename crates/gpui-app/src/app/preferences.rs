@@ -35,6 +35,10 @@ pub(crate) fn apply_reduce_motion(reduce_motion: bool, cx: &mut App) {
     super::theme::apply_reduce_motion(reduce_motion, cx);
 }
 
+pub(crate) fn apply_theme_preference(theme_name: &str, window: Option<&mut Window>, cx: &mut App) {
+    super::theme::apply_theme_preference(theme_name, window, cx);
+}
+
 #[derive(Clone)]
 pub(super) struct SettingsStore {
     pub(super) repository: Arc<dyn SettingsRepository>,

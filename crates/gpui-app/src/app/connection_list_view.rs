@@ -16,6 +16,7 @@ use gpui_kit::{
     Subscription, Window,
 };
 
+use super::i18n::tr;
 use super::theme::{driver_accent_color, driver_short_tag, environment_badge_color};
 use super::MigrationShell;
 
@@ -41,7 +42,7 @@ impl MigrationShell {
         if self.connection_filter.search.is_some() {
             return;
         }
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Filter connections…"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("gpui.connections_filter_placeholder")));
         let subscription = cx.subscribe(&input, |_, _, event, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
@@ -387,12 +388,12 @@ impl MigrationShell {
             .flex()
             .flex_col()
             .gap_1()
-            .child(div().text_size(px(22.)).child(Label::new("Connections")))
+            .child(div().text_size(px(22.)).child(Label::new(tr("gpui.connections_title"))))
             .child(
                 div()
                     .text_size(px(13.))
                     .text_color(cx.theme().muted_foreground)
-                    .child(Label::new("Saved database connections").text_color(cx.theme().muted_foreground)),
+                    .child(Label::new(tr("gpui.connections_subtitle")).text_color(cx.theme().muted_foreground)),
             );
 
         let actions = self.render_connection_header_actions(cx);
@@ -420,18 +421,33 @@ impl MigrationShell {
                     .icon(LucideIcon::Search)
                     .label(palette_label)
                     .tooltip("Command Palette")
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_command_palette(window, cx);
-                    })),
+                    .on_click(cx.listener(|this, _, window, cx| this.open_command_palette(window, cx))),
             )
             .child(self.render_theme_toggle_button("toggle-theme", cx))
             .child(self.render_notifications_bell("hub-notifications-bell", cx))
+            .child(
+                Button::new("hub-open-settings")
+                    .ghost()
+                    .xsmall()
+                    .icon(LucideIcon::Settings)
+                    .tooltip(tr("app.settings"))
+                    .on_click(cx.listener(|this, _, _, cx| this.open_hub_settings(cx))),
+            )
+            .child(self.render_connection_primary_actions(cx))
+            .into_any_element()
+    }
+
+    fn render_connection_primary_actions(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
             .child(
                 Button::new("reload-connections")
                     .secondary()
                     .small()
                     .icon(LucideIcon::RefreshCw)
-                    .label("Reload")
+                    .label(tr("gpui.connections_reload"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.reload_connections();
                         cx.notify();
@@ -443,10 +459,8 @@ impl MigrationShell {
                         .primary()
                         .small()
                         .icon(LucideIcon::Plus)
-                        .label("New connection")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.open_new_connection(window, cx);
-                        })),
+                        .label(tr("gpui.connections_new"))
+                        .on_click(cx.listener(|this, _, window, cx| this.open_new_connection(window, cx))),
                 )
             })
             .into_any_element()

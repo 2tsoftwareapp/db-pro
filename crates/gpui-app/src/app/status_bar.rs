@@ -10,6 +10,8 @@ use gpui_kit::component::{
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{div, px, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _};
 
+use super::command_palette::{PaletteMode, QuickOpenScope};
+use super::i18n::tr;
 use super::notifications::FeedbackLevel;
 use super::theme::{driver_accent_color, driver_short_tag};
 use super::workspace_section::WorkspaceSection;
@@ -24,6 +26,7 @@ pub(crate) struct StatusBarSnapshot {
     pub(crate) section: WorkspaceSection,
     pub(crate) in_transaction: bool,
     pub(crate) is_running: bool,
+    pub(crate) is_restoring: bool,
     pub(crate) last_feedback: Option<(FeedbackLevel, String)>,
     pub(crate) query_summary: Option<String>,
     pub(crate) cursor_position: Option<(usize, usize)>,
@@ -41,10 +44,13 @@ impl MigrationShell {
         let last_feedback = self
             .feedback
             .latest()
-            .map(|entry| (entry.level, format!("{}: {}", entry.title, entry.detail)));
-        let cursor_position = (workspace.section == WorkspaceSection::Query).then(|| query.cursor_position(cx));
-        let sidebar_collapsed = (workspace.section == WorkspaceSection::Query).then(|| query.is_sidebar_collapsed());
-        let query_summary = self.last_query_summaries.get(&workspace.connection.id).cloned();
+            .map(|entry| (entry.level, format_feedback_summary(&entry.title, &entry.detail)));
+        let on_query = workspace.section == WorkspaceSection::Query;
+        let cursor_position = on_query.then(|| query.cursor_position(cx));
+        let sidebar_collapsed = on_query.then(|| query.is_sidebar_collapsed());
+        let query_summary = on_query
+            .then(|| self.last_query_summaries.get(&workspace.connection.id).cloned())
+            .flatten();
 
         Some(StatusBarSnapshot {
             connection_name: workspace.connection.name.clone(),
@@ -54,6 +60,7 @@ impl MigrationShell {
             section: workspace.section,
             in_transaction,
             is_running,
+            is_restoring: self.restoring_session.is_some(),
             last_feedback,
             query_summary,
             cursor_position,
@@ -66,20 +73,33 @@ impl MigrationShell {
             .h(px(26.))
             .px_3()
             .text_size(px(11.))
-            .left(render_status_left(snapshot, cx))
+            .left(self.render_status_left(snapshot, cx))
             .child(self.render_status_center(snapshot, cx))
             .right(self.render_status_right(snapshot, cx))
             .into_any_element()
     }
 
     fn render_status_center(&self, snapshot: &StatusBarSnapshot, cx: &mut Context<Self>) -> AnyElement {
+        if snapshot.is_restoring {
+            return div()
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .child(Spinner::new().xsmall().color(cx.theme().primary))
+                .child(
+                    div()
+                        .text_color(cx.theme().foreground)
+                        .child(tr("gpui.status_restoring")),
+                )
+                .into_any_element();
+        }
         if snapshot.is_running {
             return div()
                 .flex()
                 .items_center()
                 .gap_1p5()
                 .child(Spinner::new().xsmall().color(cx.theme().primary))
-                .child(div().text_color(cx.theme().foreground).child("Running…"))
+                .child(div().text_color(cx.theme().foreground).child(tr("gpui.status_running")))
                 .into_any_element();
         }
         if let Some((level, message)) = &snapshot.last_feedback {
@@ -96,7 +116,7 @@ impl MigrationShell {
                 .h(px(20.))
                 .label(label)
                 .text_color(color)
-                .tooltip("Open notifications log")
+                .tooltip(tr("gpui.notifications_title"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.feedback.set_popover_open(!this.feedback.popover_open);
                     cx.notify();
@@ -105,58 +125,83 @@ impl MigrationShell {
         }
         div()
             .text_color(cx.theme().muted_foreground)
-            .child(snapshot.section.label())
+            .child(snapshot.section.localized_label())
             .into_any_element()
     }
-}
 
-fn render_status_left(snapshot: &StatusBarSnapshot, cx: &gpui_kit::App) -> AnyElement {
-    let status_dot = if snapshot.in_transaction {
-        cx.theme().warning
-    } else {
-        cx.theme().success
-    };
-    let driver_color = driver_accent_color(&snapshot.driver, cx.theme());
+    fn render_status_left(&self, snapshot: &StatusBarSnapshot, cx: &mut Context<Self>) -> AnyElement {
+        let status_dot = if snapshot.in_transaction {
+            cx.theme().warning
+        } else {
+            cx.theme().success
+        };
+        let driver_color = driver_accent_color(&snapshot.driver, cx.theme());
 
-    div()
-        .flex()
-        .items_center()
-        .gap_2()
-        .child(div().size(px(7.)).rounded(px(4.)).bg(status_dot))
-        .child(
-            div()
-                .text_color(cx.theme().foreground)
-                .child(snapshot.connection_name.clone()),
-        )
-        .child(render_status_pill(
-            driver_short_tag(&snapshot.driver),
-            driver_color,
-            cx.theme().secondary,
-        ))
-        .when(!snapshot.database.is_empty(), |this| {
-            this.child(
-                div()
-                    .max_w(px(200.))
-                    .truncate()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(snapshot.database.clone()),
-            )
-        })
-        .when(snapshot.readonly, |this| {
-            this.child(render_status_pill(
-                "RO",
-                cx.theme().muted_foreground,
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(div().size(px(7.)).rounded(px(4.)).bg(status_dot))
+            .child(self.render_connection_trigger(&snapshot.connection_name, cx))
+            .child(render_status_pill(
+                driver_short_tag(&snapshot.driver),
+                driver_color,
                 cx.theme().secondary,
             ))
-        })
-        .when(snapshot.in_transaction, |this| {
-            this.child(render_status_pill("TX OPEN", cx.theme().warning, cx.theme().secondary))
-        })
-        .into_any_element()
+            .when(!snapshot.database.is_empty(), |this| {
+                this.child(
+                    div()
+                        .max_w(px(200.))
+                        .truncate()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(snapshot.database.clone()),
+                )
+            })
+            .when(snapshot.readonly, |this| {
+                this.child(render_status_pill(
+                    "RO",
+                    cx.theme().muted_foreground,
+                    cx.theme().secondary,
+                ))
+            })
+            .when(snapshot.in_transaction, |this| {
+                this.child(self.render_tx_open_button(cx))
+            })
+            .into_any_element()
+    }
+
+    fn render_connection_trigger(&self, name: &str, cx: &mut Context<Self>) -> Button {
+        Button::new("status-bar-switch-connection")
+            .ghost()
+            .xsmall()
+            .h(px(20.))
+            .label(name.to_owned())
+            .tooltip(tr("gpui.connections_open_hub"))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.open_palette_mode(
+                    PaletteMode::QuickOpen {
+                        scope: QuickOpenScope::Connections,
+                    },
+                    window,
+                    cx,
+                );
+            }))
+    }
+
+    fn render_tx_open_button(&self, cx: &mut Context<Self>) -> Button {
+        Button::new("status-bar-tx-open")
+            .ghost()
+            .xsmall()
+            .h(px(20.))
+            .label("TX OPEN")
+            .text_color(cx.theme().warning)
+            .on_click(cx.listener(|this, _, _, cx| this.show_section(WorkspaceSection::Query, cx)))
+    }
 }
 
 impl MigrationShell {
     fn render_status_right(&self, snapshot: &StatusBarSnapshot, cx: &mut Context<Self>) -> AnyElement {
+        let sidebar_shortcut = if cfg!(target_os = "macos") { "⌘B" } else { "Ctrl+B" };
         div()
             .flex()
             .items_center()
@@ -174,21 +219,23 @@ impl MigrationShell {
                 .child(render_status_sep(cx))
             })
             .child(div().text_color(cx.theme().muted_foreground).child("UTF-8"))
-            .child(render_status_sep(cx))
-            .child(
-                Button::new("status-bar-sidebar-toggle")
-                    .ghost()
-                    .xsmall()
-                    .h(px(20.))
-                    .icon(LucideIcon::PanelLeft)
-                    .tooltip(match snapshot.sidebar_collapsed {
-                        Some(true) => "Show explorer sidebar (⌘B)",
-                        _ => "Toggle explorer sidebar (⌘B)",
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.toggle_active_sidebar(cx);
-                    })),
-            )
+            .when_some(snapshot.sidebar_collapsed, |this, collapsed| {
+                this.child(render_status_sep(cx)).child(
+                    Button::new("status-bar-sidebar-toggle")
+                        .ghost()
+                        .xsmall()
+                        .h(px(20.))
+                        .icon(LucideIcon::PanelLeft)
+                        .tooltip(if collapsed {
+                            format!("Show explorer sidebar ({sidebar_shortcut})")
+                        } else {
+                            format!("Toggle explorer sidebar ({sidebar_shortcut})")
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.toggle_active_sidebar(cx);
+                        })),
+                )
+            })
             .into_any_element()
     }
 }
@@ -207,6 +254,18 @@ fn render_status_pill(label: &str, text_color: gpui_kit::Hsla, bg: gpui_kit::Hsl
 
 fn render_status_sep(cx: &gpui_kit::App) -> AnyElement {
     div().w(px(1.)).h(px(12.)).bg(cx.theme().border).into_any_element()
+}
+
+fn format_feedback_summary(title: &str, detail: &str) -> String {
+    let title = title.trim();
+    let detail = detail.trim();
+    if detail.is_empty() {
+        return title.to_owned();
+    }
+    if title.is_empty() || detail.to_ascii_lowercase().starts_with(&title.to_ascii_lowercase()) {
+        return detail.to_owned();
+    }
+    format!("{title}: {detail}")
 }
 
 fn truncate_status(text: &str, max_chars: usize) -> String {

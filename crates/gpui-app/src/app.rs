@@ -5,7 +5,8 @@ use db_pro_protocol::{RequestId, TaskBridge, UiCommand, UiConnectionDraft, UiCon
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
-    ActiveTheme as _, Sizable as _,
+    label::Label,
+    ActiveTheme as _, Sizable as _, TitleBar,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -75,6 +76,9 @@ struct MigrationShell {
     /// Sent once at startup, before any workspace exists.
     agent_provider: Option<db_pro_protocol::UiEvent>,
     settings_store: Option<preferences::SettingsStore>,
+    hub_settings: Option<Entity<crate::settings::SettingsPanel>>,
+    last_window_size: Option<(f32, f32)>,
+    _appearance_sub: Subscription,
     /// Opened once, after the first connection list arrives.
     default_connection_id: Option<String>,
     palette: command_palette::Palette,
@@ -99,9 +103,21 @@ impl MigrationShell {
         let saved_tasks_sub = cx.observe(&saved_tasks, |this, _, cx| {
             this.reschedule_saved_tasks(cx);
         });
+        let appearance_sub = cx.observe_window_appearance(window, |_, window, cx| {
+            if std::env::var("DB_PRO_GPUI_THEME").is_err()
+                && cx
+                    .try_global::<preferences::AppSettings>()
+                    .is_some_and(|s| s.0.theme.eq_ignore_ascii_case("system"))
+            {
+                preferences::apply_theme_preference("system", Some(window), cx);
+            }
+        });
         let mut shell = Self {
             saved_tasks,
             _saved_tasks_sub: saved_tasks_sub,
+            _appearance_sub: appearance_sub,
+            hub_settings: None,
+            last_window_size: None,
             scheduler_task: None,
             bridge,
             connections: None,
@@ -321,35 +337,41 @@ impl MigrationShell {
 
 impl Render for MigrationShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let viewport = window.viewport_size();
+        self.last_window_size = Some((viewport.width.as_f32(), viewport.height.as_f32()));
         self.apply_pending_view_state(window, cx);
         let content = self.render_active_view(self.connection_status(), cx);
         // A workspace is an IDE shell with 0px outer bleed; hub/editor stay centered columns.
-        let in_workspace = self.editor.is_none() && self.active_workspace().is_some();
+        let in_workspace = self.editor.is_none() && self.hub_settings.is_none() && self.active_workspace().is_some();
         let in_editor = self.editor.is_some();
+        let in_hub_settings = self.hub_settings.is_some();
 
         let palette = self.render_palette(cx);
+        let body = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .w_full()
+            .min_h(px(0.))
+            .when(in_workspace, |this| this.p_0().gap_0())
+            .when(!in_workspace && in_hub_settings, |this| this.p_0().gap_0())
+            .when(!in_workspace && in_editor, |this| {
+                this.max_w(px(760.)).mx_auto().p_6().gap_4()
+            })
+            .when(!in_workspace && !in_editor && !in_hub_settings, |this| {
+                this.max_w(px(1120.)).mx_auto().p_6().gap_5()
+            })
+            .child(content);
+
         div()
             .relative()
             .flex()
+            .flex_col()
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .w_full()
-                    .h_full()
-                    .min_h(px(0.))
-                    .when(in_workspace, |this| this.p_0().gap_0())
-                    .when(!in_workspace && in_editor, |this| {
-                        this.max_w(px(760.)).mx_auto().p_6().gap_4()
-                    })
-                    .when(!in_workspace && !in_editor, |this| {
-                        this.max_w(px(1120.)).mx_auto().p_6().gap_5()
-                    })
-                    .child(content),
-            )
+            .when(!in_workspace, |this| this.child(self.render_hub_title_bar(cx)))
+            .child(body)
             .children(palette)
     }
 }
@@ -533,9 +555,60 @@ impl MigrationShell {
         }
     }
 
+    pub(super) fn open_hub_settings(&mut self, cx: &mut Context<Self>) {
+        let Some(store) = self.settings_store.clone() else {
+            return;
+        };
+        let panel = cx.new(|_| crate::settings::SettingsPanel::new_standalone(store.repository, store.handle));
+        panel.update(cx, |panel, cx| panel.ensure_loaded(cx));
+        self.hub_settings = Some(panel);
+        cx.notify();
+    }
+
+    fn render_hub_title_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let mut inner = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .flex_1()
+            .min_w(px(0.))
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(cx.theme().muted_foreground)
+                            .child(Label::new("DB Pro").text_color(cx.theme().muted_foreground)),
+                    )
+                    .when(self.hub_settings.is_some(), |this| {
+                        this.child(
+                            Button::new("hub-settings-back")
+                                .ghost()
+                                .xsmall()
+                                .icon(LucideIcon::ArrowLeft)
+                                .label(i18n::tr("gpui.connections_title"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.hub_settings = None;
+                                    cx.notify();
+                                })),
+                        )
+                    }),
+            );
+        if self.hub_settings.is_some() {
+            inner = inner.child(self.render_theme_toggle_button("hub-settings-theme-toggle", cx));
+        }
+        TitleBar::new().h(px(34.)).child(inner).into_any_element()
+    }
+
     fn render_active_view(&self, status: String, cx: &mut Context<Self>) -> AnyElement {
         if let Some(editor) = self.editor.clone() {
             self.render_connection_editor(editor, cx)
+        } else if let Some(settings) = &self.hub_settings {
+            settings.clone().into_any_element()
         } else if self.active_workspace().is_some() {
             self.render_query(cx)
         } else {

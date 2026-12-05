@@ -7,6 +7,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
 
+use super::i18n::tr;
 use super::theme::driver_accent_color;
 use super::MigrationShell;
 
@@ -17,17 +18,35 @@ impl MigrationShell {
             .iter()
             .position(|workspace| Some(workspace.connection.id.as_str()) == self.active_workspace_id.as_deref())
             .unwrap_or_default();
+        let pending_disconnect = self.pending_disconnect.is_some();
+        let close_tooltip = tr("gpui.status_close_workspace");
         let tabs = self.workspaces.iter().map(|workspace| {
             let dot_color = driver_accent_color(&workspace.connection.driver, cx.theme());
+            let close_id = workspace.connection.id.clone();
+            let close_btn = Button::new(format!("close-workspace-{close_id}"))
+                .ghost()
+                .xsmall()
+                .w(px(18.))
+                .h(px(18.))
+                .icon(LucideIcon::X)
+                .tooltip(close_tooltip.clone())
+                .disabled(pending_disconnect)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.select_workspace(&close_id);
+                    this.request_close_active_workspace(cx);
+                    cx.notify();
+                }));
             Tab::new()
                 .prefix(div().size(px(7.)).rounded(px(4.)).bg(dot_color))
                 .label(workspace.connection.name.clone())
+                .suffix(close_btn)
         });
 
         TabBar::new("connection-workspace-tabs")
             .folder()
             .menu(true)
-            .max_width(px(240.))
+            .max_width(px(260.))
             .selected_index(selected_index)
             .children(tabs)
             .on_click(cx.listener(|this, index: &usize, _, cx| {
@@ -40,18 +59,6 @@ impl MigrationShell {
                     cx.notify();
                 }
             }))
-            .suffix(
-                Button::new("close-connection-workspace")
-                    .ghost()
-                    .xsmall()
-                    .icon(LucideIcon::X)
-                    .tooltip("Close active connection")
-                    .disabled(self.pending_disconnect.is_some())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.request_close_active_workspace(cx);
-                        cx.notify();
-                    })),
-            )
     }
 
     pub(super) fn render_workspace_feedback(&self, cx: &mut Context<Self>) -> AnyElement {
