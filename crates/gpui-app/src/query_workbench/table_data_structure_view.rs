@@ -16,8 +16,8 @@ pub(super) fn render_table_structure(preview: &TableDataPreview, cx: &mut Contex
     };
 
     div()
-        .h(px(230.))
-        .flex_shrink_0()
+        .flex_1()
+        .min_h(px(0.))
         .overflow_y_scrollbar()
         .p_2()
         .child(content)

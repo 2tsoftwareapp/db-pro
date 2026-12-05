@@ -1,14 +1,20 @@
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     alert::Alert,
     button::{Button, ButtonVariants},
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
+    input::Input,
     label::Label,
     spinner::Spinner,
+    tab::{Tab, TabBar},
     table::DataTable,
-    ActiveTheme as _, Disableable as _, Icon, IconName,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _,
 };
-use gpui_kit::{div, px, Context, IntoElement, ParentElement as _, Styled as _, Window};
+use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _, Window};
 
+use super::cell_inspector_view::{render_record_inspector_drawer, RecordInspectorEvent, RecordInspectorInput};
+use super::table_data_preview::TablePreviewMode;
+use super::table_data_profile_view::render_table_profile_view;
 use super::{
     table_data_edit_view::{prepare_editor, render_controls},
     table_data_filter_view::render_table_data_filter,
@@ -16,6 +22,7 @@ use super::{
     table_data_structure_view::render_table_structure,
     QueryWorkbench,
 };
+use crate::app::notifications::FeedbackLevel;
 
 impl QueryWorkbench {
     pub(super) fn render_table_data_preview(
@@ -30,85 +37,203 @@ impl QueryWorkbench {
         prepare_editor(preview, window, cx);
         table_data_preview::ensure_table_state(preview, window, cx, workbench);
 
-        let title = format!("{}.{}", preview.schema, preview.table);
+        let header = render_preview_header(preview, cx);
+        let mode = preview.mode;
+        match mode {
+            TablePreviewMode::Profile => {
+                let profile_body =
+                    render_table_profile_view(preview.result.as_ref(), preview.profile_table.as_ref(), cx);
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h(px(0.))
+                    .gap_2()
+                    .child(header)
+                    .child(profile_body)
+                    .into_any_element()
+            }
+            TablePreviewMode::Structure => div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h(px(0.))
+                .gap_2()
+                .child(header)
+                .child(render_table_structure(preview, cx))
+                .into_any_element(),
+            TablePreviewMode::Data => self.render_preview_data_body(header, cx),
+        }
+    }
+
+    fn render_preview_data_body(&self, header: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+        let Some(preview) = self.table_preview.as_ref() else {
+            return div().into_any_element();
+        };
         let filter_bar = render_table_data_filter(
             &preview.filter,
             preview.request_id.is_some() || preview.edit.is_pending(),
             cx,
         );
         let status = preview_status(preview, cx);
-        let content = preview_content(preview, cx);
+        let content = self.preview_content(preview, cx);
         let edit_controls = render_controls(preview, self.connection.readonly, preview.request_id.is_some(), cx);
+
         div()
             .flex()
             .flex_col()
             .flex_1()
             .min_h(px(0.))
-            .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(div().flex().flex_col().child(Label::new(title)).child(
-                        div().text_size(px(12.)).text_color(cx.theme().muted_foreground).child(
-                            Label::new("Preview rows, stage edits, then apply").text_color(cx.theme().muted_foreground),
-                        ),
-                    ))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                Button::new("toggle-table-structure")
-                                    .secondary()
-                                    .label(if preview.show_structure {
-                                        "Hide structure"
-                                    } else {
-                                        "Structure"
-                                    })
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.toggle_table_structure();
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                Button::new("reload-table-preview")
-                                    .secondary()
-                                    .label("Reload")
-                                    .disabled(
-                                        preview.request_id.is_some()
-                                            || preview.table_info_request.is_some()
-                                            || preview.edit.is_pending(),
-                                    )
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.reload_table_preview();
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                Button::new("back-to-query")
-                                    .secondary()
-                                    .label("Back to query")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.close_table_preview();
-                                        cx.notify();
-                                    })),
-                            ),
-                    ),
-            )
+            .gap_2()
+            .child(header)
             .child(filter_bar)
-            .child(if preview.show_structure {
-                render_table_structure(preview, cx).into_any_element()
-            } else {
-                div().into_any_element()
-            })
             .child(edit_controls)
             .child(status)
             .child(content)
             .into_any_element()
     }
+
+    fn preview_content(&self, preview: &table_data_preview::TableDataPreview, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(error) = &preview.error {
+            return render_preview_error(error);
+        }
+        if preview.request_id.is_some() {
+            return centered_loading_preview(cx).into_any_element();
+        }
+        let Some(result) = &preview.result else {
+            return centered_message("No table data loaded.", cx.theme().muted_foreground).into_any_element();
+        };
+        if result.rows.is_empty() {
+            return render_empty_preview(preview.filter.applied().is_some(), cx);
+        }
+        let Some(table) = &preview.table_state else {
+            return centered_message("Preparing table…", cx.theme().muted_foreground).into_any_element();
+        };
+        let grid = div()
+            .flex_1()
+            .min_w(px(0.))
+            .min_h(px(0.))
+            .child(DataTable::new(table).stripe(true).bordered(true));
+        let drawer = self.render_preview_record_drawer(preview, table, cx);
+        div()
+            .flex()
+            .flex_row()
+            .flex_1()
+            .min_h(px(0.))
+            .w_full()
+            .child(grid)
+            .children(drawer)
+            .into_any_element()
+    }
+
+    fn render_preview_record_drawer(
+        &self,
+        preview: &table_data_preview::TableDataPreview,
+        table: &gpui_kit::Entity<gpui_kit::component::table::TableState<super::table_data_table::TableDataRows>>,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        let row_idx = preview.record_inspector_row?;
+        let result = table.read(cx).delegate().result();
+        let row = result.rows.get(row_idx)?;
+        let entity = cx.weak_entity();
+        let drawer = render_record_inspector_drawer(
+            RecordInspectorInput {
+                row_index: row_idx,
+                columns: &result.columns,
+                row,
+            },
+            move |event, window, cx| {
+                let _ = entity.update(cx, |this, cx| match event {
+                    RecordInspectorEvent::Close => {
+                        if let Some(p) = &mut this.table_preview {
+                            p.record_inspector_row = None;
+                        }
+                        cx.notify();
+                    }
+                    RecordInspectorEvent::Inspect(col_ix) => {
+                        this.open_table_preview_cell_inspector(row_idx, col_ix, window, cx);
+                    }
+                    RecordInspectorEvent::CopyField(_) => {
+                        this.push_toast(FeedbackLevel::Info, "Copied", "Copied column name.");
+                        cx.notify();
+                    }
+                    RecordInspectorEvent::CopyValue(_) => {
+                        this.push_toast(FeedbackLevel::Info, "Copied", "Copied cell value.");
+                        cx.notify();
+                    }
+                });
+            },
+            cx,
+        );
+        Some(drawer)
+    }
+}
+
+fn render_preview_header(
+    preview: &table_data_preview::TableDataPreview,
+    cx: &mut Context<QueryWorkbench>,
+) -> AnyElement {
+    let title = format!("{}.{}", preview.schema, preview.table);
+    let mode_index = TablePreviewMode::ALL
+        .iter()
+        .position(|m| *m == preview.mode)
+        .unwrap_or(0);
+    let mode_tabs = TabBar::new("table-preview-mode-tabs")
+        .segmented()
+        .xsmall()
+        .selected_index(mode_index)
+        .children(TablePreviewMode::ALL.into_iter().map(|m| Tab::new().label(m.label())))
+        .on_click(cx.listener(|this, index: &usize, _, cx| {
+            if let Some(mode) = TablePreviewMode::ALL.get(*index).copied() {
+                this.set_table_preview_mode(mode);
+                cx.notify();
+            }
+        }));
+
+    let busy = preview.request_id.is_some() || preview.table_info_request.is_some() || preview.edit.is_pending();
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(div().text_size(px(14.)).font_semibold().child(title))
+                .child(mode_tabs),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .child(
+                    Button::new("reload-table-preview")
+                        .secondary()
+                        .xsmall()
+                        .icon(LucideIcon::RefreshCw)
+                        .label("Reload")
+                        .disabled(busy)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.reload_table_preview();
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    Button::new("back-to-query")
+                        .secondary()
+                        .xsmall()
+                        .label("Back to query")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.close_table_preview();
+                            cx.notify();
+                        })),
+                ),
+        )
+        .into_any_element()
 }
 
 fn preview_status(
@@ -123,7 +248,17 @@ fn preview_status(
         let row_count = preview.result.as_ref().map_or(0, |result| result.rows.len()) as u64;
         let first = if row_count == 0 { 0 } else { preview.offset + 1 };
         let last = preview.offset.saturating_add(row_count).min(preview.total_rows);
-        format!("Rows {first}–{last} of {}", preview.total_rows)
+        let filter_note = preview
+            .table_state
+            .as_ref()
+            .map(|table| {
+                let d = table.read(cx).delegate();
+                (d.visible_rows_count(), d.total_rows_count())
+            })
+            .filter(|(vis, tot)| vis != tot)
+            .map(|(vis, tot)| format!(" ({vis}/{tot} matching)"))
+            .unwrap_or_default();
+        format!("Rows {first}–{last} of {}{filter_note}", preview.total_rows)
     };
     let color = if preview.error.is_some() {
         cx.theme().danger
@@ -135,24 +270,78 @@ fn preview_status(
         && preview.request_id.is_none()
         && !preview.edit.is_pending();
 
+    let mut right = div().flex().items_center().gap_1p5();
+    if let Some((sel_row, sel_col)) = preview.edit.selected_cell() {
+        right = right
+            .child(
+                Button::new("preview-copy-cell")
+                    .ghost()
+                    .xsmall()
+                    .icon(LucideIcon::Copy)
+                    .label("Cell")
+                    .on_click(cx.listener(|this, _, _, cx| this.copy_selected_preview_cell(cx))),
+            )
+            .child(
+                Button::new("preview-copy-row")
+                    .ghost()
+                    .xsmall()
+                    .label("Row")
+                    .on_click(cx.listener(|this, _, _, cx| this.copy_selected_preview_row(cx))),
+            )
+            .child(
+                Button::new("preview-inspect-cell")
+                    .ghost()
+                    .xsmall()
+                    .icon(LucideIcon::Maximize2)
+                    .label("Inspect")
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_table_preview_cell_inspector(sel_row, sel_col, window, cx);
+                    })),
+            )
+            .child(
+                Button::new("preview-toggle-record")
+                    .ghost()
+                    .xsmall()
+                    .icon(LucideIcon::PanelRight)
+                    .label("Record")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(p) = &mut this.table_preview {
+                            p.record_inspector_row = if p.record_inspector_row.is_some() {
+                                None
+                            } else {
+                                Some(sel_row)
+                            };
+                        }
+                        cx.notify();
+                    })),
+            );
+    }
+
     div()
         .flex()
+        .flex_wrap()
         .items_center()
         .justify_between()
-        .child(
-            div()
-                .text_size(px(12.))
-                .text_color(color)
-                .child(Label::new(label).text_color(color)),
-        )
+        .gap_2()
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap_2()
                 .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(color)
+                        .child(Label::new(label).text_color(color)),
+                )
+                .child(div().w(px(190.)).child(Input::new(&preview.quick_filter).xsmall())),
+        )
+        .child(
+            right
+                .child(
                     Button::new("previous-table-page")
                         .secondary()
+                        .xsmall()
                         .label("Previous")
                         .disabled(!previous_enabled)
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -163,6 +352,7 @@ fn preview_status(
                 .child(
                     Button::new("next-table-page")
                         .secondary()
+                        .xsmall()
                         .label("Next")
                         .disabled(!next_enabled)
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -171,31 +361,6 @@ fn preview_status(
                         })),
                 ),
         )
-}
-
-fn preview_content(preview: &table_data_preview::TableDataPreview, cx: &Context<QueryWorkbench>) -> impl IntoElement {
-    if let Some(error) = &preview.error {
-        return render_preview_error(error);
-    }
-    if preview.request_id.is_some() {
-        return centered_loading_preview(cx).into_any_element();
-    }
-    let Some(result) = &preview.result else {
-        return centered_message("No table data loaded.", cx.theme().muted_foreground).into_any_element();
-    };
-    if result.rows.is_empty() {
-        return render_empty_preview(preview.filter.applied().is_some(), cx);
-    }
-    let Some(table) = &preview.table_state else {
-        return centered_message("Preparing table…", cx.theme().muted_foreground).into_any_element();
-    };
-    div()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_h(px(0.))
-        .child(DataTable::new(table).stripe(false).bordered(true))
-        .into_any_element()
 }
 
 fn render_preview_error(error: &str) -> gpui_kit::AnyElement {

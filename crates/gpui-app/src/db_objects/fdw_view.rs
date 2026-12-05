@@ -1,13 +1,16 @@
 use db_pro_core::domain::fdw::{FdwInventory, ForeignServer};
 use gpui_kit::component::{
+    alert::Alert,
     button::{Button, ButtonVariants},
     input::Input,
     label::Label,
-    ActiveTheme as _, Disableable as _,
+    spinner::Spinner,
+    tag::Tag,
+    ActiveTheme as _, Disableable as _, Sizable as _,
 };
 use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
 
-use super::view::{muted, object_row, section, shown_total_hint};
+use super::view::{muted, render_object_row, section, shown_total_hint};
 use super::DbObjectsPanel;
 
 const FDW_WRAPPER_CAP: usize = 20;
@@ -17,11 +20,19 @@ const FDW_TABLE_CAP: usize = 40;
 
 impl DbObjectsPanel {
     pub(super) fn render_fdw(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mut body = div().flex().flex_col().gap_4();
+        let mut body = div().flex().flex_col().gap_3();
         match &self.fdw_inventory {
             None if self.fdw_request.is_some() => {
-                body = body
-                    .child(section("Foreign data".to_owned()).child(muted("Loading FDW inventory…".to_owned(), cx)));
+                body = body.child(
+                    section("Foreign data".to_owned()).child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(Spinner::new().xsmall().color(cx.theme().primary))
+                            .child(muted("Loading FDW inventory…".to_owned(), cx)),
+                    ),
+                );
             }
             None => {
                 body = body.child(
@@ -42,19 +53,19 @@ impl DbObjectsPanel {
     }
 
     fn render_servers(&self, inventory: &FdwInventory, cx: &mut Context<Self>) -> AnyElement {
-        let mut section = section(format!("Foreign servers · {}", inventory.servers.len()));
+        let mut group = section(format!("Foreign servers · {}", inventory.servers.len()));
         if let Some(hint) = shown_total_hint(FDW_SERVER_CAP, inventory.servers.len()) {
-            section = section.child(muted(hint, cx));
+            group = group.child(muted(hint, cx));
         }
         if inventory.servers.is_empty() {
-            return section
+            return group
                 .child(muted("No foreign servers defined.".to_owned(), cx))
                 .into_any_element();
         }
         for server in inventory.servers.iter().take(FDW_SERVER_CAP) {
-            section = section.child(self.render_fdw_server_row(server, cx));
+            group = group.child(self.render_fdw_server_row(server, cx));
         }
-        section.into_any_element()
+        group.into_any_element()
     }
 
     fn render_fdw_server_row(&self, server: &ForeignServer, cx: &mut Context<Self>) -> AnyElement {
@@ -64,49 +75,31 @@ impl DbObjectsPanel {
             .map(|option| format!("{}={}", option.key, option.display_value()))
             .collect::<Vec<_>>()
             .join(", ");
-        let details = format!(
-            "{} · fdw {} · owner {}{}{}",
-            server.name,
-            server.fdw_name,
-            server.owner.as_deref().unwrap_or("—"),
-            server
-                .type_
-                .as_deref()
-                .map(|value| format!(" · type {value}"))
-                .unwrap_or_default(),
-            server
-                .version
-                .as_deref()
-                .map(|value| format!(" · version {value}"))
-                .unwrap_or_default(),
-        );
+        let detail = if options.is_empty() {
+            "No server options.".to_owned()
+        } else {
+            options
+        };
+        let header = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(Label::new(server.name.clone()))
+            .child(Tag::info().outline().xsmall().child(server.fdw_name.clone()))
+            .child(muted(format_server_meta(server), cx))
+            .into_any_element();
         let name = server.name.clone();
-        object_row()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .child(Label::new(details))
-                    .child(if options.is_empty() {
-                        muted("No server options.".to_owned(), cx)
-                    } else {
-                        muted(options, cx)
-                    }),
-            )
-            .child(
-                Button::new(format!("db-objects-drop-fdw-{}", server.name))
-                    .danger()
-                    .label("Drop…")
-                    .disabled(self.mutation_busy())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.request_drop_fdw_server(name.clone(), cx);
-                    })),
-            )
-            .into_any_element()
+        let drop_btn = Button::new(format!("db-objects-drop-fdw-{}", server.name))
+            .danger()
+            .small()
+            .label("Drop…")
+            .disabled(self.mutation_busy())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.request_drop_fdw_server(name.clone(), cx);
+            }))
+            .into_any_element();
+        render_object_row(header, detail, drop_btn, cx)
     }
 
     fn render_create_fdw_server(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -131,49 +124,59 @@ impl DbObjectsPanel {
         second_row = second_row.child(
             Button::new("db-objects-create-fdw-server")
                 .primary()
+                .small()
                 .label(if busy { "Working…" } else { "Create server…" })
                 .disabled(busy)
                 .on_click(cx.listener(|this, _, _, cx| this.prepare_create_fdw_server(cx))),
         );
+        let hint = "Host, database, and port are optional postgres_fdw server options. \
+             Review the generated SQL before applying.";
         section("Create foreign server".to_owned())
-            .child(muted(
-                "Host, database and port are optional postgres_fdw server options. Review the generated SQL before applying.".to_owned(),
-                cx,
-            ))
+            .child(muted(hint.to_owned(), cx))
             .child(first_row)
             .child(second_row)
             .into_any_element()
     }
 }
 
+fn format_server_meta(server: &ForeignServer) -> String {
+    let kind = server
+        .type_
+        .as_deref()
+        .map(|value| format!(" · type {value}"))
+        .unwrap_or_default();
+    let version = server
+        .version
+        .as_deref()
+        .map(|value| format!(" · version {value}"))
+        .unwrap_or_default();
+    format!("owner {}{kind}{version}", server.owner.as_deref().unwrap_or("—"))
+}
+
 fn render_fdw_status(inventory: &FdwInventory, cx: &Context<DbObjectsPanel>) -> AnyElement {
-    let mut section = section("Foreign data".to_owned());
-    if inventory.message.is_empty() {
-        section = section.child(muted("Inventory loaded.".to_owned(), cx));
+    let text = if inventory.message.is_empty() {
+        "Inventory loaded.".to_owned()
     } else {
-        section = section.child(muted(inventory.message.clone(), cx));
-    }
+        inventory.message.clone()
+    };
+    let mut group = section("Status".to_owned()).child(muted(text, cx));
     if let Some(hint) = &inventory.extension_hint {
-        section = section.child(
-            div()
-                .text_color(cx.theme().warning)
-                .child(Label::new(hint.clone()).text_color(cx.theme().warning)),
-        );
+        group = group.child(Alert::warning("db-objects-fdw-hint", hint.clone()).small());
     }
-    section.into_any_element()
+    group.into_any_element()
 }
 
 fn render_wrappers(inventory: &FdwInventory, cx: &Context<DbObjectsPanel>) -> AnyElement {
-    let mut section = section(format!("Foreign data wrappers · {}", inventory.wrappers.len()));
+    let mut group = section(format!("Foreign data wrappers · {}", inventory.wrappers.len()));
     if let Some(hint) = shown_total_hint(FDW_WRAPPER_CAP, inventory.wrappers.len()) {
-        section = section.child(muted(hint, cx));
+        group = group.child(muted(hint, cx));
     }
     if inventory.wrappers.is_empty() {
-        return section
+        return group
             .child(muted("No foreign data wrappers installed.".to_owned(), cx))
             .into_any_element();
     }
-    section
+    group
         .children(inventory.wrappers.iter().take(FDW_WRAPPER_CAP).map(|wrapper| {
             Label::new(format!(
                 "{} · handler {} · validator {}",
@@ -186,16 +189,16 @@ fn render_wrappers(inventory: &FdwInventory, cx: &Context<DbObjectsPanel>) -> An
 }
 
 fn render_user_mappings(inventory: &FdwInventory, cx: &Context<DbObjectsPanel>) -> AnyElement {
-    let mut section = section(format!("User mappings · {}", inventory.user_mappings.len()));
+    let mut group = section(format!("User mappings · {}", inventory.user_mappings.len()));
     if let Some(hint) = shown_total_hint(FDW_MAPPING_CAP, inventory.user_mappings.len()) {
-        section = section.child(muted(hint, cx));
+        group = group.child(muted(hint, cx));
     }
     if inventory.user_mappings.is_empty() {
-        return section
+        return group
             .child(muted("No user mappings defined.".to_owned(), cx))
             .into_any_element();
     }
-    section
+    group
         .children(inventory.user_mappings.iter().take(FDW_MAPPING_CAP).map(|mapping| {
             let options = mapping
                 .options
@@ -209,16 +212,16 @@ fn render_user_mappings(inventory: &FdwInventory, cx: &Context<DbObjectsPanel>) 
 }
 
 fn render_foreign_tables(inventory: &FdwInventory, cx: &Context<DbObjectsPanel>) -> AnyElement {
-    let mut section = section(format!("Foreign tables · {}", inventory.foreign_tables.len()));
+    let mut group = section(format!("Foreign tables · {}", inventory.foreign_tables.len()));
     if let Some(hint) = shown_total_hint(FDW_TABLE_CAP, inventory.foreign_tables.len()) {
-        section = section.child(muted(hint, cx));
+        group = group.child(muted(hint, cx));
     }
     if inventory.foreign_tables.is_empty() {
-        return section
+        return group
             .child(muted("No foreign tables use these servers.".to_owned(), cx))
             .into_any_element();
     }
-    section
+    group
         .children(inventory.foreign_tables.iter().take(FDW_TABLE_CAP).map(|table| {
             Label::new(format!(
                 "{}.{} → server {}",

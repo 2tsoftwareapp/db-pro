@@ -1,22 +1,26 @@
-use super::inputs::InputField;
-use super::model::{BuilderColumn, BuilderJoin, BuilderPredicate};
-use super::QueryBuilderPanel;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
+    group_box::{GroupBox, GroupBoxVariants as _},
     input::Input,
     label::Label,
     scroll::ScrollableElement as _,
-    ActiveTheme as _, Disableable as _,
+    tag::Tag,
+    ActiveTheme as _, Disableable as _, Sizable as _,
 };
 use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
+
+use super::inputs::InputField;
+use super::model::{BuilderColumn, BuilderJoin, BuilderOrder, BuilderPredicate};
+use super::QueryBuilderPanel;
 
 impl QueryBuilderPanel {
     pub(super) fn render_filters(&self, cx: &mut Context<Self>) -> AnyElement {
         let editing_disabled = self.pending_change.is_some();
-        let mut section = div().flex().flex_col().gap_2().child(section_header("WHERE filters"));
-        section = section.child(
+        let mut group = GroupBox::new().outline().title("WHERE filters");
+        group = group.child(
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .gap_2()
                 .child(self.input(InputField::FilterLeft, 170.))
@@ -25,122 +29,163 @@ impl QueryBuilderPanel {
                 .child(
                     Button::new("query-builder-add-filter")
                         .secondary()
+                        .small()
                         .label("Add filter")
                         .disabled(editing_disabled || self.draft.table.is_none())
                         .on_click(cx.listener(|this, _, _, cx| this.add_filter(cx))),
                 ),
         );
         for (index, filter) in self.draft.predicates.iter().enumerate() {
-            section = section.child(self.filter_row(index, filter, editing_disabled, cx));
+            group = group.child(self.filter_row(index, filter, editing_disabled, cx));
         }
-        section.into_any_element()
+        group.into_any_element()
     }
 
     pub(super) fn render_order_limit(&self, cx: &mut Context<Self>) -> AnyElement {
         let editing_disabled = self.pending_change.is_some();
-        let mut section = div()
+        let mut group = GroupBox::new()
+            .outline()
+            .title("Order and page size")
+            .child(self.render_order_controls(editing_disabled, cx))
+            .child(self.render_limit_controls(editing_disabled, cx));
+        for (index, item) in self.draft.order_by.iter().enumerate() {
+            group = group.child(self.order_row((index, editing_disabled), item, cx));
+        }
+        group.into_any_element()
+    }
+
+    fn render_order_controls(&self, editing_disabled: bool, cx: &mut Context<Self>) -> AnyElement {
+        let table_missing = self.draft.table.is_none();
+        div()
             .flex()
-            .flex_col()
+            .flex_wrap()
+            .items_center()
             .gap_2()
-            .child(section_header("Order and page size"));
-        section = section
+            .child(self.input(InputField::OrderBy, 180.))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(self.input(InputField::OrderBy, 180.))
-                    .child(
-                        Button::new("query-builder-add-order-asc")
-                            .secondary()
-                            .label("Add ASC")
-                            .disabled(editing_disabled || self.draft.table.is_none())
-                            .on_click(cx.listener(|this, _, _, cx| this.add_order(false, cx))),
-                    )
-                    .child(
-                        Button::new("query-builder-add-order-desc")
-                            .ghost()
-                            .label("Add DESC")
-                            .disabled(editing_disabled || self.draft.table.is_none())
-                            .on_click(cx.listener(|this, _, _, cx| this.add_order(true, cx))),
-                    )
-                    .child(Label::new("LIMIT"))
-                    .child(self.input(InputField::Limit, 100.))
-                    .child(Label::new("OFFSET"))
-                    .child(self.input(InputField::Offset, 100.))
-                    .child(
-                        Button::new("query-builder-apply-limit")
-                            .ghost()
-                            .label("Apply LIMIT/OFFSET")
-                            .disabled(editing_disabled || self.draft.table.is_none())
-                            .on_click(cx.listener(|this, _, _, cx| this.apply_limit_offset(cx))),
-                    ),
+                Button::new("query-builder-add-order-asc")
+                    .secondary()
+                    .small()
+                    .label("Add ASC")
+                    .disabled(editing_disabled || table_missing)
+                    .on_click(cx.listener(|this, _, _, cx| this.add_order(false, cx))),
             )
-            .children(self.draft.order_by.iter().enumerate().map(|(index, item)| {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(Label::new(format!(
-                        "{}.{} {}",
-                        item.alias,
-                        item.column,
-                        if item.descending { "DESC" } else { "ASC" }
-                    )))
-                    .child(
-                        Button::new(format!("query-builder-remove-order-{index}"))
-                            .ghost()
-                            .label("Remove")
-                            .disabled(editing_disabled)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.request_remove_order(index);
-                                cx.notify();
-                            })),
-                    )
-            }));
-        section.into_any_element()
+            .child(
+                Button::new("query-builder-add-order-desc")
+                    .ghost()
+                    .small()
+                    .label("Add DESC")
+                    .disabled(editing_disabled || table_missing)
+                    .on_click(cx.listener(|this, _, _, cx| this.add_order(true, cx))),
+            )
+            .into_any_element()
+    }
+
+    fn render_limit_controls(&self, editing_disabled: bool, cx: &mut Context<Self>) -> AnyElement {
+        let table_missing = self.draft.table.is_none();
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(Label::new("LIMIT").text_color(cx.theme().muted_foreground))
+            .child(self.input(InputField::Limit, 100.))
+            .child(Label::new("OFFSET").text_color(cx.theme().muted_foreground))
+            .child(self.input(InputField::Offset, 100.))
+            .child(
+                Button::new("query-builder-apply-limit")
+                    .ghost()
+                    .small()
+                    .label("Apply LIMIT/OFFSET")
+                    .disabled(editing_disabled || table_missing)
+                    .on_click(cx.listener(|this, _, _, cx| this.apply_limit_offset(cx))),
+            )
+            .into_any_element()
+    }
+
+    fn order_row(&self, key: (usize, bool), item: &BuilderOrder, cx: &mut Context<Self>) -> AnyElement {
+        let (index, disabled) = key;
+        let text = format!(
+            "{}.{} {}",
+            item.alias,
+            item.column,
+            if item.descending { "DESC" } else { "ASC" }
+        );
+        clause_row(
+            "ORDER",
+            text,
+            Button::new(format!("query-builder-remove-order-{index}"))
+                .ghost()
+                .small()
+                .label("Remove")
+                .disabled(disabled)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.request_remove_order(index);
+                    cx.notify();
+                })),
+            cx,
+        )
     }
 
     pub(super) fn render_preview(&self, cx: &mut Context<Self>) -> AnyElement {
+        GroupBox::new()
+            .outline()
+            .title("Generated SQL")
+            .child(self.render_preview_actions(cx))
+            .child(self.render_preview_sql_box(cx))
+            .into_any_element()
+    }
+
+    fn render_preview_actions(&self, cx: &mut Context<Self>) -> AnyElement {
         let editing_disabled = self.pending_change.is_some();
-        let mut section = div().flex().flex_col().gap_2().child(section_header("Generated SQL"));
-        section = section.child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(
-                    Button::new("query-builder-use-sql")
-                        .primary()
-                        .label("Use generated SQL")
-                        .disabled(editing_disabled || self.sql_preview.is_empty())
-                        .on_click(cx.listener(|this, _, _, cx| this.use_generated_sql(cx))),
-                )
-                .child(
-                    Button::new("query-builder-clear-draft")
-                        .ghost()
-                        .label("Clear draft")
-                        .disabled(editing_disabled || self.draft.is_empty())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.request_clear_draft();
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    Label::new("Generated only; this panel never runs SQL.").text_color(cx.theme().muted_foreground),
-                ),
-        );
-        section = section.child(
-            div()
-                .max_h(px(170.))
-                .overflow_y_scrollbar()
-                .child(if self.sql_preview.is_empty() {
-                    Label::new("Add a FROM source to build a SELECT query.").text_color(cx.theme().muted_foreground)
-                } else {
-                    Label::new(self.sql_preview.clone())
-                }),
-        );
-        section.into_any_element()
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(
+                Button::new("query-builder-use-sql")
+                    .primary()
+                    .small()
+                    .label("Use generated SQL")
+                    .disabled(editing_disabled || self.sql_preview.is_empty())
+                    .on_click(cx.listener(|this, _, _, cx| this.use_generated_sql(cx))),
+            )
+            .child(
+                Button::new("query-builder-clear-draft")
+                    .ghost()
+                    .small()
+                    .label("Clear draft")
+                    .disabled(editing_disabled || self.draft.is_empty())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.request_clear_draft();
+                        cx.notify();
+                    })),
+            )
+            .child(div().text_size(px(12.)).child(
+                Label::new("Generated only; this panel never runs SQL.").text_color(cx.theme().muted_foreground),
+            ))
+            .into_any_element()
+    }
+
+    fn render_preview_sql_box(&self, cx: &Context<Self>) -> AnyElement {
+        div()
+            .max_h(px(170.))
+            .w_full()
+            .p_2p5()
+            .rounded(cx.theme().radius)
+            .bg(cx.theme().secondary)
+            .border_1()
+            .border_color(cx.theme().border)
+            .overflow_y_scrollbar()
+            .font_family("monospace")
+            .text_size(px(12.))
+            .child(if self.sql_preview.is_empty() {
+                Label::new("Add a FROM source to build a SELECT query.").text_color(cx.theme().muted_foreground)
+            } else {
+                Label::new(self.sql_preview.clone()).text_color(cx.theme().foreground)
+            })
+            .into_any_element()
     }
 
     pub(super) fn join_row(
@@ -150,30 +195,29 @@ impl QueryBuilderPanel {
         disabled: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(Label::new(format!(
-                "INNER JOIN {} AS {} ON {}.{} = {}.{}",
-                qualify(&join.table.schema, &join.table.name),
-                join.table.alias,
-                join.left_alias,
-                join.left_column,
-                join.right_alias,
-                join.right_column
-            )))
-            .child(
-                Button::new(format!("query-builder-remove-join-{index}"))
-                    .ghost()
-                    .label("Remove")
-                    .disabled(disabled)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.request_remove_join(index);
-                        cx.notify();
-                    })),
-            )
-            .into_any_element()
+        let text = format!(
+            "{} AS {} ON {}.{} = {}.{}",
+            qualify(&join.table.schema, &join.table.name),
+            join.table.alias,
+            join.left_alias,
+            join.left_column,
+            join.right_alias,
+            join.right_column
+        );
+        clause_row(
+            "INNER JOIN",
+            text,
+            Button::new(format!("query-builder-remove-join-{index}"))
+                .ghost()
+                .small()
+                .label("Remove")
+                .disabled(disabled)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.request_remove_join(index);
+                    cx.notify();
+                })),
+            cx,
+        )
     }
 
     pub(super) fn column_row(
@@ -191,22 +235,20 @@ impl QueryBuilderPanel {
             (None, Some(alias)) => format!("{}.{} AS {alias}", column.table_alias, column.column),
             (None, None) => format!("{}.{}", column.table_alias, column.column),
         };
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(Label::new(expression))
-            .child(
-                Button::new(format!("query-builder-remove-column-{index}"))
-                    .ghost()
-                    .label("Remove")
-                    .disabled(disabled)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.request_remove_column(index);
-                        cx.notify();
-                    })),
-            )
-            .into_any_element()
+        clause_row(
+            "COL",
+            expression,
+            Button::new(format!("query-builder-remove-column-{index}"))
+                .ghost()
+                .small()
+                .label("Remove")
+                .disabled(disabled)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.request_remove_column(index);
+                    cx.notify();
+                })),
+            cx,
+        )
     }
 
     fn filter_row(
@@ -221,25 +263,21 @@ impl QueryBuilderPanel {
         } else {
             format!(" {}", filter.value)
         };
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(Label::new(format!(
-                "{}.{} {}{}",
-                filter.left_alias, filter.left_column, filter.op, value
-            )))
-            .child(
-                Button::new(format!("query-builder-remove-filter-{index}"))
-                    .ghost()
-                    .label("Remove")
-                    .disabled(disabled)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.request_remove_filter(index);
-                        cx.notify();
-                    })),
-            )
-            .into_any_element()
+        let text = format!("{}.{} {}{}", filter.left_alias, filter.left_column, filter.op, value);
+        clause_row(
+            "WHERE",
+            text,
+            Button::new(format!("query-builder-remove-filter-{index}"))
+                .ghost()
+                .small()
+                .label("Remove")
+                .disabled(disabled)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.request_remove_filter(index);
+                    cx.notify();
+                })),
+            cx,
+        )
     }
 
     pub(super) fn input(&self, field: InputField, width: f32) -> AnyElement {
@@ -250,12 +288,27 @@ impl QueryBuilderPanel {
     }
 }
 
-fn section_header(title: &str) -> AnyElement {
+fn clause_row(tag: &'static str, text: String, remove: Button, cx: &Context<QueryBuilderPanel>) -> AnyElement {
     div()
         .flex()
-        .flex_col()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
         .gap_2()
-        .child(div().text_size(px(14.)).child(Label::new(title)))
+        .px_2p5()
+        .py_1()
+        .rounded(cx.theme().radius)
+        .bg(cx.theme().secondary)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .min_w(px(0.))
+                .child(Tag::secondary().outline().xsmall().child(tag))
+                .child(Label::new(text)),
+        )
+        .child(remove)
         .into_any_element()
 }
 

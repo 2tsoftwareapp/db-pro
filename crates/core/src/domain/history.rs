@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use super::connection::ConnectionId;
@@ -60,12 +62,36 @@ pub struct Workspace {
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     pub theme: String,
     pub language: String,
     pub default_connection_id: Option<String>,
     pub page_size: u32,
+    #[serde(default = "default_true")]
+    pub confirm_destructive_queries: bool,
+    #[serde(default = "default_true")]
+    pub restore_tabs_on_startup: bool,
+    #[serde(default = "default_editor_font_size")]
+    pub editor_font_size: f32,
+    #[serde(default = "default_tab_width")]
+    pub tab_width: u8,
+    #[serde(default)]
+    pub reduce_motion: bool,
+    #[serde(default)]
+    pub keybindings: BTreeMap<String, String>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_editor_font_size() -> f32 {
+    14.0
+}
+
+fn default_tab_width() -> u8 {
+    2
 }
 
 impl Default for Settings {
@@ -75,6 +101,16 @@ impl Default for Settings {
             language: "en".into(),
             default_connection_id: None,
             page_size: 500,
+            confirm_destructive_queries: default_true(),
+            restore_tabs_on_startup: default_true(),
+            editor_font_size: default_editor_font_size(),
+            tab_width: default_tab_width(),
+            reduce_motion: false,
+            keybindings: BTreeMap::new(),
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests/history_tests.rs"]
+mod tests;

@@ -1,0 +1,103 @@
+use super::*;
+
+#[test]
+fn catalog_has_all_15_commands() {
+    let catalog = default_keybinding_catalog();
+    assert_eq!(catalog.len(), 15);
+    assert_eq!(find_command("editor.comment").unwrap().default_shortcut, "mod+/");
+    assert_eq!(
+        find_command("palette.commands").unwrap().default_shortcut,
+        "mod+shift+p"
+    );
+    assert_eq!(
+        find_command("query.run_all").unwrap().default_shortcut,
+        "mod+shift+enter"
+    );
+}
+
+#[test]
+fn chord_parser_and_formatting_work_across_platforms() {
+    let chord = parse_chord("Ctrl+Shift+P").expect("valid chord");
+    assert_eq!(chord.canonical_string(), "mod+shift+p");
+    assert_eq!(format_chord_label("mod+shift+p", true), "⇧⌘P");
+    assert_eq!(format_chord_label("mod+shift+p", false), "Ctrl+Shift+P");
+    assert_eq!(format_chord_label("mod+/", true), "⌘/");
+    assert_eq!(format_chord_label("f5", true), "F5");
+    assert!(parse_chord("plainkey").is_none());
+    assert!(parse_chord("").is_none());
+}
+
+#[test]
+fn conflict_detection_catches_aliases() {
+    let mut overrides = BTreeMap::new();
+    save_override(&mut overrides, "palette.quick_open", "ctrl+k").expect("save");
+    let conflicts = find_conflicts(&overrides);
+    assert!(
+        conflicts.iter().any(|(chord, ids)| chord == "mod+k"
+            && ids.contains(&"palette.quick_open".to_owned())
+            && ids.contains(&"palette.quick_open_alt".to_owned())),
+        "expected conflict for mod+k, got {conflicts:?}"
+    );
+    let ids = conflict_command_ids(&overrides);
+    assert!(ids.contains("palette.quick_open"));
+    assert!(ids.contains("palette.quick_open_alt"));
+    assert!(reset_one(&mut overrides, "palette.quick_open"));
+    assert!(find_conflicts(&overrides).is_empty());
+}
+
+#[test]
+fn keystroke_matcher_distinguishes_shift_and_platform() {
+    let overrides = BTreeMap::new();
+    let mod_p = Keystroke {
+        modifiers: Modifiers {
+            platform: true,
+            ..Modifiers::default()
+        },
+        key: "p".to_owned(),
+        key_char: None,
+    };
+    let mod_shift_p = Keystroke {
+        modifiers: Modifiers {
+            platform: true,
+            shift: true,
+            ..Modifiers::default()
+        },
+        key: "p".to_owned(),
+        key_char: None,
+    };
+    assert_eq!(
+        match_keystroke_command(&mod_p, &overrides, true),
+        Some("palette.quick_open")
+    );
+    assert_eq!(
+        match_keystroke_command(&mod_shift_p, &overrides, true),
+        Some("palette.commands")
+    );
+    let f5 = Keystroke {
+        modifiers: Modifiers::default(),
+        key: "f5".to_owned(),
+        key_char: None,
+    };
+    assert_eq!(match_keystroke_command(&f5, &overrides, true), Some("query.run"));
+}
+
+#[test]
+fn save_override_reverts_when_matching_default() {
+    let mut overrides = BTreeMap::new();
+    save_override(&mut overrides, "query.save", "mod+alt+s").unwrap();
+    assert_eq!(overrides.get("query.save").map(String::as_str), Some("mod+alt+s"));
+    save_override(&mut overrides, "query.save", "ctrl+s").unwrap();
+    assert!(!overrides.contains_key("query.save"));
+}
+
+#[test]
+fn f5_can_be_rebound_via_user_override() {
+    let mut overrides = BTreeMap::new();
+    save_override(&mut overrides, "query.run_all", "f5").unwrap();
+    let f5 = Keystroke {
+        modifiers: Modifiers::default(),
+        key: "f5".to_owned(),
+        key_char: None,
+    };
+    assert_eq!(match_keystroke_command(&f5, &overrides, true), Some("query.run_all"));
+}

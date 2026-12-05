@@ -1,8 +1,14 @@
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
+    alert::Alert,
     button::{Button, ButtonVariants},
+    empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
+    group_box::{GroupBox, GroupBoxVariants as _},
     label::Label,
     scroll::ScrollableElement as _,
-    ActiveTheme as _, Disableable as _,
+    spinner::Spinner,
+    tag::Tag,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
 };
 use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Render, Styled as _, Window};
 
@@ -16,7 +22,9 @@ impl Render for BackupPanel {
             .flex_1()
             .w_full()
             .h_full()
+            .min_w(px(0.))
             .min_h(px(0.))
+            .p_3()
             .gap_3()
             .child(self.render_header(cx))
             .child(self.render_feedback(cx))
@@ -24,6 +32,7 @@ impl Render for BackupPanel {
             .child(
                 div()
                     .flex_1()
+                    .min_w(px(0.))
                     .min_h(px(0.))
                     .overflow_y_scrollbar()
                     .child(self.render_body(cx)),
@@ -33,50 +42,65 @@ impl Render for BackupPanel {
 
 impl BackupPanel {
     fn render_header(&self, cx: &Context<Self>) -> AnyElement {
+        let title_row = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .text_size(px(16.))
+                    .font_semibold()
+                    .child(Label::new("Backup and restore")),
+            )
+            .child(
+                Tag::secondary()
+                    .outline()
+                    .xsmall()
+                    .child(self.connection.driver.clone()),
+            );
+        let sub = muted(format!("{} · {}", self.connection.name, self.connection.database), cx);
         div()
             .flex()
+            .flex_wrap()
             .items_center()
             .justify_between()
             .gap_2()
-            .child(div().text_size(px(16.)).child(Label::new("Backup and restore")))
-            .child(muted(
-                format!("{} · {}", self.connection.name, self.connection.database),
-                cx,
-            ))
+            .pb_2()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .min_w(px(0.))
+                    .child(title_row)
+                    .child(sub),
+            )
             .into_any_element()
     }
 
     fn render_feedback(&self, cx: &Context<Self>) -> AnyElement {
-        let mut feedback = div().flex().flex_col().gap_1();
+        let mut feedback = div().flex().flex_col().gap_1p5();
         if let Some((_, operation)) = self.pending {
-            feedback = feedback.child(muted(
-                match operation {
-                    BackupOperation::Backup => "Creating backup…",
-                    BackupOperation::Restore => "Restoring database…",
-                }
-                .to_owned(),
-                cx,
-            ));
+            let msg = match operation {
+                BackupOperation::Backup => "Creating backup…",
+                BackupOperation::Restore => "Restoring database…",
+            };
+            feedback = feedback.child(spinner_row(msg, cx));
         }
         if let Some(target) = self.picker {
-            feedback = feedback.child(muted(
-                match target {
-                    PickerTarget::Backup => "Opening save dialog…",
-                    PickerTarget::Restore => "Opening file dialog…",
-                }
-                .to_owned(),
-                cx,
-            ));
+            let msg = match target {
+                PickerTarget::Backup => "Opening save dialog…",
+                PickerTarget::Restore => "Opening file dialog…",
+            };
+            feedback = feedback.child(spinner_row(msg, cx));
         }
         if let Some(error) = &self.error {
-            feedback = feedback.child(
-                div()
-                    .text_color(cx.theme().danger)
-                    .child(Label::new(error.clone()).text_color(cx.theme().danger)),
-            );
+            feedback = feedback.child(Alert::error("backup-error", error.clone()).small());
         }
         if let Some(notice) = &self.notice {
-            feedback = feedback.child(muted(notice.clone(), cx));
+            feedback = feedback.child(Alert::success("backup-notice", notice.clone()).small());
         }
         feedback.into_any_element()
     }
@@ -94,22 +118,27 @@ impl BackupPanel {
             .flex_col()
             .gap_2()
             .p_3()
+            .rounded(cx.theme().radius_lg)
             .border_1()
             .border_color(cx.theme().warning)
-            .child(Label::new(summary))
+            .bg(cx.theme().colors.table)
+            .child(Alert::warning("backup-restore-warn", summary).small())
             .child(
                 div()
                     .flex()
+                    .items_center()
                     .gap_2()
                     .child(
                         Button::new("backup-confirm-restore")
                             .danger()
+                            .small()
                             .label("Confirm restore")
                             .on_click(cx.listener(|this, _, _, cx| this.confirm_restore(cx))),
                     )
                     .child(
                         Button::new("backup-cancel-restore")
                             .secondary()
+                            .small()
                             .label("Cancel")
                             .on_click(cx.listener(|this, _, _, cx| this.dismiss_restore_confirmation(cx))),
                     ),
@@ -119,13 +148,35 @@ impl BackupPanel {
 
     fn render_body(&self, cx: &mut Context<Self>) -> AnyElement {
         if !self.supports_backup_restore() {
-            return muted(self.provider_hint(), cx);
+            return div()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(Alert::warning("backup-unsupported", self.provider_hint()).small())
+                .child(
+                    Empty::new().min_h(px(180.)).header(
+                        EmptyHeader::new()
+                            .media(
+                                EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(
+                                    Icon::new(LucideIcon::Archive)
+                                        .size(px(20.))
+                                        .text_color(cx.theme().muted_foreground),
+                                ),
+                            )
+                            .title(EmptyTitle::new().child(Label::new("Backup & restore unavailable")))
+                            .description(EmptyDescription::new().child(Label::new(
+                                "Switch to a PostgreSQL or SQLite connection to run backups or restores.",
+                            ))),
+                    ),
+                )
+                .into_any_element();
         }
         div()
             .flex()
             .flex_col()
-            .gap_4()
-            .child(muted(self.provider_hint(), cx))
+            .gap_3()
+            .pr_2()
+            .child(Alert::info("backup-provider-hint", self.provider_hint()).small())
             .child(self.render_backup_form(cx))
             .child(self.render_restore_form(cx))
             .into_any_element()
@@ -136,8 +187,10 @@ impl BackupPanel {
         let creating = self
             .pending
             .is_some_and(|(_, operation)| operation == BackupOperation::Backup);
-        section("Backup destination")
-            .child(path_label(
+        GroupBox::new()
+            .outline()
+            .title("Backup destination")
+            .child(path_box(
                 &self.backup_path,
                 "No destination selected. Choose a path to create a backup.",
                 cx,
@@ -145,10 +198,13 @@ impl BackupPanel {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_2()
                     .child(
                         Button::new("backup-pick-destination")
                             .secondary()
+                            .small()
+                            .icon(LucideIcon::FolderOpen)
                             .label(if self.picker == Some(PickerTarget::Backup) {
                                 "Opening…"
                             } else {
@@ -159,7 +215,8 @@ impl BackupPanel {
                     )
                     .child(
                         Button::new("backup-create")
-                            .secondary()
+                            .primary()
+                            .small()
                             .label(if creating { "Creating…" } else { "Create backup" })
                             .disabled(busy || self.backup_path.trim().is_empty())
                             .on_click(cx.listener(|this, _, _, cx| this.create_backup(cx))),
@@ -170,8 +227,10 @@ impl BackupPanel {
 
     fn render_restore_form(&self, cx: &mut Context<Self>) -> AnyElement {
         let busy = self.pending.is_some() || self.picker.is_some() || self.restore_confirmation;
-        section("Restore from backup")
-            .child(path_label(
+        GroupBox::new()
+            .outline()
+            .title("Restore from backup")
+            .child(path_box(
                 &self.restore_path,
                 "No backup file selected. Choose a file to restore.",
                 cx,
@@ -179,10 +238,13 @@ impl BackupPanel {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_2()
                     .child(
                         Button::new("backup-pick-restore-file")
                             .secondary()
+                            .small()
+                            .icon(LucideIcon::FolderOpen)
                             .label(if self.picker == Some(PickerTarget::Restore) {
                                 "Opening…"
                             } else {
@@ -193,7 +255,8 @@ impl BackupPanel {
                     )
                     .child(
                         Button::new("backup-review-restore")
-                            .secondary()
+                            .danger()
+                            .small()
                             .label("Restore database")
                             .disabled(busy || self.restore_path.trim().is_empty())
                             .on_click(cx.listener(|this, _, _, cx| this.request_restore_confirmation(cx))),
@@ -203,19 +266,31 @@ impl BackupPanel {
     }
 }
 
-fn section(title: &str) -> gpui_kit::Div {
+fn spinner_row(text: &str, cx: &Context<BackupPanel>) -> AnyElement {
     div()
         .flex()
-        .flex_col()
+        .items_center()
         .gap_2()
-        .child(div().text_size(px(14.)).child(Label::new(title.to_owned())))
+        .child(Spinner::new().xsmall().color(cx.theme().primary))
+        .child(muted(text.to_owned(), cx))
+        .into_any_element()
 }
 
-fn path_label(path: &str, empty: &str, cx: &Context<BackupPanel>) -> AnyElement {
+fn path_box(path: &str, empty: &str, cx: &Context<BackupPanel>) -> AnyElement {
     if path.is_empty() {
         return muted(empty.to_owned(), cx);
     }
-    div().truncate().child(Label::new(path.to_owned())).into_any_element()
+    div()
+        .w_full()
+        .px_2p5()
+        .py_1p5()
+        .rounded(cx.theme().radius)
+        .bg(cx.theme().secondary)
+        .truncate()
+        .font_family("monospace")
+        .text_size(px(12.))
+        .child(Label::new(path.to_owned()))
+        .into_any_element()
 }
 
 fn muted(text: String, cx: &Context<BackupPanel>) -> AnyElement {

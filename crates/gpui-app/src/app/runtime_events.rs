@@ -1,4 +1,9 @@
-use db_pro_protocol::{RequestId, UiConnectionDraft, UiConnectionSummary, UiEvent};
+use std::sync::Arc;
+
+use db_pro_core::domain::agent_workflow::AgentWorkflowEvent;
+use db_pro_protocol::{
+    RequestId, UiConnectionDraft, UiConnectionSummary, UiEvent, UiQueryExecutionOutput, UiQueryResult,
+};
 use gpui_kit::Context;
 
 use super::{ConnectionOperation, MigrationShell};
@@ -7,18 +12,11 @@ impl MigrationShell {
     pub(super) fn handle_runtime_event(&mut self, event: &UiEvent, cx: &mut Context<Self>) -> bool {
         let mut changed = self.notify_workspaces(event, cx);
         changed |= self.share_agent_provider(event, cx);
-        changed |= self.saved_tasks.update(cx, |tasks, cx| tasks.on_event(event, cx));
+        let task_consumed = self.saved_tasks.update(cx, |tasks, cx| tasks.on_event(event, cx));
+        changed |= task_consumed;
         changed |= self.handle_connection_event(event, cx);
+        self.record_global_outcome_toast(event, task_consumed);
         changed
-    }
-
-    fn open_default_connection(&mut self, connections: &[UiConnectionSummary], cx: &mut Context<Self>) {
-        let Some(id) = self.default_connection_id.take() else {
-            return;
-        };
-        if let Some(connection) = connections.iter().find(|connection| connection.id == id) {
-            self.open_connection(connection.clone(), cx);
-        }
     }
 
     /// The provider is app-wide, but key changes answer only the panel that asked.
@@ -42,68 +40,188 @@ impl MigrationShell {
         changed
     }
 
-    fn notify_workspaces(&self, event: &UiEvent, cx: &mut Context<Self>) -> bool {
-        let workspaces = self
+    fn notify_workspaces(&mut self, event: &UiEvent, cx: &mut Context<Self>) -> bool {
+        let ids: Vec<String> = self
             .workspaces
             .iter()
-            .map(|workspace| workspace.query.clone())
-            .collect::<Vec<_>>();
+            .map(|workspace| workspace.connection.id.clone())
+            .collect();
         let mut changed = false;
-        for query in workspaces {
-            changed |= query.update(cx, |query, _| query.on_event(event));
-        }
-        let agents = self
-            .workspaces
-            .iter()
-            .map(|workspace| workspace.agent.clone())
-            .collect::<Vec<_>>();
-        for agent in agents {
-            changed |= agent.update(cx, |panel, cx| panel.on_event(event, cx));
-        }
-        let builders = self
-            .workspaces
-            .iter()
-            .map(|workspace| workspace.builder.clone())
-            .collect::<Vec<_>>();
-        for builder in builders {
-            changed |= builder.update(cx, |panel, cx| panel.on_event(event, cx));
-        }
-        let panels = self
-            .workspaces
-            .iter()
-            .map(|workspace| workspace.monitoring.clone())
-            .collect::<Vec<_>>();
-        for panel in panels {
-            changed |= panel.update(cx, |panel, cx| panel.on_event(event, cx));
-        }
-        let panels = self
-            .workspaces
-            .iter()
-            .map(|workspace| (workspace.security.clone(), workspace.server.clone()))
-            .collect::<Vec<_>>();
-        for (security, server) in panels {
-            changed |= security.update(cx, |panel, cx| panel.on_event(event, cx));
-            changed |= server.update(cx, |panel, cx| panel.on_event(event, cx));
-        }
-        let panels = self
-            .workspaces
-            .iter()
-            .map(|workspace| (workspace.objects.clone(), workspace.backup.clone()))
-            .collect::<Vec<_>>();
-        for (objects, backup) in panels {
-            changed |= objects.update(cx, |panel, cx| panel.on_event(event, cx));
-            changed |= backup.update(cx, |panel, cx| panel.on_event(event, cx));
-        }
-        let panels = self
-            .workspaces
-            .iter()
-            .map(|workspace| (workspace.compare.clone(), workspace.data.clone()))
-            .collect::<Vec<_>>();
-        for (compare, data) in panels {
-            changed |= compare.update(cx, |panel, cx| panel.on_event(event, cx));
-            changed |= data.update(cx, |panel, cx| panel.on_event(event, cx));
+        for connection_id in ids {
+            changed |= self.notify_workspace_panels(&connection_id, event, cx);
         }
         changed
+    }
+
+    fn notify_workspace_panels(&mut self, connection_id: &str, event: &UiEvent, cx: &mut Context<Self>) -> bool {
+        let Some(ws) = self.workspaces.iter().find(|w| w.connection.id == connection_id) else {
+            return false;
+        };
+        let (query, agent, builder, monitoring, security) = (
+            ws.query.clone(),
+            ws.agent.clone(),
+            ws.builder.clone(),
+            ws.monitoring.clone(),
+            ws.security.clone(),
+        );
+        let (server, objects, backup, compare, data) = (
+            ws.server.clone(),
+            ws.objects.clone(),
+            ws.backup.clone(),
+            ws.compare.clone(),
+            ws.data.clone(),
+        );
+
+        let mut changed = query.update(cx, |panel, _| panel.on_event(event));
+        if changed {
+            self.record_query_timing(connection_id, event);
+            self.update_quick_open_cache(connection_id, event);
+        }
+        changed |= agent.update(cx, |panel, cx| panel.on_event(event, cx));
+        changed |= builder.update(cx, |panel, cx| panel.on_event(event, cx));
+        changed |= monitoring.update(cx, |panel, cx| panel.on_event(event, cx));
+        changed |= security.update(cx, |panel, cx| panel.on_event(event, cx));
+        changed |= server.update(cx, |panel, cx| panel.on_event(event, cx));
+        changed |= objects.update(cx, |panel, cx| panel.on_event(event, cx));
+        changed |= compare.update(cx, |panel, cx| panel.on_event(event, cx));
+
+        let backup_was_busy = backup.read(cx).is_busy();
+        changed |= backup.update(cx, |panel, cx| panel.on_event(event, cx));
+        if backup_was_busy && !backup.read(cx).is_busy() {
+            self.notify_backup_failure(event);
+        }
+
+        let data_was_busy = data.read(cx).is_busy();
+        changed |= data.update(cx, |panel, cx| panel.on_event(event, cx));
+        if data_was_busy && !data.read(cx).is_busy() {
+            self.notify_data_write_outcome(event);
+        }
+        changed
+    }
+
+    fn update_quick_open_cache(&mut self, connection_id: &str, event: &UiEvent) {
+        let cache = self.quick_open_cache.entry(connection_id.to_owned()).or_default();
+        match event {
+            UiEvent::SchemaLoaded { schema, .. } => {
+                cache.schema = Some(Arc::new(schema.clone()));
+            }
+            UiEvent::SavedQueriesLoaded { queries, .. } => {
+                cache.saved_queries = queries.clone();
+            }
+            UiEvent::QueryHistoryLoaded { entries, .. } => {
+                cache.history = entries.clone();
+            }
+            _ => {}
+        }
+    }
+
+    fn record_query_timing(&mut self, connection_id: &str, event: &UiEvent) {
+        let summary = match event {
+            UiEvent::QueryCompleted { result, .. } => Some(format_single_query_summary(result)),
+            UiEvent::QueryMultiCompleted { output, .. } => Some(format_multi_query_summary(output)),
+            _ => None,
+        };
+        if let Some(summary) = summary {
+            self.last_query_summaries.insert(connection_id.to_owned(), summary);
+        }
+    }
+
+    fn notify_backup_failure(&mut self, event: &UiEvent) {
+        if let UiEvent::QueryFailed { message, .. } = event {
+            self.feedback.notify_error("Backup or restore failed", message.clone());
+        }
+    }
+
+    fn notify_data_write_outcome(&mut self, event: &UiEvent) {
+        match event {
+            UiEvent::QueryMultiCompleted { output, .. } => {
+                if let Some(statement) = output.statements.iter().find(|statement| statement.error.is_some()) {
+                    let msg = statement
+                        .error
+                        .as_ref()
+                        .map(|error| error.message.clone())
+                        .unwrap_or_else(|| "Data write failed".to_owned());
+                    self.feedback.notify_error("Data write failed", msg);
+                } else {
+                    let rows: u64 = output
+                        .statements
+                        .iter()
+                        .filter_map(|statement| statement.affected_rows)
+                        .sum();
+                    self.feedback.notify_success(
+                        "Data write completed",
+                        format!("{rows} row(s) written in {} ms", output.total_duration_ms),
+                    );
+                }
+            }
+            UiEvent::QueryFailed { message, .. } | UiEvent::QueryFailedDetailed { message, .. } => {
+                self.feedback.notify_error("Data transfer failed", message.clone());
+            }
+            _ => {}
+        }
+    }
+
+    fn record_global_outcome_toast(&mut self, event: &UiEvent, task_consumed: bool) {
+        match event {
+            UiEvent::OperationCompleted { operation, .. } if operation == "table-changes.applied" => {
+                self.feedback
+                    .notify_success("Table updated", "Applied staged table changes.");
+            }
+            UiEvent::OperationCompleted { operation, .. } if operation == "restore" => {
+                self.feedback
+                    .notify_success("Database restored", "Restore completed successfully.");
+            }
+            UiEvent::TableChangesFailed {
+                code,
+                message,
+                rolled_back,
+                ..
+            } => {
+                if *rolled_back && code == "CONFLICT" {
+                    self.feedback
+                        .notify_warning("Conflict detected", "Changes rolled back because the row changed.");
+                } else {
+                    self.feedback.notify_error("Table update failed", message.clone());
+                }
+            }
+            UiEvent::BackupCompleted {
+                output_path,
+                size_bytes,
+                ..
+            } if !task_consumed => {
+                self.feedback
+                    .notify_success("Backup created", format!("{output_path} ({size_bytes} bytes)"));
+            }
+            UiEvent::AgentConfigured { provider, .. } => {
+                self.feedback
+                    .notify_success("Agent configured", format!("{provider} provider active."));
+            }
+            UiEvent::AgentForgotten { .. } => {
+                self.feedback
+                    .notify_info("Agent key removed", "Switched to offline draft mode.");
+            }
+            UiEvent::AgentFailed { message, .. } => {
+                self.feedback.notify_error("Agent failed", message.clone());
+            }
+            UiEvent::AgentWorkflow { event, .. } => self.record_agent_workflow_toast(event),
+            _ => {}
+        }
+    }
+
+    fn record_agent_workflow_toast(&mut self, event: &AgentWorkflowEvent) {
+        match event {
+            AgentWorkflowEvent::Completed { .. } => {
+                self.feedback.notify_success("Agent completed", "Agent run finished.");
+            }
+            AgentWorkflowEvent::Failed { message, .. } => {
+                self.feedback.notify_error("Agent failed", message.clone());
+            }
+            AgentWorkflowEvent::Cancelled { .. } => {
+                self.feedback
+                    .notify_info("Agent cancelled", "Cancelled active Agent run.");
+            }
+            _ => {}
+        }
     }
 
     fn handle_connection_event(&mut self, event: &UiEvent, cx: &mut Context<Self>) -> bool {
@@ -114,7 +232,7 @@ impl MigrationShell {
             } => {
                 let handled = self.handle_connections_loaded(*request_id, connections);
                 if handled {
-                    self.open_default_connection(connections, cx);
+                    self.restore_or_open_default(connections, cx);
                 }
                 handled
             }
@@ -127,7 +245,7 @@ impl MigrationShell {
                 request_id,
                 connection_id,
             } => self.handle_connected(*request_id, connection_id),
-            UiEvent::QueryFailed { request_id, message } => self.handle_query_failed(*request_id, message),
+            UiEvent::QueryFailed { request_id, message } => self.handle_query_failed(*request_id, message, cx),
             UiEvent::OperationCompleted { request_id, operation } => {
                 self.handle_operation_completed(*request_id, operation, cx)
             }
@@ -168,17 +286,32 @@ impl MigrationShell {
             return false;
         }
         if let Some((_, connection)) = self.pending_connect.take() {
+            let name = connection.name.clone();
             self.connected_connection = Some(connection);
+            self.feedback
+                .notify_success("Connected", format!("Connected to {name}"));
         }
         self.error = None;
         true
     }
 
-    fn handle_query_failed(&mut self, request_id: RequestId, message: &str) -> bool {
-        self.fail_disconnect(request_id, message)
-            || self.fail_delete(request_id, message)
-            || self.handle_connect_failed(request_id, message)
-            || self.handle_connection_list_failed(request_id, message)
+    fn handle_query_failed(&mut self, request_id: RequestId, message: &str, cx: &mut Context<Self>) -> bool {
+        if self.fail_disconnect(request_id, message) {
+            self.feedback.notify_error("Disconnect failed", message.to_owned());
+            return true;
+        }
+        if self.fail_delete(request_id, message) {
+            self.feedback.notify_error("Delete failed", message.to_owned());
+            return true;
+        }
+        if self.handle_connect_failed(request_id, message) {
+            if super::workspace::should_pump_reconnect_on_failure(self.restoring_session.as_ref()) {
+                let connections = self.connections.clone().unwrap_or_default();
+                self.pump_session_reconnect(&connections, cx);
+            }
+            return true;
+        }
+        self.handle_connection_list_failed(request_id, message)
             || self.handle_editor_load_failed(request_id, message)
             || self.handle_connection_operation_failed(request_id, message)
     }
@@ -192,10 +325,12 @@ impl MigrationShell {
             return false;
         }
         let connection_name = self.pending_connect.take().map(|(_, connection)| connection.name);
-        self.error = Some(match connection_name {
+        let detail = match connection_name {
             Some(name) => format!("Could not connect to {name}: {message}"),
             None => message.to_owned(),
-        });
+        };
+        self.feedback.notify_error("Connection failed", detail.clone());
+        self.error = Some(detail);
         true
     }
 
@@ -206,6 +341,8 @@ impl MigrationShell {
         self.connections = None;
         self.pending_list_request = None;
         self.error = Some(message.to_owned());
+        self.feedback
+            .notify_error("Could not load connections", message.to_owned());
         true
     }
 
@@ -214,28 +351,41 @@ impl MigrationShell {
             return false;
         }
         self.pending_editor_load_request = None;
-        self.error = Some(format!("Could not load connection settings: {message}"));
+        let detail = format!("Could not load connection settings: {message}");
+        self.feedback.notify_error("Load failed", detail.clone());
+        self.error = Some(detail);
         true
     }
 
     fn handle_connection_operation_failed(&mut self, request_id: RequestId, message: &str) -> bool {
-        if !self
-            .pending_connection
-            .as_ref()
-            .is_some_and(|pending| pending.request_id == request_id)
-        {
+        let Some(pending) = self.pending_connection.as_ref() else {
+            return false;
+        };
+        if pending.request_id != request_id {
             return false;
         }
+        let operation = pending.operation;
         self.pending_connection = None;
         if let Some(editor) = &mut self.editor {
             editor.error = Some(message.to_owned());
             editor.test_valid = false;
         }
+        let title = match operation {
+            ConnectionOperation::Test => "Connection test failed",
+            ConnectionOperation::Save => "Could not save connection",
+        };
+        self.feedback.notify_error(title, message.to_owned());
         true
     }
 
     fn handle_operation_completed(&mut self, request_id: RequestId, operation: &str, cx: &mut Context<Self>) -> bool {
-        if self.finish_disconnect(request_id, operation) || self.finish_delete(request_id, operation) {
+        if self.finish_disconnect(request_id, operation) {
+            self.feedback.notify_info("Disconnected", "Closed database workspace.");
+            return true;
+        }
+        if self.finish_delete(request_id, operation) {
+            self.feedback
+                .notify_success("Connection deleted", "Removed saved connection.");
             return true;
         }
         if !self
@@ -249,11 +399,24 @@ impl MigrationShell {
             return false;
         };
         match (pending.operation, operation) {
-            (ConnectionOperation::Test, "connection.tested") => self.mark_connection_tested(pending.tested_draft, cx),
-            (ConnectionOperation::Save, "connection.created" | "connection.updated") => {
+            (ConnectionOperation::Test, "connection.tested") => {
+                self.mark_connection_tested(pending.tested_draft, cx);
+                self.feedback
+                    .notify_success("Connection test passed", "Connection parameters verified.");
+            }
+            (ConnectionOperation::Save, "connection.created") => {
                 self.editor = None;
                 self.confirm_discard = false;
                 self.reload_connections();
+                self.feedback
+                    .notify_success("Connection saved", "Created new saved connection.");
+            }
+            (ConnectionOperation::Save, "connection.updated") => {
+                self.editor = None;
+                self.confirm_discard = false;
+                self.reload_connections();
+                self.feedback
+                    .notify_success("Connection updated", "Updated saved connection.");
             }
             _ => {}
         }
@@ -267,4 +430,18 @@ impl MigrationShell {
             editor.error = None;
         }
     }
+}
+
+fn format_single_query_summary(result: &UiQueryResult) -> String {
+    format!("{} ms · {} rows", result.duration_ms, result.row_count)
+}
+
+fn format_multi_query_summary(output: &UiQueryExecutionOutput) -> String {
+    let rows: u64 = output
+        .statements
+        .iter()
+        .filter_map(|statement| statement.result_set.as_ref())
+        .map(|result| result.row_count)
+        .sum();
+    format!("{} ms · {} rows", output.total_duration_ms, rows)
 }

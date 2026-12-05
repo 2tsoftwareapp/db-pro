@@ -14,6 +14,11 @@ use crate::security::SecurityPanel;
 use crate::server_admin::ServerAdminPanel;
 use crate::settings::SettingsPanel;
 
+use super::keybindings::WorkbenchIntent;
+use super::preferences::AppSettings;
+use super::session_restore::{
+    save_session_atomic, section_from_slug, section_to_slug, SavedConnectionWorkspace, WorkspaceSession,
+};
 use super::workspace_section::WorkspaceSection;
 use super::MigrationShell;
 
@@ -33,6 +38,10 @@ pub(super) struct ConnectionWorkspace {
     pub(super) data: Entity<DataToolsPanel>,
     pub(super) tasks: Entity<TasksPanel>,
     pub(super) section: WorkspaceSection,
+    pub(super) sidebar_collapsed: bool,
+    pub(super) pending_workbench_intents: Vec<WorkbenchIntent>,
+    #[allow(dead_code)] // Consumed by Wave 4B `QueryWorkbench` tab-title/schema/active-index restore.
+    pub(super) restored_workspace_hint: Option<SavedConnectionWorkspace>,
 }
 
 impl MigrationShell {
@@ -44,7 +53,15 @@ impl MigrationShell {
         cx: &mut Context<Self>,
     ) {
         let connection_id = connection.id.clone();
+        let saved = self
+            .restoring_session
+            .as_ref()
+            .and_then(|session| session.workspace_for(&connection_id))
+            .cloned();
         let query = cx.new(|cx| QueryWorkbench::new(self.bridge.sender(), connection.clone(), window, cx));
+        if let Some(saved_ws) = &saved {
+            restore_query_workspace(&query, saved_ws, window, cx);
+        }
         let agent = cx.new(|_| AgentPanel::new(self.bridge.sender(), connection.clone()));
         agent.update(cx, |panel, _| panel.attach_query(query.clone()));
         if let Some(event) = &self.agent_provider {
@@ -64,6 +81,12 @@ impl MigrationShell {
         let compare = cx.new(|_| SchemaComparePanel::new(self.bridge.sender(), connection.clone()));
         let data = cx.new(|_| DataToolsPanel::new(self.bridge.sender(), connection.clone()));
         let tasks = cx.new(|cx| TasksPanel::new(self.saved_tasks.clone(), query.clone(), connection.clone(), cx));
+
+        let section = saved
+            .as_ref()
+            .map_or(WorkspaceSection::Query, |ws| section_from_slug(&ws.active_section));
+        let sidebar_collapsed = saved.as_ref().is_some_and(|ws| ws.sidebar_collapsed);
+
         self.workspaces.push(ConnectionWorkspace {
             tasks,
             connection,
@@ -79,9 +102,13 @@ impl MigrationShell {
             backup,
             compare,
             data,
-            section: WorkspaceSection::Query,
+            section,
+            sidebar_collapsed,
+            pending_workbench_intents: Vec::new(),
+            restored_workspace_hint: saved,
         });
         self.select_workspace(&connection_id);
+        self.advance_session_restore(cx);
     }
 
     pub(super) fn active_workspace(&self) -> Option<&ConnectionWorkspace> {
@@ -89,6 +116,31 @@ impl MigrationShell {
         self.workspaces
             .iter()
             .find(|workspace| workspace.connection.id == connection_id)
+    }
+
+    pub(super) fn active_workspace_mut(&mut self) -> Option<&mut ConnectionWorkspace> {
+        let connection_id = self.active_workspace_id.as_deref()?.to_owned();
+        self.workspaces
+            .iter_mut()
+            .find(|workspace| workspace.connection.id == connection_id)
+    }
+
+    pub(super) fn queue_workbench_intent(&mut self, intent: WorkbenchIntent) {
+        if let Some(workspace) = self.active_workspace_mut() {
+            workspace.pending_workbench_intents.push(intent);
+        }
+    }
+
+    #[allow(dead_code)] // Consumed by Wave 4B `QueryWorkbench` integration.
+    pub(super) fn take_workbench_intents(&mut self, connection_id: &str) -> Vec<WorkbenchIntent> {
+        let Some(workspace) = self
+            .workspaces
+            .iter_mut()
+            .find(|workspace| workspace.connection.id == connection_id)
+        else {
+            return Vec::new();
+        };
+        std::mem::take(&mut workspace.pending_workbench_intents)
     }
 
     pub(super) fn select_workspace(&mut self, connection_id: &str) {
@@ -108,4 +160,160 @@ impl MigrationShell {
         self.workspace_close_confirmation = None;
         self.error = None;
     }
+
+    pub(super) fn restore_or_open_default(
+        &mut self,
+        connections: &[db_pro_protocol::UiConnectionSummary],
+        cx: &mut Context<Self>,
+    ) {
+        let restore_enabled = cx
+            .try_global::<AppSettings>()
+            .is_none_or(|settings| settings.0.restore_tabs_on_startup);
+        if restore_enabled {
+            if let Some(saved) = self.pending_session_restore.take() {
+                let available: Vec<&str> = connections.iter().map(|c| c.id.as_str()).collect();
+                if let Some(filtered) = saved.filter_available(&available) {
+                    self.default_connection_id = None;
+                    self.pending_reconnect_ids = filtered.open_connection_ids.clone();
+                    self.restoring_session = Some(filtered);
+                    self.pump_session_reconnect(connections, cx);
+                    return;
+                }
+            }
+        } else {
+            self.pending_session_restore = None;
+        }
+
+        if let Some(id) = self.default_connection_id.take() {
+            if let Some(connection) = connections.iter().find(|connection| connection.id == id) {
+                self.open_connection(connection.clone(), cx);
+            }
+        }
+    }
+
+    pub(super) fn pump_session_reconnect(
+        &mut self,
+        connections: &[db_pro_protocol::UiConnectionSummary],
+        cx: &mut Context<Self>,
+    ) {
+        if self.pending_connect.is_some() {
+            return;
+        }
+        while !self.pending_reconnect_ids.is_empty() {
+            let next_id = self.pending_reconnect_ids.remove(0);
+            if self.workspaces.iter().any(|ws| ws.connection.id == next_id) {
+                continue;
+            }
+            if let Some(connection) = connections.iter().find(|c| c.id == next_id).cloned() {
+                self.open_connection(connection, cx);
+                if self.pending_connect.is_some() {
+                    return;
+                }
+            }
+        }
+        self.finalize_session_restore();
+    }
+
+    fn advance_session_restore(&mut self, cx: &mut Context<Self>) {
+        if self.restoring_session.is_none() {
+            return;
+        }
+        let connections = self.connections.clone().unwrap_or_default();
+        self.pump_session_reconnect(&connections, cx);
+    }
+
+    fn finalize_session_restore(&mut self) {
+        if let Some(active_id) = finalize_session_restore_state(&mut self.restoring_session) {
+            self.select_workspace(&active_id);
+        }
+    }
+
+    pub(super) fn record_session_snapshot(&mut self, cx: &Context<Self>) {
+        if !can_record_session_snapshot(
+            self.pending_session_restore.as_ref(),
+            self.restoring_session.as_ref(),
+            &self.pending_reconnect_ids,
+        ) {
+            return;
+        }
+        let Some(sync) = &mut self.session_sync else {
+            return;
+        };
+        let open_ids: Vec<String> = self.workspaces.iter().map(|ws| ws.connection.id.clone()).collect();
+        let workspaces: Vec<SavedConnectionWorkspace> = self
+            .workspaces
+            .iter()
+            .map(|ws| {
+                let query = ws.query.read(cx);
+                let (active_tab_index, tabs) = query.tab_snapshots(cx);
+                SavedConnectionWorkspace {
+                    connection_id: ws.connection.id.clone(),
+                    active_section: section_to_slug(ws.section).to_owned(),
+                    active_tab_index,
+                    tabs,
+                    sidebar_collapsed: query.is_sidebar_collapsed(),
+                    sidebar_width: Some(query.sidebar_width()),
+                }
+            })
+            .collect();
+        sync.observe(WorkspaceSession::new(
+            open_ids,
+            self.active_workspace_id.clone(),
+            workspaces,
+        ));
+    }
+
+    pub(super) fn toggle_active_sidebar(&mut self, cx: &mut Context<Self>) {
+        if let Some(ws) = self.active_workspace_mut() {
+            let query = ws.query.clone();
+            let collapsed = query.update(cx, |query, cx| {
+                query.toggle_sidebar(cx);
+                query.is_sidebar_collapsed()
+            });
+            ws.sidebar_collapsed = collapsed;
+            self.record_session_snapshot(cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn flush_due_session(&mut self) {
+        let Some((path, session)) = self.session_sync.as_mut().and_then(|sync| sync.take_due()) else {
+            return;
+        };
+        self._runtime.handle().spawn_blocking(move || {
+            if let Err(error) = save_session_atomic(&path, &session) {
+                tracing::warn!(%error, "could not persist workspace session");
+            }
+        });
+    }
+}
+
+fn restore_query_workspace(
+    query: &Entity<QueryWorkbench>,
+    saved_ws: &SavedConnectionWorkspace,
+    window: &mut Window,
+    cx: &mut Context<MigrationShell>,
+) {
+    query.update(cx, |workbench, cx| {
+        workbench.restore_session_tabs(saved_ws.active_tab_index, &saved_ws.tabs, window, cx);
+        workbench.set_sidebar_state(saved_ws.sidebar_collapsed, saved_ws.sidebar_width, window, cx);
+    });
+}
+
+pub(super) fn should_pump_reconnect_on_failure(restoring_session: Option<&WorkspaceSession>) -> bool {
+    restoring_session.is_some()
+}
+
+pub(super) fn finalize_session_restore_state(restoring_session: &mut Option<WorkspaceSession>) -> Option<String> {
+    restoring_session
+        .take()
+        .and_then(|restored| restored.active_connection_id)
+}
+
+pub(super) fn can_record_session_snapshot(
+    pending_session_restore: Option<&WorkspaceSession>,
+    restoring_session: Option<&WorkspaceSession>,
+    pending_reconnect_ids: &[String],
+) -> bool {
+    pending_session_restore.is_none() && restoring_session.is_none() && pending_reconnect_ids.is_empty()
 }

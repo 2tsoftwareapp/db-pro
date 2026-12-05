@@ -24,13 +24,15 @@ pub(crate) fn page_size(cx: &App) -> u64 {
 
 /// `DB_PRO_GPUI_THEME` overrides the stored theme for captures and tests.
 pub(super) fn apply_theme(settings: &Settings, cx: &mut App) {
-    let theme = std::env::var("DB_PRO_GPUI_THEME").unwrap_or_else(|_| settings.theme.clone());
-    let mode = if theme.eq_ignore_ascii_case("light") {
-        ThemeMode::Light
-    } else {
-        ThemeMode::Dark
-    };
-    Theme::change(mode, None, cx);
+    super::theme::install_brand_themes(settings, cx);
+}
+
+pub(crate) fn apply_language(settings: &Settings) {
+    super::i18n::apply_language_code(&settings.language);
+}
+
+pub(crate) fn apply_reduce_motion(reduce_motion: bool, cx: &mut App) {
+    super::theme::apply_reduce_motion(reduce_motion, cx);
 }
 
 #[derive(Clone)]

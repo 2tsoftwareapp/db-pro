@@ -1,27 +1,34 @@
-//! Left-hand schema explorer: filter, virtualized table list and selected table details.
+//! Left-hand schema explorer: filter, virtualized expandable table list and selected table details.
 
+use std::collections::HashSet;
+use std::rc::Rc;
+
+use db_pro_protocol::{UiSchemaColumn, UiTableSummary};
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     input::{Input, InputEvent, InputState},
     label::Label,
-    v_virtual_list, ActiveTheme as _, Disableable as _,
+    tag::Tag,
+    v_virtual_list, ActiveTheme as _, Disableable as _, Icon, Sizable as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, size, AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _,
+    div, px, size, AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
 };
-use std::rc::Rc;
 
 use super::sidebar_objects::ObjectKind;
 use super::QueryWorkbench;
 
 const ROW_HEIGHT: f32 = 28.;
+const COLUMN_ROW_HEIGHT: f32 = 22.;
 
 #[derive(Default)]
 pub(super) struct SchemaSidebar {
     pub(super) kind: ObjectKind,
     filter: Option<(Entity<InputState>, Subscription)>,
+    pub(super) expanded_tables: HashSet<String>,
 }
 
 impl QueryWorkbench {
@@ -29,7 +36,7 @@ impl QueryWorkbench {
         if self.sidebar.filter.is_some() {
             return;
         }
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Filter by name"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Filter objects…"));
         let subscription = cx.subscribe(&input, |_, _, event, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
@@ -46,17 +53,10 @@ impl QueryWorkbench {
             .min_h(px(0.))
             .gap_2()
             .pr_2()
-            .child(self.render_schema_control(cx))
+            .child(self.render_sidebar_header(cx))
             .child(self.render_object_kinds(cx));
         if let Some((filter, _)) = &self.sidebar.filter {
-            sidebar = sidebar.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(div().flex_1().min_w(px(0.)).child(Input::new(filter)))
-                    .child(self.render_schema_reload(cx)),
-            );
+            sidebar = sidebar.child(Input::new(filter).xsmall());
         }
         sidebar = if self.sidebar.kind == ObjectKind::Tables {
             sidebar
@@ -70,7 +70,32 @@ impl QueryWorkbench {
                 sidebar
             }
         };
-        sidebar.child(self.render_schema_overview_action(cx)).into_any_element()
+        sidebar.into_any_element()
+    }
+
+    fn render_sidebar_header(&self, cx: &mut Context<Self>) -> AnyElement {
+        let loading = self.active_tab().query_schema.request_id.is_some();
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(div().flex_1().min_w(px(0.)).child(self.render_schema_control(cx)))
+            .child(
+                Button::new("reload-schema")
+                    .ghost()
+                    .xsmall()
+                    .icon(LucideIcon::RefreshCw)
+                    .tooltip(if loading { "Loading schema…" } else { "Reload schema" })
+                    .disabled(loading)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let bridge = this.bridge.clone();
+                        let connection = this.connection.clone();
+                        this.active_tab_mut().query_schema.reload(&bridge, &connection);
+                        cx.notify();
+                    })),
+            )
+            .child(self.render_schema_overview_action(cx))
+            .into_any_element()
     }
 
     fn sidebar_filter_text(&self, cx: &Context<Self>) -> String {
@@ -81,27 +106,12 @@ impl QueryWorkbench {
             .unwrap_or_default()
     }
 
-    fn render_schema_reload(&self, cx: &mut Context<Self>) -> AnyElement {
-        let loading = self.active_tab().query_schema.request_id.is_some();
-        Button::new("reload-schema")
-            .ghost()
-            .label(if loading { "Loading…" } else { "Reload" })
-            .disabled(loading)
-            .on_click(cx.listener(|this, _, _, cx| {
-                let bridge = this.bridge.clone();
-                let connection = this.connection.clone();
-                this.active_tab_mut().query_schema.reload(&bridge, &connection);
-                cx.notify();
-            }))
-            .into_any_element()
-    }
-
     fn render_table_list(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(summary) = self.active_tab().query_schema.summary.clone() else {
             return div().flex_1().into_any_element();
         };
         let query = self.sidebar_filter_text(cx);
-        let visible = summary
+        let visible: Vec<usize> = summary
             .table_details
             .iter()
             .enumerate()
@@ -111,7 +121,7 @@ impl QueryWorkbench {
                     .contains(&query)
             })
             .map(|(index, _)| index)
-            .collect::<Vec<_>>();
+            .collect();
         if visible.is_empty() {
             let message = if summary.table_details.is_empty() {
                 "No tables found."
@@ -130,42 +140,174 @@ impl QueryWorkbench {
             .query_schema
             .selected_table(cx)
             .map(|table| format!("{}.{}", table.schema, table.name));
-        let sizes = Rc::new(vec![size(px(0.), px(ROW_HEIGHT)); visible.len()]);
+        let expanded = self.sidebar.expanded_tables.clone();
+        let sizes = Rc::new(
+            visible
+                .iter()
+                .map(|&idx| {
+                    let table = &summary.table_details[idx];
+                    let key = format!("{}.{}", table.schema, table.name);
+                    let extra = if expanded.contains(&key) {
+                        table.columns.len() as f32 * COLUMN_ROW_HEIGHT + 4.
+                    } else {
+                        0.
+                    };
+                    size(px(0.), px(ROW_HEIGHT + extra))
+                })
+                .collect::<Vec<_>>(),
+        );
         let rows = v_virtual_list(cx.entity(), "sidebar-tables", sizes, move |_, range, _, cx| {
             range
                 .map(|row| {
                     let table = &summary.table_details[visible[row]];
-                    let name = format!("{}.{}", table.schema, table.name);
-                    let is_selected = selected.as_deref() == Some(name.as_str());
-                    let target = name.clone();
-                    let colors = cx.theme().colors;
-                    div()
-                        .id(format!("sidebar-table-{name}"))
-                        .flex()
-                        .items_center()
-                        .h(px(ROW_HEIGHT))
-                        .w_full()
-                        .px_2()
-                        .rounded(px(6.))
-                        .text_size(px(13.))
-                        .cursor_pointer()
-                        .when(is_selected, |row| row.bg(colors.secondary))
-                        .hover(|row| row.bg(colors.secondary_hover))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.select_sidebar_table(&target, window, cx);
-                        }))
-                        .child(div().truncate().child(Label::new(name)))
+                    let key = format!("{}.{}", table.schema, table.name);
+                    let is_selected = selected.as_deref() == Some(key.as_str());
+                    let is_expanded = expanded.contains(&key);
+                    render_sidebar_table_entry(table, key, is_selected, is_expanded, cx)
                 })
                 .collect::<Vec<_>>()
         });
         div().flex_1().min_h(px(80.)).child(rows).into_any_element()
     }
 
-    fn select_sidebar_table(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn select_sidebar_table(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(selector) = self.active_tab().query_schema.table_selector.clone() {
             let value = name.to_owned();
             selector.update(cx, |selector, cx| selector.set_selected_value(&value, window, cx));
             cx.notify();
         }
     }
+
+    fn toggle_sidebar_table_expanded(&mut self, key: &str, cx: &mut Context<Self>) {
+        if !self.sidebar.expanded_tables.remove(key) {
+            self.sidebar.expanded_tables.insert(key.to_owned());
+        }
+        cx.notify();
+    }
+}
+
+fn render_sidebar_table_entry(
+    table: &UiTableSummary,
+    key: String,
+    is_selected: bool,
+    is_expanded: bool,
+    cx: &mut Context<QueryWorkbench>,
+) -> AnyElement {
+    let toggle_key = key.clone();
+    let select_key = key.clone();
+    let colors = cx.theme().colors;
+    let chevron = if is_expanded {
+        LucideIcon::ChevronDown
+    } else {
+        LucideIcon::ChevronRight
+    };
+
+    let header = div()
+        .id(format!("sidebar-table-{key}"))
+        .flex()
+        .items_center()
+        .gap_1()
+        .h(px(ROW_HEIGHT))
+        .w_full()
+        .px_1p5()
+        .rounded(px(6.))
+        .text_size(px(12.))
+        .cursor_pointer()
+        .when(is_selected, |row| row.bg(colors.list_active))
+        .hover(|row| row.bg(colors.secondary_hover))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.select_sidebar_table(&select_key, window, cx);
+        }))
+        .child(
+            div()
+                .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(
+                    Button::new(format!("toggle-table-cols-{key}"))
+                        .ghost()
+                        .xsmall()
+                        .icon(chevron)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.toggle_sidebar_table_expanded(&toggle_key, cx);
+                        })),
+                ),
+        )
+        .child(
+            Icon::new(LucideIcon::Table)
+                .xsmall()
+                .text_color(colors.muted_foreground),
+        )
+        .child(div().flex_1().min_w(px(0.)).truncate().child(table.name.clone()))
+        .when_some(table.row_count, |row, count| {
+            row.child(
+                div()
+                    .text_size(px(11.))
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_color(colors.muted_foreground)
+                    .child(count.to_string()),
+            )
+        });
+
+    let mut container = div().flex().flex_col().w_full().child(header);
+    if is_expanded {
+        let cols = table
+            .columns
+            .iter()
+            .fold(div().flex().flex_col().pl_5().pr_1().pb_1(), |list, col| {
+                list.child(render_sidebar_column_row(col, cx))
+            });
+        container = container.child(cols);
+    }
+    container.into_any_element()
+}
+
+fn render_sidebar_column_row(column: &UiSchemaColumn, cx: &App) -> AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_1p5()
+        .h(px(COLUMN_ROW_HEIGHT))
+        .w_full()
+        .px_1p5()
+        .rounded(px(4.))
+        .text_size(px(11.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .min_w(px(0.))
+                .flex_1()
+                .when(column.is_primary_key, |row| {
+                    row.child(Tag::warning().outline().xsmall().child("PK"))
+                })
+                .child(
+                    div()
+                        .truncate()
+                        .text_color(cx.theme().foreground)
+                        .child(column.name.clone()),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .flex_shrink_0()
+                .gap_1()
+                .child(
+                    div()
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_color(cx.theme().muted_foreground)
+                        .child(column.data_type.clone()),
+                )
+                .when(column.nullable, |row| {
+                    row.child(
+                        div()
+                            .text_size(px(10.))
+                            .text_color(cx.theme().muted_foreground)
+                            .child("?"),
+                    )
+                }),
+        )
+        .into_any_element()
 }

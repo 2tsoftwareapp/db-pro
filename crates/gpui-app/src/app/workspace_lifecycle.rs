@@ -141,6 +141,8 @@ impl MigrationShell {
         };
         let was_active = self.active_workspace_id.as_deref() == Some(connection_id);
         self.workspaces.remove(index);
+        self.quick_open_cache.remove(connection_id);
+        self.last_query_summaries.remove(connection_id);
         if was_active {
             self.active_workspace_id = self
                 .workspaces

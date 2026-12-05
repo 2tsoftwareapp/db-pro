@@ -2,7 +2,7 @@ use crate::domain::error::DbError;
 use crate::domain::query::{CellValue, QueryParam};
 use crate::ports::SqlDialect;
 
-use super::{PlaceholderWriter, qualify};
+use super::{qualify, PlaceholderWriter};
 
 pub fn build_insert(
     dialect: &dyn SqlDialect,

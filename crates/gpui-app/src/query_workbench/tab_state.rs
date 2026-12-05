@@ -1,21 +1,39 @@
 use std::rc::Rc;
 
+use db_pro_core::domain::sql_syntax::{SqlLintRuleConfig, SqlSyntaxDialect};
 use db_pro_core::domain::transaction_control::TransactionControl;
 use db_pro_protocol::{RequestId, UiQueryExecutionOutput};
-use gpui_kit::component::{input::EditorState, table::TableState};
+use gpui_kit::component::{
+    input::{EditorState, RangeDecorationCollection, TabSize},
+    table::TableState,
+    ActiveTheme as _,
+};
 use gpui_kit::gpui::Subscription;
-use gpui_kit::{AppContext as _, Context, Entity, Window};
+use gpui_kit::{App, AppContext as _, Context, Entity, Window};
 
 use super::completion::SqlCompletionProvider;
+use super::highlighter::{
+    apply_sql_lint_decorations, build_sql_lint_decorations, sql_highlighter_factory, SqlLintIssue,
+};
+use super::snippet_session::SnippetSession;
 use super::{keyboard::subscribe_editor, view::QueryResultTable, PendingQuery, QueryParameters, QuerySchema};
+use crate::app::preferences::AppSettings;
 
 pub(super) struct QueryTab {
     pub(super) id: String,
     pub(super) title: String,
+    pub(super) driver: String,
     clean_sql: String,
     pub(super) editor: Entity<EditorState>,
     pub(super) completion: Rc<SqlCompletionProvider>,
     _keyboard: Subscription,
+    pub(super) lint_decorations: RangeDecorationCollection,
+    pub(super) lint_issues: Vec<SqlLintIssue>,
+    pub(super) lint_counts: (usize, usize, usize),
+    pub(super) snippet: Option<SnippetSession>,
+    pub(super) last_known_sql: String,
+    pub(super) suppress_change_hooks: bool,
+    pub(super) applied_tab_width: u8,
     pub(super) query_parameters: QueryParameters,
     pub(super) query_schema: QuerySchema,
     pub(super) running_request: Option<RequestId>,
@@ -24,6 +42,8 @@ pub(super) struct QueryTab {
     pub(super) selected_statement: usize,
     pub(super) result_table: Option<Entity<TableState<QueryResultTable>>>,
     pub(super) result_table_key: Option<(RequestId, usize)>,
+    pub(super) result_table_sub: Option<Subscription>,
+    pub(super) selected_cell: Option<(usize, usize)>,
     pub(super) error: Option<String>,
     pub(super) status: String,
     pub(super) destructive_confirmation: Option<PendingQuery>,
@@ -39,23 +59,42 @@ impl QueryTab {
         window: &mut Window,
         cx: &mut Context<super::QueryWorkbench>,
     ) -> Self {
+        let tab_width = configured_tab_width(cx);
+        let dialect = SqlSyntaxDialect::Generic;
         let completion = Rc::new(SqlCompletionProvider::default());
         let editor_completion = completion.clone();
         let editor = cx.new(|cx| {
             let mut editor = EditorState::new(window, cx)
+                .language(dialect_language_name(dialect))
+                .tab_size(TabSize {
+                    tab_size: tab_width as usize,
+                    hard_tabs: false,
+                })
                 .placeholder("Write SQL. Ctrl/⌘+Space suggests SQL and schema names.")
                 .default_value(sql);
             editor.lsp_mut().completion_provider = Some(editor_completion);
+            editor.set_highlighter_factory(sql_highlighter_factory(dialect), cx);
             editor
         });
-        let keyboard = subscribe_editor(&editor, id.clone(), cx);
-        Self {
+        let lint_decorations = editor.update(cx, |state, cx| {
+            state.create_range_decorations_collection(Vec::new(), cx)
+        });
+        let keyboard = subscribe_editor(&editor, id.clone(), window, cx);
+        let mut tab = Self {
             id,
             title,
+            driver: String::new(),
             clean_sql: sql.to_owned(),
             editor,
             completion,
             _keyboard: keyboard,
+            lint_decorations,
+            lint_issues: Vec::new(),
+            lint_counts: (0, 0, 0),
+            snippet: None,
+            last_known_sql: sql.to_owned(),
+            suppress_change_hooks: false,
+            applied_tab_width: tab_width,
             query_parameters: QueryParameters::default(),
             query_schema: QuerySchema::default(),
             running_request: None,
@@ -64,25 +103,73 @@ impl QueryTab {
             selected_statement: 0,
             result_table: None,
             result_table_key: None,
+            result_table_sub: None,
+            selected_cell: None,
             error: None,
             status: "Ready".to_owned(),
             destructive_confirmation: None,
             pending_transaction: None,
             in_transaction: false,
-        }
+        };
+        tab.refresh_lint(cx);
+        tab
     }
 
-    pub(super) fn is_dirty(&self, cx: &gpui_kit::App) -> bool {
+    pub(super) fn set_driver(&mut self, driver: &str, cx: &mut App) {
+        if self.driver == driver {
+            return;
+        }
+        self.driver = driver.to_owned();
+        let dialect = SqlSyntaxDialect::from_driver_name(driver);
+        self.editor.update(cx, |editor, cx| {
+            editor.set_highlighter_factory(sql_highlighter_factory(dialect), cx);
+            editor.set_highlighter(dialect_language_name(dialect), cx);
+        });
+        self.refresh_lint(cx);
+    }
+
+    pub(super) fn is_dirty(&self, cx: &App) -> bool {
         self.editor.read(cx).value() != self.clean_sql
     }
 
     pub(super) fn replace_sql(&mut self, sql: &str, window: &mut Window, cx: &mut Context<super::QueryWorkbench>) {
+        self.snippet = None;
+        self.suppress_change_hooks = true;
         self.editor.update(cx, |editor, cx| editor.set_value(sql, window, cx));
+        self.suppress_change_hooks = false;
+        self.last_known_sql = sql.to_owned();
         self.clean_sql = sql.to_owned();
+        self.refresh_lint(cx);
     }
 
     pub(super) fn set_clean_sql(&mut self, sql: String) {
         self.clean_sql = sql;
+    }
+
+    pub(super) fn refresh_lint(&mut self, cx: &mut App) {
+        let sql = self.editor.read(cx).value().to_string();
+        let dialect = SqlSyntaxDialect::from_driver_name(&self.driver);
+        let config = SqlLintRuleConfig::default();
+        let built = build_sql_lint_decorations(&sql, dialect, &config, cx.theme());
+        apply_sql_lint_decorations(&self.lint_decorations, &built, cx);
+        self.lint_counts = built.severity_counts();
+        self.lint_issues = built.issues;
+    }
+
+    pub(super) fn sync_editor_settings(&mut self, cx: &mut App) {
+        let tab_width = configured_tab_width(cx);
+        if self.applied_tab_width != tab_width {
+            self.applied_tab_width = tab_width;
+            self.editor.update(cx, |editor, cx| {
+                editor.set_tab_size(
+                    TabSize {
+                        tab_size: tab_width as usize,
+                        hard_tabs: false,
+                    },
+                    cx,
+                );
+            });
+        }
     }
 
     pub(super) fn settle_transaction(
@@ -113,5 +200,25 @@ impl QueryTab {
                 };
             }
         }
+    }
+}
+
+pub(super) fn configured_editor_font_size(cx: &App) -> f32 {
+    cx.try_global::<AppSettings>()
+        .map_or(14.0, |settings| settings.0.editor_font_size)
+        .clamp(10.0, 28.0)
+}
+
+fn configured_tab_width(cx: &App) -> u8 {
+    cx.try_global::<AppSettings>()
+        .map_or(2, |settings| settings.0.tab_width)
+        .clamp(1, 8)
+}
+
+fn dialect_language_name(dialect: SqlSyntaxDialect) -> &'static str {
+    match dialect {
+        SqlSyntaxDialect::Postgres => "postgres",
+        SqlSyntaxDialect::SQLite => "sqlite",
+        SqlSyntaxDialect::Generic => "sql",
     }
 }

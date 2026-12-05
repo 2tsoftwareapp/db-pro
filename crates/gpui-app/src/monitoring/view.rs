@@ -1,14 +1,20 @@
 use db_pro_core::domain::monitoring::MonitorSession;
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
+    alert::Alert,
     button::{Button, ButtonVariants},
+    empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
+    group_box::{GroupBox, GroupBoxVariants as _},
     label::Label,
     scroll::ScrollableElement as _,
-    ActiveTheme as _, Disableable as _,
+    spinner::Spinner,
+    tag::Tag,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Render, Styled as _, Window};
 
-use super::sections::{muted, or_dash, render_locks, render_relations, render_server, section};
+use super::sections::{muted, or_dash, render_locks, render_relations, render_server};
 use super::{maintenance_target_label, BackendAction, MonitoringConfirmation, MonitoringPanel};
 
 impl Render for MonitoringPanel {
@@ -20,7 +26,9 @@ impl Render for MonitoringPanel {
             .flex_1()
             .w_full()
             .h_full()
+            .min_w(px(0.))
             .min_h(px(0.))
+            .p_3()
             .gap_3()
             .child(self.render_header(cx))
             .child(self.render_feedback(cx))
@@ -28,6 +36,7 @@ impl Render for MonitoringPanel {
             .child(
                 div()
                     .flex_1()
+                    .min_w(px(0.))
                     .min_h(px(0.))
                     .overflow_y_scrollbar()
                     .child(self.render_body(cx)),
@@ -37,58 +46,100 @@ impl Render for MonitoringPanel {
 
 impl MonitoringPanel {
     fn render_header(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .pb_2()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(self.render_header_title(cx))
+            .child(self.render_header_actions(cx))
+            .into_any_element()
+    }
+
+    fn render_header_actions(&self, cx: &mut Context<Self>) -> AnyElement {
         let loading = self.snapshot_request.is_some();
         let filter_label = if self.active_only {
             "Show all sessions"
         } else {
             "Show active only"
         };
+        let can_filter = self.snapshot.as_ref().is_some_and(|s| s.local.is_none());
         div()
             .flex()
+            .flex_wrap()
             .items_center()
-            .justify_between()
             .gap_2()
-            .child(div().text_size(px(16.)).child(Label::new("Monitoring")))
+            .when(loading, |row| {
+                row.child(Spinner::new().xsmall().color(cx.theme().primary))
+            })
+            .when(can_filter, |actions| {
+                actions.child(
+                    Button::new("monitoring-filter")
+                        .secondary()
+                        .small()
+                        .label(filter_label)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.active_only = !this.active_only;
+                            cx.notify();
+                        })),
+                )
+            })
             .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .when(
-                        self.snapshot.as_ref().is_some_and(|snapshot| snapshot.local.is_none()),
-                        |actions| {
-                            actions.child(
-                                Button::new("monitoring-filter")
-                                    .secondary()
-                                    .label(filter_label)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.active_only = !this.active_only;
-                                        cx.notify();
-                                    })),
-                            )
-                        },
-                    )
-                    .child(
-                        Button::new("monitoring-refresh")
-                            .secondary()
-                            .label(if loading { "Refreshing…" } else { "Refresh" })
-                            .disabled(loading)
-                            .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
-                    ),
+                Button::new("monitoring-refresh")
+                    .secondary()
+                    .small()
+                    .icon(LucideIcon::RefreshCw)
+                    .label(if loading { "Refreshing…" } else { "Refresh" })
+                    .disabled(loading)
+                    .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
             )
             .into_any_element()
     }
 
-    fn render_feedback(&self, cx: &Context<Self>) -> AnyElement {
-        let mut feedback = div().flex().flex_col().gap_1();
-        if let Some(error) = &self.error {
-            feedback = feedback.child(
+    fn render_header_title(&self, cx: &Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .flex_col()
+            .gap_0p5()
+            .min_w(px(0.))
+            .child(
                 div()
-                    .text_color(cx.theme().danger)
-                    .child(Label::new(error.clone()).text_color(cx.theme().danger)),
-            );
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().text_size(px(16.)).font_semibold().child(Label::new("Monitoring")))
+                    .child(
+                        Tag::secondary()
+                            .outline()
+                            .xsmall()
+                            .child(self.connection.driver.clone()),
+                    ),
+            )
+            .child(muted(
+                format!("{} · sessions, locks, maintenance & workload", self.connection.name),
+                cx,
+            ))
+            .into_any_element()
+    }
+
+    fn render_feedback(&self, cx: &Context<Self>) -> AnyElement {
+        let mut feedback = div().flex().flex_col().gap_1p5();
+        if let Some(error) = &self.error {
+            feedback = feedback.child(Alert::error("monitoring-error", error.clone()).small());
         }
         if self.action_request.is_some() {
-            feedback = feedback.child(muted("Applying monitoring action…".to_owned(), cx));
+            feedback = feedback.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(Spinner::new().xsmall().color(cx.theme().primary))
+                    .child(muted("Applying monitoring action…".to_owned(), cx)),
+            );
         }
         if let Some(notice) = &self.notice {
             feedback = feedback.child(muted(notice.clone(), cx));
@@ -100,7 +151,7 @@ impl MonitoringPanel {
         let Some(pending) = &self.confirmation else {
             return div().into_any_element();
         };
-        match pending {
+        let (summary, detail, label) = match pending {
             MonitoringConfirmation::Backend { action, session } => {
                 let (verb, effect) = match action {
                     BackendAction::Cancel => ("Cancel query", "stops its running query"),
@@ -108,40 +159,30 @@ impl MonitoringPanel {
                         ("Terminate session", "closes the session and rolls back its transaction")
                     }
                 };
-                self.confirmation_frame(
-                    format!(
-                        "{verb} on backend {} ({} · {})? This {effect}.",
-                        session.backend_id,
-                        or_dash(&session.username),
-                        or_dash(&session.database),
-                    ),
-                    Some(query_preview(session)),
-                    verb.to_owned(),
-                    cx,
-                )
+                let summary = format!(
+                    "{verb} on backend {} ({} · {})? This {effect}.",
+                    session.backend_id,
+                    or_dash(&session.username),
+                    or_dash(&session.database),
+                );
+                (summary, Some(query_preview(session)), verb.to_owned())
             }
             MonitoringConfirmation::Maintenance { action, schema, table } => {
                 let target = maintenance_target_label(schema, table);
-                self.confirmation_frame(
+                let detail = "Long-running VACUUM can take locks. SQL is built with quoted identifiers.";
+                (
                     format!("Run {} on {target}?", action.as_label()),
-                    Some(
-                        "Long-running VACUUM can take locks. SQL is built by the backend service with quoted identifiers."
-                            .to_owned(),
-                    ),
+                    Some(detail.to_owned()),
                     action.as_label().to_owned(),
-                    cx,
                 )
             }
-            MonitoringConfirmation::ResetStatements => self.confirmation_frame(
-                format!(
-                    "Reset all pg_stat_statements statistics on the server reached through connection `{}`?",
-                    self.connection.name,
-                ),
-                Some("This clears all accumulated statement statistics on the server and cannot be undone.".to_owned()),
+            MonitoringConfirmation::ResetStatements => (
+                format!("Reset all pg_stat_statements statistics on `{}`?", self.connection.name,),
+                Some("This clears all accumulated statement statistics and cannot be undone.".to_owned()),
                 "Reset statistics".to_owned(),
-                cx,
             ),
-        }
+        };
+        self.confirmation_frame(summary, detail, label, cx)
     }
 
     fn confirmation_frame(
@@ -156,9 +197,11 @@ impl MonitoringPanel {
             .flex_col()
             .gap_2()
             .p_3()
+            .rounded(cx.theme().radius_lg)
             .border_1()
             .border_color(cx.theme().warning)
-            .child(Label::new(summary));
+            .bg(cx.theme().colors.table)
+            .child(Label::new(summary).text_color(cx.theme().warning));
         if let Some(detail) = detail {
             frame = frame.child(muted(detail, cx));
         }
@@ -166,10 +209,12 @@ impl MonitoringPanel {
             .child(
                 div()
                     .flex()
+                    .items_center()
                     .gap_2()
                     .child(
                         Button::new("monitoring-confirm")
                             .danger()
+                            .small()
                             .label(confirm_label)
                             .disabled(self.action_request.is_some())
                             .on_click(cx.listener(|this, _, _, cx| this.confirm_action(cx))),
@@ -177,6 +222,7 @@ impl MonitoringPanel {
                     .child(
                         Button::new("monitoring-dismiss")
                             .secondary()
+                            .small()
                             .label("Cancel")
                             .on_click(cx.listener(|this, _, _, cx| this.dismiss_confirmation(cx))),
                     ),
@@ -185,25 +231,59 @@ impl MonitoringPanel {
     }
 
     fn render_body(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mut body = div().flex().flex_col().gap_4();
+        let mut body = div().flex().flex_col().gap_3().pr_2();
         if let Some(snapshot) = &self.snapshot {
-            body = body.child(render_server(snapshot, cx));
+            body = body.child(GroupBox::new().outline().child(render_server(snapshot, cx)));
             if snapshot.local.is_none() {
                 body = body
                     .child(self.render_sessions(&snapshot.sessions, cx))
-                    .child(render_locks(snapshot, cx));
+                    .child(GroupBox::new().outline().child(render_locks(snapshot, cx)));
             }
-            body = body.child(render_relations(snapshot, cx));
+            body = body.child(GroupBox::new().outline().child(render_relations(snapshot, cx)));
+        } else if self.snapshot_request.is_some() {
+            body = body.child(
+                GroupBox::new().outline().title("Snapshot").child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(Spinner::new().xsmall().color(cx.theme().primary))
+                        .child(muted("Loading monitoring snapshot…".to_owned(), cx)),
+                ),
+            );
         } else {
-            let message = if self.snapshot_request.is_some() {
-                "Loading monitoring snapshot…"
-            } else {
-                "No monitoring snapshot. Use Refresh to load one."
-            };
-            body = body.child(section("Snapshot".to_owned()).child(muted(message.to_owned(), cx)));
+            body = body.child(self.render_empty_snapshot(cx));
         }
         body.child(self.render_maintenance(cx))
             .child(self.render_workload(cx))
+            .into_any_element()
+    }
+
+    fn render_empty_snapshot(&self, cx: &mut Context<Self>) -> AnyElement {
+        Empty::new()
+            .min_h(px(140.))
+            .header(
+                EmptyHeader::new()
+                    .media(
+                        EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(
+                            Icon::new(LucideIcon::Activity)
+                                .size(px(20.))
+                                .text_color(cx.theme().muted_foreground),
+                        ),
+                    )
+                    .title(EmptyTitle::new().child(Label::new("No monitoring snapshot")))
+                    .description(EmptyDescription::new().child(Label::new(
+                        "Refresh monitoring to inspect active sessions, locks, and sizes.",
+                    ))),
+            )
+            .child(
+                Button::new("monitoring-empty-refresh")
+                    .primary()
+                    .small()
+                    .icon(LucideIcon::RefreshCw)
+                    .label("Refresh")
+                    .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
+            )
             .into_any_element()
     }
 
@@ -214,67 +294,101 @@ impl MonitoringPanel {
                 !self.active_only || session.state.as_deref() == Some("active") || session.idle_in_transaction
             })
             .collect::<Vec<_>>();
-        let mut section = section(format!("Sessions · {} of {}", visible.len(), sessions.len()));
+        let mut group = GroupBox::new()
+            .outline()
+            .title(format!("Sessions · {} of {}", visible.len(), sessions.len()));
         if visible.is_empty() {
-            return section
+            return group
                 .child(muted("No matching sessions.".to_owned(), cx))
                 .into_any_element();
         }
         for session in visible {
-            section = section.child(self.render_session(session, cx));
+            group = group.child(self.render_session(session, cx));
         }
-        section.into_any_element()
+        group.into_any_element()
     }
 
     fn render_session(&self, session: &MonitorSession, cx: &mut Context<Self>) -> AnyElement {
+        let mut row = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .w_full()
+            .py_2()
+            .border_b_1()
+            .border_color(cx.theme().table_row_border)
+            .child(self.render_session_info(session, cx));
+        if self.supports_backend_actions() && !session.is_current && session.backend_start.is_some() {
+            row = row.child(self.render_session_actions(session, cx));
+        }
+        row.into_any_element()
+    }
+
+    fn render_session_info(&self, session: &MonitorSession, cx: &Context<Self>) -> AnyElement {
         let duration = session
             .query_duration_ms
             .map(|ms| format!("{:.1} s", ms as f64 / 1000.))
             .unwrap_or_else(|| "—".to_owned());
-        let details = format!(
-            "{} · {} · {} · {} · {duration}{}",
+        let state = session.state.as_deref().unwrap_or("—");
+        let state_tag = match state {
+            "active" => Tag::success().outline().xsmall().child(state.to_owned()),
+            _ if session.idle_in_transaction => Tag::warning().outline().xsmall().child(state.to_owned()),
+            _ => Tag::secondary().outline().xsmall().child(state.to_owned()),
+        };
+        let meta = format!(
+            "PID {} · {} · {} · {duration}",
             session.backend_id,
             or_dash(&session.username),
             or_dash(&session.database),
-            or_dash(&session.state),
-            if session.is_current { " · this monitor" } else { "" },
         );
-        let mut row = div()
+        div()
             .flex()
-            .items_center()
-            .gap_2()
-            .w_full()
-            .p_2()
-            .border_b_1()
-            .border_color(cx.theme().border)
+            .flex_col()
+            .flex_1()
+            .min_w(px(0.))
+            .gap_1()
             .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .child(Label::new(details))
-                    .child(div().truncate().child(muted(query_preview(session), cx))),
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(state_tag)
+                    .when(session.is_current, |row| {
+                        row.child(Tag::info().outline().xsmall().child("This monitor"))
+                    })
+                    .child(Label::new(meta)),
+            )
+            .child(
+                div()
+                    .truncate()
+                    .font_family("monospace")
+                    .child(muted(query_preview(session), cx)),
+            )
+            .into_any_element()
+    }
+
+    fn render_session_actions(&self, session: &MonitorSession, cx: &mut Context<Self>) -> AnyElement {
+        let busy = self.action_request.is_some();
+        let mut actions = div().flex().items_center().gap_1p5().flex_shrink_0();
+        for (action, key, label) in [
+            (BackendAction::Cancel, "cancel", "Cancel query"),
+            (BackendAction::Terminate, "terminate", "Terminate"),
+        ] {
+            let target = session.clone();
+            actions = actions.child(
+                Button::new(format!("monitoring-{key}-{}", session.backend_id))
+                    .secondary()
+                    .small()
+                    .label(label)
+                    .disabled(busy)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.request_confirmation(action, target.clone(), cx);
+                    })),
             );
-        if self.supports_backend_actions() && !session.is_current && session.backend_start.is_some() {
-            let busy = self.action_request.is_some();
-            for (action, key, label) in [
-                (BackendAction::Cancel, "cancel", "Cancel query"),
-                (BackendAction::Terminate, "terminate", "Terminate"),
-            ] {
-                let target = session.clone();
-                row = row.child(
-                    Button::new(format!("monitoring-{key}-{}", session.backend_id))
-                        .secondary()
-                        .label(label)
-                        .disabled(busy)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.request_confirmation(action, target.clone(), cx);
-                        })),
-                );
-            }
         }
-        row.into_any_element()
+        actions.into_any_element()
     }
 }
 

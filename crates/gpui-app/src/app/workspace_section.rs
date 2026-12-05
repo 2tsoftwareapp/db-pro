@@ -1,12 +1,11 @@
 //! Which surface of the active connection workspace is shown.
 
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::{div, px, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, Window};
 
 use super::workspace::ConnectionWorkspace;
 use super::MigrationShell;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum WorkspaceSection {
     Query,
     Builder,
@@ -60,27 +59,6 @@ impl WorkspaceSection {
 }
 
 impl MigrationShell {
-    pub(super) fn render_section_switcher(&self, active: WorkspaceSection, cx: &mut Context<Self>) -> AnyElement {
-        let selected = WorkspaceSection::ALL
-            .iter()
-            .position(|section| *section == active)
-            .unwrap_or_default();
-        TabBar::new("workspace-sections")
-            .segmented()
-            .selected_index(selected)
-            .children(
-                WorkspaceSection::ALL
-                    .iter()
-                    .map(|section| Tab::new().label(section.label())),
-            )
-            .on_click(cx.listener(|this, index: &usize, _, cx| {
-                if let Some(section) = WorkspaceSection::ALL.get(*index) {
-                    this.show_section(*section, cx);
-                }
-            }))
-            .into_any_element()
-    }
-
     pub(super) fn show_section(&mut self, section: WorkspaceSection, cx: &mut Context<Self>) {
         let Some(connection_id) = self.active_workspace_id.clone() else {
             return;

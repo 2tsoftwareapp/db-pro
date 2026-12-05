@@ -1,18 +1,32 @@
 use std::path::Path;
 
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
+    alert::Alert,
     button::{Button, ButtonVariants},
+    empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
+    group_box::{GroupBox, GroupBoxVariants as _},
     input::{Input, InputEvent, InputState},
     label::Label,
     scroll::ScrollableElement as _,
-    ActiveTheme as _, Disableable as _,
+    spinner::Spinner,
+    tab::{Tab, TabBar},
+    tag::Tag,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, AnyElement, AppContext as _, Context, Div, IntoElement, ParentElement as _, Render, Styled as _, Window,
 };
 
-use super::{workspace, Confirmation, FileNode, FilesPanel, Tab};
+use super::workspace::SearchHit;
+use super::{workspace, Confirmation, FileNode, FilesPanel, Tab as FilesTab};
+
+const TABS: [(FilesTab, &str); 3] = [
+    (FilesTab::Files, "Files"),
+    (FilesTab::Search, "Search"),
+    (FilesTab::Git, "Git"),
+];
 
 impl Render for FilesPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -22,30 +36,21 @@ impl Render for FilesPanel {
             .flex()
             .flex_col()
             .size_full()
+            .min_w(px(0.))
             .min_h(px(0.))
+            .p_3()
             .gap_3()
             .child(self.header(cx))
-            .when_some(self.error.clone(), |view, error| {
-                view.child(Label::new(error).text_color(cx.theme().danger))
-            })
-            .when_some(
-                self.busy.or(self.picking.then_some("Choosing folder…")),
-                |view, status| view.child(Label::new(status).text_color(cx.theme().muted_foreground)),
-            )
-            .when_some(self.notice.clone(), |view, notice| {
-                view.child(Label::new(notice).text_color(cx.theme().muted_foreground))
-            })
+            .child(self.render_tabs(cx))
+            .child(self.render_feedback(cx))
             .child(self.confirmation_view(cx))
             .child(
                 div()
                     .flex_1()
+                    .min_w(px(0.))
                     .min_h(px(0.))
                     .overflow_y_scrollbar()
-                    .child(match self.tab {
-                        Tab::Files => self.files_view(cx),
-                        Tab::Search => self.search_view(cx),
-                        Tab::Git => self.git_view(cx),
-                    }),
+                    .child(self.render_active_tab(cx)),
             )
     }
 }
@@ -68,313 +73,524 @@ impl FilesPanel {
         self.git_message = Some(cx.new(|cx| InputState::new(window, cx).placeholder("Commit message")));
     }
 
-    fn header(&self, cx: &mut Context<Self>) -> Div {
-        let mut header = column().child(
-            controls()
-                .child(Label::new("Workspace files"))
-                .child(
-                    Button::new("workspace-pick")
-                        .primary()
-                        .label("Open folder…")
-                        .disabled(self.blocked())
-                        .on_click(cx.listener(|this, _, _, cx| this.pick_folder(cx))),
-                )
-                .when(self.workspace.is_some(), |row| {
-                    row.child(
-                        Button::new("workspace-refresh")
-                            .secondary()
-                            .label(if self.tab == Tab::Git { "Refresh Git" } else { "Refresh" })
-                            .disabled(self.blocked() || (self.tab == Tab::Git && !self.git_enabled))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if let Some(root) = this.root() {
-                                    if this.tab == Tab::Git {
-                                        this.refresh_git(cx);
-                                    } else {
-                                        this.load(root, cx);
-                                    }
-                                }
-                            })),
-                    )
-                    .child(
-                        Button::new("workspace-close")
-                            .secondary()
-                            .label("Close folder")
-                            .disabled(self.blocked())
-                            .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
-                    )
-                }),
-        );
-        if let Some(workspace) = &self.workspace {
-            header = header
-                .child(Label::new(workspace.root.display().to_string()).text_color(cx.theme().muted_foreground))
-                .child(
-                    controls()
-                        .child(self.tab_button(Tab::Files, "Files", cx))
-                        .child(self.tab_button(Tab::Search, "Search", cx))
-                        .child(self.tab_button(Tab::Git, "Git", cx)),
-                );
-        }
-        header
+    fn render_active_tab(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .flex_col()
+            .pr_2()
+            .child(match self.tab {
+                FilesTab::Files => self.files_view(cx),
+                FilesTab::Search => self.search_view(cx),
+                FilesTab::Git => self.git_view(cx),
+            })
+            .into_any_element()
     }
 
-    fn tab_button(&self, tab: Tab, label: &'static str, cx: &mut Context<Self>) -> Button {
-        let button = Button::new(("workspace-tab", tab as usize))
-            .label(label)
-            .disabled(self.blocked());
-        let button = if self.tab == tab {
-            button.primary()
-        } else {
-            button.secondary()
-        };
-        button.on_click(cx.listener(move |this, _, _, cx| {
-            if this.blocked() {
-                return;
-            }
-            let changed = this.tab != tab;
-            this.tab = tab;
-            this.error = None;
-            this.notice = None;
-            if changed && tab == Tab::Git && this.git_enabled && this.git_status.is_none() {
-                this.refresh_git(cx);
-            }
-            cx.notify();
-        }))
+    fn header(&self, cx: &mut Context<Self>) -> AnyElement {
+        let subtitle = self
+            .workspace
+            .as_ref()
+            .map(|w| w.root.display().to_string())
+            .unwrap_or_else(|| "Open a local folder to browse SQL scripts and project files".to_owned());
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .pb_2()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .min_w(px(0.))
+                    .child(
+                        div()
+                            .text_size(px(16.))
+                            .font_semibold()
+                            .child(Label::new("Workspace files")),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .truncate()
+                            .child(Label::new(subtitle).text_color(cx.theme().muted_foreground)),
+                    ),
+            )
+            .child(self.header_actions(cx))
+            .into_any_element()
+    }
+
+    fn header_actions(&self, cx: &mut Context<Self>) -> AnyElement {
+        controls()
+            .child(
+                Button::new("workspace-pick")
+                    .primary()
+                    .small()
+                    .icon(LucideIcon::FolderOpen)
+                    .label("Open folder…")
+                    .disabled(self.blocked())
+                    .on_click(cx.listener(|this, _, _, cx| this.pick_folder(cx))),
+            )
+            .when(self.workspace.is_some(), |row| {
+                row.child(
+                    Button::new("workspace-refresh")
+                        .secondary()
+                        .small()
+                        .icon(LucideIcon::RefreshCw)
+                        .label(if self.tab == FilesTab::Git {
+                            "Refresh Git"
+                        } else {
+                            "Refresh"
+                        })
+                        .disabled(self.blocked() || (self.tab == FilesTab::Git && !self.git_enabled))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(root) = this.root() {
+                                if this.tab == FilesTab::Git {
+                                    this.refresh_git(cx);
+                                } else {
+                                    this.load(root, cx);
+                                }
+                            }
+                        })),
+                )
+                .child(
+                    Button::new("workspace-close")
+                        .ghost()
+                        .small()
+                        .label("Close folder")
+                        .disabled(self.blocked())
+                        .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
+                )
+            })
+            .into_any_element()
+    }
+
+    fn render_tabs(&self, cx: &mut Context<Self>) -> AnyElement {
+        if self.workspace.is_none() {
+            return div().into_any_element();
+        }
+        let selected = TABS.iter().position(|(tab, _)| *tab == self.tab).unwrap_or(0);
+        div()
+            .flex()
+            .child(
+                TabBar::new("workspace-files-tabs")
+                    .segmented()
+                    .selected_index(selected)
+                    .children(TABS.iter().map(|(_, label)| Tab::new().label(*label)))
+                    .on_click(cx.listener(|this, index: &usize, _, cx| {
+                        if this.blocked() {
+                            return;
+                        }
+                        if let Some((tab, _)) = TABS.get(*index) {
+                            this.switch_tab(*tab, cx);
+                        }
+                    })),
+            )
+            .into_any_element()
+    }
+
+    fn switch_tab(&mut self, tab: FilesTab, cx: &mut Context<Self>) {
+        let changed = self.tab != tab;
+        self.tab = tab;
+        self.error = None;
+        self.notice = None;
+        if changed && tab == FilesTab::Git && self.git_enabled && self.git_status.is_none() {
+            self.refresh_git(cx);
+        }
+        cx.notify();
+    }
+
+    fn render_feedback(&self, cx: &Context<Self>) -> AnyElement {
+        let mut feedback = div().flex().flex_col().gap_1p5();
+        if let Some(error) = &self.error {
+            feedback = feedback.child(Alert::error("files-error", error.clone()).small());
+        }
+        if let Some(status) = self.busy.or(self.picking.then_some("Choosing folder…")) {
+            feedback = feedback.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(Spinner::new().xsmall().color(cx.theme().primary))
+                    .child(Label::new(status).text_color(cx.theme().muted_foreground)),
+            );
+        }
+        if let Some(notice) = &self.notice {
+            feedback = feedback.child(
+                div()
+                    .text_size(px(12.))
+                    .child(Label::new(notice.clone()).text_color(cx.theme().muted_foreground)),
+            );
+        }
+        feedback.into_any_element()
     }
 
     fn files_view(&self, cx: &mut Context<Self>) -> Div {
-        let mut view = column();
         let Some(workspace) = &self.workspace else {
-            if self.busy.is_none() && !self.picking {
-                view = view.child(
-                    Label::new("Open a folder to browse its SQL and project files.")
-                        .text_color(cx.theme().muted_foreground),
-                );
-            }
-            if !self.recent.is_empty() {
-                view = view.child(Label::new("Recent folders"));
-                for (index, path) in self.recent.iter().enumerate() {
-                    let target = path.clone();
-                    view = view.child(
-                        Button::new(("workspace-recent", index))
-                            .secondary()
-                            .label(path.display().to_string())
-                            .disabled(self.blocked())
-                            .on_click(cx.listener(move |this, _, _, cx| this.load(target.clone(), cx))),
-                    );
-                }
-            }
-            return view;
+            return self.render_no_workspace(cx);
         };
+        let mut group = GroupBox::new().outline().title("Project explorer");
         if let Some(input) = &self.create_name {
-            view = view.child(
-                controls()
-                    .child(div().w(px(220.)).child(Input::new(input).disabled(self.blocked())))
-                    .child(
-                        Button::new("workspace-create-sql")
-                            .secondary()
-                            .label("New SQL file")
-                            .disabled(self.blocked())
-                            .on_click(cx.listener(|this, _, _, cx| this.create(false, cx))),
-                    )
-                    .child(
-                        Button::new("workspace-create-directory")
-                            .secondary()
-                            .label("New folder")
-                            .disabled(self.blocked())
-                            .on_click(cx.listener(|this, _, _, cx| this.create(true, cx))),
-                    ),
+            group = group.child(self.render_create_controls(input, cx));
+        }
+        if workspace.limited {
+            group = group.child(
+                div().text_size(px(12.)).child(
+                    Label::new("Workspace listing is limited to 2,000 entries and 8 levels.")
+                        .text_color(cx.theme().muted_foreground),
+                ),
             );
         }
         if workspace.nodes.is_empty() {
-            view = view.child(Label::new("No supported files or folders.").text_color(cx.theme().muted_foreground));
-        }
-        if workspace.limited {
-            view = view.child(
-                Label::new("Workspace listing is limited to 2,000 entries and 8 levels.")
-                    .text_color(cx.theme().muted_foreground),
+            return column().child(
+                group.child(Label::new("No supported files or folders.").text_color(cx.theme().muted_foreground)),
             );
         }
-        let mut index = 0;
-        view.child(self.tree(&workspace.nodes, 0, &mut index, cx))
+        let mut cursor = TreeCursor { depth: 0, index: 0 };
+        column().child(group.child(self.tree(&workspace.nodes, &mut cursor, cx)))
     }
 
-    fn tree(&self, nodes: &[FileNode], depth: usize, index: &mut usize, cx: &mut Context<Self>) -> Div {
-        let mut tree = div().flex().flex_col().gap_1();
-        for node in nodes {
-            let row_index = *index;
-            *index += 1;
-            let name = node
-                .relative
-                .file_name()
-                .unwrap_or(node.relative.as_os_str())
-                .to_string_lossy();
-            let is_directory = node.children.is_some();
-            let expanded = self.expanded.contains(&node.relative);
-            let path = node.relative.clone();
-            let row = controls().pl(px(depth as f32 * 12.));
-            let row = if is_directory {
-                let label = format!("{} {name}", if expanded { "▾" } else { "▸" });
-                row.child(
-                    Button::new(("workspace-folder", row_index))
-                        .ghost()
-                        .label(label)
-                        .disabled(self.blocked())
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if !this.blocked() {
-                                if !this.expanded.remove(&path) {
-                                    this.expanded.insert(path.clone());
-                                }
-                                cx.notify();
-                            }
-                        })),
-                )
-            } else if workspace::is_sql(&path) {
-                row.child(
-                    Button::new(("workspace-file", row_index))
-                        .ghost()
-                        .label(name.into_owned())
-                        .disabled(self.blocked())
-                        .on_click(cx.listener(move |this, _, _, cx| this.open_sql(path.clone(), cx))),
-                )
-            } else {
-                row.child(Label::new(name.into_owned()).id(("workspace-file-label", row_index)))
-            };
-            let target = node.relative.clone();
-            tree = tree.child(
-                row.child(
-                    Button::new(("workspace-delete", row_index))
-                        .ghost()
-                        .label("Delete")
-                        .accessibility_label(format!("Delete {}", target.display()))
-                        .disabled(self.blocked())
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if !this.blocked() {
-                                this.confirmation = Some(Confirmation::Delete {
-                                    relative: target.clone(),
-                                    directory: is_directory,
-                                });
-                                cx.notify();
-                            }
-                        })),
-                ),
+    fn render_no_workspace(&self, cx: &mut Context<Self>) -> Div {
+        let mut view = column();
+        if self.busy.is_none() && !self.picking {
+            view = view.child(
+                Empty::new()
+                    .min_h(px(180.))
+                    .header(
+                        EmptyHeader::new()
+                            .media(
+                                EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(
+                                    Icon::new(LucideIcon::FolderOpen)
+                                        .size(px(20.))
+                                        .text_color(cx.theme().muted_foreground),
+                                ),
+                            )
+                            .title(EmptyTitle::new().child(Label::new("No folder open")))
+                            .description(EmptyDescription::new().child(Label::new(
+                                "Open a folder to browse SQL scripts, search files, or inspect Git status.",
+                            ))),
+                    )
+                    .child(
+                        Button::new("workspace-empty-pick")
+                            .primary()
+                            .small()
+                            .icon(LucideIcon::FolderOpen)
+                            .label("Open folder…")
+                            .disabled(self.blocked())
+                            .on_click(cx.listener(|this, _, _, cx| this.pick_folder(cx))),
+                    ),
             );
+        }
+        if !self.recent.is_empty() {
+            let mut recent_group = GroupBox::new().outline().title("Recent folders");
+            for (index, path) in self.recent.iter().enumerate() {
+                let target = path.clone();
+                recent_group = recent_group.child(
+                    Button::new(("workspace-recent", index))
+                        .ghost()
+                        .small()
+                        .icon(LucideIcon::Folder)
+                        .label(path.display().to_string())
+                        .disabled(self.blocked())
+                        .on_click(cx.listener(move |this, _, _, cx| this.load(target.clone(), cx))),
+                );
+            }
+            view = view.child(recent_group);
+        }
+        view
+    }
+
+    fn render_create_controls(&self, input: &gpui_kit::Entity<InputState>, cx: &mut Context<Self>) -> AnyElement {
+        controls()
+            .child(div().w(px(220.)).child(Input::new(input).disabled(self.blocked())))
+            .child(
+                Button::new("workspace-create-sql")
+                    .secondary()
+                    .small()
+                    .label("New SQL file")
+                    .disabled(self.blocked())
+                    .on_click(cx.listener(|this, _, _, cx| this.create(false, cx))),
+            )
+            .child(
+                Button::new("workspace-create-directory")
+                    .secondary()
+                    .small()
+                    .label("New folder")
+                    .disabled(self.blocked())
+                    .on_click(cx.listener(|this, _, _, cx| this.create(true, cx))),
+            )
+            .into_any_element()
+    }
+
+    fn tree(&self, nodes: &[FileNode], cursor: &mut TreeCursor, cx: &mut Context<Self>) -> Div {
+        let mut tree = div().flex().flex_col().gap_0p5();
+        for node in nodes {
+            let row_index = cursor.index;
+            cursor.index += 1;
+            let expanded = self.expanded.contains(&node.relative);
+            tree = tree.child(self.render_tree_row(node, cursor.depth, row_index, expanded, cx));
             if let Some(children) = node.children.as_ref().filter(|_| expanded) {
-                tree = tree.child(self.tree(children, depth + 1, index, cx));
+                cursor.depth += 1;
+                tree = tree.child(self.tree(children, cursor, cx));
+                cursor.depth -= 1;
             }
         }
         tree
     }
 
+    fn render_tree_row(
+        &self,
+        node: &FileNode,
+        depth: usize,
+        row_index: usize,
+        expanded: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let is_directory = node.children.is_some();
+        let target = node.relative.clone();
+        let item = self.render_tree_item(node, row_index, expanded, cx);
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .pl(px(depth as f32 * 14.))
+            .py_0p5()
+            .border_b_1()
+            .border_color(cx.theme().table_row_border)
+            .child(div().flex().items_center().min_w(px(0.)).flex_1().child(item))
+            .child(
+                Button::new(("workspace-delete", row_index))
+                    .ghost()
+                    .xsmall()
+                    .label("Delete")
+                    .accessibility_label(format!("Delete {}", target.display()))
+                    .disabled(self.blocked())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if !this.blocked() {
+                            this.confirmation = Some(Confirmation::Delete {
+                                relative: target.clone(),
+                                directory: is_directory,
+                            });
+                            cx.notify();
+                        }
+                    })),
+            )
+            .into_any_element()
+    }
+
+    fn render_tree_item(
+        &self,
+        node: &FileNode,
+        row_index: usize,
+        expanded: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let name = node
+            .relative
+            .file_name()
+            .unwrap_or(node.relative.as_os_str())
+            .to_string_lossy();
+        let path = node.relative.clone();
+        if node.children.is_some() {
+            let label = format!("{} {name}", if expanded { "▾" } else { "▸" });
+            return Button::new(("workspace-folder", row_index))
+                .ghost()
+                .small()
+                .icon(LucideIcon::Folder)
+                .label(label)
+                .disabled(self.blocked())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if !this.blocked() {
+                        if !this.expanded.remove(&path) {
+                            this.expanded.insert(path.clone());
+                        }
+                        cx.notify();
+                    }
+                }))
+                .into_any_element();
+        }
+        if workspace::is_sql(&path) {
+            return Button::new(("workspace-file", row_index))
+                .ghost()
+                .small()
+                .icon(LucideIcon::FileCode)
+                .label(name.into_owned())
+                .disabled(self.blocked())
+                .on_click(cx.listener(move |this, _, _, cx| this.open_sql(path.clone(), cx)))
+                .into_any_element();
+        }
+        div()
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .px_2()
+            .child(
+                Icon::new(LucideIcon::File)
+                    .size(px(13.))
+                    .text_color(cx.theme().muted_foreground),
+            )
+            .child(Label::new(name.into_owned()).id(("workspace-file-label", row_index)))
+            .into_any_element()
+    }
+
     fn search_view(&self, cx: &mut Context<Self>) -> Div {
-        let mut view = column();
+        let mut group = GroupBox::new().outline().title("Search files");
         if let Some(input) = &self.search_query {
-            view = view.child(
+            group = group.child(
                 controls()
                     .child(div().w(px(260.)).child(Input::new(input).disabled(self.blocked())))
                     .child(
                         Button::new("workspace-search-button")
                             .primary()
+                            .small()
+                            .icon(LucideIcon::Search)
                             .label("Search")
                             .disabled(self.blocked() || input.read(cx).value().trim().is_empty())
                             .on_click(cx.listener(|this, _, _, cx| this.find(cx))),
                     ),
             );
         }
+        group = self.append_search_results(group, cx);
+        column().child(group)
+    }
+
+    fn append_search_results(&self, mut group: GroupBox, cx: &mut Context<Self>) -> GroupBox {
         let color = cx.theme().muted_foreground;
         let Some((query, hits)) = &self.search_result else {
-            return view.child(Label::new("Search UTF-8 project files up to 1 MiB.").text_color(color));
+            return group.child(Label::new("Search UTF-8 project files up to 1 MiB.").text_color(color));
         };
         if hits.is_empty() {
-            return view.child(Label::new(format!("No matches for “{query}”.")).text_color(color));
+            return group.child(Label::new(format!("No matches for “{query}”.")).text_color(color));
         }
-        view = view.child(
-            Label::new(format!(
-                "{}{} matches for “{query}”.",
-                hits.len(),
-                if hits.len() == 200 { "+" } else { "" }
-            ))
-            .text_color(color),
+        let summary = format!(
+            "{}{} matches for “{query}”.",
+            hits.len(),
+            if hits.len() == 200 { "+" } else { "" }
         );
+        group = group.child(Label::new(summary).text_color(color));
         for (index, hit) in hits.iter().enumerate() {
-            let label = format!("{}:{}", hit.relative.display(), hit.line);
-            let target = hit.relative.clone();
-            let row = controls();
-            let row = if workspace::is_sql(&target) {
-                row.child(
-                    Button::new(("workspace-search-hit", index))
-                        .ghost()
-                        .label(label)
-                        .disabled(self.blocked())
-                        .on_click(cx.listener(move |this, _, _, cx| this.open_sql(target.clone(), cx))),
-                )
-            } else {
-                row.child(Label::new(label).id(("workspace-search-result", index)))
-            };
-            view = view.child(
-                row.child(
+            group = group.child(self.render_search_hit(index, hit, cx));
+        }
+        group
+    }
+
+    fn render_search_hit(&self, index: usize, hit: &SearchHit, cx: &mut Context<Self>) -> AnyElement {
+        let label = format!("{}:{}", hit.relative.display(), hit.line);
+        let target = hit.relative.clone();
+        let lead = if workspace::is_sql(&target) {
+            Button::new(("workspace-search-hit", index))
+                .ghost()
+                .small()
+                .label(label)
+                .disabled(self.blocked())
+                .on_click(cx.listener(move |this, _, _, cx| this.open_sql(target.clone(), cx)))
+                .into_any_element()
+        } else {
+            Label::new(label)
+                .id(("workspace-search-result", index))
+                .into_any_element()
+        };
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .py_1()
+            .border_b_1()
+            .border_color(cx.theme().table_row_border)
+            .child(lead)
+            .child(
+                div().font_family("monospace").text_size(px(12.)).child(
                     Label::new(hit.preview.clone())
                         .id(("workspace-search-preview", index))
-                        .text_color(color),
+                        .text_color(cx.theme().muted_foreground),
                 ),
-            );
-        }
-        view
+            )
+            .into_any_element()
     }
 
     fn confirmation_view(&self, cx: &mut Context<Self>) -> AnyElement {
         let (Some(confirmation), Some(root)) = (&self.confirmation, self.workspace.as_ref()) else {
             return div().into_any_element();
         };
-        let color = cx.theme().warning;
-        let (mut view, button) = match confirmation {
-            Confirmation::Delete { relative, directory } => (
-                column()
-                    .child(Label::new(format!("Delete {}?", visible_path(&root.root.join(relative)))).text_color(color))
-                    .when(*directory, |view| {
-                        view.child(Label::new("Only empty folders can be deleted.").text_color(color))
-                    }),
-                Button::new("workspace-confirm").danger().label("Delete permanently"),
-            ),
-            Confirmation::Commit { message, status } => {
-                let mut view = column()
-                    .child(
-                        Label::new(format!(
-                            "Commit staged changes in {} on {}?",
-                            visible_path(&root.root),
-                            status.branch
-                        ))
-                        .text_color(color),
-                    )
-                    .child(Label::new(format!("Commit message: {message}")));
-                for (index, entry) in status.entries.iter().filter(|entry| entry.staged()).enumerate() {
-                    view = view.child(Label::new(visible_path(&entry.relative)).id(("workspace-commit-path", index)));
-                }
-                (
-                    view,
-                    Button::new("workspace-confirm")
-                        .primary()
-                        .label("Commit staged changes"),
-                )
-            }
-        };
-        view = view.child(
-            controls()
-                .child(button.on_click(cx.listener(|this, _, _, cx| this.confirm(cx))))
-                .child(
-                    Button::new("workspace-cancel")
-                        .secondary()
-                        .label("Cancel")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.confirmation = None;
-                            cx.notify();
-                        })),
-                ),
-        );
+        let (content, button) = confirmation_content(confirmation, &root.root, cx);
         div()
             .max_h(px(220.))
+            .p_3()
+            .rounded(cx.theme().radius_lg)
+            .border_1()
+            .border_color(cx.theme().warning)
+            .bg(cx.theme().colors.table)
             .overflow_y_scrollbar()
-            .child(view)
+            .child(
+                column().child(content).child(
+                    controls()
+                        .child(button.small().on_click(cx.listener(|this, _, _, cx| this.confirm(cx))))
+                        .child(
+                            Button::new("workspace-cancel")
+                                .secondary()
+                                .small()
+                                .label("Cancel")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.confirmation = None;
+                                    cx.notify();
+                                })),
+                        ),
+                ),
+            )
             .into_any_element()
+    }
+}
+
+struct TreeCursor {
+    depth: usize,
+    index: usize,
+}
+
+fn confirmation_content(confirmation: &Confirmation, root: &Path, cx: &Context<FilesPanel>) -> (Div, Button) {
+    let color = cx.theme().warning;
+    match confirmation {
+        Confirmation::Delete { relative, directory } => (
+            column()
+                .child(Label::new(format!("Delete {}?", visible_path(&root.join(relative)))).text_color(color))
+                .when(*directory, |view| {
+                    view.child(Label::new("Only empty folders can be deleted.").text_color(color))
+                }),
+            Button::new("workspace-confirm").danger().label("Delete permanently"),
+        ),
+        Confirmation::Commit { message, status } => {
+            let mut view = column()
+                .child(
+                    Label::new(format!(
+                        "Commit staged changes in {} on {}?",
+                        visible_path(root),
+                        status.branch
+                    ))
+                    .text_color(color),
+                )
+                .child(Label::new(format!("Commit message: {message}")));
+            for (index, entry) in status.entries.iter().filter(|entry| entry.staged()).enumerate() {
+                view = view.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
+                        .child(Tag::info().outline().xsmall().child("Staged"))
+                        .child(Label::new(visible_path(&entry.relative)).id(("workspace-commit-path", index))),
+                );
+            }
+            (
+                view,
+                Button::new("workspace-confirm")
+                    .primary()
+                    .label("Commit staged changes"),
+            )
+        }
     }
 }
 

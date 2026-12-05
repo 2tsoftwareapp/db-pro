@@ -147,8 +147,15 @@ impl Trigger {
     /// Consumers replay a complete definition byte for byte; a summary-only
     /// definition has to be rebuilt, and rebuilding is lossy (#594).
     pub fn is_complete_definition(&self) -> bool {
-        self.definition.trim_start().to_ascii_uppercase().starts_with("CREATE TRIGGER")
-            || self.definition.trim_start().to_ascii_uppercase().starts_with("CREATE CONSTRAINT TRIGGER")
+        self.definition
+            .trim_start()
+            .to_ascii_uppercase()
+            .starts_with("CREATE TRIGGER")
+            || self
+                .definition
+                .trim_start()
+                .to_ascii_uppercase()
+                .starts_with("CREATE CONSTRAINT TRIGGER")
     }
 }
 

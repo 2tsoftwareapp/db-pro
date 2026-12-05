@@ -719,7 +719,8 @@ fn create_table_column_named_case_does_not_open_a_block() {
 
 #[test]
 fn non_create_statements_keep_every_semicolon_boundary() {
-    let statements = split_statements("SELECT 'a;b'; INSERT INTO t VALUES (1); SELECT CASE WHEN true THEN 1 ELSE 2 END");
+    let statements =
+        split_statements("SELECT 'a;b'; INSERT INTO t VALUES (1); SELECT CASE WHEN true THEN 1 ELSE 2 END");
     assert_eq!(statements.len(), 3, "{statements:?}");
 }
 
@@ -736,7 +737,10 @@ fn body_units_keep_a_trigger_body_whole() {
 #[test]
 fn body_units_leave_a_plain_statement_untouched() {
     let sql = "SELECT 1; SELECT 2";
-    assert_eq!(split_statement_body_for_driver(sql, DriverType::SQLite), vec![sql.to_owned()]);
+    assert_eq!(
+        split_statement_body_for_driver(sql, DriverType::SQLite),
+        vec![sql.to_owned()]
+    );
 }
 
 #[test]

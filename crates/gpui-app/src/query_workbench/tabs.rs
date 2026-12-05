@@ -19,6 +19,7 @@ impl QueryWorkbench {
         );
         self.tabs.push(tab);
         self.active_tab_index = self.tabs.len() - 1;
+        self.record_inspector_row = None;
         let bridge = self.bridge.clone();
         let connection = self.connection.clone();
         let tab = self.active_tab_mut();
@@ -27,6 +28,9 @@ impl QueryWorkbench {
 
     pub(super) fn select_query_tab(&mut self, index: usize) {
         if index < self.tabs.len() {
+            if self.active_tab_index != index {
+                self.record_inspector_row = None;
+            }
             self.active_tab_index = index;
         }
     }
@@ -97,6 +101,7 @@ impl QueryWorkbench {
 
     pub(super) fn cancel_close_query_tab(&mut self) {
         self.close_confirmation = None;
+        self.record_inspector_row = None;
     }
 
     /// Opens the most recently closed text in a new tab.
@@ -131,5 +136,6 @@ impl QueryWorkbench {
             self.active_tab_index = self.tabs.len() - 1;
         }
         self.close_confirmation = None;
+        self.record_inspector_row = None;
     }
 }

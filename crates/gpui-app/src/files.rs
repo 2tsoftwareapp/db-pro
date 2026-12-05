@@ -60,6 +60,25 @@ impl FilesPanel {
         self.pending_sql.take()
     }
 
+    pub(crate) fn workspace_file_paths(&self) -> Vec<String> {
+        let Some(workspace) = &self.workspace else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        collect_file_paths(&workspace.nodes, &mut out, 500);
+        out
+    }
+
+    pub(crate) fn open_relative_path(&mut self, relative: &str, cx: &mut Context<Self>) {
+        let path = PathBuf::from(relative);
+        if workspace::is_sql(&path) {
+            self.open_sql(path, cx);
+        } else {
+            self.notice = Some(format!("Selected workspace file: {relative}"));
+            cx.notify();
+        }
+    }
+
     fn blocked(&self) -> bool {
         self.picking || self.busy.is_some() || self.confirmation.is_some()
     }
@@ -251,5 +270,18 @@ impl FilesPanel {
 
     fn root(&self) -> Option<PathBuf> {
         self.workspace.as_ref().map(|workspace| workspace.root.clone())
+    }
+}
+
+fn collect_file_paths(nodes: &[FileNode], out: &mut Vec<String>, limit: usize) {
+    for node in nodes {
+        if out.len() >= limit {
+            break;
+        }
+        if let Some(children) = &node.children {
+            collect_file_paths(children, out, limit);
+        } else {
+            out.push(node.relative.to_string_lossy().replace('\\', "/"));
+        }
     }
 }

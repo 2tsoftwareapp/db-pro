@@ -1,4 +1,11 @@
-use gpui_kit::component::button::{Button, ButtonVariants};
+//! IDE Workspace shell layout: slim 38px Top Bar, 48px Activity Rail, section body, and 26px StatusBar.
+
+use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::component::{
+    button::{Button, ButtonVariants as _},
+    label::Label,
+    ActiveTheme as _, Sizable as _,
+};
 use gpui_kit::{div, px, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _};
 
 use super::workspace_section::render_section_body;
@@ -9,40 +16,127 @@ impl MigrationShell {
         let Some(workspace) = self.active_workspace() else {
             return div().into_any_element();
         };
-        div()
+        let mut root = div()
             .flex()
             .flex_col()
             .flex_1()
             .min_h(px(0.))
-            .gap_3()
+            .gap_0()
+            .child(self.render_workspace_top_bar(cx))
+            .child(self.render_workspace_body(workspace, cx));
+
+        if let Some(snapshot) = self.status_bar_snapshot(cx) {
+            root = root.child(self.render_status_bar(&snapshot, cx));
+        }
+        root.into_any_element()
+    }
+
+    fn render_workspace_body(
+        &self,
+        workspace: &super::workspace::ConnectionWorkspace,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let activity_rail = self.render_activity_rail(workspace.section, cx);
+        let disconnecting = self
+            .pending_disconnect
+            .as_ref()
+            .is_some_and(|(_, connection_id)| Some(connection_id.as_str()) == self.active_workspace_id.as_deref());
+        let content = if disconnecting {
+            div()
+                .flex_1()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(cx.theme().muted_foreground)
+                .child(Label::new("Disconnecting…").text_color(cx.theme().muted_foreground))
+                .into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h(px(0.))
+                .px_2()
+                .py_1p5()
+                .child(render_section_body(workspace))
+                .into_any_element()
+        };
+
+        div()
+            .flex()
+            .flex_row()
+            .flex_1()
+            .min_h(px(0.))
+            .child(activity_rail)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .min_h(px(0.))
+                    .child(self.render_workspace_feedback(cx))
+                    .child(content),
+            )
+            .into_any_element()
+    }
+
+    fn render_workspace_top_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .h(px(38.))
+            .px_2()
+            .bg(cx.theme().title_bar)
+            .border_b_1()
+            .border_color(cx.theme().title_bar_border)
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .gap_1()
                     .child(div().flex_1().min_w(px(0.)).child(self.render_workspace_tabs(cx)))
                     .child(
                         Button::new("back-to-connections")
-                            .secondary()
+                            .ghost()
+                            .xsmall()
+                            .icon(LucideIcon::Plus)
                             .label("Connections")
+                            .tooltip("Open Connections Hub")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.show_connections();
                                 cx.notify();
                             })),
                     ),
             )
-            // Its own row: beside the connection tabs, a second connection pushed buttons off screen.
-            .child(div().flex().child(self.render_section_switcher(workspace.section, cx)))
-            .child(self.render_workspace_feedback(cx))
+            .child(self.render_topbar_actions(cx))
+            .into_any_element()
+    }
+
+    fn render_topbar_actions(&self, cx: &mut Context<Self>) -> AnyElement {
+        let palette_label = if cfg!(target_os = "macos") { "⌘K" } else { "Ctrl+K" };
+        div()
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .gap_1()
             .child(
-                if self.pending_disconnect.as_ref().is_some_and(|(_, connection_id)| {
-                    Some(connection_id.as_str()) == self.active_workspace_id.as_deref()
-                }) {
-                    div().flex_1().child("Disconnecting…").into_any_element()
-                } else {
-                    render_section_body(workspace)
-                },
+                Button::new("topbar-command-palette")
+                    .secondary()
+                    .xsmall()
+                    .icon(LucideIcon::Search)
+                    .label(palette_label)
+                    .tooltip("Open Command Palette")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_command_palette(window, cx);
+                    })),
             )
+            .child(self.render_theme_toggle_button("topbar-theme-toggle", cx))
+            .child(self.render_notifications_bell("topbar-notifications-bell", cx))
             .into_any_element()
     }
 }

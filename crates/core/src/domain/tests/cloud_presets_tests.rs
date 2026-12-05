@@ -67,10 +67,8 @@ fn redacted_summary_has_no_secret() {
 /// (user, password, database) must be decoded — not only the password.
 #[test]
 fn percent_decoding_is_utf8_aware_and_covers_all_parts_598() {
-    let parsed = parse_connection_snippet(
-        "postgresql://user%40srv:m%E1%BA%ADt%20kh%E1%BA%A9u@host:5432/my%20db",
-    )
-    .expect("uri parses");
+    let parsed = parse_connection_snippet("postgresql://user%40srv:m%E1%BA%ADt%20kh%E1%BA%A9u@host:5432/my%20db")
+        .expect("uri parses");
     assert_eq!(parsed.username, "user@srv");
     assert_eq!(parsed.password.as_deref(), Some("mật khẩu"));
     assert_eq!(parsed.database, "my db");

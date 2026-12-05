@@ -205,8 +205,7 @@ fn last_block_depth(statement: &str, tokens: &[SqlToken], kind: SplitKind) -> Bl
         }
         if depth == 0 {
             if token_is_word(statement, token, "BEGIN")
-                && (kind == SplitKind::Trigger
-                    || next_token_is_word(statement, tokens, index, "ATOMIC"))
+                && (kind == SplitKind::Trigger || next_token_is_word(statement, tokens, index, "ATOMIC"))
             {
                 depth = 1;
                 if kind != SplitKind::Trigger {
@@ -241,9 +240,11 @@ fn next_token_is_word(statement: &str, tokens: &[SqlToken], index: usize, expect
 }
 
 fn next_token_is_end_suffix(statement: &str, tokens: &[SqlToken], index: usize) -> bool {
-    tokens
-        .get(index + 1)
-        .is_some_and(|token| END_SUFFIXES.iter().any(|suffix| token_is_word(statement, *token, suffix)))
+    tokens.get(index + 1).is_some_and(|token| {
+        END_SUFFIXES
+            .iter()
+            .any(|suffix| token_is_word(statement, *token, suffix))
+    })
 }
 
 #[cfg(test)]

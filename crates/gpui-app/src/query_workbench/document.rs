@@ -33,7 +33,14 @@ impl QueryWorkbench {
         if editor.read(cx).value() != expected {
             return false;
         }
+        let tab = &mut self.tabs[index];
+        tab.snippet = None;
+        tab.suppress_change_hooks = true;
         editor.update(cx, |editor, cx| editor.set_value(sql, window, cx));
+        let tab = &mut self.tabs[index];
+        tab.suppress_change_hooks = false;
+        tab.last_known_sql = sql.to_owned();
+        tab.refresh_lint(cx);
         cx.notify();
         true
     }

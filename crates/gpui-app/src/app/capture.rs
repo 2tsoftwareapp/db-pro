@@ -1,0 +1,607 @@
+//! Deterministic macOS capture and state-seeding harness (`DB_PRO_CAPTURE_TO`).
+//!
+//! Inert when `DB_PRO_CAPTURE_TO` is unset or empty so normal launches carry zero overhead.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+use db_pro_core::domain::connection::{ConnectionConfig, DriverType, SslMode, PRODUCT_MAX_ROWS};
+use db_pro_runtime::DbProRuntime;
+use gpui_kit::{AnyWindowHandle, Context, Task, Window};
+
+use super::command_palette::{PaletteMode, QuickOpenScope};
+use super::workspace_section::WorkspaceSection;
+use super::MigrationShell;
+
+const CAPTURE_TO_ENV: &str = "DB_PRO_CAPTURE_TO";
+const CAPTURE_STATE_ENV: &str = "DB_PRO_CAPTURE_STATE";
+const CAPTURE_DELAY_ENV: &str = "DB_PRO_CAPTURE_DELAY_MS";
+const LEGACY_CONNECTION_FORM_ENV: &str = "DB_PRO_GPUI_CAPTURE_CONNECTION_FORM";
+
+const DEFAULT_DELAY_MS: u64 = 900;
+const MIN_DELAY_MS: u64 = 100;
+const MAX_DELAY_MS: u64 = 30_000;
+const WATCHDOG_EXTRA_MS: u64 = 15_000;
+
+pub(crate) const CAPTURE_SAMPLE_QUERY_SQL: &str = "\
+SELECT c.name, COUNT(o.id) AS orders, SUM(o.total_cents)/100.0 AS revenue \
+FROM customers c \
+JOIN orders o ON o.customer_id = c.id \
+GROUP BY c.id \
+ORDER BY revenue DESC";
+
+const CAPTURE_SAMPLE_SEED_SQL: &str = "\
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS customers (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL UNIQUE,
+    tier TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS orders (
+    id INTEGER PRIMARY KEY,
+    customer_id INTEGER NOT NULL REFERENCES customers(id),
+    status TEXT NOT NULL,
+    total_cents INTEGER NOT NULL,
+    ordered_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS order_items (
+    id INTEGER PRIMARY KEY,
+    order_id INTEGER NOT NULL REFERENCES orders(id),
+    sku TEXT NOT NULL,
+    product_name TEXT NOT NULL,
+    quantity INTEGER NOT NULL,
+    unit_price_cents INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO customers (id, name, email, tier, created_at) VALUES
+    (1, 'Ada Lovelace', 'ada@analytical.org', 'Enterprise', '2026-01-12'),
+    (2, 'Grace Hopper', 'grace@compiler.io', 'Enterprise', '2026-01-18'),
+    (3, 'Margaret Hamilton', 'margaret@apollo.dev', 'Pro', '2026-02-04'),
+    (4, 'Barbara Liskov', 'barbara@clutype.edu', 'Pro', '2026-02-19'),
+    (5, 'Alan Turing', 'alan@bletchley.uk', 'Starter', '2026-03-01'),
+    (6, 'Edsger Dijkstra', 'edsger@shortest.nl', 'Starter', '2026-03-09');
+INSERT OR IGNORE INTO orders (id, customer_id, status, total_cents, ordered_at) VALUES
+    (101, 1, 'paid', 48900, '2026-04-01'),
+    (102, 1, 'paid', 31200, '2026-04-14'),
+    (103, 2, 'paid', 62500, '2026-04-03'),
+    (104, 2, 'shipped', 28400, '2026-04-19'),
+    (105, 3, 'paid', 41500, '2026-04-06'),
+    (106, 3, 'pending', 19800, '2026-04-21'),
+    (107, 4, 'paid', 36900, '2026-04-08'),
+    (108, 4, 'paid', 15400, '2026-04-22'),
+    (109, 5, 'paid', 22800, '2026-04-11'),
+    (110, 6, 'shipped', 17500, '2026-04-15');
+INSERT OR IGNORE INTO order_items (id, order_id, sku, product_name, quantity, unit_price_cents) VALUES
+    (1001, 101, 'DBX-ENT', 'DB Pro Enterprise Seat', 2, 24450),
+    (1002, 102, 'SQL-OPT', 'Query Optimizer Pack', 1, 31200),
+    (1003, 103, 'DBX-ENT', 'DB Pro Enterprise Seat', 2, 24450),
+    (1004, 103, 'ER-MOD', 'Schema Modeling Suite', 1, 13600),
+    (1005, 104, 'MIG-PRO', 'Migration Runner Pro', 2, 14200),
+    (1006, 105, 'DBX-PRO', 'DB Pro Team Seat', 3, 13833),
+    (1007, 106, 'ER-MOD', 'Schema Modeling Suite', 1, 19800),
+    (1008, 107, 'SQL-OPT', 'Query Optimizer Pack', 1, 36900),
+    (1009, 108, 'AUD-LOG', 'Audit Retention Addon', 2, 7700),
+    (1010, 109, 'DBX-STD', 'DB Pro Solo Seat', 2, 11400),
+    (1011, 110, 'DBX-STD', 'DB Pro Solo Seat', 1, 17500);";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CaptureState {
+    Connections,
+    ConnectionEditor,
+    Query,
+    QueryChart,
+    TablePreview,
+    ErDiagram,
+    SavedTasks,
+    Settings,
+    Palette,
+}
+
+impl CaptureState {
+    pub(crate) fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "connections" => Some(Self::Connections),
+            "connection_editor" | "connection-editor" => Some(Self::ConnectionEditor),
+            "query" => Some(Self::Query),
+            "query_chart" | "query-chart" => Some(Self::QueryChart),
+            "table_preview" | "table-preview" => Some(Self::TablePreview),
+            "er_diagram" | "er-diagram" => Some(Self::ErDiagram),
+            "saved_tasks" | "saved-tasks" | "tasks" => Some(Self::SavedTasks),
+            "settings" => Some(Self::Settings),
+            "palette" | "command_palette" | "quick_open" => Some(Self::Palette),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn needs_sample_database(self) -> bool {
+        !matches!(self, Self::Connections | Self::ConnectionEditor)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CaptureConfig {
+    pub(crate) output_path: PathBuf,
+    pub(crate) state: CaptureState,
+    pub(crate) delay_ms: u64,
+}
+
+impl CaptureConfig {
+    pub(crate) fn from_env() -> Option<Self> {
+        let output = std::env::var_os(CAPTURE_TO_ENV).filter(|value| !value.is_empty())?;
+        let state = resolve_capture_state(
+            std::env::var(CAPTURE_STATE_ENV).ok().as_deref(),
+            std::env::var_os(LEGACY_CONNECTION_FORM_ENV).is_some_and(|v| !v.is_empty()),
+        );
+        let delay_ms = parse_delay_ms(std::env::var(CAPTURE_DELAY_ENV).ok().as_deref());
+        Some(Self {
+            output_path: PathBuf::from(output),
+            state,
+            delay_ms,
+        })
+    }
+}
+
+fn resolve_capture_state(raw_state: Option<&str>, legacy_connection_form: bool) -> CaptureState {
+    if let Some(parsed) = raw_state.and_then(CaptureState::parse) {
+        return parsed;
+    }
+    if legacy_connection_form {
+        CaptureState::ConnectionEditor
+    } else {
+        CaptureState::Connections
+    }
+}
+
+fn parse_delay_ms(raw: Option<&str>) -> u64 {
+    raw.and_then(|value| value.trim().parse::<u64>().ok())
+        .filter(|&ms| ms > 0)
+        .map_or(DEFAULT_DELAY_MS, |ms| ms.clamp(MIN_DELAY_MS, MAX_DELAY_MS))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CapturePhase {
+    Init,
+    WaitWorkspace,
+    WaitSchema,
+    WaitQueryResult,
+    WaitTablePreview,
+    Settling,
+    Done,
+}
+
+pub(crate) struct CaptureController {
+    config: CaptureConfig,
+    sample_connection_id: Option<String>,
+    window_handle: Option<AnyWindowHandle>,
+    phase: CapturePhase,
+    timer_task: Option<Task<()>>,
+    watchdog_task: Option<Task<()>>,
+}
+
+impl CaptureController {
+    pub(crate) fn new(
+        config: CaptureConfig,
+        sample_connection_id: Option<String>,
+        window_handle: AnyWindowHandle,
+    ) -> Self {
+        Self {
+            config,
+            sample_connection_id,
+            window_handle: Some(window_handle),
+            phase: CapturePhase::Init,
+            timer_task: None,
+            watchdog_task: None,
+        }
+    }
+}
+
+pub(crate) async fn ensure_capture_sample_db(runtime: &DbProRuntime) -> Result<String, String> {
+    let sample_path = runtime.data_dir().join("capture-sample.sqlite");
+    let sample_path_str = sample_path.to_string_lossy().into_owned();
+    let api = runtime.connection_api();
+    let existing = api.list().await.map_err(|err| err.message)?;
+    let connection_id = if let Some(found) = existing
+        .iter()
+        .find(|conn| conn.driver.eq_ignore_ascii_case("sqlite") && conn.database == sample_path_str)
+    {
+        found.id.clone()
+    } else {
+        let created = api
+            .create(sample_sqlite_config(sample_path_str), "")
+            .await
+            .map_err(|err| err.message)?;
+        created.id
+    };
+
+    api.connect(&connection_id).await.map_err(|err| err.message)?;
+    let seed_result = runtime
+        .query_api()
+        .execute_multi(&connection_id, CAPTURE_SAMPLE_SEED_SQL, None, None)
+        .await;
+    let _ = api.disconnect(&connection_id).await;
+    let result = seed_result.map_err(|err| err.message)?;
+    if let Some((idx, err)) = result.error {
+        return Err(format!("capture sample seed statement {idx} failed: {}", err.message));
+    }
+    Ok(connection_id)
+}
+
+fn sample_sqlite_config(database_path: String) -> ConnectionConfig {
+    ConnectionConfig {
+        name: "Capture Sample (SQLite)".to_owned(),
+        host: String::new(),
+        port: 0,
+        database: database_path,
+        username: String::new(),
+        driver: DriverType::SQLite,
+        ssl_mode: SslMode::Disable,
+        ssh_tunnel: None,
+        ssh_profile_id: None,
+        ssl_root_cert_path: None,
+        ssl_client_cert_path: None,
+        ssl_client_key_path: None,
+        query_timeout_ms: 30_000,
+        max_rows: PRODUCT_MAX_ROWS,
+        color: Some("#10a37f".to_owned()),
+        tags: vec!["capture".to_owned(), "sample".to_owned()],
+        group: Some("Samples".to_owned()),
+        favorite: false,
+        environment: Default::default(),
+        readonly: false,
+        create_if_missing: true,
+    }
+}
+
+impl MigrationShell {
+    pub(super) fn capture_window_handle(&self) -> Option<AnyWindowHandle> {
+        self.capture.as_ref().and_then(|c| c.window_handle)
+    }
+
+    pub(super) fn drive_capture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((state, phase, sample_id)) = self
+            .capture
+            .as_ref()
+            .map(|c| (c.config.state, c.phase, c.sample_connection_id.clone()))
+        else {
+            return;
+        };
+        if matches!(phase, CapturePhase::Settling | CapturePhase::Done) {
+            return;
+        }
+        self.ensure_capture_watchdog(cx);
+
+        match state {
+            CaptureState::Connections => {
+                if self.connections.is_some() {
+                    self.start_capture_settle(cx);
+                }
+            }
+            CaptureState::ConnectionEditor => {
+                if self.editor.is_none() {
+                    self.open_new_connection(window, cx);
+                }
+                self.start_capture_settle(cx);
+            }
+            _ => self.step_database_capture(state, phase, sample_id.as_deref(), window, cx),
+        }
+    }
+
+    fn ensure_capture_watchdog(&mut self, cx: &mut Context<Self>) {
+        let Some(capture) = &mut self.capture else {
+            return;
+        };
+        if capture.watchdog_task.is_some() {
+            return;
+        }
+        let timeout_ms = capture.config.delay_ms.saturating_add(WATCHDOG_EXTRA_MS);
+        let output_path = capture.config.output_path.clone();
+        capture.watchdog_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(timeout_ms)).await;
+            let should_capture = this
+                .update(cx, |shell, _| {
+                    shell
+                        .capture
+                        .as_ref()
+                        .is_some_and(|c| !matches!(c.phase, CapturePhase::Settling | CapturePhase::Done))
+                })
+                .unwrap_or(false);
+            if !should_capture {
+                return;
+            }
+            tracing::warn!("capture watchdog elapsed; capturing current window state");
+            run_capture_and_quit(&this, output_path, cx).await;
+        }));
+    }
+
+    fn step_database_capture(
+        &mut self,
+        state: CaptureState,
+        phase: CapturePhase,
+        sample_id: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match phase {
+            CapturePhase::Init => self.begin_capture_connection(sample_id, cx),
+            CapturePhase::WaitWorkspace => {
+                if self.active_workspace().is_some() {
+                    self.set_capture_phase(CapturePhase::WaitSchema);
+                    self.step_capture_schema(state, window, cx);
+                }
+            }
+            CapturePhase::WaitSchema => self.step_capture_schema(state, window, cx),
+            CapturePhase::WaitQueryResult => self.step_capture_query_result(state, window, cx),
+            CapturePhase::WaitTablePreview => {
+                let ready = self
+                    .active_workspace()
+                    .is_some_and(|ws| ws.query.read(cx).has_table_preview_data());
+                if ready {
+                    self.start_capture_settle(cx);
+                }
+            }
+            CapturePhase::Settling | CapturePhase::Done => {}
+        }
+    }
+
+    fn begin_capture_connection(&mut self, sample_id: Option<&str>, cx: &mut Context<Self>) {
+        if !self.workspaces.is_empty() {
+            self.set_capture_phase(CapturePhase::WaitSchema);
+            return;
+        }
+        let Some(connections) = self.connections.as_ref() else {
+            return;
+        };
+        let target = sample_id
+            .and_then(|id| connections.iter().find(|conn| conn.id == id))
+            .or_else(|| {
+                connections
+                    .iter()
+                    .find(|conn| conn.driver.eq_ignore_ascii_case("sqlite"))
+            })
+            .or_else(|| connections.first())
+            .cloned();
+        let Some(connection) = target else {
+            tracing::warn!("capture requested a database view but no connections exist");
+            self.start_capture_settle(cx);
+            return;
+        };
+        if self.pending_connect.is_none() {
+            self.open_connection(connection, cx);
+        }
+        self.set_capture_phase(CapturePhase::WaitWorkspace);
+    }
+
+    fn step_capture_schema(&mut self, state: CaptureState, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ws) = self.active_workspace() else {
+            return;
+        };
+        if !ws.query.read(cx).has_schema_summary() {
+            return;
+        }
+        let query = ws.query.clone();
+        let show_chart = state == CaptureState::QueryChart;
+        query.update(cx, |workbench, cx| {
+            workbench.set_capture_chart_visible(show_chart);
+            workbench.run_capture_sql(CAPTURE_SAMPLE_QUERY_SQL, window, cx);
+        });
+        self.set_capture_phase(CapturePhase::WaitQueryResult);
+    }
+
+    fn step_capture_query_result(&mut self, state: CaptureState, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ws) = self.active_workspace() else {
+            return;
+        };
+        let query = ws.query.clone();
+        let finished = {
+            let reader = query.read(cx);
+            !reader.is_running_query() && reader.has_query_output()
+        };
+        if !finished {
+            return;
+        }
+        match state {
+            CaptureState::Query | CaptureState::QueryChart => {
+                self.start_capture_settle(cx);
+            }
+            CaptureState::TablePreview => {
+                query.update(cx, |workbench, cx| {
+                    workbench.open_capture_table_preview(("main", "orders"), window, cx);
+                });
+                self.set_capture_phase(CapturePhase::WaitTablePreview);
+            }
+            CaptureState::ErDiagram => {
+                query.update(cx, |workbench, cx| {
+                    workbench.open_capture_er_diagram("main", "orders", cx);
+                });
+                self.start_capture_settle(cx);
+            }
+            CaptureState::SavedTasks => {
+                self.show_section(WorkspaceSection::Tasks, cx);
+                self.start_capture_settle(cx);
+            }
+            CaptureState::Settings => {
+                self.show_section(WorkspaceSection::Settings, cx);
+                self.start_capture_settle(cx);
+            }
+            CaptureState::Palette => {
+                self.open_palette_mode(
+                    PaletteMode::QuickOpen {
+                        scope: QuickOpenScope::All,
+                    },
+                    window,
+                    cx,
+                );
+                self.start_capture_settle(cx);
+            }
+            CaptureState::Connections | CaptureState::ConnectionEditor => {}
+        }
+    }
+
+    fn set_capture_phase(&mut self, phase: CapturePhase) {
+        if let Some(capture) = &mut self.capture {
+            capture.phase = phase;
+        }
+    }
+
+    fn start_capture_settle(&mut self, cx: &mut Context<Self>) {
+        let Some(capture) = &mut self.capture else {
+            return;
+        };
+        if matches!(capture.phase, CapturePhase::Settling | CapturePhase::Done) {
+            return;
+        }
+        capture.phase = CapturePhase::Settling;
+        let state = capture.config.state;
+        let delay = Duration::from_millis(capture.config.delay_ms);
+        let output_path = capture.config.output_path.clone();
+        tracing::info!(
+            ?state,
+            delay_ms = capture.config.delay_ms,
+            "capture view ready; settling before screenshot"
+        );
+        cx.notify();
+        capture.timer_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(delay).await;
+            run_capture_and_quit(&this, output_path, cx).await;
+        }));
+    }
+}
+
+async fn run_capture_and_quit(
+    this: &gpui_kit::WeakEntity<MigrationShell>,
+    output_path: PathBuf,
+    cx: &mut gpui_kit::AsyncApp,
+) {
+    let already_done = this
+        .update(cx, |shell, _| {
+            let Some(capture) = &mut shell.capture else {
+                return true;
+            };
+            if capture.phase == CapturePhase::Done {
+                return true;
+            }
+            capture.phase = CapturePhase::Done;
+            false
+        })
+        .unwrap_or(true);
+    if already_done {
+        return;
+    }
+
+    let result = cx
+        .background_executor()
+        .spawn(async move { capture_process_window(&output_path) })
+        .await;
+    if let Err(error) = result {
+        tracing::error!(%error, "deterministic capture failed");
+    }
+    cx.update(|app| app.quit());
+}
+
+fn capture_process_window(output_path: &Path) -> Result<(), String> {
+    if let Some(parent) = output_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent).map_err(|err| format!("failed to create capture directory: {err}"))?;
+    }
+    capture_window_to_png(output_path)?;
+    let meta = std::fs::metadata(output_path)
+        .map_err(|err| format!("capture output missing at {}: {err}", output_path.display()))?;
+    if meta.len() == 0 {
+        return Err(format!("capture output {} is empty", output_path.display()));
+    }
+    tracing::info!(path = %output_path.display(), bytes = meta.len(), "captured GPUI window PNG");
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+const SWIFT_WINDOW_LOOKUP: &str = "\
+import CoreGraphics
+let pid = Int32(CommandLine.arguments[1]) ?? 0
+let opts: CGWindowListOption = [.optionAll]
+if let list = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]] {
+    for w in list {
+        if let owner = w[kCGWindowOwnerPID as String] as? Int32, owner == pid,
+           let layer = w[kCGWindowLayer as String] as? Int, layer == 0,
+           let bounds = w[kCGWindowBounds as String] as? [String: Any],
+           let width = bounds[\"Width\"] as? Double, width >= 200,
+           let height = bounds[\"Height\"] as? Double, height >= 200,
+           let wid = w[kCGWindowNumber as String] as? UInt32 {
+            print(wid)
+            break
+        }
+    }
+}";
+
+#[cfg(target_os = "macos")]
+const SWIFT_SCREEN_LOCK_CHECK: &str = "\
+import CoreGraphics
+let dict = CGSessionCopyCurrentDictionary() as? [String: Any]
+let locked = (dict?[\"CGSSessionScreenIsLocked\"] as? Int ?? 0) != 0
+print(locked ? \"1\" : \"0\")";
+
+#[cfg(target_os = "macos")]
+fn capture_window_to_png(output_path: &Path) -> Result<(), String> {
+    let pid = std::process::id();
+    let wid = find_macos_window_id(pid)?;
+    let output = Command::new("/usr/sbin/screencapture")
+        .arg("-l")
+        .arg(wid.to_string())
+        .arg("-o")
+        .arg("-x")
+        .arg(output_path)
+        .output()
+        .map_err(|err| format!("failed to execute /usr/sbin/screencapture: {err}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        if is_macos_screen_locked() {
+            return Err(format!(
+                "screencapture blocked for window {wid} (macOS screen locked): {stderr}"
+            ));
+        }
+        return Err(format!(
+            "screencapture exited with {} for window {wid}: {stderr}",
+            output.status
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn capture_window_to_png(_output_path: &Path) -> Result<(), String> {
+    Err("window capture is only implemented on macOS".to_owned())
+}
+
+#[cfg(target_os = "macos")]
+fn is_macos_screen_locked() -> bool {
+    Command::new("/usr/bin/swift")
+        .arg("-e")
+        .arg(SWIFT_SCREEN_LOCK_CHECK)
+        .output()
+        .ok()
+        .is_some_and(|out| String::from_utf8_lossy(&out.stdout).trim() == "1")
+}
+
+#[cfg(target_os = "macos")]
+fn find_macos_window_id(pid: u32) -> Result<u32, String> {
+    let output = Command::new("/usr/bin/swift")
+        .arg("-e")
+        .arg(SWIFT_WINDOW_LOOKUP)
+        .arg(pid.to_string())
+        .output()
+        .map_err(|err| format!("failed to invoke /usr/bin/swift for CGWindowID lookup: {err}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("swift window lookup failed: {stderr}"));
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    stdout
+        .lines()
+        .next()
+        .and_then(|line| line.trim().parse::<u32>().ok())
+        .ok_or_else(|| format!("no CGWindowID found for pid {pid}"))
+}
+
+#[cfg(test)]
+#[path = "tests/capture_tests.rs"]
+mod tests;

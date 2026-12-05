@@ -1,15 +1,16 @@
 use db_pro_protocol::{UiCell, UiQueryResult, UiTableDataSort};
-use gpui_kit::component::label::Label;
 use gpui_kit::component::table::{Column, ColumnSort, TableDelegate, TableState};
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{div, px, App, Context, IntoElement, ParentElement as _, Styled as _, WeakEntity, Window};
+use gpui_kit::{px, App, Context, IntoElement, WeakEntity, Window};
 
+use super::results_view::{render_typed_grid_cell, row_matches_filter};
 use super::QueryWorkbench;
 
 pub(super) struct TableDataRows {
     result: UiQueryResult,
     sort: Option<UiTableDataSort>,
     workbench: WeakEntity<QueryWorkbench>,
+    filter: String,
+    visible_indices: Option<Vec<usize>>,
 }
 
 impl TableDataRows {
@@ -22,7 +23,46 @@ impl TableDataRows {
             result,
             sort,
             workbench,
+            filter: String::new(),
+            visible_indices: None,
         }
+    }
+
+    pub(super) fn set_filter(&mut self, query: &str) {
+        self.filter = query.trim().to_ascii_lowercase();
+        if self.filter.is_empty() {
+            self.visible_indices = None;
+            return;
+        }
+        let needle = &self.filter;
+        let indices: Vec<usize> = self
+            .result
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| row_matches_filter(row, needle))
+            .map(|(idx, _)| idx)
+            .collect();
+        self.visible_indices = Some(indices);
+    }
+
+    pub(super) fn actual_row_index(&self, display_row: usize) -> Option<usize> {
+        if let Some(visible) = &self.visible_indices {
+            return visible.get(display_row).copied();
+        }
+        (display_row < self.result.rows.len()).then_some(display_row)
+    }
+
+    pub(super) fn total_rows_count(&self) -> usize {
+        self.result.rows.len()
+    }
+
+    pub(super) fn visible_rows_count(&self) -> usize {
+        self.visible_indices.as_ref().map_or(self.result.rows.len(), Vec::len)
+    }
+
+    pub(super) fn result(&self) -> &UiQueryResult {
+        &self.result
     }
 }
 
@@ -32,7 +72,7 @@ impl TableDelegate for TableDataRows {
     }
 
     fn rows_count(&self, _: &App) -> usize {
-        self.result.rows.len()
+        self.visible_rows_count()
     }
 
     fn column(&self, index: usize, _: &App) -> Column {
@@ -93,26 +133,20 @@ impl TableDelegate for TableDataRows {
         _: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
-        let text = self
-            .result
-            .rows
-            .get(row_index)
-            .and_then(|row| row.get(column_index))
-            .map(cell_text)
-            .unwrap_or_default();
-        div()
-            .w_full()
-            .h_full()
-            .px_2()
-            .text_size(px(13.))
-            .text_color(cx.theme().foreground)
-            .child(Label::new(text).text_color(cx.theme().foreground))
+        let Some(actual_row) = self.actual_row_index(row_index) else {
+            return gpui_kit::div().into_any_element();
+        };
+        let Some(cell) = self.result.rows.get(actual_row).and_then(|row| row.get(column_index)) else {
+            return gpui_kit::div().into_any_element();
+        };
+        render_typed_grid_cell(cell, cx)
     }
 
     fn cell_label(&self, row_index: usize, column_index: usize, _: &App) -> Option<gpui_kit::SharedString> {
+        let actual_row = self.actual_row_index(row_index)?;
         self.result
             .rows
-            .get(row_index)
+            .get(actual_row)
             .and_then(|row| row.get(column_index))
             .map(cell_text)
             .map(Into::into)

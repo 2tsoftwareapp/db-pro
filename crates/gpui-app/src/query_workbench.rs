@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use db_pro_core::domain::{
     connection::DriverType,
     query::QueryParam,
@@ -8,15 +10,26 @@ use db_pro_protocol::{
     RequestId, TaskBridgeSender, UiCommand, UiConnectionSummary, UiEvent, UiQueryFolderSummary, UiQueryHistoryEntry,
     UiSavedQuerySummary,
 };
-use gpui_kit::component::input::InputState;
-use gpui_kit::{App, AppContext as _, Context, Entity, Window};
+use gpui_kit::component::{
+    input::{InputEvent, InputState},
+    resizable::{ResizablePanelEvent, ResizableState},
+};
+use gpui_kit::{px, App, AppContext as _, Context, Entity, Subscription, Window};
 
+use crate::app::keybindings::WorkbenchIntent;
+use crate::app::notifications::FeedbackLevel;
+use crate::app::session_restore::SavedQueryTab;
+
+mod cell_inspector_view;
+mod comment;
 mod completion;
 mod document;
 mod execution_events;
+mod explain_view;
 pub(crate) mod export;
 mod extras;
 mod formatting;
+mod highlighter;
 mod history;
 mod keyboard;
 mod library_layout;
@@ -36,6 +49,7 @@ mod schema_relations_view;
 mod schema_view;
 mod sidebar_objects;
 mod sidebar_view;
+mod snippet_session;
 mod tab_state;
 mod table_data_edit;
 mod table_data_edit_actions;
@@ -44,6 +58,7 @@ mod table_data_filter;
 mod table_data_filter_view;
 mod table_data_preview;
 mod table_data_preview_view;
+mod table_data_profile_view;
 mod table_data_structure_view;
 mod table_data_table;
 mod tabs;
@@ -52,6 +67,8 @@ mod view;
 use parameters::QueryParameters;
 use schema::QuerySchema;
 use tab_state::QueryTab;
+
+const DEFAULT_SIDEBAR_WIDTH: f32 = 260.;
 
 struct PendingQuery {
     sql: String,
@@ -97,12 +114,25 @@ pub(crate) struct QueryWorkbench {
     show_schema_overview: bool,
     schema_overview_filter: Entity<InputState>,
     sidebar: sidebar_view::SchemaSidebar,
+    sidebar_collapsed: bool,
+    sidebar_width: f32,
+    sidebar_resizable: Entity<ResizableState>,
+    _sidebar_resize_sub: Subscription,
     routine_debug: routine_debug::RoutineDebug,
     /// Text of recently closed tabs, newest last.
     closed_tabs: Vec<String>,
     chart: result_chart::ResultChart,
     prediction: prediction::SqlPrediction,
     extras: extras::Extras,
+    explain_mode: explain_view::ExplainViewMode,
+    value_inspector: Option<cell_inspector_view::ValueInspectorState>,
+    record_inspector_row: Option<usize>,
+    save_as_open: bool,
+    lint_popover_open: bool,
+    result_filter: Entity<InputState>,
+    _result_filter_sub: Subscription,
+    pending_notifications: Vec<(FeedbackLevel, String, String)>,
+    last_observed_outcomes: HashMap<String, String>,
     schema_diagram_focus: Option<(String, String)>,
     schema_diagram_zoom: f32,
     schema_diagram_pan: schema_diagram_view::pan::DiagramPan,
@@ -119,7 +149,27 @@ impl QueryWorkbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let first_tab = QueryTab::new("query-1".to_owned(), "Query 1".to_owned(), "SELECT 1;", window, cx);
+        let mut first_tab = QueryTab::new("query-1".to_owned(), "Query 1".to_owned(), "SELECT 1;", window, cx);
+        first_tab.set_driver(&connection.driver, cx);
+        let sidebar_resizable = cx.new(|_| ResizableState::default());
+        let sidebar_resize_sub = cx.subscribe(&sidebar_resizable, |this, state, event: &ResizablePanelEvent, cx| {
+            if matches!(event, ResizablePanelEvent::Resized) {
+                if let Some(first) = state.read(cx).sizes().first() {
+                    let width = f32::from(*first);
+                    if (180.0..=460.0).contains(&width) {
+                        this.sidebar_width = width;
+                    }
+                }
+            }
+        });
+        let result_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter visible rows…"));
+        let result_filter_sub = cx.subscribe(&result_filter, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.sync_result_filter(cx);
+                cx.notify();
+            }
+        });
+
         let mut workbench = Self {
             bridge,
             connection,
@@ -157,11 +207,24 @@ impl QueryWorkbench {
             table_preview: None,
             show_schema_overview: false,
             sidebar: sidebar_view::SchemaSidebar::default(),
+            sidebar_collapsed: false,
+            sidebar_width: DEFAULT_SIDEBAR_WIDTH,
+            sidebar_resizable,
+            _sidebar_resize_sub: sidebar_resize_sub,
             routine_debug: routine_debug::RoutineDebug::default(),
             closed_tabs: Vec::new(),
             chart: result_chart::ResultChart::default(),
             prediction: prediction::SqlPrediction::default(),
             extras: extras::Extras::default(),
+            explain_mode: explain_view::ExplainViewMode::Tree,
+            value_inspector: None,
+            record_inspector_row: None,
+            save_as_open: false,
+            lint_popover_open: false,
+            result_filter,
+            _result_filter_sub: result_filter_sub,
+            pending_notifications: Vec::new(),
+            last_observed_outcomes: HashMap::new(),
             schema_overview_filter: cx
                 .new(|cx| InputState::new(window, cx).placeholder("Search tables by schema or name")),
             schema_diagram_focus: None,
@@ -210,6 +273,32 @@ impl QueryWorkbench {
     }
 
     pub(crate) fn run(&mut self, cx: &App) {
+        let editor = self.active_tab().editor.read(cx);
+        let selected = editor.selected_text().to_string();
+        let sql = if selected.trim().is_empty() {
+            editor.value().trim().to_owned()
+        } else {
+            selected.trim().to_owned()
+        };
+        self.run_sql_text(sql, cx);
+    }
+
+    pub(crate) fn run_script(&mut self, cx: &App) {
+        let sql = self.active_tab().editor.read(cx).value().trim().to_owned();
+        self.run_sql_text(sql, cx);
+    }
+
+    pub(super) fn run_script_tab(&mut self, id: &str, cx: &App) {
+        let Some(index) = self.tab_index(id) else {
+            return;
+        };
+        let previous_index = self.active_tab_index;
+        self.active_tab_index = index;
+        self.run_script(cx);
+        self.active_tab_index = previous_index;
+    }
+
+    fn run_sql_text(&mut self, sql: String, cx: &App) {
         if self.active_tab().running_request.is_some() {
             return;
         }
@@ -222,7 +311,6 @@ impl QueryWorkbench {
             return;
         }
         self.clear_output();
-        let sql = self.active_tab().editor.read(cx).value().trim().to_owned();
         if sql.is_empty() {
             let tab = self.active_tab_mut();
             tab.error = Some("Enter SQL before running the query.".to_owned());
@@ -301,6 +389,9 @@ impl QueryWorkbench {
                 tab.output_request = None;
                 tab.result_table = None;
                 tab.result_table_key = None;
+                tab.result_table_sub = None;
+                tab.selected_cell = None;
+                self.record_inspector_row = None;
             }
             Err(_) => {
                 let tab = self.active_tab_mut();
@@ -319,6 +410,9 @@ impl QueryWorkbench {
         tab.output_request = None;
         tab.result_table = None;
         tab.result_table_key = None;
+        tab.result_table_sub = None;
+        tab.selected_cell = None;
+        self.record_inspector_row = None;
     }
 
     fn confirm_destructive(&mut self) {
@@ -344,7 +438,243 @@ impl QueryWorkbench {
             tab.selected_statement = statement_index;
             tab.result_table = None;
             tab.result_table_key = None;
+            tab.result_table_sub = None;
+            tab.selected_cell = None;
+            self.record_inspector_row = None;
         }
+    }
+
+    pub(crate) fn cursor_position(&self, cx: &App) -> (usize, usize) {
+        let pos = self.active_tab().editor.read(cx).cursor_position();
+        (pos.line as usize + 1, pos.character as usize + 1)
+    }
+
+    pub(crate) fn is_sidebar_collapsed(&self) -> bool {
+        self.sidebar_collapsed
+    }
+
+    pub(crate) fn sidebar_width(&self) -> f32 {
+        self.sidebar_width
+    }
+
+    pub(crate) fn set_sidebar_state(
+        &mut self,
+        collapsed: bool,
+        width: Option<f32>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.sidebar_collapsed = collapsed;
+        if let Some(w) = width {
+            let clamped = w.clamp(200.0, 420.0);
+            self.sidebar_width = clamped;
+            self.sidebar_resizable
+                .update(cx, |state, cx| state.resize_panel(0, px(clamped), window, cx));
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
+        self.sidebar_collapsed = !self.sidebar_collapsed;
+        cx.notify();
+    }
+
+    pub(crate) fn push_toast(&mut self, level: FeedbackLevel, title: impl Into<String>, detail: impl Into<String>) {
+        self.pending_notifications.push((level, title.into(), detail.into()));
+    }
+
+    pub(crate) fn take_notifications(&mut self) -> Vec<(FeedbackLevel, String, String)> {
+        self.collect_tab_status_toasts();
+        std::mem::take(&mut self.pending_notifications)
+    }
+
+    fn collect_tab_status_toasts(&mut self) {
+        let mut emitted = Vec::new();
+        for tab in &self.tabs {
+            let status_key = format!("status:{}", tab.id);
+            if self.last_observed_outcomes.get(&status_key) != Some(&tab.status) {
+                if let Some((level, title)) = classify_tab_status_toast(&tab.status) {
+                    emitted.push((level, title.to_owned(), tab.status.clone()));
+                }
+                self.last_observed_outcomes.insert(status_key, tab.status.clone());
+            }
+            let err_key = format!("err:{}", tab.id);
+            let err_val = tab.error.as_deref().unwrap_or("");
+            if self.last_observed_outcomes.get(&err_key).map(String::as_str) != Some(err_val) {
+                if err_val.starts_with("Could not export") || err_val.starts_with("Could not prepare export") {
+                    emitted.push((FeedbackLevel::Error, "Export failed".to_owned(), err_val.to_owned()));
+                }
+                self.last_observed_outcomes.insert(err_key, err_val.to_owned());
+            }
+        }
+        self.pending_notifications.extend(emitted);
+    }
+
+    pub(crate) fn tab_snapshots(&self, cx: &App) -> (usize, Vec<SavedQueryTab>) {
+        let tabs = self
+            .tabs
+            .iter()
+            .map(|tab| SavedQueryTab {
+                id: tab.id.clone(),
+                title: tab.title.clone(),
+                sql: tab.editor.read(cx).value().to_string(),
+                selected_schema: tab.query_schema.selected(cx),
+            })
+            .collect();
+        (self.active_tab_index, tabs)
+    }
+
+    pub(crate) fn quick_open_tabs(&self, cx: &App) -> Vec<(String, String)> {
+        self.tabs
+            .iter()
+            .map(|tab| (tab.title.clone(), tab.editor.read(cx).value().to_string()))
+            .collect()
+    }
+
+    pub(crate) fn restore_session_tabs(
+        &mut self,
+        active_index: usize,
+        saved_tabs: &[SavedQueryTab],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if saved_tabs.is_empty() {
+            return;
+        }
+        let driver = self.connection.driver.clone();
+        self.tabs[0].title = saved_tabs[0].title.clone();
+        self.tabs[0].replace_sql(&saved_tabs[0].sql, window, cx);
+        self.tabs[0].set_driver(&driver, cx);
+        for saved in saved_tabs.iter().skip(1) {
+            self.add_query_tab(window, cx);
+            let tab = self.active_tab_mut();
+            tab.title = saved.title.clone();
+            tab.replace_sql(&saved.sql, window, cx);
+            tab.set_driver(&driver, cx);
+        }
+        self.select_query_tab(active_index.min(self.tabs.len().saturating_sub(1)));
+        cx.notify();
+    }
+
+    pub(crate) fn try_apply_restored_schemas(
+        &mut self,
+        saved_tabs: &[SavedQueryTab],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let driver = self.connection.driver.clone();
+        let mut all_ready = true;
+        for (idx, saved) in saved_tabs.iter().enumerate() {
+            let Some(tab) = self.tabs.get_mut(idx) else {
+                break;
+            };
+            if tab.query_schema.schemas.is_none() && tab.query_schema.error.is_none() {
+                all_ready = false;
+                continue;
+            }
+            tab.query_schema.ensure_selector(&driver, window, cx);
+            if let (Some(target), Some(selector)) = (&saved.selected_schema, &tab.query_schema.selector) {
+                let target = target.clone();
+                selector.update(cx, |sel, cx| sel.set_selected_value(&target, window, cx));
+            }
+        }
+        all_ready
+    }
+
+    pub(crate) fn apply_workbench_intent(
+        &mut self,
+        intent: WorkbenchIntent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match intent {
+            WorkbenchIntent::ToggleSidebar => self.toggle_sidebar(cx),
+            WorkbenchIntent::FindInEditor => self.find_in_active_editor(window, cx),
+            WorkbenchIntent::SaveQueryAs => self.open_save_as_prompt(window, cx),
+            WorkbenchIntent::FocusResults => self.focus_active_results(window, cx),
+            WorkbenchIntent::ToggleComment => self.toggle_comment_active_tab(window, cx),
+            WorkbenchIntent::OpenTable {
+                schema: Some(schema),
+                name: Some(name),
+            } => self.select_sidebar_table(&format!("{schema}.{name}"), window, cx),
+            WorkbenchIntent::OpenColumn { schema, table, .. } => {
+                self.select_sidebar_table(&format!("{schema}.{table}"), window, cx);
+            }
+            WorkbenchIntent::OpenTable { .. } | WorkbenchIntent::OpenWorkspaceFile(_) => {}
+        }
+    }
+
+    fn open_save_as_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.save_as_open = true;
+        let current_name = self.saved_query_name.read(cx).value().trim().to_owned();
+        if current_name.is_empty() {
+            let suggestion = format!("{} copy", self.active_tab().title);
+            self.saved_query_name
+                .update(cx, |input, cx| input.set_value(&suggestion, window, cx));
+        }
+        self.saved_query_name.update(cx, |input, cx| input.focus(window, cx));
+        cx.notify();
+    }
+
+    pub(crate) fn has_schema_summary(&self) -> bool {
+        self.active_tab().query_schema.summary.is_some()
+    }
+
+    pub(crate) fn is_running_query(&self) -> bool {
+        self.active_tab().running_request.is_some()
+    }
+
+    pub(crate) fn has_query_output(&self) -> bool {
+        self.active_tab().output.is_some()
+    }
+
+    pub(crate) fn has_table_preview_data(&self) -> bool {
+        self.table_preview
+            .as_ref()
+            .is_some_and(|preview| preview.result.is_some())
+    }
+
+    pub(crate) fn set_capture_chart_visible(&mut self, visible: bool) {
+        self.chart.visible = visible;
+    }
+
+    pub(crate) fn run_capture_sql(&mut self, sql: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.active_tab_mut().replace_sql(sql, window, cx);
+        self.run_script(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn open_capture_table_preview(
+        &mut self,
+        target: (&str, &str),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_table_preview(target.0.to_owned(), target.1.to_owned(), window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn open_capture_er_diagram(&mut self, schema: &str, table: &str, cx: &mut Context<Self>) {
+        self.open_schema_diagram(schema.to_owned(), table.to_owned());
+        cx.notify();
+    }
+}
+
+fn classify_tab_status_toast(status: &str) -> Option<(FeedbackLevel, &'static str)> {
+    if status.starts_with("Exported ") {
+        Some((FeedbackLevel::Success, "Export complete"))
+    } else if status.starts_with("Copied ") {
+        Some((FeedbackLevel::Info, "Copied to clipboard"))
+    } else if status == "Saved query" {
+        Some((FeedbackLevel::Success, "Query saved"))
+    } else if status == "Renamed saved query" {
+        Some((FeedbackLevel::Success, "Query renamed"))
+    } else if status == "Deleted saved query" {
+        Some((FeedbackLevel::Info, "Query deleted"))
+    } else if status == "Moved saved query" {
+        Some((FeedbackLevel::Info, "Query moved"))
+    } else {
+        None
     }
 }
 

@@ -1,14 +1,16 @@
 //! Explain plan and table DDL requests.
 
+use std::rc::Rc;
+
 use db_pro_protocol::{RequestId, UiCommand, UiEvent};
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
-    label::Label,
-    scroll::ScrollableElement as _,
-    ActiveTheme as _, Disableable as _,
+    Disableable as _, Sizable as _,
 };
-use gpui_kit::{div, px, AnyElement, App, Context, IntoElement as _, ParentElement as _, Styled as _, Window};
+use gpui_kit::{AnyElement, App, Context, IntoElement as _, Window};
 
+use super::explain_view::{render_explain_panel, ExplainPanelActions};
 use super::{driver_type, QueryWorkbench};
 
 const CHANNEL_CLOSED: &str = "Runtime command channel is closed";
@@ -152,7 +154,9 @@ impl QueryWorkbench {
             .as_ref()
             .is_some_and(|explain| explain.request.is_some());
         Button::new("explain-query")
-            .secondary()
+            .ghost()
+            .xsmall()
+            .icon(LucideIcon::ListTree)
             .label(if busy { "Explaining…" } else { "Explain" })
             .disabled(busy || self.active_tab().running_request.is_some())
             .on_click(cx.listener(|this, _, _, cx| {
@@ -168,53 +172,28 @@ impl QueryWorkbench {
         if explain.tab_id != self.active_tab().id {
             return None;
         }
-        let (text, color) = match &explain.outcome {
-            None => ("Explaining…".to_owned(), cx.theme().muted_foreground),
-            Some(Ok(plan)) if plan.trim().is_empty() => (
-                "The database returned an empty plan.".to_owned(),
-                cx.theme().muted_foreground,
-            ),
-            Some(Ok(plan)) => (plan.clone(), cx.theme().foreground),
-            Some(Err(error)) => (error.clone(), cx.theme().danger),
-        };
         let tab_id = explain.tab_id.clone();
-        let lines = text
-            .lines()
-            .map(|line| div().child(Label::new(line.to_owned()).text_color(color)))
-            .collect::<Vec<_>>();
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_h(px(0.))
-                .gap_2()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(Label::new("Query plan"))
-                        .child(
-                            Button::new("close-plan")
-                                .ghost()
-                                .label("Close plan")
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.extras.clear_plan(&tab_id);
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h(px(0.))
-                        .overflow_y_scrollbar()
-                        .text_size(px(12.))
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .children(lines),
-                )
-                .into_any_element(),
-        )
+        let weak_mode = cx.weak_entity();
+        let weak_close = cx.weak_entity();
+        let actions = ExplainPanelActions {
+            on_set_mode: Some(Rc::new(move |mode, _, cx| {
+                let _ = weak_mode.update(cx, |this, cx| {
+                    this.explain_mode = mode;
+                    cx.notify();
+                });
+            })),
+            on_close: Some(Rc::new(move |_, cx| {
+                let _ = weak_close.update(cx, |this, cx| {
+                    this.extras.clear_plan(&tab_id);
+                    cx.notify();
+                });
+            })),
+        };
+        Some(render_explain_panel(
+            explain.outcome.as_ref(),
+            self.explain_mode,
+            actions,
+            cx,
+        ))
     }
 }

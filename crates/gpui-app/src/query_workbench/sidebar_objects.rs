@@ -28,12 +28,25 @@ pub(super) enum ObjectKind {
 impl ObjectKind {
     const ALL: [Self; 4] = [Self::Tables, Self::Views, Self::Functions, Self::Triggers];
 
-    fn label(self) -> &'static str {
-        match self {
+    fn label(self, count: Option<usize>) -> String {
+        let base = match self {
             Self::Tables => "Tables",
             Self::Views => "Views",
             Self::Functions => "Funcs",
             Self::Triggers => "Triggers",
+        };
+        match count {
+            Some(n) if n > 0 => format!("{base} ({n})"),
+            _ => base.to_owned(),
+        }
+    }
+
+    fn count(self, summary: &UiSchemaSummary) -> usize {
+        match self {
+            Self::Tables => summary.table_details.len(),
+            Self::Views => summary.views.len(),
+            Self::Functions => summary.functions.len(),
+            Self::Triggers => summary.triggers.len(),
         }
     }
 
@@ -72,11 +85,16 @@ impl QueryWorkbench {
             .iter()
             .position(|kind| *kind == self.sidebar.kind)
             .unwrap_or_default();
+        let summary = self.active_tab().query_schema.summary.as_deref();
         TabBar::new("sidebar-object-kinds")
             .segmented()
-            .small()
+            .xsmall()
             .selected_index(selected)
-            .children(ObjectKind::ALL.iter().map(|kind| Tab::new().label(kind.label())))
+            .children(
+                ObjectKind::ALL
+                    .iter()
+                    .map(|kind| Tab::new().label(kind.label(summary.map(|s| kind.count(s))))),
+            )
             .on_click(cx.listener(|this, index: &usize, _, cx| {
                 if let Some(kind) = ObjectKind::ALL.get(*index) {
                     this.sidebar.kind = *kind;
@@ -115,7 +133,7 @@ impl QueryWorkbench {
                         .w_full()
                         .px_2()
                         .rounded(px(6.))
-                        .text_size(px(13.))
+                        .text_size(px(12.))
                         .cursor_pointer()
                         .hover(|row| row.bg(colors.secondary_hover))
                         .on_click(cx.listener(move |this, _, window, cx| {

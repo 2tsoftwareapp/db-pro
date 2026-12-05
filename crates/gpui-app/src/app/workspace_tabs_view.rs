@@ -1,11 +1,13 @@
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     label::Label,
     tab::{Tab, TabBar},
-    ActiveTheme as _, Disableable as _,
+    ActiveTheme as _, Disableable as _, Sizable as _,
 };
 use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
 
+use super::theme::driver_accent_color;
 use super::MigrationShell;
 
 impl MigrationShell {
@@ -15,10 +17,12 @@ impl MigrationShell {
             .iter()
             .position(|workspace| Some(workspace.connection.id.as_str()) == self.active_workspace_id.as_deref())
             .unwrap_or_default();
-        let tabs = self
-            .workspaces
-            .iter()
-            .map(|workspace| Tab::new().label(workspace.connection.name.clone()));
+        let tabs = self.workspaces.iter().map(|workspace| {
+            let dot_color = driver_accent_color(&workspace.connection.driver, cx.theme());
+            Tab::new()
+                .prefix(div().size(px(7.)).rounded(px(4.)).bg(dot_color))
+                .label(workspace.connection.name.clone())
+        });
 
         TabBar::new("connection-workspace-tabs")
             .folder()
@@ -38,8 +42,10 @@ impl MigrationShell {
             }))
             .suffix(
                 Button::new("close-connection-workspace")
-                    .secondary()
-                    .label("Close connection")
+                    .ghost()
+                    .xsmall()
+                    .icon(LucideIcon::X)
+                    .tooltip("Close active connection")
                     .disabled(self.pending_disconnect.is_some())
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.request_close_active_workspace(cx);
@@ -72,6 +78,11 @@ impl MigrationShell {
 
     fn render_workspace_message(&self, message: &str, color: gpui_kit::Hsla) -> AnyElement {
         div()
+            .px_3()
+            .py_1p5()
+            .border_b_1()
+            .border_color(color)
+            .text_size(px(12.))
             .text_color(color)
             .child(Label::new(message.to_owned()).text_color(color))
             .into_any_element()
@@ -89,9 +100,11 @@ impl MigrationShell {
             .items_center()
             .justify_between()
             .gap_2()
-            .p_2()
-            .border_1()
+            .px_3()
+            .py_2()
+            .border_b_1()
             .border_color(cx.theme().warning)
+            .bg(cx.theme().muted)
             .child(Label::new(format!(
                 "{name} has unsaved SQL or table edits. Disconnect and discard them?"
             )))
@@ -107,6 +120,7 @@ impl MigrationShell {
             .child(
                 Button::new("discard-and-disconnect")
                     .danger()
+                    .xsmall()
                     .label("Disconnect and discard")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.confirm_close_workspace(cx);
@@ -116,6 +130,7 @@ impl MigrationShell {
             .child(
                 Button::new("keep-connection-workspace")
                     .secondary()
+                    .xsmall()
                     .label("Keep workspace")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.cancel_close_workspace();

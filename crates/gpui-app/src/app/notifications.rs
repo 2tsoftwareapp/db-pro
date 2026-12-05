@@ -1,0 +1,386 @@
+//! Centralized toast notifications and bounded 50-entry feedback log.
+
+use std::collections::VecDeque;
+
+use chrono::Local;
+use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::component::{
+    button::{Button, ButtonVariants as _},
+    label::Label,
+    notification::Notification,
+    popover::Popover,
+    scroll::ScrollableElement as _,
+    ActiveTheme as _, Icon, Sizable as _, WindowExt as _,
+};
+use gpui_kit::gpui::prelude::FluentBuilder as _;
+use gpui_kit::{
+    div, px, Anchor, AnyElement, App, Context, IntoElement as _, ParentElement as _, Styled as _, WeakEntity, Window,
+};
+
+use super::MigrationShell;
+
+pub(crate) const MAX_FEEDBACK_ENTRIES: usize = 50;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FeedbackLevel {
+    Info,
+    Success,
+    Warning,
+    Error,
+}
+
+impl FeedbackLevel {
+    fn icon(self) -> LucideIcon {
+        match self {
+            Self::Info => LucideIcon::Info,
+            Self::Success => LucideIcon::CircleCheck,
+            Self::Warning => LucideIcon::TriangleAlert,
+            Self::Error => LucideIcon::CircleX,
+        }
+    }
+
+    fn color(self, cx: &App) -> gpui_kit::Hsla {
+        match self {
+            Self::Info => cx.theme().info,
+            Self::Success => cx.theme().success,
+            Self::Warning => cx.theme().warning,
+            Self::Error => cx.theme().danger,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FeedbackEntry {
+    pub(crate) id: u64,
+    pub(crate) level: FeedbackLevel,
+    pub(crate) title: String,
+    pub(crate) detail: String,
+    pub(crate) timestamp: String,
+    pub(crate) unread: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct QueuedToast {
+    pub(crate) level: FeedbackLevel,
+    pub(crate) title: String,
+    pub(crate) message: String,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct FeedbackLog {
+    next_id: u64,
+    entries: VecDeque<FeedbackEntry>,
+}
+
+impl FeedbackLog {
+    pub(crate) fn push(&mut self, level: FeedbackLevel, title: impl Into<String>, detail: impl Into<String>) {
+        let timestamp = Local::now().format("%H:%M:%S").to_string();
+        self.record_with_timestamp(level, title, detail, timestamp);
+    }
+
+    pub(crate) fn record_with_timestamp(
+        &mut self,
+        level: FeedbackLevel,
+        title: impl Into<String>,
+        detail: impl Into<String>,
+        timestamp: impl Into<String>,
+    ) {
+        self.next_id += 1;
+        if self.entries.len() >= MAX_FEEDBACK_ENTRIES {
+            self.entries.pop_back();
+        }
+        self.entries.push_front(FeedbackEntry {
+            id: self.next_id,
+            level,
+            title: title.into(),
+            detail: detail.into(),
+            timestamp: timestamp.into(),
+            unread: true,
+        });
+    }
+
+    pub(crate) fn unread_count(&self) -> usize {
+        self.entries.iter().filter(|entry| entry.unread).count()
+    }
+
+    pub(crate) fn mark_all_read(&mut self) {
+        for entry in &mut self.entries {
+            entry.unread = false;
+        }
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.entries.clear();
+    }
+
+    pub(crate) fn entries(&self) -> &VecDeque<FeedbackEntry> {
+        &self.entries
+    }
+
+    pub(crate) fn latest(&self) -> Option<&FeedbackEntry> {
+        self.entries.front()
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct FeedbackState {
+    log: FeedbackLog,
+    pending_toasts: Vec<QueuedToast>,
+    pub(super) popover_open: bool,
+}
+
+impl FeedbackState {
+    pub(crate) fn notify_success(&mut self, title: impl Into<String>, message: impl Into<String>) {
+        self.push_toast(FeedbackLevel::Success, title, message);
+    }
+
+    pub(crate) fn notify_error(&mut self, title: impl Into<String>, message: impl Into<String>) {
+        self.push_toast(FeedbackLevel::Error, title, message);
+    }
+
+    pub(crate) fn notify_warning(&mut self, title: impl Into<String>, message: impl Into<String>) {
+        self.push_toast(FeedbackLevel::Warning, title, message);
+    }
+
+    pub(crate) fn notify_info(&mut self, title: impl Into<String>, message: impl Into<String>) {
+        self.push_toast(FeedbackLevel::Info, title, message);
+    }
+
+    pub(crate) fn push_toast(&mut self, level: FeedbackLevel, title: impl Into<String>, message: impl Into<String>) {
+        let title = title.into();
+        let message = message.into();
+        self.log.push(level, title.clone(), message.clone());
+        self.pending_toasts.push(QueuedToast { level, title, message });
+    }
+
+    pub(crate) fn flush_toasts(&mut self, window: &mut Window, cx: &mut App) {
+        for toast in self.pending_toasts.drain(..) {
+            window.push_notification(build_notification(toast), cx);
+        }
+    }
+
+    pub(crate) fn unread_count(&self) -> usize {
+        self.log.unread_count()
+    }
+
+    pub(crate) fn latest(&self) -> Option<&FeedbackEntry> {
+        self.log.latest()
+    }
+
+    pub(crate) fn set_popover_open(&mut self, open: bool) {
+        self.popover_open = open;
+        if open {
+            self.log.mark_all_read();
+        }
+    }
+
+    pub(crate) fn mark_all_read(&mut self) {
+        self.log.mark_all_read();
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.log.clear();
+    }
+
+    pub(crate) fn snapshot_entries(&self) -> Vec<FeedbackEntry> {
+        self.log.entries().iter().cloned().collect()
+    }
+}
+
+fn build_notification(toast: QueuedToast) -> Notification {
+    let note = match toast.level {
+        FeedbackLevel::Info => Notification::info(toast.message),
+        FeedbackLevel::Success => Notification::success(toast.message),
+        FeedbackLevel::Warning => Notification::warning(toast.message),
+        FeedbackLevel::Error => Notification::error(toast.message),
+    };
+    if toast.title.is_empty() {
+        note
+    } else {
+        note.title(toast.title)
+    }
+}
+
+impl MigrationShell {
+    pub(super) fn render_notifications_bell(&self, id: &'static str, cx: &mut Context<Self>) -> AnyElement {
+        let unread = self.feedback.unread_count();
+        let entries = self.feedback.snapshot_entries();
+        let shell = cx.weak_entity();
+        let icon = if unread > 0 {
+            LucideIcon::BellDot
+        } else {
+            LucideIcon::Bell
+        };
+        let mut trigger = Button::new(id).ghost().xsmall().icon(icon).tooltip(if unread > 0 {
+            format!("{unread} unread notification(s)")
+        } else {
+            "Notifications".to_owned()
+        });
+        if unread > 0 {
+            trigger = trigger.label(unread.to_string());
+        }
+
+        Popover::new(format!("{id}-popover"))
+            .anchor(Anchor::TopRight)
+            .open(self.feedback.popover_open)
+            .on_open_change(cx.listener(|this, open, _, cx| {
+                this.feedback.set_popover_open(*open);
+                cx.notify();
+            }))
+            .trigger(trigger)
+            .content(move |_, _, cx| render_feedback_popover(&entries, shell.clone(), cx))
+            .into_any_element()
+    }
+}
+
+fn render_feedback_popover(entries: &[FeedbackEntry], shell: WeakEntity<MigrationShell>, cx: &App) -> AnyElement {
+    let header = render_popover_header(entries.len(), shell, cx);
+    let body = if entries.is_empty() {
+        div()
+            .py_6()
+            .px_4()
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px(12.))
+            .text_color(cx.theme().muted_foreground)
+            .child(Label::new("No runtime notifications yet.").text_color(cx.theme().muted_foreground))
+            .into_any_element()
+    } else {
+        let mut list = div().flex().flex_col().gap_1().w_full();
+        for entry in entries {
+            list = list.child(render_feedback_entry(entry, cx));
+        }
+        div()
+            .max_h(px(320.))
+            .w_full()
+            .overflow_y_scrollbar()
+            .child(list)
+            .into_any_element()
+    };
+
+    div()
+        .w(px(360.))
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(header)
+        .child(body)
+        .into_any_element()
+}
+
+fn render_popover_header(count: usize, shell: WeakEntity<MigrationShell>, cx: &App) -> AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .pb_2()
+        .border_b_1()
+        .border_color(cx.theme().border)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(div().text_size(px(13.)).child(Label::new("Notifications")))
+                .when(count > 0, |this| {
+                    this.child(
+                        div()
+                            .px_1p5()
+                            .py_0p5()
+                            .rounded(px(4.))
+                            .bg(cx.theme().secondary)
+                            .text_size(px(11.))
+                            .text_color(cx.theme().muted_foreground)
+                            .child(format!("{count}")),
+                    )
+                }),
+        )
+        .child(render_popover_actions(shell))
+        .into_any_element()
+}
+
+fn render_popover_actions(shell: WeakEntity<MigrationShell>) -> AnyElement {
+    let read_shell = shell.clone();
+    let clear_shell = shell;
+    div()
+        .flex()
+        .items_center()
+        .gap_1()
+        .child(
+            Button::new("notifications-mark-read")
+                .ghost()
+                .xsmall()
+                .label("Mark read")
+                .on_click(move |_, _, cx| {
+                    let _ = read_shell.update(cx, |this, cx| {
+                        this.feedback.mark_all_read();
+                        cx.notify();
+                    });
+                }),
+        )
+        .child(
+            Button::new("notifications-clear")
+                .ghost()
+                .xsmall()
+                .label("Clear")
+                .on_click(move |_, _, cx| {
+                    let _ = clear_shell.update(cx, |this, cx| {
+                        this.feedback.clear();
+                        cx.notify();
+                    });
+                }),
+        )
+        .into_any_element()
+}
+
+fn render_feedback_entry(entry: &FeedbackEntry, cx: &App) -> AnyElement {
+    let accent = entry.level.color(cx);
+    div()
+        .flex()
+        .items_start()
+        .gap_2()
+        .p_2()
+        .rounded(px(6.))
+        .when(entry.unread, |this| this.bg(cx.theme().list_active))
+        .child(
+            div()
+                .pt_0p5()
+                .child(Icon::new(entry.level.icon()).size(px(14.)).text_color(accent)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .flex()
+                .flex_col()
+                .gap_0p5()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(div().text_size(px(12.)).child(Label::new(entry.title.clone())))
+                        .child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(cx.theme().muted_foreground)
+                                .child(entry.timestamp.clone()),
+                        ),
+                )
+                .when(!entry.detail.is_empty(), |this| {
+                    this.child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(cx.theme().muted_foreground)
+                            .child(entry.detail.clone()),
+                    )
+                }),
+        )
+        .into_any_element()
+}
+
+#[cfg(test)]
+#[path = "tests/notifications_tests.rs"]
+mod tests;

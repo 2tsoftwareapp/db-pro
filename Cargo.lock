@@ -1839,6 +1839,7 @@ dependencies = [
  "lsp-types",
  "rfd",
  "ron",
+ "rust-i18n",
  "serde",
  "serde_json",
  "tokio",

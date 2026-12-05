@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-pub mod sql_parameters;
 pub mod sql_format;
+pub mod sql_parameters;
 
 mod string_i64 {
     use serde::{self, Deserialize, Deserializer, Serializer};

@@ -1,16 +1,23 @@
 use db_pro_core::application::MigrationPlanner;
-use db_pro_core::domain::migration::MigrationRisk;
+use db_pro_core::domain::migration::{MigrationPlan, MigrationRisk};
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
+    alert::Alert,
     button::{Button, ButtonVariants},
+    empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
+    group_box::{GroupBox, GroupBoxVariants as _},
     label::Label,
     scroll::ScrollableElement as _,
-    ActiveTheme as _, Disableable as _,
+    spinner::Spinner,
+    tag::Tag,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, App, ClipboardItem, Context, Div, IntoElement, ParentElement as _, Render, Styled as _, Window,
+    div, px, AnyElement, App, ClipboardItem, Context, Div, IntoElement, ParentElement as _, Render, Styled as _, Window,
 };
 
+use super::snapshot::SchemaComparison;
 use super::{connection_label, provider, Confirmation, SchemaComparePanel, SchemaRequest};
 
 impl Render for SchemaComparePanel {
@@ -22,45 +29,106 @@ impl Render for SchemaComparePanel {
             .flex_1()
             .w_full()
             .h_full()
+            .min_w(px(0.))
             .min_h(px(0.))
+            .p_3()
             .gap_3()
-            .p_4()
-            .child(Label::new("Schema compare").text_lg())
-            .child(Label::new(connection_label(&self.connection)).text_color(cx.theme().muted_foreground));
+            .child(self.render_header(cx));
         if provider(&self.connection).is_none() {
-            return root.child(
-                Label::new(format!(
-                    "Schema and row comparison are unavailable for {}. Use PostgreSQL or SQLite.",
-                    self.connection.driver
-                ))
-                .text_color(cx.theme().warning),
+            let msg = format!(
+                "Schema and row comparison are unavailable for {}. Use PostgreSQL or SQLite.",
+                self.connection.driver
             );
+            return root
+                .child(Alert::warning("schema-compare-unsupported", msg).small())
+                .child(render_unsupported_empty(cx));
         }
         self.ensure_data_inputs(window, cx);
         if let Some(confirmation) = self.render_confirmation(cx) {
             root = root.child(confirmation);
         }
         root.child(
-            div().flex_1().min_h(px(0.)).overflow_y_scrollbar().child(
+            div().flex_1().min_w(px(0.)).min_h(px(0.)).overflow_y_scrollbar().child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap_6()
-                    .pr_3()
+                    .gap_4()
+                    .pr_2()
                     .child(self.render_schema(cx))
-                    .child(self.render_data(cx)),
+                    .child(
+                        GroupBox::new()
+                            .outline()
+                            .title("Row comparison")
+                            .child(self.render_data(cx)),
+                    ),
             ),
         )
     }
 }
 
 impl SchemaComparePanel {
-    fn render_schema(&self, cx: &mut Context<Self>) -> Div {
+    fn render_header(&self, cx: &Context<Self>) -> AnyElement {
+        let title_row = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .text_size(px(16.))
+                    .font_semibold()
+                    .child(Label::new("Schema compare")),
+            )
+            .child(
+                Tag::secondary()
+                    .outline()
+                    .xsmall()
+                    .child(self.connection.driver.clone()),
+            );
+        let sub = Label::new(connection_label(&self.connection)).text_color(cx.theme().muted_foreground);
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .pb_2()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .min_w(px(0.))
+                    .child(title_row)
+                    .child(div().text_size(px(12.)).child(sub)),
+            )
+            .into_any_element()
+    }
+
+    fn render_schema(&self, cx: &mut Context<Self>) -> AnyElement {
         let locked = self.schema_request.is_some() || self.confirmation.is_some();
+        let mut group = GroupBox::new()
+            .outline()
+            .title("Schema snapshot")
+            .child(self.render_schema_controls(locked, cx));
+        group = self.append_schema_status(group, cx);
+        if let Some(diff) = &self.comparison {
+            group = group.child(self.render_schema_diff(diff, locked, cx));
+        }
+        if let Some(migration) = self.render_migration(cx) {
+            group = group.child(migration);
+        }
+        group.into_any_element()
+    }
+
+    fn render_schema_controls(&self, locked: bool, cx: &mut Context<Self>) -> AnyElement {
         let mut controls = action_row()
             .child(
                 Button::new("schema-compare-snapshot")
                     .secondary()
+                    .small()
+                    .icon(LucideIcon::Camera)
                     .label(if self.snapshot.is_some() {
                         "Replace snapshot"
                     } else {
@@ -75,6 +143,8 @@ impl SchemaComparePanel {
             .child(
                 Button::new("schema-compare-against-snapshot")
                     .primary()
+                    .small()
+                    .icon(LucideIcon::GitCompare)
                     .label("Compare with live schema")
                     .disabled(locked || self.snapshot.is_none())
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -86,6 +156,7 @@ impl SchemaComparePanel {
             controls = controls.child(
                 Button::new("schema-compare-retry")
                     .secondary()
+                    .small()
                     .label("Retry schema load")
                     .disabled(locked)
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -94,154 +165,218 @@ impl SchemaComparePanel {
                     })),
             );
         }
-        let mut body = section("Schema snapshot").child(controls);
+        controls.into_any_element()
+    }
+
+    fn append_schema_status(&self, mut group: GroupBox, cx: &Context<Self>) -> GroupBox {
         if let Some((_, request)) = self.schema_request {
             let message = match request {
                 SchemaRequest::Load => "Loading schema…",
                 SchemaRequest::Compare => "Refreshing live schema for comparison…",
             };
-            body = body.child(Label::new(message).text_color(cx.theme().muted_foreground));
+            group = group.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(Spinner::new().xsmall().color(cx.theme().primary))
+                    .child(Label::new(message).text_color(cx.theme().muted_foreground)),
+            );
         }
         if let Some(error) = &self.schema_error {
-            body = body.child(Label::new(error.clone()).text_color(cx.theme().danger));
+            group = group.child(Alert::error("schema-compare-error", error.clone()).small());
         }
         if let Some(snapshot) = &self.snapshot {
-            body = body.child(
-                Label::new(format!(
-                    "Captured {} · {} tables",
-                    snapshot.captured_at,
-                    snapshot.schema.table_details.len()
-                ))
-                .text_color(cx.theme().muted_foreground),
+            group = group.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .flex_wrap()
+                    .child(Tag::info().outline().xsmall().child("Snapshot"))
+                    .child(
+                        Label::new(format!(
+                            "Captured {} · {} tables",
+                            snapshot.captured_at,
+                            snapshot.schema.table_details.len()
+                        ))
+                        .text_color(cx.theme().muted_foreground),
+                    ),
             );
         } else if self.schema.is_some() {
-            body = body.child(
-                Label::new("Take a snapshot to compare against a fresh schema.")
+            group = group.child(
+                Label::new("Take a snapshot to compare against a fresh live schema.")
                     .text_color(cx.theme().muted_foreground),
             );
         }
-        if let Some(diff) = &self.comparison {
-            if diff.removed.is_empty() && diff.added.is_empty() && diff.changed.is_empty() {
-                body = body.child(Label::new("No schema differences found.").text_color(cx.theme().success));
-            } else {
-                let groups = [
-                    ("Added in live schema", &diff.added, cx.theme().success),
-                    ("Removed from live schema", &diff.removed, cx.theme().danger),
-                    ("Column changes", &diff.changed, cx.theme().warning),
-                ];
-                for (index, (title, items, color)) in groups.into_iter().enumerate() {
-                    if items.is_empty() {
-                        continue;
-                    }
-                    body = body.child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(
-                                Label::new(format!("{title} ({})", items.len()))
-                                    .id(("schema-compare-group-title", index))
-                                    .text_color(color),
-                            )
-                            .children(items.iter().enumerate().map(|(row, item)| {
-                                Label::new(item.clone()).id(format!("schema-compare-group-{index}-row-{row}"))
-                            })),
-                    );
+        group
+    }
+
+    fn render_schema_diff(&self, diff: &SchemaComparison, locked: bool, cx: &mut Context<Self>) -> AnyElement {
+        let mut body = div().flex().flex_col().gap_2();
+        if diff.removed.is_empty() && diff.added.is_empty() && diff.changed.is_empty() {
+            body = body.child(Alert::success("schema-diff-clean", "No schema differences found.").small());
+        } else {
+            let groups = [
+                ("Added in live schema", &diff.added, Tag::success().outline().xsmall()),
+                (
+                    "Removed from live schema",
+                    &diff.removed,
+                    Tag::danger().outline().xsmall(),
+                ),
+                ("Column changes", &diff.changed, Tag::warning().outline().xsmall()),
+            ];
+            for (index, (title, items, tag)) in groups.into_iter().enumerate() {
+                if !items.is_empty() {
+                    body = body.child(render_diff_group(index, title, items, tag, cx));
                 }
             }
-            if let Some(blocker) = &diff.migration_blocker {
-                body = body.child(Label::new(blocker.clone()).text_color(cx.theme().warning));
-            }
-            body = body.child(
+        }
+        if let Some(blocker) = &diff.migration_blocker {
+            body = body.child(Alert::warning("schema-diff-blocker", blocker.clone()).small());
+        }
+        body.child(
+            div().flex().child(
                 Button::new("schema-compare-plan")
                     .secondary()
+                    .small()
                     .label("Generate migration plan")
                     .disabled(locked || diff.migration_blocker.is_some())
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.generate_migration();
                         cx.notify();
                     })),
-            );
-        }
-        if let Some(migration) = self.render_migration(cx) {
-            body = body.child(migration);
-        }
-        body
+            ),
+        )
+        .into_any_element()
     }
 
-    fn render_migration(&self, cx: &mut Context<Self>) -> Option<Div> {
+    fn render_migration(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let plan = self.migration.as_ref()?;
-        let mut body = section("Migration plan")
-            .child(Label::new(format!(
-                "Restore snapshot on {}",
-                connection_label(&self.connection)
-            )))
-            .child(
-                Label::new(format!("{} operations · {}", plan.operations.len(), plan.fingerprint))
-                    .text_color(cx.theme().muted_foreground),
-            )
-            .children(plan.warnings.iter().enumerate().map(|(index, warning)| {
-                Label::new(warning.clone())
-                    .id(("schema-migration-warning", index))
-                    .text_color(cx.theme().warning)
-            }));
-        if plan.operations.is_empty() {
-            return Some(body.child(Label::new("No migration SQL available.").text_color(cx.theme().muted_foreground)));
-        }
-        body = body.children(plan.operations.iter().enumerate().map(|(index, op)| {
-            let (risk, color) = match op.risk {
-                MigrationRisk::Safe => ("Safe", cx.theme().success),
-                MigrationRisk::Mutating => ("Mutating", cx.theme().warning),
-                MigrationRisk::Destructive => ("Destructive", cx.theme().danger),
-            };
-            Label::new(format!("{risk} · {} · {}", op.id, op.sql))
-                .id(("schema-migration-operation", index))
-                .text_color(color)
-        }));
-        let can_send = self.migration_sql().is_some();
-        body = body
-            .child(sql_preview(
-                "schema-migration-preview",
-                MigrationPlanner::preview_sql(plan, true),
-                cx,
-            ))
-            .when(!can_send, |body| {
-                body.child(
-                    Label::new("No supported, complete migration SQL is available for the editor.")
+        let mut body =
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .pt_2()
+                .border_t_1()
+                .border_color(cx.theme().border)
+                .child(
+                    div()
+                        .text_size(px(14.))
+                        .font_semibold()
+                        .child(Label::new("Migration plan")),
+                )
+                .child(Label::new(format!(
+                    "Restore snapshot on {}",
+                    connection_label(&self.connection)
+                )))
+                .child(
+                    Label::new(format!("{} operations · {}", plan.operations.len(), plan.fingerprint))
                         .text_color(cx.theme().muted_foreground),
                 )
-            })
-            .child(
+                .children(plan.warnings.iter().enumerate().map(|(index, warning)| {
+                    Alert::warning(("schema-migration-warning", index), warning.clone()).small()
+                }));
+        if plan.operations.is_empty() {
+            return Some(
+                body.child(Label::new("No migration SQL available.").text_color(cx.theme().muted_foreground))
+                    .into_any_element(),
+            );
+        }
+        body = append_migration_operations(body, plan, cx);
+        Some(self.append_migration_actions(body, plan, cx))
+    }
+
+    fn append_migration_actions(&self, body: Div, plan: &MigrationPlan, cx: &mut Context<Self>) -> AnyElement {
+        let can_send = self.migration_sql().is_some();
+        body.child(sql_preview(
+            "schema-migration-preview",
+            MigrationPlanner::preview_sql(plan, true),
+            cx,
+        ))
+        .when(!can_send, |body| {
+            body.child(
+                Label::new("No supported, complete migration SQL is available for the editor.")
+                    .text_color(cx.theme().muted_foreground),
+            )
+        })
+        .child(
+            action_row()
+                .child(
+                    Button::new("schema-compare-copy-migration")
+                        .secondary()
+                        .small()
+                        .label("Copy migration preview")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(plan) = &this.migration {
+                                cx.write_to_clipboard(ClipboardItem::new_string(MigrationPlanner::preview_sql(
+                                    plan, true,
+                                )));
+                            }
+                        })),
+                )
+                .child(
+                    Button::new("schema-compare-use-migration")
+                        .primary()
+                        .small()
+                        .label("Send migration SQL to editor")
+                        .disabled(!can_send || self.confirmation.is_some())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.request_migration_sql();
+                            cx.notify();
+                        })),
+                ),
+        )
+        .into_any_element()
+    }
+
+    fn render_confirmation(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let confirmation = self.confirmation?;
+        let (prompt, confirm_label) = self.confirmation_copy(confirmation)?;
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .rounded(cx.theme().radius_lg)
+            .border_1()
+            .border_color(cx.theme().warning)
+            .bg(cx.theme().colors.table)
+            .child(Label::new(prompt).text_color(cx.theme().warning));
+        if confirmation == Confirmation::MigrationSql {
+            body = body.child(self.destructive_sql_preview(cx)?);
+        }
+        Some(
+            body.child(
                 action_row()
                     .child(
-                        Button::new("schema-compare-copy-migration")
-                            .secondary()
-                            .label("Copy migration preview")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if let Some(plan) = &this.migration {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(MigrationPlanner::preview_sql(
-                                        plan, true,
-                                    )));
-                                }
+                        Button::new("schema-compare-confirm")
+                            .danger()
+                            .small()
+                            .label(confirm_label)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.accept_confirmation(confirmation);
+                                cx.notify();
                             })),
                     )
                     .child(
-                        Button::new("schema-compare-use-migration")
+                        Button::new("schema-compare-cancel")
                             .secondary()
-                            .label("Send migration SQL to editor")
-                            .disabled(!can_send || self.confirmation.is_some())
+                            .small()
+                            .label("Cancel")
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.request_migration_sql();
+                                this.confirmation = None;
                                 cx.notify();
                             })),
                     ),
-            );
-        Some(body)
+            )
+            .into_any_element(),
+        )
     }
 
-    fn render_confirmation(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let confirmation = self.confirmation?;
-        let (prompt, confirm_label) = match confirmation {
+    fn confirmation_copy(&self, confirmation: Confirmation) -> Option<(String, &'static str)> {
+        Some(match confirmation {
             Confirmation::ReplaceSnapshot => (
                 format!(
                     "Replace the snapshot from {} for {}?",
@@ -264,54 +399,103 @@ impl SchemaComparePanel {
                 ),
                 "Send sync SQL",
             ),
-        };
-        let mut body = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_3()
-            .bg(cx.theme().muted)
-            .rounded_md()
-            .child(Label::new(prompt).text_color(cx.theme().warning));
-        if confirmation == Confirmation::MigrationSql {
-            let plan = self.migration.as_ref()?;
-            let targets = plan
-                .operations
-                .iter()
-                .filter(|op| op.provider_supported && op.risk == MigrationRisk::Destructive)
-                .map(|op| op.sql.as_str())
-                .collect::<Vec<_>>()
-                .join("\n");
-            body = body.child(div().max_h(px(120.)).overflow_y_scrollbar().child(sql_preview(
-                "schema-confirm-sql-preview",
-                targets,
-                cx,
-            )));
-        }
+        })
+    }
+
+    fn destructive_sql_preview(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let plan = self.migration.as_ref()?;
+        let targets = plan
+            .operations
+            .iter()
+            .filter(|op| op.provider_supported && op.risk == MigrationRisk::Destructive)
+            .map(|op| op.sql.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
         Some(
-            body.child(
-                action_row()
-                    .child(
-                        Button::new("schema-compare-confirm")
-                            .danger()
-                            .label(confirm_label)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.accept_confirmation(confirmation);
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        Button::new("schema-compare-cancel")
-                            .secondary()
-                            .label("Cancel")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.confirmation = None;
-                                cx.notify();
-                            })),
-                    ),
-            ),
+            div()
+                .max_h(px(120.))
+                .overflow_y_scrollbar()
+                .child(sql_preview("schema-confirm-sql-preview", targets, cx))
+                .into_any_element(),
         )
     }
+}
+
+fn render_unsupported_empty(cx: &Context<SchemaComparePanel>) -> AnyElement {
+    Empty::new()
+        .min_h(px(180.))
+        .header(
+            EmptyHeader::new()
+                .media(
+                    EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(
+                        Icon::new(LucideIcon::GitCompare)
+                            .size(px(20.))
+                            .text_color(cx.theme().muted_foreground),
+                    ),
+                )
+                .title(EmptyTitle::new().child(Label::new("Comparison unavailable")))
+                .description(EmptyDescription::new().child(Label::new(
+                    "Schema and row comparison require a PostgreSQL or SQLite connection.",
+                ))),
+        )
+        .into_any_element()
+}
+
+fn render_diff_group(
+    index: usize,
+    title: &str,
+    items: &[String],
+    tag: Tag,
+    cx: &Context<SchemaComparePanel>,
+) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .p_2()
+        .rounded(cx.theme().radius)
+        .bg(cx.theme().secondary)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(tag.child(format!("{}", items.len())))
+                .child(Label::new(title.to_owned()).id(("schema-compare-group-title", index))),
+        )
+        .children(items.iter().enumerate().map(|(row, item)| {
+            div()
+                .text_size(px(12.))
+                .font_family("monospace")
+                .child(Label::new(item.clone()).id(format!("schema-compare-group-{index}-row-{row}")))
+        }))
+        .into_any_element()
+}
+
+fn append_migration_operations(mut body: Div, plan: &MigrationPlan, cx: &Context<SchemaComparePanel>) -> Div {
+    body = body.children(plan.operations.iter().enumerate().map(|(index, op)| {
+        let tag = match op.risk {
+            MigrationRisk::Safe => Tag::success().outline().xsmall().child("Safe"),
+            MigrationRisk::Mutating => Tag::warning().outline().xsmall().child("Mutating"),
+            MigrationRisk::Destructive => Tag::danger().outline().xsmall().child("Destructive"),
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .flex_wrap()
+            .py_1()
+            .border_b_1()
+            .border_color(cx.theme().table_row_border)
+            .child(tag)
+            .child(
+                div()
+                    .font_family("monospace")
+                    .text_size(px(12.))
+                    .child(Label::new(format!("{} · {}", op.id, op.sql)).id(("schema-migration-operation", index))),
+            )
+    }));
+    body
 }
 
 pub(super) fn section(title: &'static str) -> Div {
@@ -320,7 +504,14 @@ pub(super) fn section(title: &'static str) -> Div {
         .flex_col()
         .items_start()
         .gap_2()
-        .child(Label::new(title).id(title).text_base())
+        .w_full()
+        .min_w(px(0.))
+        .child(
+            div()
+                .text_size(px(14.))
+                .font_semibold()
+                .child(Label::new(title).id(title)),
+        )
 }
 
 pub(super) fn action_row() -> Div {
@@ -331,14 +522,16 @@ pub(super) fn sql_preview(id: &'static str, sql: String, cx: &App) -> Div {
     div()
         .w_full()
         .min_w(px(0.))
-        .p_3()
-        .bg(cx.theme().muted)
-        .rounded_md()
+        .p_2p5()
+        .bg(cx.theme().secondary)
+        .border_1()
+        .border_color(cx.theme().border)
+        .rounded(cx.theme().radius)
         .child(
             Label::new(sql)
                 .id(id)
                 .font_family("monospace")
-                .text_sm()
+                .text_size(px(12.))
                 .text_color(cx.theme().foreground),
         )
 }

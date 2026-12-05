@@ -6,56 +6,79 @@ use db_pro_protocol::TaskBridge;
 use db_pro_runtime::{resolve_data_dir, spawn_worker, DbProRuntime};
 use db_pro_ui_adapter::{spawn_command_pump, spawn_event_pump};
 use gpui_kit::*;
-use tokio::runtime::Builder;
+use tokio::runtime::{Builder, Runtime};
 
-use super::{preferences, MigrationShell};
+use super::{capture, preferences, MigrationShell};
 
 pub(crate) fn run() -> Result<(), Box<dyn Error>> {
     init_tracing();
+    // Local cargo binaries must not poke the OS keyring — every launch was prompting
+    // Keychain / Credential Manager. Packaged installs keep the default (keyring on).
+    configure_dev_secret_store();
     let runtime = Builder::new_multi_thread().enable_all().build()?;
     let data_dir = resolve_data_dir();
     let db_runtime = runtime.block_on(DbProRuntime::new(data_dir.clone()))?;
-    match runtime.block_on(crate::legacy_diagram_layout::import(
-        &db_runtime.schema_diagram_layout_api(),
-    )) {
-        Ok(0) => {}
-        Ok(count) => tracing::info!(count, "imported legacy ER layout snapshots"),
-        Err(error) => tracing::warn!(%error, "could not import legacy ER layouts"),
-    }
+    import_legacy_layouts(&runtime, &db_runtime);
+
+    let capture_config = capture::CaptureConfig::from_env();
+    let capture_sample_id = prepare_capture_sample(&runtime, &db_runtime, capture_config.as_ref());
+
     let settings_store = preferences::SettingsStore {
         repository: db_runtime.meta_store(),
         handle: runtime.handle().clone(),
     };
-    let settings = runtime
-        .block_on(settings_store.repository.load())
-        .unwrap_or_else(|error| {
-            tracing::warn!(%error, "could not load settings; using defaults");
-            Default::default()
-        });
+    let settings = load_settings(&runtime, &settings_store);
     let copy_port = crate::table_copy_port::live(db_runtime.clone(), runtime.handle().clone());
     let (runtime_tx, runtime_rx) = runtime.block_on(async { spawn_worker(db_runtime, 64) });
     let (bridge, command_rx, event_tx) = TaskBridge::with_channels();
     spawn_command_pump(command_rx, runtime_tx, runtime.handle().clone());
     spawn_event_pump(runtime_rx, event_tx, runtime.handle().clone());
 
-    application().with_assets(assets::Assets).run(move |cx| {
+    application().with_assets(assets::AllAssets).run(move |cx| {
         init(cx);
         cx.set_global(copy_port);
         preferences::apply_theme(&settings, cx);
+        preferences::apply_language(&settings);
         cx.set_global(preferences::AppSettings(settings.clone()));
+        let session_path = super::session_restore::session_file_path(&data_dir);
+        let pending_session = if capture_config.is_none() && settings.restore_tabs_on_startup {
+            super::session_restore::load_session(&session_path)
+        } else {
+            None
+        };
         let (width, height) = window_size();
+        let is_capture = capture_config.is_some();
         if let Err(error) = open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::centered(None, size(px(width), px(height)), cx)),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("DB Pro".into()),
+                    ..Default::default()
+                }),
                 ..WindowOptions::default()
             },
             cx,
             move |window, cx| {
+                if is_capture {
+                    cx.activate(true);
+                }
+                let window_handle = window.window_handle();
                 cx.new(|cx| {
                     let mut shell = MigrationShell::new(bridge, runtime, window, cx);
-                    shell.default_connection_id = settings.default_connection_id.clone();
                     shell.settings_store = Some(settings_store);
+                    if let Some(config) = capture_config {
+                        shell.capture = Some(capture::CaptureController::new(
+                            config,
+                            capture_sample_id,
+                            window_handle,
+                        ));
+                    } else {
+                        shell.default_connection_id = settings.default_connection_id.clone();
+                        shell.session_sync = Some(super::session_restore::SessionSync::new(session_path));
+                        shell.pending_session_restore = pending_session;
+                    }
                     shell.saved_tasks.update(cx, |tasks, _| tasks.load(&data_dir));
+                    shell.reschedule_saved_tasks(cx);
                     shell
                 })
             },
@@ -67,10 +90,82 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+fn import_legacy_layouts(runtime: &Runtime, db_runtime: &DbProRuntime) {
+    match runtime.block_on(crate::legacy_diagram_layout::import(
+        &db_runtime.schema_diagram_layout_api(),
+    )) {
+        Ok(0) => {}
+        Ok(count) => tracing::info!(count, "imported legacy ER layout snapshots"),
+        Err(error) => tracing::warn!(%error, "could not import legacy ER layouts"),
+    }
+}
+
+fn prepare_capture_sample(
+    runtime: &Runtime,
+    db_runtime: &DbProRuntime,
+    capture_config: Option<&capture::CaptureConfig>,
+) -> Option<String> {
+    let config = capture_config?;
+    if !config.state.needs_sample_database() {
+        return None;
+    }
+    match runtime.block_on(capture::ensure_capture_sample_db(db_runtime)) {
+        Ok(id) => Some(id),
+        Err(error) => {
+            tracing::warn!(%error, "could not seed capture sample SQLite database");
+            None
+        }
+    }
+}
+
+fn load_settings(
+    runtime: &Runtime,
+    settings_store: &preferences::SettingsStore,
+) -> db_pro_core::domain::history::Settings {
+    runtime
+        .block_on(settings_store.repository.load())
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "could not load settings; using defaults");
+            Default::default()
+        })
+}
+
 fn init_tracing() {
     let _ = tracing_subscriber::fmt()
         .with_env_filter(std::env::var("RUST_LOG").unwrap_or_else(|_| "db_pro_runtime=info".to_owned()))
         .try_init();
+}
+
+fn non_empty_env(key: &str) -> Option<std::ffi::OsString> {
+    std::env::var_os(key).filter(|value| !value.is_empty())
+}
+
+/// For binaries launched from `target/debug` or `target/release`, disable the OS keyring
+/// unless the developer explicitly opted in. Packaged installs are unaffected.
+fn configure_dev_secret_store() {
+    use db_pro_runtime::{DISABLE_KEYRING_ENV, USE_KEYRING_ENV};
+
+    if non_empty_env(USE_KEYRING_ENV).is_some() || non_empty_env(DISABLE_KEYRING_ENV).is_some() {
+        return;
+    }
+    if !is_cargo_target_binary() {
+        return;
+    }
+    std::env::set_var(DISABLE_KEYRING_ENV, "1");
+    tracing::info!("cargo-target binary: OS keyring disabled (set {USE_KEYRING_ENV}=1 to enable Keychain prompts)");
+}
+
+fn is_cargo_target_binary() -> bool {
+    std::env::current_exe()
+        .ok()
+        .as_ref()
+        .and_then(|path| path.to_str())
+        .is_some_and(|path| {
+            path.contains("/target/debug/")
+                || path.contains("/target/release/")
+                || path.contains("\\target\\debug\\")
+                || path.contains("\\target\\release\\")
+        })
 }
 
 fn window_size() -> (f32, f32) {

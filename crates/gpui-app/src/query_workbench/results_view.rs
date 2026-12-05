@@ -1,19 +1,30 @@
-//! Result statements, their summary and the result grid.
+//! Result statements, summary bar, quick row filter, cell/record inspector, charts, and grid.
 
 use std::rc::Rc;
 
+use super::cell_inspector_view::{
+    render_record_inspector_drawer, RecordInspectorEvent, RecordInspectorInput, ValueInspectorState,
+};
+use super::export::{copy_cell_to_clipboard, copy_row_to_clipboard};
 use super::result_sort::sorted_order;
 use super::QueryWorkbench;
+use crate::app::notifications::FeedbackLevel;
 use db_pro_protocol::{UiCell, UiQueryExecutionOutput, UiQueryResult, UiStatementOutput};
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyTitle},
+    input::Input,
     label::Label,
-    table::{Column, ColumnSort, DataTable, TableDelegate, TableState},
-    ActiveTheme as _,
+    table::{Column, ColumnSort, DataTable, TableDelegate, TableEvent, TableState},
+    tag::Tag,
+    ActiveTheme as _, Sizable as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
-use gpui_kit::{div, px, App, AppContext as _, Context, IntoElement, ParentElement as _, Styled as _, Window};
+use gpui_kit::{
+    div, px, AnyElement, App, AppContext as _, Context, Focusable as _, IntoElement, ParentElement as _, Styled as _,
+    Window,
+};
 
 impl QueryWorkbench {
     pub(super) fn ensure_result_table(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -37,10 +48,152 @@ impl QueryWorkbench {
             return;
         }
         let result_index = tab.selected_statement;
-        let table = cx.new(|cx| TableState::new(QueryResultTable::new(output, result_index), window, cx));
+        let filter_text = self.result_filter.read(cx).value().to_string();
+        let table = cx.new(|cx| {
+            let mut delegate = QueryResultTable::new(output, result_index);
+            delegate.set_filter(&filter_text);
+            TableState::new(delegate, window, cx)
+                .cell_selectable(true)
+                .col_resizable(true)
+        });
+        let tab_id = self.active_tab().id.clone();
+        let sub = cx.subscribe_in(&table, window, move |this, _, event: &TableEvent, window, cx| {
+            this.handle_result_table_event(&tab_id, event, window, cx);
+        });
         let tab = self.active_tab_mut();
         tab.result_table_key = Some(key);
         tab.result_table = Some(table);
+        tab.result_table_sub = Some(sub);
+        tab.selected_cell = None;
+        self.record_inspector_row = None;
+    }
+
+    fn handle_result_table_event(
+        &mut self,
+        tab_id: &str,
+        event: &TableEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab_idx) = self.tab_index(tab_id) else {
+            return;
+        };
+        match event {
+            TableEvent::SelectCell(row, col) => {
+                self.tabs[tab_idx].selected_cell = Some((*row, *col));
+                if self.record_inspector_row.is_some() {
+                    self.record_inspector_row = Some(*row);
+                }
+                cx.notify();
+            }
+            TableEvent::DoubleClickedCell(row, col) => {
+                self.tabs[tab_idx].selected_cell = Some((*row, *col));
+                self.open_result_cell_inspector(*row, *col, window, cx);
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn sync_result_filter(&mut self, cx: &mut Context<Self>) {
+        let filter_text = self.result_filter.read(cx).value().to_string();
+        for tab in &mut self.tabs {
+            if let Some(table) = tab.result_table.clone() {
+                table.update(cx, |table, cx| {
+                    table.delegate_mut().set_filter(&filter_text);
+                    table.refresh(cx);
+                });
+                tab.selected_cell = None;
+            }
+        }
+        self.record_inspector_row = None;
+    }
+
+    pub(super) fn open_result_cell_inspector(
+        &mut self,
+        display_row: usize,
+        col_ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((col, cell)) = self.selected_result_cell_data(display_row, col_ix, cx) else {
+            return;
+        };
+        let actual_row = self.actual_result_row_index(display_row, cx);
+        let truncated = cell.is_truncated();
+        let mut state = ValueInspectorState::open(actual_row, col_ix, &col, cell, truncated);
+        state.ensure_editor(window, cx);
+        self.value_inspector = Some(state);
+        cx.notify();
+    }
+
+    fn selected_result_cell_data(
+        &self,
+        display_row: usize,
+        col_ix: usize,
+        cx: &App,
+    ) -> Option<(db_pro_protocol::UiColumn, UiCell)> {
+        let table = self.active_tab().result_table.as_ref()?;
+        let delegate = table.read(cx).delegate();
+        let result = delegate.result()?;
+        let col = result.columns.get(col_ix)?.clone();
+        let cell = delegate.row(display_row)?.get(col_ix)?.clone();
+        Some((col, cell))
+    }
+
+    fn actual_result_row_index(&self, display_row: usize, cx: &App) -> usize {
+        self.active_tab()
+            .result_table
+            .as_ref()
+            .and_then(|table| table.read(cx).delegate().source_row_index(display_row))
+            .unwrap_or(display_row)
+    }
+
+    pub(super) fn copy_selected_result_cell(&mut self, cx: &mut Context<Self>) {
+        let Some((row, col)) = self.active_tab().selected_cell else {
+            return;
+        };
+        let Some((_, cell)) = self.selected_result_cell_data(row, col, cx) else {
+            return;
+        };
+        copy_cell_to_clipboard(&cell, cx);
+        self.push_toast(FeedbackLevel::Info, "Copied", "Copied cell value to clipboard.");
+        cx.notify();
+    }
+
+    pub(super) fn copy_selected_result_row(&mut self, cx: &mut Context<Self>) {
+        let Some((display_row, _)) = self.active_tab().selected_cell else {
+            return;
+        };
+        let Some(table) = self.active_tab().result_table.clone() else {
+            return;
+        };
+        let (col_count, row_cells) = {
+            let delegate = table.read(cx).delegate();
+            let Some(result) = delegate.result() else {
+                return;
+            };
+            let Some(row) = delegate.row(display_row) else {
+                return;
+            };
+            (result.columns.len(), row.clone())
+        };
+        copy_row_to_clipboard(col_count, &row_cells, cx);
+        self.push_toast(FeedbackLevel::Info, "Copied", "Copied row as TSV to clipboard.");
+        cx.notify();
+    }
+
+    pub(super) fn focus_active_results(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(preview) = &self.table_preview {
+            if let Some(table) = &preview.table_state {
+                let focus = table.read(cx).focus_handle(cx).clone();
+                focus.focus(window, cx);
+                return;
+            }
+        }
+        if let Some(table) = &self.active_tab().result_table {
+            let focus = table.read(cx).focus_handle(cx).clone();
+            focus.focus(window, cx);
+        }
     }
 
     pub(super) fn render_results(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -48,28 +201,7 @@ impl QueryWorkbench {
             return plan;
         }
         let Some(output) = self.active_tab().output.clone() else {
-            return div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_h(px(0.))
-                .gap_2()
-                .child(
-                    div()
-                        .text_size(px(13.))
-                        .text_color(cx.theme().muted_foreground)
-                        .child(Label::new("Results").text_color(cx.theme().muted_foreground)),
-                )
-                .child(
-                    Empty::new().flex_1().min_h(px(0.)).header(
-                        EmptyHeader::new()
-                            .title(EmptyTitle::new().child(Label::new("Run a query to view results")))
-                            .description(
-                                EmptyDescription::new().child(Label::new("Rows and execution details appear here.")),
-                            ),
-                    ),
-                )
-                .into_any_element();
+            return render_empty_results(cx);
         };
         let tabs = self.render_statement_tabs(&output, cx);
         let details = self.render_selected_statement(&output, window, cx);
@@ -85,22 +217,20 @@ impl QueryWorkbench {
     }
 
     fn render_statement_tabs(&self, output: &UiQueryExecutionOutput, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut tabs = div().flex().items_center().gap_2().w_full();
+        let mut tabs = div().flex().items_center().gap_1p5().w_full();
         for (statement_index, statement) in output.statements.iter().enumerate() {
             if !statement_has_output(statement) {
                 continue;
             }
             let selected = self.active_tab().selected_statement == statement_index;
-            tabs = tabs.child(
-                Button::new(format!("statement-{statement_index}"))
-                    .when(selected, |button| button.primary())
-                    .when(!selected, |button| button.secondary())
-                    .label(format!("Statement {}", statement_index + 1))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.select_statement(statement_index);
-                        cx.notify();
-                    })),
-            );
+            let btn = Button::new(format!("statement-{statement_index}"))
+                .xsmall()
+                .label(format!("Statement {}", statement_index + 1))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.select_statement(statement_index);
+                    cx.notify();
+                }));
+            tabs = tabs.child(if selected { btn.primary() } else { btn.secondary() });
         }
         tabs
     }
@@ -114,10 +244,11 @@ impl QueryWorkbench {
         let Some(statement) = output.statements.get(self.active_tab().selected_statement) else {
             return div().into_any_element();
         };
-        let summary = div()
-            .text_size(px(13.))
-            .text_color(cx.theme().muted_foreground)
-            .child(Label::new(statement_summary(statement)).text_color(cx.theme().muted_foreground));
+        let has_result = statement.result_set.is_some();
+        if has_result && !self.chart.visible {
+            self.ensure_result_table(window, cx);
+        }
+        let header = self.render_result_toolbar(statement, cx);
         let body = self.render_statement_body(statement, window, cx);
         div()
             .flex()
@@ -125,29 +256,126 @@ impl QueryWorkbench {
             .flex_1()
             .min_h(px(0.))
             .gap_2()
-            .child(div().flex().items_center().justify_between().child(summary).when(
-                statement.result_set.is_some(),
-                |row| {
-                    let label = if self.chart.visible { "Show table" } else { "Show chart" };
-                    row.child(
-                        div()
-                            .flex()
-                            .gap_2()
-                            .child(
-                                Button::new("toggle-chart")
-                                    .secondary()
-                                    .label(label)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.chart.visible = !this.chart.visible;
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(self.render_export_action(cx)),
-                    )
-                },
-            ))
+            .child(header)
             .child(body)
             .into_any_element()
+    }
+
+    fn render_result_toolbar(&self, statement: &UiStatementOutput, cx: &mut Context<Self>) -> AnyElement {
+        let summary_text = self.filtered_statement_summary(statement, cx);
+        let left = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(cx.theme().muted_foreground)
+                    .child(Label::new(summary_text).text_color(cx.theme().muted_foreground)),
+            )
+            .when(statement.result_set.is_some() && !self.chart.visible, |row| {
+                row.child(div().w(px(190.)).child(Input::new(&self.result_filter).xsmall()))
+            });
+
+        let mut right = div().flex().items_center().gap_1p5();
+        if statement.result_set.is_some() {
+            if !self.chart.visible {
+                right = self.append_selection_actions(right, cx);
+            }
+            let chart_label = if self.chart.visible { "Table" } else { "Chart" };
+            let chart_icon = if self.chart.visible {
+                LucideIcon::Table
+            } else {
+                LucideIcon::ChartPie
+            };
+            right = right
+                .child(
+                    Button::new("toggle-chart")
+                        .ghost()
+                        .xsmall()
+                        .icon(chart_icon)
+                        .label(chart_label)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.chart.visible = !this.chart.visible;
+                            cx.notify();
+                        })),
+                )
+                .child(self.render_export_action(cx));
+        }
+
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(left)
+            .child(right)
+            .into_any_element()
+    }
+
+    fn append_selection_actions(&self, mut row: gpui_kit::Div, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let Some((sel_row, sel_col)) = self.active_tab().selected_cell else {
+            return row;
+        };
+        row = row
+            .child(
+                Button::new("result-copy-cell")
+                    .ghost()
+                    .xsmall()
+                    .icon(LucideIcon::Copy)
+                    .label("Cell")
+                    .tooltip("Copy selected cell")
+                    .on_click(cx.listener(|this, _, _, cx| this.copy_selected_result_cell(cx))),
+            )
+            .child(
+                Button::new("result-copy-row")
+                    .ghost()
+                    .xsmall()
+                    .label("Row")
+                    .tooltip("Copy selected row (TSV)")
+                    .on_click(cx.listener(|this, _, _, cx| this.copy_selected_result_row(cx))),
+            )
+            .child(
+                Button::new("result-inspect-cell")
+                    .ghost()
+                    .xsmall()
+                    .icon(LucideIcon::Maximize2)
+                    .label("Inspect")
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_result_cell_inspector(sel_row, sel_col, window, cx);
+                    })),
+            )
+            .child(
+                Button::new("result-toggle-record")
+                    .ghost()
+                    .xsmall()
+                    .icon(LucideIcon::PanelRight)
+                    .label("Record")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.record_inspector_row = if this.record_inspector_row.is_some() {
+                            None
+                        } else {
+                            Some(sel_row)
+                        };
+                        cx.notify();
+                    })),
+            );
+        row
+    }
+
+    fn filtered_statement_summary(&self, statement: &UiStatementOutput, cx: &App) -> String {
+        let base = statement_summary(statement);
+        let Some(table) = &self.active_tab().result_table else {
+            return base;
+        };
+        let delegate = table.read(cx).delegate();
+        if let (Some(total), Some(visible)) = (delegate.total_rows_count(), delegate.filtered_rows_count()) {
+            if visible != total {
+                return format!("{visible} / {total} filtered · {base}");
+            }
+        }
+        base
     }
 
     fn render_statement_body(
@@ -155,7 +383,7 @@ impl QueryWorkbench {
         statement: &UiStatementOutput,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> AnyElement {
         if let Some(error) = &statement.error {
             return div()
                 .text_color(cx.theme().danger)
@@ -164,15 +392,23 @@ impl QueryWorkbench {
         }
         if let Some(result) = &statement.result_set {
             if self.chart.visible {
-                return self.render_result_chart(result, cx);
+                return self.render_result_chart_panel(result, window, cx);
             }
-            self.ensure_result_table(window, cx);
             if let Some(table) = &self.active_tab().result_table {
+                let grid = div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .min_h(px(0.))
+                    .child(DataTable::new(table).stripe(true).bordered(true));
+                let drawer = self.render_result_record_drawer(table, cx);
                 return div()
+                    .flex()
+                    .flex_row()
                     .flex_1()
                     .min_h(px(0.))
                     .w_full()
-                    .child(DataTable::new(table).stripe(false).bordered(true))
+                    .child(grid)
+                    .children(drawer)
                     .into_any_element();
             }
         }
@@ -183,39 +419,171 @@ impl QueryWorkbench {
             .child(Label::new("This statement did not return rows.").text_color(cx.theme().muted_foreground))
             .into_any_element()
     }
+
+    fn render_result_record_drawer(
+        &self,
+        table: &gpui_kit::Entity<TableState<QueryResultTable>>,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        let display_row = self.record_inspector_row?;
+        let delegate = table.read(cx).delegate();
+        let result = delegate.result()?;
+        let row = delegate.row(display_row)?;
+        let actual_row = delegate.source_row_index(display_row).unwrap_or(display_row);
+        let entity = cx.weak_entity();
+        let drawer = render_record_inspector_drawer(
+            RecordInspectorInput {
+                row_index: actual_row,
+                columns: &result.columns,
+                row,
+            },
+            move |event, window, cx| {
+                let _ = entity.update(cx, |this, cx| match event {
+                    RecordInspectorEvent::Close => {
+                        this.record_inspector_row = None;
+                        cx.notify();
+                    }
+                    RecordInspectorEvent::Inspect(col_ix) => {
+                        this.open_result_cell_inspector(display_row, col_ix, window, cx);
+                    }
+                    RecordInspectorEvent::CopyField(_) => {
+                        this.push_toast(FeedbackLevel::Info, "Copied", "Copied column name.");
+                        cx.notify();
+                    }
+                    RecordInspectorEvent::CopyValue(_) => {
+                        this.push_toast(FeedbackLevel::Info, "Copied", "Copied cell value.");
+                        cx.notify();
+                    }
+                });
+            },
+            cx,
+        );
+        Some(drawer)
+    }
+}
+
+fn render_empty_results(cx: &App) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h(px(0.))
+        .gap_2()
+        .child(
+            div()
+                .text_size(px(12.))
+                .text_color(cx.theme().muted_foreground)
+                .child(Label::new("Results").text_color(cx.theme().muted_foreground)),
+        )
+        .child(
+            Empty::new().flex_1().min_h(px(0.)).header(
+                EmptyHeader::new()
+                    .title(EmptyTitle::new().child(Label::new("Run a query to view results")))
+                    .description(EmptyDescription::new().child(Label::new("Rows and execution details appear here."))),
+            ),
+        )
+        .into_any_element()
 }
 
 pub(super) struct QueryResultTable {
     output: Rc<UiQueryExecutionOutput>,
     result_index: usize,
-    /// Display order as indices into the fetched rows; `None` is fetch order.
     order: Option<Vec<usize>>,
     sort: Option<(usize, bool)>,
+    filter: String,
+    visible_indices: Option<Vec<usize>>,
 }
 
 impl QueryResultTable {
-    fn new(output: Rc<UiQueryExecutionOutput>, result_index: usize) -> Self {
+    pub(super) fn new(output: Rc<UiQueryExecutionOutput>, result_index: usize) -> Self {
         Self {
             output,
             result_index,
             order: None,
             sort: None,
+            filter: String::new(),
+            visible_indices: None,
         }
     }
 
-    fn row(&self, display_row: usize) -> Option<&Vec<UiCell>> {
-        let index = self
-            .order
+    #[cfg(test)]
+    pub(super) fn set_sort(&mut self, sort: Option<(usize, bool)>) {
+        self.sort = sort;
+        self.order = match (self.sort, self.result()) {
+            (Some((column, descending)), Some(result)) => Some(sorted_order(&result.rows, column, descending)),
+            _ => None,
+        };
+        self.rebuild_visible_indices();
+    }
+
+    pub(super) fn visible_rows_snapshot(&self) -> Option<(Vec<db_pro_protocol::UiColumn>, Vec<Vec<UiCell>>)> {
+        let result = self.result()?;
+        let count = self.filtered_rows_count().unwrap_or(0);
+        let mut rows = Vec::with_capacity(count);
+        for i in 0..count {
+            if let Some(row) = self.row(i) {
+                rows.push(row.clone());
+            }
+        }
+        Some((result.columns.clone(), rows))
+    }
+
+    pub(super) fn set_filter(&mut self, query: &str) {
+        self.filter = query.trim().to_ascii_lowercase();
+        self.rebuild_visible_indices();
+    }
+
+    fn rebuild_visible_indices(&mut self) {
+        let Some(result) = self.result() else {
+            self.visible_indices = None;
+            return;
+        };
+        if self.filter.is_empty() {
+            self.visible_indices = None;
+            return;
+        }
+        let total = result.rows.len();
+        let needle = &self.filter;
+        let filtered: Vec<usize> = (0..total)
+            .filter_map(|pos| {
+                let idx = self.order.as_ref().map_or(pos, |order| order[pos]);
+                let row = result.rows.get(idx)?;
+                row_matches_filter(row, needle).then_some(idx)
+            })
+            .collect();
+        self.visible_indices = Some(filtered);
+    }
+
+    pub(super) fn source_row_index(&self, display_row: usize) -> Option<usize> {
+        if let Some(visible) = &self.visible_indices {
+            return visible.get(display_row).copied();
+        }
+        self.order
             .as_ref()
-            .map_or(Some(display_row), |order| order.get(display_row).copied())?;
+            .map_or(Some(display_row), |order| order.get(display_row).copied())
+    }
+
+    pub(super) fn row(&self, display_row: usize) -> Option<&Vec<UiCell>> {
+        let index = self.source_row_index(display_row)?;
         self.result()?.rows.get(index)
     }
 
-    fn result(&self) -> Option<&UiQueryResult> {
+    pub(super) fn result(&self) -> Option<&UiQueryResult> {
         self.output
             .statements
             .get(self.result_index)
             .and_then(|statement| statement.result_set.as_ref())
+    }
+
+    fn total_rows_count(&self) -> Option<usize> {
+        self.result().map(|r| r.rows.len())
+    }
+
+    fn filtered_rows_count(&self) -> Option<usize> {
+        self.visible_indices
+            .as_ref()
+            .map(Vec::len)
+            .or_else(|| self.total_rows_count())
     }
 }
 
@@ -225,6 +593,9 @@ impl TableDelegate for QueryResultTable {
     }
 
     fn rows_count(&self, _: &App) -> usize {
+        if let Some(visible) = &self.visible_indices {
+            return visible.len();
+        }
         self.result().map_or(0, |result| result.rows.len())
     }
 
@@ -259,6 +630,7 @@ impl TableDelegate for QueryResultTable {
             (Some((column, descending)), Some(result)) => Some(sorted_order(&result.rows, column, descending)),
             _ => None,
         };
+        self.rebuild_visible_indices();
         cx.notify();
     }
 
@@ -269,18 +641,10 @@ impl TableDelegate for QueryResultTable {
         _: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
-        let text = self
-            .row(row_ix)
-            .and_then(|row| row.get(col_ix))
-            .map(cell_text)
-            .unwrap_or_default();
-        div()
-            .w_full()
-            .h_full()
-            .px_2()
-            .text_size(px(13.))
-            .text_color(cx.theme().foreground)
-            .child(Label::new(text).text_color(cx.theme().foreground))
+        let Some(cell) = self.row(row_ix).and_then(|row| row.get(col_ix)) else {
+            return div().into_any_element();
+        };
+        render_typed_grid_cell(cell, cx)
     }
 
     fn cell_label(&self, row_ix: usize, col_ix: usize, _: &gpui_kit::App) -> Option<gpui_kit::SharedString> {
@@ -289,6 +653,56 @@ impl TableDelegate for QueryResultTable {
             .map(cell_text)
             .map(Into::into)
     }
+}
+
+pub(super) fn render_typed_grid_cell(cell: &UiCell, cx: &App) -> AnyElement {
+    let base = div().w_full().h_full().px_2().flex().items_center().text_size(px(12.));
+    match cell {
+        UiCell::Null => base
+            .child(
+                div()
+                    .px_1p5()
+                    .py_0p5()
+                    .rounded(px(4.))
+                    .bg(cx.theme().secondary)
+                    .text_size(px(11.))
+                    .italic()
+                    .text_color(cx.theme().muted_foreground)
+                    .child("NULL"),
+            )
+            .into_any_element(),
+        UiCell::Number(value) => base
+            .justify_end()
+            .font_family(cx.theme().mono_font_family.clone())
+            .text_color(cx.theme().foreground)
+            .truncate()
+            .child(value.clone())
+            .into_any_element(),
+        UiCell::Boolean(value) => {
+            let tag = if *value {
+                Tag::success().outline().xsmall().child("true")
+            } else {
+                Tag::secondary().outline().xsmall().child("false")
+            };
+            base.child(tag).into_any_element()
+        }
+        UiCell::Json(value) | UiCell::Bytes(value) => base
+            .font_family(cx.theme().mono_font_family.clone())
+            .text_color(cx.theme().foreground)
+            .truncate()
+            .child(value.clone())
+            .into_any_element(),
+        UiCell::Text(value) => base
+            .text_color(cx.theme().foreground)
+            .truncate()
+            .child(value.clone())
+            .into_any_element(),
+    }
+}
+
+pub(super) fn row_matches_filter(row: &[UiCell], needle: &str) -> bool {
+    row.iter()
+        .any(|cell| cell_text(cell).to_ascii_lowercase().contains(needle))
 }
 
 fn cell_text(cell: &UiCell) -> String {

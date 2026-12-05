@@ -1,21 +1,34 @@
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use db_pro_protocol::{RequestId, TaskBridge, UiCommand, UiConnectionDraft, UiConnectionSummary};
-use gpui_kit::component::{notification::Notification, ActiveTheme as _, WindowExt as _};
+use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::component::{
+    button::{Button, ButtonVariants as _},
+    ActiveTheme as _, Sizable as _,
+};
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use tokio::runtime::Runtime;
 
+mod activity_rail;
+mod capture;
 mod command_palette;
 mod connection_delete;
 mod connection_editor_view;
 mod connection_fields;
 mod connection_list_view;
+pub(crate) mod i18n;
+pub(crate) mod keybindings;
+pub(crate) mod notifications;
 pub(crate) mod preferences;
 mod query_view;
 mod runtime_events;
+pub(crate) mod session_restore;
 mod snippets;
 mod startup;
+mod status_bar;
+pub(crate) mod theme;
 mod workspace;
 mod workspace_lifecycle;
 mod workspace_section;
@@ -24,6 +37,7 @@ mod workspace_tabs_view;
 use crate::connection_editor::ConnectionEditor;
 use connection_delete::ConnectionDelete;
 use connection_fields::validate_connection_draft;
+use keybindings::WorkbenchIntent;
 pub(crate) use startup::run;
 use workspace::ConnectionWorkspace;
 
@@ -64,15 +78,31 @@ struct MigrationShell {
     /// Opened once, after the first connection list arrives.
     default_connection_id: Option<String>,
     palette: command_palette::Palette,
+    quick_open_cache: HashMap<String, command_palette::QuickOpenConnectionCache>,
+    session_sync: Option<session_restore::SessionSync>,
+    pending_session_restore: Option<session_restore::WorkspaceSession>,
+    restoring_session: Option<session_restore::WorkspaceSession>,
+    pending_reconnect_ids: Vec<String>,
     saved_tasks: Entity<crate::saved_tasks::SavedTasks>,
+    _saved_tasks_sub: Subscription,
+    scheduler_task: Option<Task<()>>,
+    feedback: notifications::FeedbackState,
+    last_query_summaries: HashMap<String, String>,
+    connection_filter: connection_list_view::ConnectionFilter,
+    capture: Option<capture::CaptureController>,
     _runtime: Runtime,
 }
 
 impl MigrationShell {
     fn new(bridge: TaskBridge, runtime: Runtime, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let saved_tasks = cx.new(|_| crate::saved_tasks::SavedTasks::new(bridge.sender()));
+        let saved_tasks_sub = cx.observe(&saved_tasks, |this, _, cx| {
+            this.reschedule_saved_tasks(cx);
+        });
         let mut shell = Self {
             saved_tasks,
+            _saved_tasks_sub: saved_tasks_sub,
+            scheduler_task: None,
             bridge,
             connections: None,
             pending_list_request: None,
@@ -95,27 +125,47 @@ impl MigrationShell {
             settings_store: None,
             default_connection_id: None,
             palette: command_palette::Palette::default(),
+            quick_open_cache: HashMap::new(),
+            session_sync: None,
+            pending_session_restore: None,
+            restoring_session: None,
+            pending_reconnect_ids: Vec::new(),
+            feedback: notifications::FeedbackState::default(),
+            last_query_summaries: HashMap::new(),
+            connection_filter: connection_list_view::ConnectionFilter::default(),
+            capture: None,
             _runtime: runtime,
         };
+        shell.ensure_connection_filter_input(window, cx);
         shell.reload_connections();
         if std::env::var_os("DB_PRO_GPUI_CAPTURE_CONNECTION_FORM").is_some() {
             shell.open_new_connection(window, cx);
         }
         shell.bind_palette_shortcut(cx);
+        shell.reschedule_saved_tasks(cx);
         shell.event_task = Some(cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_millis(40)).await;
-            let updated = this.update(cx, |this, cx| {
+            let Ok(capture_window) = this.update(cx, |this, cx| {
                 let mut changed = false;
                 let events = this.bridge.drain_events(64).collect::<Vec<_>>();
                 for event in events {
                     changed |= this.handle_runtime_event(&event, cx);
                 }
+                this.record_session_snapshot(cx);
+                this.flush_due_session();
                 if changed {
                     cx.notify();
                 }
-            });
-            if updated.is_err() {
+                this.capture_window_handle()
+            }) else {
                 break;
+            };
+            if let Some(handle) = capture_window {
+                let _ = handle.update(cx, |_, window, app| {
+                    let _ = this.update(app, |shell, cx| {
+                        shell.apply_pending_view_state(window, cx);
+                    });
+                });
             }
         }));
         shell
@@ -273,8 +323,9 @@ impl Render for MigrationShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.apply_pending_view_state(window, cx);
         let content = self.render_active_view(self.connection_status(), cx);
-        // A workspace is a tool surface and uses the whole window; forms stay a readable column.
+        // A workspace is an IDE shell with 0px outer bleed; hub/editor stay centered columns.
         let in_workspace = self.editor.is_none() && self.active_workspace().is_some();
+        let in_editor = self.editor.is_some();
 
         let palette = self.render_palette(cx);
         div()
@@ -290,9 +341,12 @@ impl Render for MigrationShell {
                     .w_full()
                     .h_full()
                     .min_h(px(0.))
-                    .when(in_workspace, |this| this.px_3().py_2().gap_2())
-                    .when(!in_workspace, |this| {
-                        this.max_w(px(1120.)).mx_auto().px_8().py_8().gap_6()
+                    .when(in_workspace, |this| this.p_0().gap_0())
+                    .when(!in_workspace && in_editor, |this| {
+                        this.max_w(px(760.)).mx_auto().p_6().gap_4()
+                    })
+                    .when(!in_workspace && !in_editor, |this| {
+                        this.max_w(px(1120.)).mx_auto().p_6().gap_5()
                     })
                     .child(content),
             )
@@ -311,19 +365,152 @@ impl MigrationShell {
             self.editor = Some(ConnectionEditor::new(draft, Some(connection_id), window, cx));
             self.confirm_discard = false;
         }
+        self.apply_restored_workspace_hints(window, cx);
+        self.drain_workbench_intents(window, cx);
+        self.drain_workbench_notifications(cx);
+        let blocked = self.transaction_blocked_connections(cx);
+        self.saved_tasks
+            .update(cx, |tasks, _| tasks.set_blocked_connections(blocked));
+        self.sync_quick_open_caches(cx);
+        self.feedback.flush_toasts(window, cx);
+        self.drive_capture(window, cx);
+    }
+
+    fn reschedule_saved_tasks(&mut self, cx: &mut Context<Self>) {
+        let initial_delay = self.saved_tasks.read(cx).next_scheduler_delay(chrono::Utc::now());
+        self.scheduler_task = Some(cx.spawn(async move |this, cx| {
+            let mut delay = initial_delay;
+            loop {
+                cx.background_executor().timer(delay).await;
+                let next_delay = this.update(cx, |shell, cx| shell.pump_due_saved_tasks(cx));
+                match next_delay {
+                    Ok(next) => delay = next,
+                    Err(_) => break,
+                }
+            }
+        }));
+    }
+
+    fn transaction_blocked_connections(&self, cx: &App) -> HashSet<String> {
+        self.workspaces
+            .iter()
+            .filter(|ws| ws.query.read(cx).holds_transaction())
+            .map(|ws| ws.connection.id.clone())
+            .collect()
+    }
+
+    fn pump_due_saved_tasks(&mut self, cx: &mut Context<Self>) -> Duration {
+        let now = chrono::Utc::now();
+        let blocked_set = self.transaction_blocked_connections(cx);
+        let blocked: Vec<String> = blocked_set.iter().cloned().collect();
+        let started = self.saved_tasks.update(cx, |tasks, cx| {
+            tasks.set_blocked_connections(blocked_set);
+            tasks.run_due_tasks(now, &blocked, cx)
+        });
+        if started > 0 {
+            cx.notify();
+        }
+        self.saved_tasks.read(cx).next_scheduler_delay(chrono::Utc::now())
+    }
+
+    fn apply_restored_workspace_hints(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for ws in &mut self.workspaces {
+            let Some(hint) = ws.restored_workspace_hint.as_ref() else {
+                continue;
+            };
+            let tabs = hint.tabs.clone();
+            let done = ws
+                .query
+                .update(cx, |query, cx| query.try_apply_restored_schemas(&tabs, window, cx));
+            if done {
+                ws.restored_workspace_hint = None;
+            }
+        }
+    }
+
+    fn drain_workbench_intents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ids: Vec<String> = self.workspaces.iter().map(|ws| ws.connection.id.clone()).collect();
+        for conn_id in ids {
+            let intents = self.take_workbench_intents(&conn_id);
+            if intents.is_empty() {
+                continue;
+            }
+            let Some(ws) = self.workspaces.iter().find(|ws| ws.connection.id == conn_id) else {
+                continue;
+            };
+            let query = ws.query.clone();
+            let files = ws.files.clone();
+            for intent in intents {
+                if let WorkbenchIntent::OpenWorkspaceFile(path) = intent {
+                    files.update(cx, |panel, cx| panel.open_relative_path(&path, cx));
+                } else {
+                    query.update(cx, |workbench, cx| workbench.apply_workbench_intent(intent, window, cx));
+                }
+            }
+        }
+    }
+
+    fn drain_workbench_notifications(&mut self, cx: &mut Context<Self>) {
+        for ws in &self.workspaces {
+            let notes = ws.query.update(cx, |query, _| query.take_notifications());
+            for (level, title, detail) in notes {
+                self.feedback.push_toast(level, title, detail);
+            }
+        }
+    }
+
+    fn sync_quick_open_caches(&mut self, cx: &App) {
+        for ws in &self.workspaces {
+            let cache = self.quick_open_cache.entry(ws.connection.id.clone()).or_default();
+            cache.tabs = ws.query.read(cx).quick_open_tabs(cx);
+            cache.workspace_files = ws.files.read(cx).workspace_file_paths();
+        }
     }
 
     /// A run can finish while another section is on screen.
-    fn announce_finished_tasks(&self, window: &mut Window, cx: &mut Context<Self>) {
+    fn announce_finished_tasks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let finished = self.saved_tasks.update(cx, |tasks, _| tasks.take_announcements());
         for (succeeded, message) in finished {
-            let note = if succeeded {
-                Notification::success(message)
+            if succeeded {
+                self.feedback.notify_success("Saved task completed", message);
             } else {
-                Notification::error(message)
-            };
-            window.push_notification(note, cx);
+                self.feedback.notify_error("Saved task failed", message);
+            }
         }
+        self.feedback.flush_toasts(window, cx);
+    }
+
+    pub(super) fn open_command_palette(&self, window: &Window, cx: &mut Context<Self>) {
+        let handle = window.window_handle();
+        let entity = cx.weak_entity();
+        cx.defer(move |app| {
+            let _ = handle.update(app, |_, window, app| {
+                let _ = entity.update(app, |shell, cx| {
+                    shell.open_palette_mode(
+                        command_palette::PaletteMode::QuickOpen {
+                            scope: command_palette::QuickOpenScope::All,
+                        },
+                        window,
+                        cx,
+                    );
+                });
+            });
+        });
+    }
+
+    pub(super) fn render_theme_toggle_button(&self, id: &'static str, cx: &mut Context<Self>) -> AnyElement {
+        let is_dark = cx.theme().is_dark();
+        Button::new(id)
+            .ghost()
+            .xsmall()
+            .icon(if is_dark { LucideIcon::Sun } else { LucideIcon::Moon })
+            .tooltip(if is_dark {
+                "Switch to Crisp Studio (Light)"
+            } else {
+                "Switch to DBX Charcoal (Dark)"
+            })
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_theme(window, cx)))
+            .into_any_element()
     }
 
     fn connection_status(&self) -> String {
