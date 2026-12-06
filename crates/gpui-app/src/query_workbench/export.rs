@@ -178,11 +178,11 @@ pub(crate) fn export_result_dialog(
             return;
         }
     };
-    let tab_id = entity.read(cx).active_tab().id.clone();
     let default_name = format!("{}.{}", sanitize_file_stem(target.table_name), format.extension());
     let filter_label = format.label().to_owned();
     let ext = format.extension().to_owned();
     cx.spawn(async move |this, cx| {
+        let tab_id = this.read_with(cx, |this, _| this.active_tab().id.clone()).ok();
         let dialog = rfd::AsyncFileDialog::new()
             .set_title("Export loaded rows")
             .add_filter(&filter_label, &[ext.as_str()])
@@ -192,10 +192,10 @@ pub(crate) fn export_result_dialog(
         };
         let written = file.write(&bytes).await;
         let _ = this.update(cx, |this, cx| {
-            let Some(index) = this.tab_index(&tab_id) else {
-                return;
+            let tab = match tab_id.as_deref().and_then(|id| this.tab_index(id)) {
+                Some(index) => &mut this.tabs[index],
+                None => this.active_tab_mut(),
             };
-            let tab = &mut this.tabs[index];
             match written {
                 Ok(()) => tab.status = format!("Exported {}", file.file_name()),
                 Err(error) => tab.error = Some(format!("Could not export: {error}")),
