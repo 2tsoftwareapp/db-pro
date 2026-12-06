@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use db_pro_core::domain::{
     connection::DriverType,
@@ -141,6 +141,8 @@ pub(crate) struct QueryWorkbench {
     schema_diagram_layout_load_request: Option<(RequestId, (String, String))>,
     schema_diagram_layout_save_request: Option<RequestId>,
     schema_diagram_error: Option<String>,
+    schema_diagram_show_minimap: bool,
+    schema_diagram_expanded_tables: HashSet<String>,
 }
 
 impl QueryWorkbench {
@@ -237,6 +239,8 @@ impl QueryWorkbench {
             schema_diagram_layout_load_request: None,
             schema_diagram_layout_save_request: None,
             schema_diagram_error: None,
+            schema_diagram_show_minimap: true,
+            schema_diagram_expanded_tables: HashSet::new(),
         };
         workbench.reload_saved_queries();
         workbench.reload_query_folders();

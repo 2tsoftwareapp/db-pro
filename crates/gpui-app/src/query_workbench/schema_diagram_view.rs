@@ -5,11 +5,11 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants},
     label::Label,
     scroll::ScrollableElement as _,
-    ActiveTheme as _, Disableable as _, IconName, Sizable as _,
+    ActiveTheme as _, Disableable as _, IconName, Selectable as _, Sizable as _,
 };
 use gpui_kit::{
     canvas, div, point, px, quad, size, AnyElement, BorderStyle, Bounds, Context, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Styled as _, Window,
+    KeyDownEvent, ParentElement as _, Pixels, Styled as _, Window,
 };
 
 use super::QueryWorkbench;
@@ -93,6 +93,13 @@ impl QueryWorkbench {
             .flex_1()
             .min_h(px(0.))
             .gap_3()
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                if event.keystroke.key.eq_ignore_ascii_case("escape") {
+                    this.schema_diagram_focus = None;
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
             .child(self.render_diagram_header(&focus.schema, &focus.name, &layout, zoom, cx))
             .child(self.render_diagram_layout_status(cx))
             .child(self.render_diagram_canvas(layers, cx))
@@ -134,7 +141,11 @@ impl QueryWorkbench {
             edge_layer: render_relation_edges(&routes, zoom, pan, cx).into_any_element(),
             edge_labels: render_edge_labels(&routes, zoom, pan, cx),
             nodes,
-            minimap: render_minimap(layout, zoom, pan, cx).into_any_element(),
+            minimap: if self.schema_diagram_show_minimap {
+                render_minimap(layout, zoom, pan, cx).into_any_element()
+            } else {
+                div().into_any_element()
+            },
             canvas_size,
         }
     }
@@ -170,7 +181,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("back-to-schema-overview")
                     .secondary()
-                    .small()
+                    .xsmall()
                     .icon(IconName::ArrowLeft)
                     .label("Table directory")
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -198,7 +209,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("diagram-zoom-out")
                     .secondary()
-                    .small()
+                    .xsmall()
                     .icon(IconName::Minus)
                     .accessibility_label("Zoom out")
                     .tooltip("Zoom out")
@@ -211,7 +222,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("diagram-zoom-reset")
                     .secondary()
-                    .small()
+                    .xsmall()
                     .label(format!("{:.0}%", zoom * 100.))
                     .accessibility_label("Reset zoom")
                     .tooltip("Reset zoom to 100% · Middle-drag to pan · Drag a table header to move")
@@ -223,7 +234,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("diagram-zoom-in")
                     .secondary()
-                    .small()
+                    .xsmall()
                     .icon(IconName::Plus)
                     .accessibility_label("Zoom in")
                     .tooltip("Zoom in")
@@ -243,7 +254,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("diagram-fit-view")
                     .secondary()
-                    .small()
+                    .xsmall()
                     .icon(IconName::Maximize)
                     .label("Fit view")
                     .tooltip("Fit all tables in the current viewport")
@@ -255,12 +266,25 @@ impl QueryWorkbench {
             .child(
                 Button::new("diagram-reset-layout")
                     .secondary()
-                    .small()
+                    .xsmall()
                     .icon(IconName::RotateCw)
                     .label("Reset layout")
                     .tooltip("Reset node positions, zoom, and pan to default layout")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.reset_schema_diagram_layout();
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::new("diagram-toggle-minimap")
+                    .ghost()
+                    .xsmall()
+                    .selected(self.schema_diagram_show_minimap)
+                    .icon(IconName::Map)
+                    .label("Minimap")
+                    .tooltip("Toggle minimap overlay")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.schema_diagram_show_minimap = !this.schema_diagram_show_minimap;
                         cx.notify();
                     })),
             )

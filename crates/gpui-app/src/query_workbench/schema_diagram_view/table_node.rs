@@ -6,7 +6,11 @@ use gpui_kit::component::{
     label::Label,
     ActiveTheme as _, Sizable as _, StyledExt as _,
 };
-use gpui_kit::{div, px, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _};
+use gpui_kit::gpui::prelude::FluentBuilder as _;
+use gpui_kit::{
+    div, px, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, StatefulInteractiveElement as _,
+    Styled as _,
+};
 
 use super::super::QueryWorkbench;
 use super::layout::{DiagramLayout, TableNode, NODE_HEIGHT, NODE_WIDTH};
@@ -32,6 +36,8 @@ impl QueryWorkbench {
         let is_focus = node.table_index == context.layout.focus_index;
         let zoom = context.zoom;
         let pan = context.pan;
+        let table_key = format!("{}.{}", table.schema, table.name);
+        let expanded = self.schema_diagram_expanded_tables.contains(&table_key);
         let border_idle = if is_focus {
             cx.theme().primary
         } else {
@@ -50,7 +56,8 @@ impl QueryWorkbench {
             .flex()
             .flex_col()
             .w(px(NODE_WIDTH * zoom))
-            .h(px(NODE_HEIGHT * zoom))
+            .min_h(px(NODE_HEIGHT * zoom))
+            .when(!expanded, |el| el.h(px(NODE_HEIGHT * zoom)))
             .rounded(px(8. * zoom))
             .overflow_hidden()
             .border_1()
@@ -64,7 +71,7 @@ impl QueryWorkbench {
         }
 
         card.child(self.render_node_header(table, node, context, cx))
-            .child(render_node_columns(table, zoom, cx))
+            .child(render_node_columns(table, zoom, expanded, cx))
     }
 
     fn render_node_header(
@@ -185,7 +192,12 @@ fn render_table_title(
     )
 }
 
-fn render_node_columns(table: &UiTableSummary, zoom: f32, cx: &Context<QueryWorkbench>) -> impl IntoElement {
+fn render_node_columns(
+    table: &UiTableSummary,
+    zoom: f32,
+    expanded: bool,
+    cx: &mut Context<QueryWorkbench>,
+) -> impl IntoElement {
     let fk_columns = fk_column_set(table);
     let column_count = table.columns.len();
     let mut list = div()
@@ -197,24 +209,36 @@ fn render_node_columns(table: &UiTableSummary, zoom: f32, cx: &Context<QueryWork
         .py(px(6. * zoom))
         .gap(px(2. * zoom));
 
-    for column in table.columns.iter().take(MAX_VISIBLE_COLUMNS) {
+    let visible_limit = if expanded { column_count } else { MAX_VISIBLE_COLUMNS };
+    for column in table.columns.iter().take(visible_limit) {
         let is_fk = fk_columns.contains(column.name.as_str());
         list = list.child(render_column_row(table, column, (is_fk, zoom), cx));
     }
 
     if column_count > MAX_VISIBLE_COLUMNS {
         let remaining = column_count - MAX_VISIBLE_COLUMNS;
+        let toggle_key = format!("{}.{}", table.schema, table.name);
+        let label = if expanded {
+            "Show fewer columns".to_owned()
+        } else {
+            format!("+ {remaining} more columns")
+        };
         list = list.child(
             div()
+                .id(format!("diagram-toggle-cols-{}-{}", table.schema, table.name))
                 .px(px(6. * zoom))
                 .pt(px(2. * zoom))
                 .text_size(px(11. * zoom))
-                .text_color(cx.theme().muted_foreground)
-                .child(
-                    Label::new(format!("+ {remaining} more columns"))
-                        .id(format!("diagram-more-cols-{}-{}", table.schema, table.name))
-                        .text_color(cx.theme().muted_foreground),
-                ),
+                .text_color(cx.theme().link)
+                .cursor_pointer()
+                .on_mouse_down(gpui_kit::gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if !this.schema_diagram_expanded_tables.remove(&toggle_key) {
+                        this.schema_diagram_expanded_tables.insert(toggle_key.clone());
+                    }
+                    cx.notify();
+                }))
+                .child(label),
         );
     }
     list

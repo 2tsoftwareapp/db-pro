@@ -120,14 +120,18 @@ impl QueryWorkbench {
             &self.chart.series_selector,
             &self.chart.agg_selector,
         ) {
-            return div()
+            let show_series = !matches!(config.chart_kind, ChartKind::Pie | ChartKind::Scatter);
+            let mut row = div()
                 .flex()
                 .flex_wrap()
                 .items_center()
                 .gap_2()
                 .child(labeled_select("X", x_sel, px(130.), cx))
-                .child(labeled_select("Y", y_sel, px(130.), cx))
-                .child(labeled_select("Series", series_sel, px(120.), cx))
+                .child(labeled_select("Y", y_sel, px(130.), cx));
+            if show_series {
+                row = row.child(labeled_select("Series", series_sel, px(120.), cx));
+            }
+            return row
                 .child(labeled_select("Agg", agg_sel, px(110.), cx))
                 .into_any_element();
         }
@@ -245,8 +249,9 @@ fn render_chart_summary(
     } else {
         String::new()
     };
+    let stats_note = chart_stats_summary(&projection.points);
     let summary_text = format!(
-        "{y_name} by {x_name} · {} pts from {} rows{cap_note}",
+        "{y_name} by {x_name} · {} pts from {} rows{cap_note}{stats_note}",
         projection.points.len(),
         result.rows.len()
     );
@@ -274,6 +279,35 @@ fn render_chart_summary(
         );
     }
     row.into_any_element()
+}
+
+fn chart_stats_summary(points: &[ChartPoint]) -> String {
+    if points.is_empty() {
+        return String::new();
+    }
+    let mut sum = 0.0_f64;
+    let mut min = f64::INFINITY;
+    let mut max = f64::NEG_INFINITY;
+    let mut count = 0usize;
+    for pt in points {
+        if pt.y.is_finite() {
+            sum += pt.y;
+            min = min.min(pt.y);
+            max = max.max(pt.y);
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return String::new();
+    }
+    let avg = sum / count as f64;
+    format!(
+        "  ·  Sum {} · Avg {} · Min {} · Max {}",
+        format_compact_number(sum),
+        format_compact_number(avg),
+        format_compact_number(min),
+        format_compact_number(max),
+    )
 }
 
 fn render_chart_visualization(
