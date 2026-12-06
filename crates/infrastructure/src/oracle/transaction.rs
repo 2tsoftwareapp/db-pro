@@ -1,7 +1,7 @@
 use super::connector::OracleConnector;
 use super::query::bind_values;
 use super::schema_session::OracleSessionConnection;
-use super::transaction_failure::{FailureContext, failure};
+use super::transaction_failure::{failure, FailureContext};
 use db_pro_core::domain::connection::ConnectionHandle;
 use db_pro_core::domain::error::DbError;
 use db_pro_core::ports::{

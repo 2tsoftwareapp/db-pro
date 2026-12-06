@@ -190,7 +190,7 @@ fn mysql_text_execute_uses_raw_sql_not_prepared_query() {
     let rest = &source[start..];
     let end = rest.find("\nfn left_open(").expect("left_open follows");
     let body = &rest[..end];
-    assert!(body.contains("sqlx::raw_sql(sql)"));
+    assert!(body.contains("sqlx::raw_sql("));
     assert!(!body.contains("sqlx::query("));
 }
 

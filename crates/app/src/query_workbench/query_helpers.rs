@@ -225,7 +225,7 @@ fn word_at(text: &str, offset: usize) -> Option<(usize, String)> {
     }
     let word_char = |ch: char| ch.is_alphanumeric() || ch == '_';
     let mut start = offset;
-    if text[..offset].chars().next_back().is_some_and(&word_char) {
+    if text[..offset].chars().next_back().is_some_and(word_char) {
         while let Some((previous, ch)) = text[..start].char_indices().next_back() {
             if !word_char(ch) {
                 break;

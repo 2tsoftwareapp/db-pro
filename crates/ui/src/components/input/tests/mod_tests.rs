@@ -572,11 +572,13 @@ fn click_then_type_in_the_same_frame_goes_to_the_clicked_field() {
         |ctx| {
             CentralPanel::default().show(ctx, |ui| {
                 ui.vertical(|ui| {
-                    let first_response =
-                        Input::new(&mut first, "Name", DbProTheme::dark()).id_salt("test.first").show(ui);
+                    let first_response = Input::new(&mut first, "Name", DbProTheme::dark())
+                        .id_salt("test.first")
+                        .show(ui);
                     first_id = Some(first_response.id);
-                    let second_response =
-                        Input::new(&mut second, "Port", DbProTheme::dark()).id_salt("test.second").show(ui);
+                    let second_response = Input::new(&mut second, "Port", DbProTheme::dark())
+                        .id_salt("test.second")
+                        .show(ui);
                     second_rect = Some(second_response.rect);
                 });
             });
@@ -614,13 +616,20 @@ fn click_then_type_in_the_same_frame_goes_to_the_clicked_field() {
             focus_text_field_under_pointer(ctx);
             CentralPanel::default().show(ctx, |ui| {
                 ui.vertical(|ui| {
-                    Input::new(&mut first, "Name", DbProTheme::dark()).id_salt("test.first").show(ui);
-                    Input::new(&mut second, "Port", DbProTheme::dark()).id_salt("test.second").show(ui);
+                    Input::new(&mut first, "Name", DbProTheme::dark())
+                        .id_salt("test.first")
+                        .show(ui);
+                    Input::new(&mut second, "Port", DbProTheme::dark())
+                        .id_salt("test.second")
+                        .show(ui);
                 });
             });
         },
     );
 
     assert_eq!(second, "2", "the typed character must land in the clicked field");
-    assert_eq!(first, "name", "the previously focused field must not receive the character");
+    assert_eq!(
+        first, "name",
+        "the previously focused field must not receive the character"
+    );
 }

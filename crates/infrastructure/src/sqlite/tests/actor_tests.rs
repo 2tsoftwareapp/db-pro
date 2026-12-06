@@ -463,9 +463,12 @@ fn revoked_transaction_interrupts_active_statement_and_rolls_back() {
         "WITH RECURSIVE cnt(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM cnt WHERE x < 1000000) INSERT INTO log_rows SELECT x FROM cnt WHERE revoke_in_test() = 0".to_owned(),
         "DROP TABLE victim".to_owned(),
     ];
-    let failure = actor
-        .handle_execute_transaction(&statements, &[false, false, false], 1000, Some(revocation))
-        .expect_err("revocation during the first statement must interrupt execution");
+    let (result, keep_running) =
+        dispatch_transaction_guarded(&mut actor, statements.len(), Some(&revocation), |actor| {
+            actor.handle_execute_transaction(&statements, &[false, false, false], 1000, Some(revocation.clone()))
+        });
+    assert!(keep_running);
+    let failure = result.expect_err("revocation during the first statement must interrupt execution");
     assert_eq!(failure.phase, TransactionFailurePhase::Statement);
     assert_eq!(failure.statement_index, 1);
     assert_eq!(failure.outcome, TransactionFailureOutcome::RolledBack);
@@ -508,17 +511,16 @@ fn interrupted_statement_in_caller_open_transaction_reports_actual_transaction_s
             },
         )
         .expect("test revocation function should register");
-    let failure = actor
-        .handle_execute_transaction(
-            &[
-                "WITH RECURSIVE cnt(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM cnt WHERE x < 1000000) INSERT INTO log_rows SELECT x FROM cnt WHERE revoke_in_open_test() = 0"
-                    .to_owned(),
-            ],
-            &[false],
-            1000,
-            Some(revocation),
-        )
-        .expect_err("interrupted joined transaction must fail");
+    let statements = vec![
+        "WITH RECURSIVE cnt(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM cnt WHERE x < 1000000) INSERT INTO log_rows SELECT x FROM cnt WHERE revoke_in_open_test() = 0"
+            .to_owned(),
+    ];
+    let (result, keep_running) =
+        dispatch_transaction_guarded(&mut actor, statements.len(), Some(&revocation), |actor| {
+            actor.handle_execute_transaction(&statements, &[false], 1000, Some(revocation.clone()))
+        });
+    assert!(keep_running);
+    let failure = result.expect_err("interrupted joined transaction must fail");
 
     if actor.conn.is_autocommit() {
         assert_eq!(failure.outcome, TransactionFailureOutcome::RolledBack);

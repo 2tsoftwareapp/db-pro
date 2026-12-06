@@ -123,18 +123,14 @@ async fn connects_and_reads_a_bound_value_from_dual() {
             .map(|entry| entry.name.as_str())
             .collect::<Vec<_>>()
     );
-    assert!(
-        schema
-            .columns
-            .iter()
-            .any(|column| column.table_name == table && column.name == "ID" && column.is_primary_key)
-    );
-    assert!(
-        schema
-            .columns
-            .iter()
-            .any(|column| column.table_name == paging_table && column.name == "C150")
-    );
+    assert!(schema
+        .columns
+        .iter()
+        .any(|column| column.table_name == table && column.name == "ID" && column.is_primary_key));
+    assert!(schema
+        .columns
+        .iter()
+        .any(|column| column.table_name == paging_table && column.name == "C150"));
     let unique_constraint_index = schema
         .indexes
         .iter()
@@ -149,12 +145,10 @@ async fn connects_and_reads_a_bound_value_from_dual() {
         .find(|index| index.name == user_index)
         .expect("user-created index should be introspected");
     assert_eq!(user_index.columns, vec!["EXTRA", "VALUE"]);
-    assert!(
-        schema
-            .check_constraints
-            .iter()
-            .any(|constraint| constraint.name == check_constraint && constraint.definition.contains("> 0"))
-    );
+    assert!(schema
+        .check_constraints
+        .iter()
+        .any(|constraint| constraint.name == check_constraint && constraint.definition.contains("> 0")));
     assert!(
         schema
             .indexes

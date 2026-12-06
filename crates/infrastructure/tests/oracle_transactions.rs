@@ -197,18 +197,16 @@ async fn parameterized_table_edits_commit_and_rollback_conflicts() {
         )
         .await
         .unwrap();
-    assert!(
-        connector
-            .query(
-                &handle,
-                &format!("SELECT ID FROM {table} WHERE ID = :1"),
-                &[QueryParam::Int64(8)]
-            )
-            .await
-            .unwrap()
-            .rows
-            .is_empty()
-    );
+    assert!(connector
+        .query(
+            &handle,
+            &format!("SELECT ID FROM {table} WHERE ID = :1"),
+            &[QueryParam::Int64(8)]
+        )
+        .await
+        .unwrap()
+        .rows
+        .is_empty());
 
     connector
         .query(&handle, &format!("DROP TABLE {table} PURGE"), &[])

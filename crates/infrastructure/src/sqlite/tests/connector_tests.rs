@@ -1,7 +1,7 @@
 //! Tests for `../connector.rs` (moved out of the source file).
 use super::super::actor::SqliteOpenMode;
-use super::{SqliteDialect, sqlite_target};
-use db_pro_core::application::sql_builder::{SortClause, SortDir, build_select};
+use super::{sqlite_target, SqliteDialect};
+use db_pro_core::application::sql_builder::{build_select, SortClause, SortDir};
 use db_pro_core::domain::connection::ConnectionConfig;
 use db_pro_core::ports::SqlDialect;
 

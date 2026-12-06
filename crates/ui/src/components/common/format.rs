@@ -37,7 +37,6 @@ pub fn shown_total_hint(shown: usize, total: usize) -> Option<String> {
     (shown < total).then(|| format_shown_total(shown, total))
 }
 
-
 /// Safely truncates a string to at most `max_chars` characters, appending `…` if truncated.
 ///
 /// This avoids splitting unicode multi-byte character boundaries and provides consistent

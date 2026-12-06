@@ -198,7 +198,10 @@ impl CompositeConnector {
             db_pro_core::domain::connection::DriverType::SqlServer,
             Box::new(SqlServerFactory),
         );
-        factories.insert(db_pro_core::domain::connection::DriverType::Oracle, Box::new(OracleFactory));
+        factories.insert(
+            db_pro_core::domain::connection::DriverType::Oracle,
+            Box::new(OracleFactory),
+        );
 
         Self {
             factories,

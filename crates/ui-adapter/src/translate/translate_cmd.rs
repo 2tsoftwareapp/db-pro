@@ -440,9 +440,7 @@ pub(super) fn map_typed_cells(
 
 pub(crate) fn map_table_mutation(mutation: UiTableMutation) -> Option<db_pro_core::application::TableDataMutation> {
     match mutation {
-        update @ UiTableMutation::Update { .. } => {
-            super::table_mutation::map_update_mutation(update)
-        }
+        update @ UiTableMutation::Update { .. } => super::table_mutation::map_update_mutation(update),
         UiTableMutation::Delete {
             pk_columns,
             pk_values,

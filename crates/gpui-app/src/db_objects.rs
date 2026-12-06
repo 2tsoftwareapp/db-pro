@@ -212,6 +212,11 @@ impl DbObjectsPanel {
     }
 
     fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ensure_fdw_inputs(window, cx);
+        self.ensure_trigger_inputs(window, cx);
+    }
+
+    fn ensure_fdw_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         Self::ensure_input_slot(
             &mut self.fdw_name,
             &mut self.input_subscriptions,
@@ -258,6 +263,9 @@ impl DbObjectsPanel {
             cx,
             |window, cx| InputState::new(window, cx).placeholder("Publication name"),
         );
+    }
+
+    fn ensure_trigger_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         Self::ensure_input_slot(
             &mut self.trigger_name,
             &mut self.input_subscriptions,

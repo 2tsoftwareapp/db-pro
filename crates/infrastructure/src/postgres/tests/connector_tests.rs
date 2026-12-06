@@ -1,6 +1,6 @@
 //! Tests for `../connector.rs` (moved out of the source file).
-use super::{PostgresConnector, PostgresDialect, with_query_timeout};
-use db_pro_core::application::sql_builder::{SortClause, SortDir, build_select};
+use super::{with_query_timeout, PostgresConnector, PostgresDialect};
+use db_pro_core::application::sql_builder::{build_select, SortClause, SortDir};
 use db_pro_core::domain::connection::{ConnectionConfig, ConnectionHandle, DriverType, SslMode};
 use db_pro_core::domain::error::DbError;
 use db_pro_core::ports::SqlDialect;

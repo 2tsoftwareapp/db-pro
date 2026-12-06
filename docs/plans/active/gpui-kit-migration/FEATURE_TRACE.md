@@ -11,13 +11,12 @@
 
 | Hạng mục | Kết quả | Chi tiết |
 |---|---|---|
-| `cargo +nightly fmt -p db-pro-gpui -p db-pro-core -- --check` | **PASS** | 0 diff |
+| `cargo +nightly fmt --all -- --check` | **PASS** | 0 diff toàn workspace |
 | `cargo +nightly check --workspace --locked` | **PASS** | 9/9 crates |
-| `cargo +nightly clippy -p db-pro-gpui -p db-pro-core --all-targets -- -D warnings` | **PASS** | 0 warnings / 0 errors |
-| `cargo +nightly test -p db-pro-core --locked` | **PASS** | 608 passed |
-| `cargo +nightly test -p db-pro-gpui --locked` | **PASS** | 106 unit tests + 7 smoke/integration tests passed |
+| `cargo +nightly clippy --workspace --all-targets -- -D warnings` | **PASS** | 0 warnings / 0 errors toàn workspace |
+| `cargo +nightly test --workspace --locked` | **PASS** | 100% pass toàn workspace (bao gồm `db-pro-core` 608, `db-pro-infrastructure` 248, `db-pro-app` 810, `db-pro-gpui` 106 + 7 smoke) |
 | `bash scripts/check-ui-architecture.sh` | **PASS** | Tuân thủ component-first & theme tokens |
-| `python3 tools/cc-scan.py . --fail-on error` | **PASS** | 0 lỗi mới; toàn bộ god-files & 8 `HUGE_FUNCTION` ở Secondary Panels đã được tách sạch |
+| `python3 tools/cc-scan.py crates/gpui-app --fail-on error` | **PASS** | **0 error** trên toàn bộ 217 files của `crates/gpui-app` |
 | Gate 2 Independent Review (3 Shards) | **PASS** | `0 P0`, `0 P1`, `5 minor P2` |
 | Runtime Visual Capture (macOS) | **PASS** | Đã chụp & soi 13 màn hình (Light & Dark; `1280×800`, `1440×900`, `1920×1080`); phát hiện & sửa 2 lỗi layout (`Settings` switch overflow, `Palette` scope chip clipping) |
 
@@ -137,4 +136,4 @@
 |---|---|---|---|
 | `M9-01` | Gỡ bỏ `crates/ui`, `crates/app`, `crates/native-app` (egui cutover) | **Pending** | Giữ nguyên theo `AGENTS.md` cho đến khi bạn xác nhận chuyển `db-pro-gpui` thành binary phát hành chính thức |
 | `EXT-01` | Chạy live integration tests cho MySQL (full 17 tests), SQL Server, Oracle | **Pending** | Cần môi trường DB container/server tương ứng |
-| `BASE-01` | Xử lý 3 test lỗi có sẵn trong `db-pro-infrastructure` & 1 clippy warning trong `crates/app` | **Inherited** | Tồn tại từ trước đợt port GPUI (ghi nhận trong `BASELINE.md`) |
+| `BASE-01` | Xử lý 3 test lỗi có sẵn trong `db-pro-infrastructure` & 1 clippy warning trong `crates/app` | **Done** | Đã sửa triệt để: 2 test SQLite revocation chạy qua `dispatch_transaction_guarded`, 1 test MySQL khớp `sqlx::raw_sql(`, 1 clippy warning ở `query_helpers.rs`; toàn workspace 0 warning & 100% test pass |

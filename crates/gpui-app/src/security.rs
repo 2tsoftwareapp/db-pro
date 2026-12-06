@@ -155,6 +155,11 @@ impl SecurityPanel {
     }
 
     fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ensure_role_inputs(window, cx);
+        self.ensure_rls_inputs(window, cx);
+    }
+
+    fn ensure_role_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         Self::ensure_input_slot(
             &mut self.new_role,
             &mut self.input_subscriptions,
@@ -201,6 +206,9 @@ impl SecurityPanel {
                     .default_value("SELECT")
             },
         );
+    }
+
+    fn ensure_rls_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         Self::ensure_input_slot(
             &mut self.rls_schema,
             &mut self.input_subscriptions,

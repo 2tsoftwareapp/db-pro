@@ -772,7 +772,10 @@ fn completion_is_suppressed_directly_after_as_alias_position() {
     assert_eq!(prefix, "");
 
     let (prefix, items) = provide_at("select 1 AS\n", &summary, false);
-    assert!(items.is_empty(), "alias position after newline must not offer completions");
+    assert!(
+        items.is_empty(),
+        "alias position after newline must not offer completions"
+    );
     assert_eq!(prefix, "");
 }
 

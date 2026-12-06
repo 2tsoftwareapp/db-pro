@@ -12,7 +12,7 @@
 
 use db_pro_core::application::query_service::QueryService;
 use db_pro_core::application::registry::ConnectionRegistry;
-use db_pro_core::application::sql_builder::{FilterOp, TableFilter, build_count, build_update_with_original};
+use db_pro_core::application::sql_builder::{build_count, build_update_with_original, FilterOp, TableFilter};
 use db_pro_core::application::with_query_session;
 use db_pro_core::domain::connection::{Connection, ConnectionConfig, ConnectionHandle, DriverType, SslMode};
 use db_pro_core::domain::error::DbError;
@@ -603,16 +603,12 @@ async fn pg_introspect_foreign_keys() {
         .filter(|fk| fk.from_table == "order_items")
         .collect();
     assert!(oi_fks.len() >= 2, "order_items should have at least 2 FKs");
-    assert!(
-        oi_fks
-            .iter()
-            .any(|fk| fk.from_columns.contains(&"order_id".to_string()) && fk.to_table == "orders")
-    );
-    assert!(
-        oi_fks
-            .iter()
-            .any(|fk| fk.from_columns.contains(&"product_id".to_string()) && fk.to_table == "products")
-    );
+    assert!(oi_fks
+        .iter()
+        .any(|fk| fk.from_columns.contains(&"order_id".to_string()) && fk.to_table == "orders"));
+    assert!(oi_fks
+        .iter()
+        .any(|fk| fk.from_columns.contains(&"product_id".to_string()) && fk.to_table == "products"));
 
     connector.disconnect(&handle).await.unwrap();
 }
@@ -807,12 +803,10 @@ async fn pg_typed_temporal_and_network_parameters_bind_without_casts() {
         .await
         .unwrap();
 
-    assert!(
-        result.rows[0]
-            .0
-            .iter()
-            .all(|cell| matches!(cell, CellValue::Bool(true)))
-    );
+    assert!(result.rows[0]
+        .0
+        .iter()
+        .all(|cell| matches!(cell, CellValue::Bool(true))));
     connector.disconnect(&handle).await.unwrap();
 }
 
@@ -1622,7 +1616,7 @@ async fn pg_enum_and_domain_values_decode_to_canonical_values() {
 /// is proven to survive a NULL.
 #[tokio::test]
 #[ignore] // Requires DATABASE_URL
-// cc-scan:allow HARD_COMPLEXITY — decoder matrix test: one assertion per value class, table-flat by design
+          // cc-scan:allow HARD_COMPLEXITY — decoder matrix test: one assertion per value class, table-flat by design
 async fn pg_decoder_matrix_covers_every_value_class() {
     let (connector, handle) = setup().await;
     let result = connector

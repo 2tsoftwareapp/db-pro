@@ -167,11 +167,7 @@ fn incremental_line_index_matches_full_rebuild_580() {
         edit(&mut buf);
         let reference = rebuild_reference(&buf);
         assert_eq!(buf.line_starts_for_test(), reference.0, "case {index}");
-        assert_eq!(
-            buf.max_line_len_chars(),
-            reference.1,
-            "case {index}"
-        );
+        assert_eq!(buf.max_line_len_chars(), reference.1, "case {index}");
         assert_eq!(buf.line_count(), reference.0.len(), "case {index}");
     }
 }
