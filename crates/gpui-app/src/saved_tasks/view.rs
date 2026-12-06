@@ -4,7 +4,7 @@ mod history;
 mod task_card;
 
 use chrono::Utc;
-use db_pro_core::domain::saved_task::{SavedTask, SavedTaskPayload, SavedTaskRun, SavedTaskRunStatus};
+use db_pro_core::domain::saved_task::{SavedTask, SavedTaskKind, SavedTaskPayload, SavedTaskRun, SavedTaskRunStatus};
 use db_pro_protocol::UiConnectionSummary;
 use gpui_kit::component::{
     input::{InputEvent, InputState},
@@ -137,6 +137,15 @@ impl TasksPanel {
     }
 
     fn open_new_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_new_editor_with_kind(SavedTaskKind::Sql, window, cx);
+    }
+
+    pub(super) fn open_new_editor_with_kind(
+        &mut self,
+        kind: SavedTaskKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.refusal = None;
         self.confirm = None;
         let initial_sql = self.query.read(cx).active_document(cx).1;
@@ -144,6 +153,7 @@ impl TasksPanel {
         self.editor = Some(TaskEditor::open(
             EditorSeed {
                 task: None,
+                initial_kind: Some(kind),
                 initial_sql,
                 active_connection: &self.connection,
                 connections: &connections,
@@ -168,6 +178,7 @@ impl TasksPanel {
         self.editor = Some(TaskEditor::open(
             EditorSeed {
                 task: Some(&task),
+                initial_kind: None,
                 initial_sql: String::new(),
                 active_connection: &self.connection,
                 connections: &connections,
@@ -195,6 +206,7 @@ impl TasksPanel {
         self.editor = Some(TaskEditor::open(
             EditorSeed {
                 task: Some(&cloned),
+                initial_kind: None,
                 initial_sql: String::new(),
                 active_connection: &self.connection,
                 connections: &connections,

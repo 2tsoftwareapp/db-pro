@@ -313,6 +313,9 @@ impl ConnectionEditor {
 
     pub(crate) fn switch_driver<T: 'static>(&mut self, driver: UiDriver, window: &mut Window, cx: &mut Context<T>) {
         self.template.driver = driver;
+        if self.editing_id.is_none() && driver != UiDriver::Sqlite && self.template.ssl_mode == UiSslMode::Disable {
+            self.template.ssl_mode = UiSslMode::Require;
+        }
         if let Some(port_field) = self.fields.iter().find(|field| field.key == FieldKey::Port) {
             if let FieldState::Single(state) = &port_field.state {
                 let current = state.read(cx).value().trim().to_owned();

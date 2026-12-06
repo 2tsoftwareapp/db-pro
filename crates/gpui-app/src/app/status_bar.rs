@@ -44,6 +44,7 @@ impl MigrationShell {
         let last_feedback = self
             .feedback
             .latest()
+            .filter(|entry| !(entry.level == FeedbackLevel::Success && entry.title.eq_ignore_ascii_case("Connected")))
             .map(|entry| (entry.level, format_feedback_summary(&entry.title, &entry.detail)));
         let on_query = workspace.section == WorkspaceSection::Query;
         let cursor_position = on_query.then(|| query.cursor_position(cx));

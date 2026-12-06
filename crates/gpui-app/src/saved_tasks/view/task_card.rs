@@ -1,16 +1,20 @@
 //! Saved task cards, action bar, inline confirmation, and empty states.
 
 use chrono::{DateTime, Utc};
-use db_pro_core::domain::saved_task::{SavedTask, SavedTaskPayload, SavedTaskRun, SavedTaskRunStatus};
+use db_pro_core::domain::saved_task::{SavedTask, SavedTaskKind, SavedTaskPayload, SavedTaskRun, SavedTaskRunStatus};
 use db_pro_protocol::UiConnectionSummary;
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     label::Label,
     tag::Tag,
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _,
 };
-use gpui_kit::{div, px, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _};
+use gpui_kit::{
+    div, px, AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _,
+};
 use uuid::Uuid;
 
 use super::{Confirm, TaskScopeFilter, TasksPanel};
@@ -283,36 +287,124 @@ impl TasksPanel {
         let (title, desc) = match self.scope_filter {
             TaskScopeFilter::All => (
                 "No saved tasks yet",
-                "Create a SQL, export, backup, or maintenance task to run on demand or on an in-app schedule.",
+                "Automate SQL queries, table exports, backups, or maintenance on demand or on a schedule.",
             ),
             TaskScopeFilter::ActiveConnection => (
                 "No tasks for this connection",
-                "Create a new task for this connection or switch the filter to All.",
+                "Start from a template below or switch the filter to All.",
             ),
             TaskScopeFilter::Orphaned => ("No orphaned tasks", "All saved tasks point to active connections."),
         };
-        let mut empty = Empty::new().min_h(px(150.)).header(
-            EmptyHeader::new()
-                .media(
-                    EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(
-                        Icon::new(IconName::Inbox)
-                            .size(px(20.))
-                            .text_color(cx.theme().muted_foreground),
-                    ),
-                )
-                .title(EmptyTitle::new().child(Label::new(title)))
-                .description(EmptyDescription::new().child(Label::new(desc))),
+        let mut container = div().flex().flex_col().items_center().gap_4().py_4().w_full().child(
+            Empty::new().min_h(px(110.)).header(
+                EmptyHeader::new()
+                    .media(
+                        EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(
+                            Icon::new(IconName::Inbox)
+                                .size(px(20.))
+                                .text_color(cx.theme().muted_foreground),
+                        ),
+                    )
+                    .title(EmptyTitle::new().child(Label::new(title)))
+                    .description(EmptyDescription::new().child(Label::new(desc))),
+            ),
         );
         if self.scope_filter != TaskScopeFilter::Orphaned {
-            empty = empty.child(
-                Button::new("empty-create-task")
-                    .primary()
-                    .icon(IconName::Plus)
-                    .label("New task")
-                    .on_click(cx.listener(|this, _, window, cx| this.open_new_editor(window, cx))),
-            );
+            container = container.child(self.render_task_templates(cx));
         }
-        empty.into_any_element()
+        container.into_any_element()
+    }
+
+    fn render_task_templates(&self, cx: &mut Context<Self>) -> AnyElement {
+        const TEMPLATES: [(SavedTaskKind, LucideIcon, &str, &str); 4] = [
+            (
+                SavedTaskKind::Sql,
+                LucideIcon::Code,
+                "Run SQL",
+                "Execute a saved query or report on demand or on a schedule",
+            ),
+            (
+                SavedTaskKind::Export,
+                LucideIcon::Table,
+                "Export data",
+                "Export a table to CSV, JSON, or SQL insert statements",
+            ),
+            (
+                SavedTaskKind::Backup,
+                LucideIcon::HardDrive,
+                "Database backup",
+                "Create a repeatable SQL or custom-format database dump",
+            ),
+            (
+                SavedTaskKind::Maintenance,
+                LucideIcon::SlidersHorizontal,
+                "Maintenance",
+                "Run VACUUM, ANALYZE, or REINDEX to keep tables healthy",
+            ),
+        ];
+        let mut grid = div()
+            .flex()
+            .flex_wrap()
+            .justify_center()
+            .gap_2p5()
+            .w_full()
+            .max_w(px(640.));
+        for (idx, (kind, icon, title, subtitle)) in TEMPLATES.into_iter().enumerate() {
+            grid = grid.child(self.render_template_card(idx, kind, icon, title, subtitle, cx));
+        }
+        grid.into_any_element()
+    }
+
+    fn render_template_card(
+        &self,
+        idx: usize,
+        kind: SavedTaskKind,
+        icon: LucideIcon,
+        title: &'static str,
+        subtitle: &'static str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        div()
+            .id(("task-template", idx))
+            .w(px(300.))
+            .p_3()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().colors.list)
+            .hover(|s| s.bg(cx.theme().secondary))
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_new_editor_with_kind(kind, window, cx);
+            }))
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap_2p5()
+                    .child(
+                        div()
+                            .p_1p5()
+                            .rounded(px(6.))
+                            .bg(cx.theme().secondary)
+                            .child(Icon::new(icon).small().text_color(cx.theme().primary)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .min_w(px(0.))
+                            .child(div().text_sm().font_semibold().child(Label::new(title)))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(Label::new(subtitle).text_color(cx.theme().muted_foreground)),
+                            ),
+                    ),
+            )
+            .into_any_element()
     }
 }
 

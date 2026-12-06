@@ -613,3 +613,28 @@ fn batch_creates_a_trigger_whose_body_contains_semicolons() {
         .expect("inspect sqlite_master");
     assert_eq!(trigger_exists, 1);
 }
+
+#[test]
+fn computed_columns_infer_numeric_types_from_result_cells() {
+    let actor = memory_actor();
+    actor
+        .handle_execute_batch(&[
+            "CREATE TABLE orders (id INTEGER PRIMARY KEY, region TEXT, total_cents INTEGER)".to_owned(),
+            "INSERT INTO orders (region, total_cents) VALUES ('North America', 12450), ('North America', 18000)"
+                .to_owned(),
+        ])
+        .expect("seed orders");
+
+    let result = actor
+        .handle_execute(
+            "SELECT region, COUNT(id) AS orders, ROUND(SUM(total_cents) / 100.0, 2) AS revenue FROM orders GROUP BY region",
+            &[],
+            100,
+        )
+        .expect("aggregate query should succeed");
+
+    assert_eq!(result.columns.len(), 3);
+    assert_eq!(result.columns[0].data_type, "TEXT");
+    assert_eq!(result.columns[1].data_type, "INTEGER");
+    assert_eq!(result.columns[2].data_type, "REAL");
+}

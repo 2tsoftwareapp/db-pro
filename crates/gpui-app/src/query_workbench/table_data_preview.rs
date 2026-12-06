@@ -63,7 +63,7 @@ impl TableDataPreview {
         window: &mut Window,
         cx: &mut Context<QueryWorkbench>,
     ) -> Self {
-        let quick_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter visible rows…"));
+        let quick_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Search loaded rows…"));
         let quick_filter_sub = cx.subscribe(&quick_filter, |workbench, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 workbench.sync_table_preview_quick_filter(cx);
@@ -372,6 +372,10 @@ impl QueryWorkbench {
                     preview.table_info_request = None;
                     preview.table_info = Some(table_info.clone());
                     preview.table_info_error = None;
+                    if preview.result.is_some() {
+                        preview.table_state = None;
+                        preview.table_subscription = None;
+                    }
                     true
                 }
                 UiEvent::TableDataLoaded {
@@ -502,8 +506,9 @@ pub(super) fn ensure_table_state(
     }
     let sort = preview.sort.clone();
     let quick_filter = preview.quick_filter.read(cx).value().to_string();
+    let table_info = preview.table_info.clone();
     let table = cx.new(|cx| {
-        let mut delegate = TableDataRows::new(result, sort, workbench.clone());
+        let mut delegate = TableDataRows::new(result, sort, workbench.clone(), table_info.as_ref());
         delegate.set_filter(&quick_filter);
         TableState::new(delegate, window, cx)
             .cell_selectable(true)

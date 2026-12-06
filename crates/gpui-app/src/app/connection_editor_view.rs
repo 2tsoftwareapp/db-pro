@@ -6,12 +6,11 @@ use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     checkbox::Checkbox,
-    group_box::{GroupBox, GroupBoxVariants as _},
     input::Input,
     label::Label,
     scroll::ScrollableElement as _,
     spinner::Spinner,
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -163,25 +162,18 @@ impl MigrationShell {
         let mut body = div()
             .flex()
             .flex_col()
-            .gap_4()
+            .gap_5()
             .w_full()
             .flex_1()
             .min_h(px(0.))
             .child(self.render_uri_import_group(editor, cx))
-            .child(
-                GroupBox::new()
-                    .id("editor-engine-group")
-                    .outline()
-                    .title("Database engine")
-                    .child(self.render_driver_picker(editor, cx)),
-            )
-            .child(
-                GroupBox::new()
-                    .id("editor-details-group")
-                    .outline()
-                    .title("Connection details")
-                    .child(self.render_field_group(editor, &CORE_KEYS, cx)),
-            )
+            .child(self.render_editor_section("Database engine", false, self.render_driver_picker(editor, cx), cx))
+            .child(self.render_editor_section(
+                "Connection details",
+                true,
+                self.render_field_group(editor, &CORE_KEYS, cx),
+                cx,
+            ))
             .child(self.render_security_group(editor, cx));
 
         if editor.template.driver != UiDriver::Sqlite {
@@ -192,28 +184,64 @@ impl MigrationShell {
         body.pb_4().overflow_y_scrollbar().into_any_element()
     }
 
+    fn render_editor_section(
+        &self,
+        title: &str,
+        with_divider: bool,
+        content: AnyElement,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .w_full()
+            .when(with_divider, |el| {
+                el.pt_4().border_t_1().border_color(cx.theme().border)
+            })
+            .child(div().text_sm().font_semibold().child(Label::new(title.to_owned())))
+            .child(content)
+            .into_any_element()
+    }
+
     fn render_uri_import_group(&self, editor: &ConnectionEditor, cx: &mut Context<Self>) -> AnyElement {
-        let mut content = div().flex().flex_col().gap_2().child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .w_full()
-                .child(Input::new(&editor.uri_input).flex_1())
-                .child(
-                    Button::new("parse-connection-uri")
-                        .secondary()
-                        .small()
-                        .icon(LucideIcon::WandSparkles)
-                        .label("Parse & Fill")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            if let Some(editor) = &mut this.editor {
-                                let _ = editor.apply_uri_input(window, cx);
-                            }
-                            cx.notify();
-                        })),
-                ),
-        );
+        let mut content = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .rounded(px(8.))
+            .bg(cx.theme().secondary)
+            .border_1()
+            .border_color(cx.theme().border)
+            .child(
+                div()
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(Label::new("Quick import from URL").text_color(cx.theme().muted_foreground)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .w_full()
+                    .child(Input::new(&editor.uri_input).flex_1())
+                    .child(
+                        Button::new("parse-connection-uri")
+                            .secondary()
+                            .small()
+                            .icon(LucideIcon::WandSparkles)
+                            .label("Parse & Fill")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                if let Some(editor) = &mut this.editor {
+                                    let _ = editor.apply_uri_input(window, cx);
+                                }
+                                cx.notify();
+                            })),
+                    ),
+            );
         if let Some(err) = &editor.uri_error {
             content = content.child(
                 div()
@@ -222,54 +250,49 @@ impl MigrationShell {
                     .child(Label::new(err.clone()).text_color(cx.theme().danger)),
             );
         }
-        GroupBox::new()
-            .id("editor-uri-import-group")
-            .outline()
-            .title("Quick import from URL")
-            .child(content)
-            .into_any_element()
+        content.into_any_element()
     }
 
     fn render_security_group(&self, editor: &ConnectionEditor, cx: &mut Context<Self>) -> AnyElement {
-        let mut group = GroupBox::new()
-            .id("editor-security-group")
-            .outline()
-            .title("Security & options");
+        let mut inner = div().flex().flex_col().gap_3();
         if editor.template.driver == UiDriver::Sqlite {
-            group = group.child(self.render_sqlite_options(editor, cx));
+            inner = inner.child(self.render_sqlite_options(editor, cx));
         } else {
-            group = group
+            inner = inner
                 .child(self.render_labeled_row("TLS mode", self.render_ssl_picker(editor, cx), cx))
+                .child(div().text_xs().text_color(cx.theme().muted_foreground).child(
+                    Label::new("Require is recommended for remote servers.").text_color(cx.theme().muted_foreground),
+                ))
                 .when(
                     matches!(editor.template.driver, UiDriver::Postgres | UiDriver::Mysql),
                     |g| g.child(self.render_labeled_row("Authentication", self.render_auth_options(editor, cx), cx)),
                 )
                 .child(self.render_field_group(editor, &TLS_KEYS, cx));
         }
-        group.into_any_element()
+        self.render_editor_section("Security & options", true, inner.into_any_element(), cx)
     }
 
     fn render_ssh_group(&self, editor: &ConnectionEditor, cx: &mut Context<Self>) -> AnyElement {
-        GroupBox::new()
-            .id("editor-ssh-group")
-            .outline()
-            .title("SSH tunnel")
+        let inner = div()
+            .flex()
+            .flex_col()
+            .gap_3()
             .child(self.render_ssh_toggle(editor, cx))
             .when(editor.template.ssh_tunnel_enabled, |group| {
                 group.child(self.render_field_group(editor, &SSH_KEYS, cx))
-            })
-            .into_any_element()
+            });
+        self.render_editor_section("SSH tunnel", true, inner.into_any_element(), cx)
     }
 
     fn render_metadata_group(&self, editor: &ConnectionEditor, cx: &mut Context<Self>) -> AnyElement {
-        GroupBox::new()
-            .id("editor-metadata-group")
-            .outline()
-            .title("Environment & metadata")
+        let inner = div()
+            .flex()
+            .flex_col()
+            .gap_3()
             .child(self.render_labeled_row("Environment", self.render_environment_picker(editor, cx), cx))
             .child(self.render_metadata_options(editor, cx))
-            .child(self.render_field_group(editor, &CLOUD_META_KEYS, cx))
-            .into_any_element()
+            .child(self.render_field_group(editor, &CLOUD_META_KEYS, cx));
+        self.render_editor_section("Environment & metadata", true, inner.into_any_element(), cx)
     }
 
     fn render_labeled_row(&self, title: &str, control: AnyElement, cx: &Context<Self>) -> AnyElement {

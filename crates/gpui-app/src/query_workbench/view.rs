@@ -139,11 +139,19 @@ impl QueryWorkbench {
     fn render_secondary_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
         let saved_count = self.saved_queries.as_ref().map_or(0, Vec::len);
         let history_count = self.query_history.as_ref().map_or(0, Vec::len);
+        let env_label = self.connection.environment.as_label();
+        let env_tag = match env_label.to_ascii_lowercase().as_str() {
+            "production" => Tag::danger().outline().xsmall().child("PROD"),
+            "staging" => Tag::warning().outline().xsmall().child("STG"),
+            "development" => Tag::success().outline().xsmall().child("DEV"),
+            _ => Tag::secondary().outline().xsmall().child(env_label.to_owned()),
+        };
         div()
             .flex()
             .items_center()
             .flex_shrink_0()
             .gap_1()
+            .child(env_tag)
             .when(self.active_tab().in_transaction, |row| {
                 row.child(Tag::warning().outline().xsmall().child("TX OPEN"))
             })

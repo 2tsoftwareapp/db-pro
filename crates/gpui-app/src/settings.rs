@@ -72,7 +72,6 @@ enum SettingsUpdate {
     ReduceMotion { reduce_motion: bool },
     DefaultConnection { connection_id: Option<String> },
     RestoreTabs { restore: bool },
-    ConfirmDestructive { confirm: bool },
     Editor { font_size: f32, tab_width: u8 },
     PageSize { page_size: u32 },
     Language { language: String },
@@ -88,7 +87,6 @@ impl SettingsUpdate {
             Self::ReduceMotion { reduce_motion } => settings.reduce_motion = reduce_motion,
             Self::DefaultConnection { connection_id } => settings.default_connection_id = connection_id,
             Self::RestoreTabs { restore } => settings.restore_tabs_on_startup = restore,
-            Self::ConfirmDestructive { confirm } => settings.confirm_destructive_queries = confirm,
             Self::Editor { font_size, tab_width } => {
                 settings.editor_font_size = font_size;
                 settings.tab_width = tab_width;
@@ -287,17 +285,6 @@ impl SettingsPanel {
             return;
         }
         self.save_settings(SettingsUpdate::RestoreTabs { restore }, "Startup settings saved", cx);
-    }
-
-    pub(in crate::settings) fn set_confirm_destructive(&mut self, confirm: bool, cx: &mut Context<Self>) {
-        if self.loading || self.saving {
-            return;
-        }
-        self.save_settings(
-            SettingsUpdate::ConfirmDestructive { confirm },
-            "Query safety settings saved",
-            cx,
-        );
     }
 
     pub(in crate::settings) fn toggle_default_connection(&mut self, cx: &mut Context<Self>) {

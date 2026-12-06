@@ -28,9 +28,14 @@ pub(super) fn render_table_data_filter(
         .items_center()
         .gap_1p5()
         .child(
-            Icon::new(LucideIcon::ListFilter)
-                .xsmall()
-                .text_color(cx.theme().muted_foreground),
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(Icon::new(LucideIcon::ListFilter).xsmall())
+                .child(Label::new("Filter table").text_color(cx.theme().muted_foreground)),
         )
         .child(
             div().w(px(160.)).flex_shrink_0().child(

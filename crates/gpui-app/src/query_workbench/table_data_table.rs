@@ -1,4 +1,6 @@
-use db_pro_protocol::{UiCell, UiQueryResult, UiTableDataSort};
+use std::collections::HashSet;
+
+use db_pro_protocol::{UiCell, UiQueryResult, UiTableDataSort, UiTableInfo};
 use gpui_kit::component::table::{Column, ColumnSort, TableDelegate, TableState};
 use gpui_kit::{px, App, Context, IntoElement, WeakEntity, Window};
 
@@ -9,6 +11,8 @@ pub(super) struct TableDataRows {
     result: UiQueryResult,
     sort: Option<UiTableDataSort>,
     workbench: WeakEntity<QueryWorkbench>,
+    pk_columns: HashSet<String>,
+    fk_columns: HashSet<String>,
     filter: String,
     visible_indices: Option<Vec<usize>>,
 }
@@ -18,11 +22,26 @@ impl TableDataRows {
         result: UiQueryResult,
         sort: Option<UiTableDataSort>,
         workbench: WeakEntity<QueryWorkbench>,
+        table_info: Option<&UiTableInfo>,
     ) -> Self {
+        let pk_columns = table_info
+            .and_then(|info| info.primary_key.as_ref())
+            .map(|cols| cols.iter().cloned().collect())
+            .unwrap_or_default();
+        let fk_columns = table_info
+            .map(|info| {
+                info.foreign_keys
+                    .iter()
+                    .flat_map(|fk| fk.from_columns.iter().cloned())
+                    .collect()
+            })
+            .unwrap_or_default();
         Self {
             result,
             sort,
             workbench,
+            pk_columns,
+            fk_columns,
             filter: String::new(),
             visible_indices: None,
         }
@@ -91,11 +110,15 @@ impl TableDelegate for TableDataRows {
                 }
             })
             .unwrap_or(ColumnSort::Default);
-        let mut column = Column::new(
-            format!("column-{index}"),
-            format!("{} · {}", column.name, column.data_type),
-        )
-        .sort(sort);
+        let is_pk = self.pk_columns.contains(&column.name);
+        let is_fk = self.fk_columns.contains(&column.name);
+        let label = match (is_pk, is_fk) {
+            (true, true) => format!("{} · PK/FK · {}", column.name, column.data_type),
+            (true, false) => format!("{} · PK · {}", column.name, column.data_type),
+            (false, true) => format!("{} · FK · {}", column.name, column.data_type),
+            (false, false) => format!("{} · {}", column.name, column.data_type),
+        };
+        let mut column = Column::new(format!("column-{index}"), label).sort(sort);
         column.width = px(180.);
         column
     }

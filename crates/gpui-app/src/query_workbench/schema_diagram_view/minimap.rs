@@ -8,7 +8,7 @@ use gpui_kit::{
 };
 
 use super::super::QueryWorkbench;
-use super::layout::{DiagramLayout, CANVAS_HEIGHT, CANVAS_WIDTH, NODE_HEIGHT, NODE_WIDTH};
+use super::layout::{DiagramLayout, CANVAS_HEIGHT, CANVAS_WIDTH, NODE_WIDTH};
 use super::{current_viewport_size, set_diagram_pan};
 
 pub(super) const MINIMAP_WIDTH: f32 = 180.;
@@ -33,7 +33,7 @@ impl MinimapProjection {
             min_x = min_x.min(node.x);
             min_y = min_y.min(node.y);
             max_x = max_x.max(node.x + NODE_WIDTH);
-            max_y = max_y.max(node.y + NODE_HEIGHT);
+            max_y = max_y.max(node.y + node.height);
         }
 
         let world_w = (max_x - min_x).max(1.);
@@ -84,7 +84,7 @@ impl MinimapProjection {
 
 #[derive(Clone)]
 struct MinimapSnapshot {
-    nodes: Vec<(f32, f32, bool)>,
+    nodes: Vec<(f32, f32, f32, bool)>,
     edges: Vec<((f32, f32), (f32, f32))>,
     projection: MinimapProjection,
     viewport_rect: (f32, f32, f32, f32),
@@ -107,7 +107,7 @@ impl MinimapSnapshot {
         let nodes = layout
             .nodes
             .iter()
-            .map(|node| (node.x, node.y, node.table_index == layout.focus_index))
+            .map(|node| (node.x, node.y, node.height, node.table_index == layout.focus_index))
             .collect();
         let edges = layout
             .edges
@@ -116,8 +116,8 @@ impl MinimapSnapshot {
                 let src = layout.node(edge.source_index)?;
                 let tgt = layout.node(edge.target_index)?;
                 Some((
-                    (src.x + NODE_WIDTH * 0.5, src.y + NODE_HEIGHT * 0.5),
-                    (tgt.x + NODE_WIDTH * 0.5, tgt.y + NODE_HEIGHT * 0.5),
+                    (src.x + NODE_WIDTH * 0.5, src.y + src.height * 0.5),
+                    (tgt.x + NODE_WIDTH * 0.5, tgt.y + tgt.height * 0.5),
                 ))
             })
             .collect();
@@ -232,9 +232,9 @@ fn paint_minimap(snapshot: &MinimapSnapshot, palette: MinimapPalette, origin: Po
     }
 
     let mini_w = (NODE_WIDTH * proj.scale).max(6.);
-    let mini_h = (NODE_HEIGHT * proj.scale).max(5.);
-    for &(nx, ny, is_focus) in &snapshot.nodes {
+    for &(nx, ny, nh, is_focus) in &snapshot.nodes {
         let (mx, my) = proj.world_to_mini(nx, ny);
+        let mini_h = (nh * proj.scale).max(5.);
         let bounds = Bounds::new(origin + point(px(mx), px(my)), size(px(mini_w), px(mini_h)));
         let (bg, border) = if is_focus {
             (palette.focus_bg, palette.focus_border)

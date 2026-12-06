@@ -200,7 +200,10 @@ impl MigrationShell {
     }
 
     fn open_new_connection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let draft = UiConnectionDraft::default();
+        let mut draft = UiConnectionDraft::default();
+        if draft.driver != db_pro_protocol::UiDriver::Sqlite {
+            draft.ssl_mode = db_pro_protocol::UiSslMode::Require;
+        }
         self.pending_editor_load_request = None;
         self.pending_editor_duplicate = false;
         self.loaded_editor_draft = None;

@@ -12,7 +12,9 @@ use db_pro_core::ports::{
 use tokio::sync::oneshot;
 use tracing;
 
-use super::query_mapper::{extract_columns, map_row_to_cells, to_rusqlite_params};
+use super::query_mapper::{
+    extract_columns_with_declared, map_row_to_cells, refine_inferred_column_types, to_rusqlite_params,
+};
 
 mod dispatch;
 
@@ -1161,7 +1163,7 @@ impl SqliteActor {
 
         let mut stmt = self.conn.prepare(sql).map_err(crate::error::from_rusqlite)?;
 
-        let columns = extract_columns(&stmt);
+        let (mut columns, declared) = extract_columns_with_declared(&stmt);
 
         let rusqlite_params = to_rusqlite_params(params);
         let param_refs: Vec<&dyn rusqlite::types::ToSql> = rusqlite_params.iter().map(|p| p.as_ref()).collect();
@@ -1176,6 +1178,7 @@ impl SqliteActor {
             let cells = map_row_to_cells(row)?;
             rows.push(Row(cells));
         }
+        refine_inferred_column_types(&mut columns, &declared, &rows);
 
         let row_count = rows.len() as u64;
         let duration_ms = start.elapsed().as_millis() as u64;
@@ -1448,7 +1451,7 @@ fn query_transaction(
     started: Instant,
 ) -> Result<TransactionStatementResult, DbError> {
     let mut stmt = tx.prepare(sql).map_err(crate::error::from_rusqlite)?;
-    let columns = extract_columns(&stmt);
+    let (mut columns, declared) = extract_columns_with_declared(&stmt);
     let mut rows = Vec::new();
     let mut raw_rows = stmt.query([]).map_err(crate::error::from_rusqlite)?;
     while (rows.len() as u64) < max_rows {
@@ -1458,6 +1461,7 @@ fn query_transaction(
         };
         rows.push(Row(map_row_to_cells(row)?));
     }
+    refine_inferred_column_types(&mut columns, &declared, &rows);
     Ok(TransactionStatementResult::Query(QueryResult {
         columns,
         row_count: rows.len() as u64,

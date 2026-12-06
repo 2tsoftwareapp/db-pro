@@ -7,6 +7,14 @@ pub(super) const NODE_HEIGHT: f32 = 230.;
 pub(super) const CANVAS_WIDTH: f32 = 1100.;
 pub(super) const CANVAS_HEIGHT: f32 = 830.;
 
+const MAX_COLLAPSED_COLUMNS: usize = 5;
+
+pub(super) fn node_height_for_columns(column_count: usize) -> f32 {
+    let visible = column_count.clamp(1, MAX_COLLAPSED_COLUMNS);
+    let overflow_footer = if column_count > MAX_COLLAPSED_COLUMNS { 26. } else { 0. };
+    (44. + visible as f32 * 26. + overflow_footer + 12.).clamp(112., NODE_HEIGHT)
+}
+
 type TableLookup<'a> = HashMap<(&'a str, &'a str), usize>;
 
 #[derive(Clone, Copy)]
@@ -14,6 +22,7 @@ pub(super) struct TableNode {
     pub(super) table_index: usize,
     pub(super) x: f32,
     pub(super) y: f32,
+    pub(super) height: f32,
 }
 
 pub(super) struct RelationEdge {
@@ -49,7 +58,7 @@ impl DiagramLayout {
         edges.truncate(6);
         Some(Self {
             focus_index,
-            nodes: place_nodes(focus_index, &neighbors),
+            nodes: place_nodes(&summary.table_details, focus_index, &neighbors),
             edges,
             omitted_tables,
             omitted_edges,
@@ -109,14 +118,24 @@ impl NeighborCollector {
     }
 }
 
-fn place_nodes(focus: usize, neighbors: &[usize]) -> Vec<TableNode> {
+fn place_nodes(tables: &[UiTableSummary], focus: usize, neighbors: &[usize]) -> Vec<TableNode> {
+    let focus_height = tables
+        .get(focus)
+        .map_or(NODE_HEIGHT, |t| node_height_for_columns(t.columns.len()));
+    let row_y = (24. + focus_height + 72.).max(250.);
     let neighbor_nodes: Vec<TableNode> = neighbors
         .iter()
         .enumerate()
-        .map(|(index, table_index)| TableNode {
-            table_index: *table_index,
-            x: 40. + (index % 3) as f32 * 360.,
-            y: 300. + (index / 3) as f32 * 260.,
+        .map(|(index, table_index)| {
+            let height = tables
+                .get(*table_index)
+                .map_or(NODE_HEIGHT, |t| node_height_for_columns(t.columns.len()));
+            TableNode {
+                table_index: *table_index,
+                x: 40. + (index % 3) as f32 * 360.,
+                y: row_y + (index / 3) as f32 * 260.,
+                height,
+            }
         })
         .collect();
     let focus_x = if neighbor_nodes.is_empty() {
@@ -133,6 +152,7 @@ fn place_nodes(focus: usize, neighbors: &[usize]) -> Vec<TableNode> {
         table_index: focus,
         x: focus_x,
         y: 24.,
+        height: focus_height,
     };
     std::iter::once(focus_node).chain(neighbor_nodes).collect()
 }

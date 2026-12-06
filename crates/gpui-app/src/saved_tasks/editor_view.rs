@@ -53,6 +53,7 @@ pub(super) struct TaskEditor {
 
 pub(super) struct EditorSeed<'a> {
     pub(super) task: Option<&'a SavedTask>,
+    pub(super) initial_kind: Option<SavedTaskKind>,
     pub(super) initial_sql: String,
     pub(super) active_connection: &'a UiConnectionSummary,
     pub(super) connections: &'a [UiConnectionSummary],
@@ -61,7 +62,7 @@ pub(super) struct EditorSeed<'a> {
 impl TaskEditor {
     pub(super) fn open(seed: EditorSeed<'_>, window: &mut Window, cx: &mut Context<TasksPanel>) -> Self {
         let existing = seed.task;
-        let kind = existing.map_or(SavedTaskKind::Sql, SavedTask::kind);
+        let kind = existing.map_or(seed.initial_kind.unwrap_or(SavedTaskKind::Sql), SavedTask::kind);
         let name_val = existing.map_or_else(String::new, |task| task.name.clone());
         let desc_val = existing.map_or_else(String::new, |task| task.description.clone());
         let target_conn_id = existing

@@ -5,7 +5,7 @@ use gpui_kit::component::{
     command::{Command, CommandItem},
     kbd::Kbd,
     label::Label,
-    ActiveTheme as _, Icon, IndexPath, Sizable as _,
+    ActiveTheme as _, Icon, IndexPath, Sizable as _, StyledExt as _,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -22,6 +22,9 @@ use crate::app::MigrationShell;
 impl MigrationShell {
     pub(in crate::app) fn render_palette(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let command = self.build_palette_command(cx)?;
+        let is_commands =
+            matches!(self.palette.mode, PaletteMode::Commands) || self.palette.query.trim_start().starts_with('>');
+        let scrim = gpui_kit::black().opacity(if cx.theme().is_dark() { 0.56 } else { 0.30 });
         Some(
             div()
                 .id("command-palette-backdrop")
@@ -29,6 +32,7 @@ impl MigrationShell {
                 .top_0()
                 .left_0()
                 .size_full()
+                .bg(scrim)
                 .flex()
                 .justify_center()
                 .items_start()
@@ -47,7 +51,7 @@ impl MigrationShell {
                         .border_1()
                         .border_color(cx.theme().border)
                         .rounded(cx.theme().radius_lg)
-                        .shadow_lg()
+                        .shadow_xl()
                         .overflow_hidden()
                         .on_click(|_, _, cx| cx.stop_propagation())
                         .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
@@ -59,7 +63,7 @@ impl MigrationShell {
                         }))
                         .child(self.render_palette_header(cx))
                         .child(command)
-                        .child(render_palette_footer(cx)),
+                        .child(render_palette_footer(is_commands, cx)),
                 )
                 .into_any_element(),
         )
@@ -188,7 +192,8 @@ impl MigrationShell {
     }
 }
 
-fn render_palette_footer(cx: &App) -> AnyElement {
+fn render_palette_footer(is_commands: bool, cx: &App) -> AnyElement {
+    let primary_action = if is_commands { "↵ Run" } else { "↵ Open" };
     div()
         .flex()
         .items_center()
@@ -201,6 +206,13 @@ fn render_palette_footer(cx: &App) -> AnyElement {
         .text_size(px(11.))
         .text_color(cx.theme().muted_foreground)
         .child(Label::new(tr("gpui.palette_footer_hint")).text_color(cx.theme().muted_foreground))
+        .child(
+            div()
+                .text_size(px(11.))
+                .font_medium()
+                .text_color(cx.theme().foreground)
+                .child(Label::new(primary_action)),
+        )
         .into_any_element()
 }
 

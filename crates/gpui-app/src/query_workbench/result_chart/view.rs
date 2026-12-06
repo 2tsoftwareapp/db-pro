@@ -12,7 +12,7 @@ use gpui_kit::component::{
     select::{Select, SelectState},
     tab::{Tab, TabBar},
     tag::Tag,
-    ActiveTheme as _, Sizable as _, Theme,
+    ActiveTheme as _, Sizable as _, StyledExt as _, Theme,
 };
 use gpui_kit::{
     div, px, AnyElement, App, Context, Entity, Hsla, IntoElement as _, ParentElement as _, Pixels, Styled as _, Window,
@@ -249,19 +249,21 @@ fn render_chart_summary(
     } else {
         String::new()
     };
-    let stats_note = chart_stats_summary(&projection.points);
-    let summary_text = format!(
-        "{y_name} by {x_name} · {} pts from {} rows{cap_note}{stats_note}",
-        projection.points.len(),
-        result.rows.len()
-    );
+    let title = format!("{y_name} by {x_name}");
+    let subtitle = format!("{} pts · {} rows{cap_note}", projection.points.len(), result.rows.len());
 
-    let mut row = div().flex().flex_wrap().items_center().gap_2().child(
-        div()
-            .text_size(px(12.))
-            .text_color(cx.theme().muted_foreground)
-            .child(summary_text),
-    );
+    let mut left = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
+        .child(div().text_sm().font_semibold().child(Label::new(title)))
+        .child(
+            div()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(Label::new(subtitle).text_color(cx.theme().muted_foreground)),
+        );
 
     if projection.total_skipped_y() > 0 {
         let mut parts = Vec::new();
@@ -271,19 +273,68 @@ fn render_chart_summary(
         if projection.skipped_non_numeric_y > 0 {
             parts.push(format!("{} non-numeric", projection.skipped_non_numeric_y));
         }
-        row = row.child(
+        left = left.child(
             Tag::warning()
                 .outline()
                 .xsmall()
                 .child(format!("Skipped Y: {}", parts.join(" · "))),
         );
     }
+
+    let mut row = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(left);
+
+    if let Some((sum, avg, min, max)) = compute_chart_stats(&projection.points) {
+        row = row.child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_1p5()
+                .child(render_metric_pill("Sum", format_compact_number(sum), cx))
+                .child(render_metric_pill("Avg", format_compact_number(avg), cx))
+                .child(render_metric_pill("Min", format_compact_number(min), cx))
+                .child(render_metric_pill("Max", format_compact_number(max), cx)),
+        );
+    }
     row.into_any_element()
 }
 
-fn chart_stats_summary(points: &[ChartPoint]) -> String {
+fn render_metric_pill(label: &'static str, value: String, cx: &App) -> AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .gap_1()
+        .px_2()
+        .py_0p5()
+        .rounded(px(6.))
+        .bg(cx.theme().secondary)
+        .border_1()
+        .border_color(cx.theme().border)
+        .child(
+            div()
+                .text_size(px(11.))
+                .text_color(cx.theme().muted_foreground)
+                .child(Label::new(label).text_color(cx.theme().muted_foreground)),
+        )
+        .child(
+            div()
+                .text_size(px(11.))
+                .font_semibold()
+                .text_color(cx.theme().foreground)
+                .child(Label::new(value)),
+        )
+        .into_any_element()
+}
+
+fn compute_chart_stats(points: &[ChartPoint]) -> Option<(f64, f64, f64, f64)> {
     if points.is_empty() {
-        return String::new();
+        return None;
     }
     let mut sum = 0.0_f64;
     let mut min = f64::INFINITY;
@@ -298,16 +349,9 @@ fn chart_stats_summary(points: &[ChartPoint]) -> String {
         }
     }
     if count == 0 {
-        return String::new();
+        return None;
     }
-    let avg = sum / count as f64;
-    format!(
-        "  ·  Sum {} · Avg {} · Min {} · Max {}",
-        format_compact_number(sum),
-        format_compact_number(avg),
-        format_compact_number(min),
-        format_compact_number(max),
-    )
+    Some((sum, sum / count as f64, min, max))
 }
 
 fn render_chart_visualization(

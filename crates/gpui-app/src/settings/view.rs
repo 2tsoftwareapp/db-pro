@@ -1,4 +1,5 @@
 use db_pro_core::domain::history::Settings;
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::group_box::{GroupBox, GroupBoxVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::label::Label;
@@ -65,12 +66,13 @@ impl SettingsPanel {
             .child(div().text_size(px(18.)).child(Label::new(tr("app.settings"))))
             .child(
                 Button::new("settings-reload")
-                    .secondary()
+                    .ghost()
                     .small()
-                    .label(if self.loading {
+                    .icon(LucideIcon::RefreshCw)
+                    .tooltip(if self.loading {
                         tr("common.loading")
                     } else {
-                        tr("common.refresh")
+                        "Reload settings from disk".to_owned()
                     })
                     .disabled(self.loading || self.saving)
                     .on_click(cx.listener(|this, _, _, cx| this.reload(cx))),
@@ -180,19 +182,13 @@ impl SettingsPanel {
                 cx,
             ))
             .child(
-                self.render_switch_row(
-                    "settings-confirm-destructive",
-                    format!(
-                        "{} (Policy-enforced)",
-                        tr("settings.general_confirm_destructive_queries")
-                    ),
+                self.render_policy_enforced_row(
+                    tr("settings.general_confirm_destructive_queries"),
                     concat!(
                         "Confirmation before executing DROP, TRUNCATE, DELETE, or UPDATE ",
-                        "statements is policy-enforced and always required before execution."
+                        "statements is required by the safety policy."
                     )
                     .to_owned(),
-                    settings.confirm_destructive_queries,
-                    cx.listener(|this, checked, _, cx| this.set_confirm_destructive(*checked, cx)),
                     cx,
                 ),
             );
@@ -201,6 +197,41 @@ impl SettingsPanel {
             group = group.child(self.render_startup_connection_row(connection, settings, cx));
         }
         group.into_any_element()
+    }
+
+    fn render_policy_enforced_row(&self, title: String, description: String, cx: &Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_4()
+            .w_full()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .gap_0p5()
+                    .child(Label::new(title))
+                    .child(muted(description, cx)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .flex_shrink_0()
+                    .px_2()
+                    .py_1()
+                    .rounded(cx.theme().radius)
+                    .bg(cx.theme().secondary)
+                    .text_size(px(11.))
+                    .text_color(cx.theme().muted_foreground)
+                    .child(Icon::new(LucideIcon::Lock).xsmall())
+                    .child("Policy enforced"),
+            )
+            .into_any_element()
     }
 
     fn render_startup_connection_row(

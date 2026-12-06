@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 
 use super::super::QueryWorkbench;
-use super::layout::{DiagramLayout, TableNode, NODE_HEIGHT, NODE_WIDTH};
+use super::layout::{DiagramLayout, TableNode, NODE_WIDTH};
 
 const MAX_VISIBLE_COLUMNS: usize = 5;
 
@@ -56,8 +56,8 @@ impl QueryWorkbench {
             .flex()
             .flex_col()
             .w(px(NODE_WIDTH * zoom))
-            .min_h(px(NODE_HEIGHT * zoom))
-            .when(!expanded, |el| el.h(px(NODE_HEIGHT * zoom)))
+            .min_h(px(node.height * zoom))
+            .when(!expanded, |el| el.h(px(node.height * zoom)))
             .rounded(px(8. * zoom))
             .overflow_hidden()
             .border_1()

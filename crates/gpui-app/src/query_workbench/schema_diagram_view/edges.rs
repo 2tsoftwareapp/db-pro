@@ -7,7 +7,7 @@ use gpui_kit::{
 };
 
 use super::super::QueryWorkbench;
-use super::layout::{DiagramLayout, RelationEdge, TableNode, CANVAS_HEIGHT, CANVAS_WIDTH, NODE_HEIGHT, NODE_WIDTH};
+use super::layout::{DiagramLayout, RelationEdge, TableNode, CANVAS_HEIGHT, CANVAS_WIDTH, NODE_WIDTH};
 
 pub(super) type CanvasPoint = (f32, f32);
 
@@ -164,8 +164,8 @@ fn build_edge_route(layout: &DiagramLayout, edge: &RelationEdge, slot: EdgeSlot)
 
 fn self_loop_geometry(node: TableNode, slot_index: usize) -> (CanvasPoint, CanvasPoint, CanvasPoint, CanvasPoint) {
     let shift = slot_index as f32 * 22.;
-    let start = (node.x + NODE_WIDTH, node.y + NODE_HEIGHT * 0.34 + shift * 0.25);
-    let end = (node.x + NODE_WIDTH, node.y + NODE_HEIGHT * 0.66 + shift * 0.25);
+    let start = (node.x + NODE_WIDTH, node.y + node.height * 0.34 + shift * 0.25);
+    let end = (node.x + NODE_WIDTH, node.y + node.height * 0.66 + shift * 0.25);
     let reach = 56. + shift;
     (
         start,
@@ -186,8 +186,8 @@ fn between_nodes_geometry(
         let left_to_right = dx >= 0.;
         let start_x = if left_to_right { source.x + NODE_WIDTH } else { source.x };
         let end_x = if left_to_right { target.x } else { target.x + NODE_WIDTH };
-        let start_y = (source.y + NODE_HEIGHT * 0.5 + offset).clamp(source.y + 44., source.y + NODE_HEIGHT - 24.);
-        let end_y = (target.y + NODE_HEIGHT * 0.5 + offset).clamp(target.y + 44., target.y + NODE_HEIGHT - 24.);
+        let start_y = (source.y + source.height * 0.5 + offset).clamp(source.y + 44., source.y + source.height - 24.);
+        let end_y = (target.y + target.height * 0.5 + offset).clamp(target.y + 44., target.y + target.height - 24.);
         let handle = ((end_x - start_x).abs() * 0.45).clamp(38., 124.);
         let dir = if left_to_right { 1. } else { -1. };
         return (
@@ -200,14 +200,14 @@ fn between_nodes_geometry(
 
     let top_to_bottom = dy >= 0.;
     let start_y = if top_to_bottom {
-        source.y + NODE_HEIGHT
+        source.y + source.height
     } else {
         source.y
     };
     let end_y = if top_to_bottom {
         target.y
     } else {
-        target.y + NODE_HEIGHT
+        target.y + target.height
     };
     let start_x = (source.x + NODE_WIDTH * 0.5 + offset).clamp(source.x + 28., source.x + NODE_WIDTH - 28.);
     let end_x = (target.x + NODE_WIDTH * 0.5 + offset).clamp(target.x + 28., target.x + NODE_WIDTH - 28.);
