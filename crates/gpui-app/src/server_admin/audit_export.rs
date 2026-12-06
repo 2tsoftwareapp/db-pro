@@ -35,24 +35,14 @@ impl ServerAdminPanel {
         if self.audit_export_pending {
             return;
         }
-        let Some((selected, export_warning)) = self.audit_page.as_ref().map(|page| {
-            let selected: Vec<_> = page
-                .events
-                .iter()
-                .filter(|event| self.audit_selected.contains(&event.id) || self.audit_bookmarks.contains(&event.id))
-                .cloned()
-                .collect();
-            (selected, page.export_warning.clone())
-        }) else {
-            self.audit_error = Some("Load audit events before exporting them.".to_owned());
-            cx.notify();
-            return;
+        let (selected, export_warning) = match self.collect_selected_audit_events() {
+            Ok(pair) => pair,
+            Err(message) => {
+                self.audit_error = Some(message);
+                cx.notify();
+                return;
+            }
         };
-        if selected.is_empty() {
-            self.audit_error = Some("Select or bookmark events to export.".to_owned());
-            cx.notify();
-            return;
-        }
         let csv = AuditService::export_selected(&selected);
         self.audit_export_pending = true;
         self.audit_error = None;
@@ -62,52 +52,70 @@ impl ServerAdminPanel {
             export_warning,
         ));
         cx.spawn(async move |this, cx| {
-            let file = rfd::AsyncFileDialog::new()
-                .set_title("Export audit events as CSV")
-                .add_filter("CSV", &["csv"])
-                .set_file_name("audit-events.csv")
-                .save_file()
-                .await;
-            let outcome = match file {
-                None => Ok(None),
-                Some(file) => {
-                    let path = file.path().to_path_buf();
-                    let write_path = path.clone();
-                    cx.background_executor()
-                        .spawn(async move {
-                            match write_file_atomically(&write_path, csv.as_bytes()) {
-                                Ok(()) => Ok(path),
-                                Err(error) => Err(format!(
-                                    "Audit export write failed for {}: {error}",
-                                    write_path.display(),
-                                )),
-                            }
-                        })
-                        .await
-                        .map(Some)
-                }
-            };
+            let outcome = pick_and_write_audit_csv(csv, cx).await;
             let _ = this.update(cx, move |this, cx| {
-                this.audit_export_pending = false;
-                match outcome {
-                    Ok(Some(path)) => {
-                        this.audit_error = None;
-                        this.notice = Some(format!("Audit export written to {}.", path.display()));
-                    }
-                    Ok(None) => {
-                        this.notice = Some("Audit export cancelled — no file chosen.".to_owned());
-                    }
-                    Err(error) => {
-                        this.audit_error = Some(error);
-                        this.notice = None;
-                    }
-                }
+                this.apply_audit_export_outcome(outcome);
                 cx.notify();
             });
         })
         .detach();
         cx.notify();
     }
+
+    fn collect_selected_audit_events(&self) -> Result<(Vec<db_pro_core::domain::audit::AuditEvent>, String), String> {
+        let Some(page) = self.audit_page.as_ref() else {
+            return Err("Load audit events before exporting them.".to_owned());
+        };
+        let selected: Vec<_> = page
+            .events
+            .iter()
+            .filter(|event| self.audit_selected.contains(&event.id) || self.audit_bookmarks.contains(&event.id))
+            .cloned()
+            .collect();
+        if selected.is_empty() {
+            return Err("Select or bookmark events to export.".to_owned());
+        }
+        Ok((selected, page.export_warning.clone()))
+    }
+
+    fn apply_audit_export_outcome(&mut self, outcome: Result<Option<std::path::PathBuf>, String>) {
+        self.audit_export_pending = false;
+        match outcome {
+            Ok(Some(path)) => {
+                self.audit_error = None;
+                self.notice = Some(format!("Audit export written to {}.", path.display()));
+            }
+            Ok(None) => {
+                self.notice = Some("Audit export cancelled — no file chosen.".to_owned());
+            }
+            Err(error) => {
+                self.audit_error = Some(error);
+                self.notice = None;
+            }
+        }
+    }
+}
+
+async fn pick_and_write_audit_csv(csv: String, cx: &gpui_kit::AsyncApp) -> Result<Option<std::path::PathBuf>, String> {
+    let Some(file) = rfd::AsyncFileDialog::new()
+        .set_title("Export audit events as CSV")
+        .add_filter("CSV", &["csv"])
+        .set_file_name("audit-events.csv")
+        .save_file()
+        .await
+    else {
+        return Ok(None);
+    };
+    let path = file.path().to_path_buf();
+    let write_path = path.clone();
+    cx.background_executor()
+        .spawn(async move {
+            write_file_atomically(&write_path, csv.as_bytes())
+                .map(|()| path)
+                .map_err(|error| format!("Audit export write failed for {}: {error}", write_path.display()))
+        })
+        .await
+        .map(Some)
 }
 
 pub(crate) fn write_file_atomically(path: &std::path::Path, contents: &[u8]) -> std::io::Result<()> {

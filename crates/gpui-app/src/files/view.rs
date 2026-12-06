@@ -179,6 +179,7 @@ impl FilesPanel {
             .child(
                 TabBar::new("workspace-files-tabs")
                     .segmented()
+                    .small()
                     .selected_index(selected)
                     .children(TABS.iter().map(|(_, label)| Tab::new().label(*label)))
                     .on_click(cx.listener(|this, index: &usize, _, cx| {
@@ -561,7 +562,10 @@ fn confirmation_content(confirmation: &Confirmation, root: &Path, cx: &Context<F
                 .when(*directory, |view| {
                     view.child(Label::new("Only empty folders can be deleted.").text_color(color))
                 }),
-            Button::new("workspace-confirm").danger().label("Delete permanently"),
+            Button::new("workspace-confirm")
+                .danger()
+                .small()
+                .label("Delete permanently"),
         ),
         Confirmation::Commit { message, status } => {
             let mut view = column()
@@ -588,6 +592,7 @@ fn confirmation_content(confirmation: &Confirmation, root: &Path, cx: &Context<F
                 view,
                 Button::new("workspace-confirm")
                     .primary()
+                    .small()
                     .label("Commit staged changes"),
             )
         }

@@ -248,6 +248,7 @@ impl SecurityPanel {
             .unwrap_or(0);
         let kinds = TabBar::new("security-grant-kind")
             .segmented()
+            .small()
             .selected_index(selected)
             .children(GRANT_KINDS.iter().map(|(label, _)| Tab::new().label(*label)))
             .on_click(cx.listener(|this, index: &usize, _, cx| {

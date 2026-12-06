@@ -122,6 +122,7 @@ impl DbObjectsPanel {
             .child(
                 TabBar::new("db-objects-sections")
                     .segmented()
+                    .small()
                     .selected_index(selected)
                     .children(
                         DbObjectsSection::ALL

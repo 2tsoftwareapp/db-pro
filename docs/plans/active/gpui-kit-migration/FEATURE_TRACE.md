@@ -1,8 +1,8 @@
 # GPUI Kit Migration — Feature Trace & Status Matrix
 
-- **Cập nhật lúc:** 2026-12-05
-- **Branch / Commit:** `main` @ `9e2bd433` (dọn artifact: `956e2b7e`)
-- **Trạng thái tổng thể:** **Milestones 1–8 Hoàn tất (Verified & Visual-Checked)** · **Milestone 9 (Gỡ `egui`/`eframe`) Đang giữ theo kế hoạch**
+- **Cập nhật lúc:** 2026-12-06
+- **Branch / Commit:** `main` (đã hoàn tất audit & nâng cấp UX/Layout/Clean Code toàn bộ mục **A → I**)
+- **Trạng thái tổng thể:** **Milestones 1–8 + UX/Layout Audit A→I Hoàn tất (Verified & Visual-Checked)** · **Milestone 9 (Gỡ `egui`/`eframe`) Đang giữ theo kế hoạch**
 - **Binary:** `db-pro-gpui` (`crates/gpui-app`), chạy song song với `db-pro-native` (`crates/native-app`).
 
 ---
@@ -15,9 +15,9 @@
 | `cargo +nightly check --workspace --locked` | **PASS** | 9/9 crates |
 | `cargo +nightly clippy -p db-pro-gpui -p db-pro-core --all-targets -- -D warnings` | **PASS** | 0 warnings / 0 errors |
 | `cargo +nightly test -p db-pro-core --locked` | **PASS** | 608 passed |
-| `cargo +nightly test -p db-pro-gpui --locked` | **PASS** | 101 unit tests + 7 smoke/integration tests passed |
+| `cargo +nightly test -p db-pro-gpui --locked` | **PASS** | 106 unit tests + 7 smoke/integration tests passed |
 | `bash scripts/check-ui-architecture.sh` | **PASS** | Tuân thủ component-first & theme tokens |
-| `python3 tools/cc-scan.py . --fail-on error` | **PASS** | 0 lỗi mới (giảm lỗi legacy `gpui-app` từ 26 → 11) |
+| `python3 tools/cc-scan.py . --fail-on error` | **PASS** | 0 lỗi mới; toàn bộ god-files & 8 `HUGE_FUNCTION` ở Secondary Panels đã được tách sạch |
 | Gate 2 Independent Review (3 Shards) | **PASS** | `0 P0`, `0 P1`, `5 minor P2` |
 | Runtime Visual Capture (macOS) | **PASS** | Đã chụp & soi 13 màn hình (Light & Dark; `1280×800`, `1440×900`, `1920×1080`); phát hiện & sửa 2 lỗi layout (`Settings` switch overflow, `Palette` scope chip clipping) |
 
@@ -54,7 +54,7 @@
 |---|---|---|---|---|
 | `NV-01` | **Quick Open** (`Cmd/Ctrl+P`, `Cmd/Ctrl+K`) | Done | `crates/gpui-app/src/app/command_palette.rs` | Tìm kiếm chấm điểm theo 6 scope: `All`, `Tables`, `Columns`, `Queries`, `Connections`, `Files`; sinh SQL quote đúng dialect |
 | `NV-02` | **Command Palette** (`Cmd/Ctrl+Shift+P`) | Done | `crates/gpui-app/src/app/command_palette.rs` | Chạy lệnh IDE, chuyển section, chạy query/script, đổi theme, chèn snippet có tab-stop |
-| `NV-03` | Customizable Keybindings (15 lệnh + phát hiện xung đột) | Done | `crates/gpui-app/src/app/keybindings.rs`, `settings/keybindings_view.rs` | Sửa phím tắt inline, cảnh báo trùng phím, lưu vào Settings |
+| `NV-03` | Customizable Keybindings (25 lệnh + Live Key Recorder + phát hiện xung đột) | Done | `crates/gpui-app/src/app/keybindings.rs`, `settings/keybindings_view.rs` | Ghi phím trực tiếp, hiển thị tên lệnh xung đột, lưu vào Settings |
 | `NV-04` | Settings Panel (6 mục) | Done | `crates/gpui-app/src/settings.rs`, `settings/view.rs` | General, Appearance & Motion, Editor (font size, tab width), Data Grid (page size), Keybindings, Language |
 
 ### C. Quản lý Kết nối (Connections Hub)

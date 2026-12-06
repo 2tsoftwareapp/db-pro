@@ -162,6 +162,45 @@ impl DataToolsPanel {
     }
 
     pub(super) fn render_copy(&self, cx: &mut Context<Self>) -> AnyElement {
+        let inputs = div().flex().flex_wrap().gap_2().children(
+            [&self.copy.tables, &self.copy.key_columns]
+                .into_iter()
+                .flatten()
+                .map(|input| div().w(px(300.)).child(Input::new(input))),
+        );
+        let mut body = section("Copy table rows")
+            .child(muted(
+                "Copies into tables that already exist on another open connection, in one transaction.".to_owned(),
+                cx,
+            ))
+            .child(self.render_copy_targets(cx))
+            .child(inputs)
+            .child(self.render_copy_policies(cx))
+            .child(
+                div().flex().child(
+                    Button::new("data-copy-review")
+                        .secondary()
+                        .label(if self.copy.running_target.is_some() {
+                            "Copying…"
+                        } else {
+                            "Review copy…"
+                        })
+                        .disabled(self.copy.running_target.is_some())
+                        .on_click(cx.listener(|this, _, _, cx| this.stage_copy(cx))),
+                ),
+            );
+        if let Some((_, summary)) = &self.copy.pending {
+            body = body.child(self.render_copy_confirmation(summary, cx));
+        }
+        match &self.copy.outcome {
+            Some(Ok(message)) => body = body.child(muted(message.clone(), cx)),
+            Some(Err(error)) => body = body.child(Label::new(error.clone()).text_color(cx.theme().danger)),
+            None => {}
+        }
+        body.into_any_element()
+    }
+
+    fn render_copy_targets(&self, cx: &mut Context<Self>) -> AnyElement {
         let mut targets = div().flex().flex_wrap().items_center().gap_2().child(
             Button::new("data-copy-targets")
                 .secondary()
@@ -183,6 +222,10 @@ impl DataToolsPanel {
                     })),
             );
         }
+        targets.into_any_element()
+    }
+
+    fn render_copy_policies(&self, cx: &mut Context<Self>) -> AnyElement {
         let mut policies = div().flex().flex_wrap().gap_2();
         for (index, (_, label)) in POLICIES.iter().enumerate() {
             let selected = self.copy.policy == index;
@@ -198,68 +241,38 @@ impl DataToolsPanel {
                     })),
             );
         }
-        let inputs = div().flex().flex_wrap().gap_2().children(
-            [&self.copy.tables, &self.copy.key_columns]
-                .into_iter()
-                .flatten()
-                .map(|input| div().w(px(300.)).child(Input::new(input))),
-        );
-        let mut body = section("Copy table rows")
-            .child(muted(
-                "Copies into tables that already exist on another open connection, in one transaction.".to_owned(),
-                cx,
-            ))
-            .child(targets)
-            .child(inputs)
-            .child(policies)
+        policies.into_any_element()
+    }
+
+    fn render_copy_confirmation(&self, summary: &str, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .border_1()
+            .border_color(cx.theme().warning)
+            .child(Label::new(summary.to_owned()))
             .child(
-                div().flex().child(
-                    Button::new("data-copy-review")
-                        .secondary()
-                        .label(if self.copy.running_target.is_some() {
-                            "Copying…"
-                        } else {
-                            "Review copy…"
-                        })
-                        .disabled(self.copy.running_target.is_some())
-                        .on_click(cx.listener(|this, _, _, cx| this.stage_copy(cx))),
-                ),
-            );
-        if let Some((_, summary)) = &self.copy.pending {
-            body =
-                body.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .p_3()
-                        .border_1()
-                        .border_color(cx.theme().warning)
-                        .child(Label::new(summary.clone()))
-                        .child(
-                            div()
-                                .flex()
-                                .gap_2()
-                                .child(
-                                    Button::new("data-copy-run")
-                                        .danger()
-                                        .label("Run copy")
-                                        .on_click(cx.listener(|this, _, _, cx| this.run_copy(cx))),
-                                )
-                                .child(Button::new("data-copy-cancel").secondary().label("Cancel").on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        this.copy.pending = None;
-                                        cx.notify();
-                                    }),
-                                )),
-                        ),
-                );
-        }
-        match &self.copy.outcome {
-            Some(Ok(message)) => body = body.child(muted(message.clone(), cx)),
-            Some(Err(error)) => body = body.child(Label::new(error.clone()).text_color(cx.theme().danger)),
-            None => {}
-        }
-        body.into_any_element()
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(
+                        Button::new("data-copy-run")
+                            .danger()
+                            .label("Run copy")
+                            .on_click(cx.listener(|this, _, _, cx| this.run_copy(cx))),
+                    )
+                    .child(
+                        Button::new("data-copy-cancel")
+                            .secondary()
+                            .label("Cancel")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.copy.pending = None;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .into_any_element()
     }
 }

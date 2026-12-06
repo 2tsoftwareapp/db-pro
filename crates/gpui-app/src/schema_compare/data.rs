@@ -283,6 +283,17 @@ impl SchemaComparePanel {
         if let Some(window) = describe_sample_window(diff.sample_limit, diff.truncated) {
             body = body.child(Label::new(window).text_color(cx.theme().warning));
         }
+        if !diff.row_diffs.is_empty() {
+            body = body.child(self.render_data_filter_bar(cx));
+        }
+        body = self.append_data_rows(body, result, cx);
+        if !diff.sync_sql_preview.is_empty() {
+            body = body.child(self.render_data_sync_sql(result, cx));
+        }
+        body
+    }
+
+    fn render_data_filter_bar(&self, cx: &mut Context<Self>) -> Div {
         let mut filters = action_row();
         for (index, (label, state)) in [
             ("All changes", None),
@@ -304,9 +315,11 @@ impl SchemaComparePanel {
                 cx.notify();
             })));
         }
-        if !diff.row_diffs.is_empty() {
-            body = body.child(filters);
-        }
+        filters
+    }
+
+    fn append_data_rows(&self, mut body: Div, result: &DataResult, cx: &Context<Self>) -> Div {
+        let diff = &result.diff;
         let mut rows = diff
             .row_diffs
             .iter()
@@ -336,41 +349,41 @@ impl SchemaComparePanel {
                 .text_color(cx.theme().muted_foreground),
             );
         }
-        if !diff.sync_sql_preview.is_empty() {
-            let can_send = !diff.schema.is_empty();
-            let mut preview = section("Data sync SQL")
-                .child(
-                    Label::new(format!(
-                        "{} preview statements for the sampled comparison. Review them before use.",
-                        diff.sync_sql_preview.len()
-                    ))
-                    .text_color(cx.theme().warning),
-                )
-                .child(sql_preview(
-                    "schema-data-sql-preview",
-                    diff.sync_sql_preview.join("\n"),
-                    cx,
-                ));
-            if !can_send {
-                preview = preview.child(
-                    Label::new("Compare again with an explicit schema to send SQL to the editor.")
-                        .text_color(cx.theme().muted_foreground),
-                );
-            }
-            body = body.child(
-                preview.child(
-                    Button::new("schema-compare-use-data-sql")
-                        .secondary()
-                        .label("Send sync SQL to editor")
-                        .disabled(!can_send || self.confirmation.is_some())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.confirmation = Some(Confirmation::DataSql);
-                            cx.notify();
-                        })),
-                ),
+        body
+    }
+
+    fn render_data_sync_sql(&self, result: &DataResult, cx: &mut Context<Self>) -> Div {
+        let diff = &result.diff;
+        let can_send = !diff.schema.is_empty();
+        let mut preview = section("Data sync SQL")
+            .child(
+                Label::new(format!(
+                    "{} preview statements for the sampled comparison. Review them before use.",
+                    diff.sync_sql_preview.len()
+                ))
+                .text_color(cx.theme().warning),
+            )
+            .child(sql_preview(
+                "schema-data-sql-preview",
+                diff.sync_sql_preview.join("\n"),
+                cx,
+            ));
+        if !can_send {
+            preview = preview.child(
+                Label::new("Compare again with an explicit schema to send SQL to the editor.")
+                    .text_color(cx.theme().muted_foreground),
             );
         }
-        body
+        preview.child(
+            Button::new("schema-compare-use-data-sql")
+                .secondary()
+                .label("Send sync SQL to editor")
+                .disabled(!can_send || self.confirmation.is_some())
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.confirmation = Some(Confirmation::DataSql);
+                    cx.notify();
+                })),
+        )
     }
 
     pub(super) fn data_sql_target(&self) -> Option<String> {

@@ -160,6 +160,7 @@ impl DataToolsPanel {
             .child(
                 TabBar::new("data-tools-export-format")
                     .segmented()
+                    .small()
                     .selected_index(selected)
                     .children([Tab::new().label("CSV"), Tab::new().label("JSONL")])
                     .on_click(cx.listener(|this, index: &usize, _, cx| {
@@ -178,6 +179,7 @@ impl DataToolsPanel {
         let mut row = div().flex().flex_wrap().items_center().gap_2().child(
             TabBar::new("data-tools-export-mask")
                 .segmented()
+                .small()
                 .selected_index(selected)
                 .children(MaskChoice::ALL.iter().map(|choice| Tab::new().label(choice.label())))
                 .on_click(cx.listener(|this, index: &usize, _, cx| {

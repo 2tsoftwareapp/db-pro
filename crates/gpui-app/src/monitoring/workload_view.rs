@@ -145,6 +145,7 @@ impl MonitoringPanel {
             .child(
                 TabBar::new("monitoring-workload-sort")
                     .segmented()
+                    .small()
                     .selected_index(selected)
                     .children(SORT_OPTIONS.iter().map(|s| Tab::new().label(s.as_label())))
                     .on_click(cx.listener(|this, index: &usize, _, cx| {

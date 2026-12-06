@@ -59,63 +59,16 @@ impl AgentPanel {
     }
 
     fn apply_workflow_event(&mut self, event: &AgentWorkflowEvent) -> bool {
-        let (document_id, session_id, run_id) = match event {
-            AgentWorkflowEvent::TextDelta {
-                document_id,
-                session_id,
-                run_id,
-                ..
-            }
-            | AgentWorkflowEvent::ToolRequested {
-                document_id,
-                session_id,
-                run_id,
-                ..
-            }
-            | AgentWorkflowEvent::ToolCompleted {
-                document_id,
-                session_id,
-                run_id,
-                ..
-            }
-            | AgentWorkflowEvent::ToolFailed {
-                document_id,
-                session_id,
-                run_id,
-                ..
-            }
-            | AgentWorkflowEvent::ConfirmationRequired {
-                document_id,
-                session_id,
-                run_id,
-                ..
-            }
-            | AgentWorkflowEvent::Completed {
-                document_id,
-                session_id,
-                run_id,
-            }
-            | AgentWorkflowEvent::Failed {
-                document_id,
-                session_id,
-                run_id,
-                ..
-            }
-            | AgentWorkflowEvent::Cancelled {
-                document_id,
-                session_id,
-                run_id,
-            } => (document_id, session_id, run_id),
-        };
-        if document_id != &self.document.document_id || *session_id != self.session.id {
+        let (document_id, session_id, run_id) = workflow_event_ids(event);
+        if document_id != self.document.document_id || session_id != self.session.id {
             return false;
         }
-        if self.active_run_id.is_some_and(|active| active != *run_id)
+        if self.active_run_id.is_some_and(|active| active != run_id)
             || (self.active_run_id.is_none() && self.session_state != AgentSessionState::Running)
         {
             return false;
         }
-        self.active_run_id = Some(*run_id);
+        self.active_run_id = Some(run_id);
 
         match event {
             AgentWorkflowEvent::TextDelta { delta, .. } => self.streaming_text.push_str(delta),
@@ -144,34 +97,7 @@ impl AgentPanel {
                 });
                 self.session_state = AgentSessionState::Running;
             }
-            AgentWorkflowEvent::ConfirmationRequired {
-                call_id,
-                kind,
-                preview,
-                document_id,
-                document_version,
-                connection_id,
-                schema,
-                sql,
-                request_hash,
-                ..
-            } => {
-                self.set_activity_status(call_id, AgentActivityStatus::AwaitingConfirmation);
-                self.pending_confirmation = Some(AgentPendingConfirmation {
-                    run_id: *run_id,
-                    kind: *kind,
-                    preview: preview.clone(),
-                    document_id: document_id.clone(),
-                    document_version: *document_version,
-                    connection_id: connection_id.clone(),
-                    schema: schema.clone(),
-                    sql: sql.clone(),
-                    request_hash: request_hash.clone(),
-                });
-                self.destructive_acknowledged = false;
-                self.destructive_typed_hash = None;
-                self.session_state = AgentSessionState::AwaitingConfirmation;
-            }
+            AgentWorkflowEvent::ConfirmationRequired { .. } => self.apply_confirmation_required(event, run_id),
             AgentWorkflowEvent::Completed { .. } => self.finish_run(AgentSessionState::Completed),
             AgentWorkflowEvent::Failed { message, .. } => self.fail_run(message.clone()),
             AgentWorkflowEvent::Cancelled { .. } => {
@@ -180,6 +106,43 @@ impl AgentPanel {
             }
         }
         true
+    }
+
+    fn apply_confirmation_required(
+        &mut self,
+        event: &AgentWorkflowEvent,
+        run_id: db_pro_core::domain::agent::AgentRunId,
+    ) {
+        let AgentWorkflowEvent::ConfirmationRequired {
+            call_id,
+            kind,
+            preview,
+            document_id,
+            document_version,
+            connection_id,
+            schema,
+            sql,
+            request_hash,
+            ..
+        } = event
+        else {
+            return;
+        };
+        self.set_activity_status(call_id, AgentActivityStatus::AwaitingConfirmation);
+        self.pending_confirmation = Some(AgentPendingConfirmation {
+            run_id,
+            kind: *kind,
+            preview: preview.clone(),
+            document_id: document_id.clone(),
+            document_version: *document_version,
+            connection_id: connection_id.clone(),
+            schema: schema.clone(),
+            sql: sql.clone(),
+            request_hash: request_hash.clone(),
+        });
+        self.destructive_acknowledged = false;
+        self.destructive_typed_hash = None;
+        self.session_state = AgentSessionState::AwaitingConfirmation;
     }
 
     fn handle_agent_failure(&mut self, request_id: RequestId, message: &str) -> bool {
@@ -272,5 +235,62 @@ impl AgentPanel {
         });
         self.error = Some(message);
         self.finish_run(AgentSessionState::Failed);
+    }
+}
+
+fn workflow_event_ids(
+    event: &AgentWorkflowEvent,
+) -> (
+    &str,
+    db_pro_core::domain::agent::AgentSessionId,
+    db_pro_core::domain::agent::AgentRunId,
+) {
+    match event {
+        AgentWorkflowEvent::TextDelta {
+            document_id,
+            session_id,
+            run_id,
+            ..
+        }
+        | AgentWorkflowEvent::ToolRequested {
+            document_id,
+            session_id,
+            run_id,
+            ..
+        }
+        | AgentWorkflowEvent::ToolCompleted {
+            document_id,
+            session_id,
+            run_id,
+            ..
+        }
+        | AgentWorkflowEvent::ToolFailed {
+            document_id,
+            session_id,
+            run_id,
+            ..
+        }
+        | AgentWorkflowEvent::ConfirmationRequired {
+            document_id,
+            session_id,
+            run_id,
+            ..
+        }
+        | AgentWorkflowEvent::Completed {
+            document_id,
+            session_id,
+            run_id,
+        }
+        | AgentWorkflowEvent::Failed {
+            document_id,
+            session_id,
+            run_id,
+            ..
+        }
+        | AgentWorkflowEvent::Cancelled {
+            document_id,
+            session_id,
+            run_id,
+        } => (document_id.as_str(), *session_id, *run_id),
     }
 }

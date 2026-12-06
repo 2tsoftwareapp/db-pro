@@ -22,46 +22,11 @@ impl DataToolsPanel {
                 true
             }
             UiEvent::QueryMultiCompleted { request_id, output } if self.write_request == Some(*request_id) => {
-                self.write_request = None;
-                let failed = output.statements.iter().find(|statement| statement.error.is_some());
-                if let Some(statement) = failed {
-                    let error = statement
-                        .error
-                        .as_ref()
-                        .map(|error| error.message.clone())
-                        .unwrap_or_default();
-                    self.error = Some(format!(
-                        "Write failed at statement {}: {error}",
-                        statement.statement_index + 1
-                    ));
-                    self.notice = None;
-                } else {
-                    let affected = output
-                        .statements
-                        .iter()
-                        .filter_map(|statement| statement.affected_rows)
-                        .sum::<u64>();
-                    self.notice = Some(format!(
-                        "Write completed · {affected} rows affected in {} ms",
-                        output.total_duration_ms
-                    ));
-                    self.error = None;
-                    self.insert_sql.clear();
-                    self.sql_output_rows = 0;
-                    self.insert_target = None;
-                }
+                self.handle_write_completed(output);
                 true
             }
             UiEvent::QueryCompleted { request_id, result } if self.export_query_request == Some(*request_id) => {
-                self.export_query_request = None;
-                let row_total = result.rows.len();
-                let mut truncated_result = result.clone();
-                let mut row_note = String::new();
-                if row_total > MAX_EXPORT_ROWS {
-                    truncated_result.rows.truncate(MAX_EXPORT_ROWS);
-                    row_note = format!(" · truncated to first {MAX_EXPORT_ROWS} rows");
-                }
-                self.render_export_result(truncated_result, format!("{row_total} rows{row_note}"));
+                self.handle_export_query_completed(result);
                 true
             }
             UiEvent::FilePicked { request_id, path, .. } if self.export_path_request == Some(*request_id) => {
@@ -82,6 +47,48 @@ impl DataToolsPanel {
             cx.notify();
         }
         handled
+    }
+
+    fn handle_write_completed(&mut self, output: &db_pro_protocol::UiQueryExecutionOutput) {
+        self.write_request = None;
+        if let Some(statement) = output.statements.iter().find(|s| s.error.is_some()) {
+            let error = statement
+                .error
+                .as_ref()
+                .map(|error| error.message.clone())
+                .unwrap_or_default();
+            self.error = Some(format!(
+                "Write failed at statement {}: {error}",
+                statement.statement_index + 1
+            ));
+            self.notice = None;
+            return;
+        }
+        let affected = output
+            .statements
+            .iter()
+            .filter_map(|statement| statement.affected_rows)
+            .sum::<u64>();
+        self.notice = Some(format!(
+            "Write completed · {affected} rows affected in {} ms",
+            output.total_duration_ms
+        ));
+        self.error = None;
+        self.insert_sql.clear();
+        self.sql_output_rows = 0;
+        self.insert_target = None;
+    }
+
+    fn handle_export_query_completed(&mut self, result: &UiQueryResult) {
+        self.export_query_request = None;
+        let row_total = result.rows.len();
+        let mut truncated_result = result.clone();
+        let mut row_note = String::new();
+        if row_total > MAX_EXPORT_ROWS {
+            truncated_result.rows.truncate(MAX_EXPORT_ROWS);
+            row_note = format!(" · truncated to first {MAX_EXPORT_ROWS} rows");
+        }
+        self.render_export_result(truncated_result, format!("{row_total} rows{row_note}"));
     }
 
     /// Masks first, so unmasked values never reach the preview or the file.

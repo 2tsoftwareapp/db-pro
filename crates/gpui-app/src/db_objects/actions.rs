@@ -196,80 +196,87 @@ impl DbObjectsPanel {
             return;
         };
         let request_id = self.bridge.next_request_id();
-        let connection_id = self.connection.id.clone();
-        let command = match pending {
-            DbObjectsConfirmation::CreateFdwServer {
-                name,
-                fdw,
-                host,
-                dbname,
-                port,
-                ..
-            } => UiCommand::CreateFdwServer {
-                request_id,
-                connection_id,
-                name,
-                fdw,
-                host,
-                dbname,
-                port,
-                confirmed: true,
-            },
-            DbObjectsConfirmation::DropFdwServer { name, .. } => UiCommand::DropFdwServer {
-                request_id,
-                connection_id,
-                name,
-                cascade: true,
-                confirmed: true,
-            },
-            DbObjectsConfirmation::CreatePublication { name, .. } => UiCommand::CreatePublicationAll {
-                request_id,
-                connection_id,
-                name,
-                confirmed: true,
-            },
-            DbObjectsConfirmation::DropPublication { name, .. } => UiCommand::DropPublication {
-                request_id,
-                connection_id,
-                name,
-                confirmed: true,
-            },
-            DbObjectsConfirmation::DropSubscription { name, .. } => UiCommand::DropSubscription {
-                request_id,
-                connection_id,
-                name,
-                confirmed: true,
-            },
-            DbObjectsConfirmation::CreateEventTrigger {
-                name,
-                event,
-                function_ref,
-                tags_csv,
-                ..
-            } => UiCommand::CreateEventTrigger {
-                request_id,
-                connection_id,
-                name,
-                event,
-                function_ref,
-                tags_csv,
-                confirmed: true,
-            },
-            DbObjectsConfirmation::AlterEventTrigger { name, mode, .. } => UiCommand::AlterEventTrigger {
-                request_id,
-                connection_id,
-                name,
-                mode,
-                confirmed: true,
-            },
-            DbObjectsConfirmation::DropEventTrigger { name, .. } => UiCommand::DropEventTrigger {
-                request_id,
-                connection_id,
-                name,
-                confirmed: true,
-            },
-        };
+        let command = build_confirmed_command(pending, request_id, self.connection.id.clone());
         self.send_mutation(request_id, command);
         cx.notify();
+    }
+}
+
+fn build_confirmed_command(
+    pending: DbObjectsConfirmation,
+    request_id: db_pro_protocol::RequestId,
+    connection_id: String,
+) -> UiCommand {
+    match pending {
+        DbObjectsConfirmation::CreateFdwServer {
+            name,
+            fdw,
+            host,
+            dbname,
+            port,
+            ..
+        } => UiCommand::CreateFdwServer {
+            request_id,
+            connection_id,
+            name,
+            fdw,
+            host,
+            dbname,
+            port,
+            confirmed: true,
+        },
+        DbObjectsConfirmation::DropFdwServer { name, .. } => UiCommand::DropFdwServer {
+            request_id,
+            connection_id,
+            name,
+            cascade: true,
+            confirmed: true,
+        },
+        DbObjectsConfirmation::CreatePublication { name, .. } => UiCommand::CreatePublicationAll {
+            request_id,
+            connection_id,
+            name,
+            confirmed: true,
+        },
+        DbObjectsConfirmation::DropPublication { name, .. } => UiCommand::DropPublication {
+            request_id,
+            connection_id,
+            name,
+            confirmed: true,
+        },
+        DbObjectsConfirmation::DropSubscription { name, .. } => UiCommand::DropSubscription {
+            request_id,
+            connection_id,
+            name,
+            confirmed: true,
+        },
+        DbObjectsConfirmation::CreateEventTrigger {
+            name,
+            event,
+            function_ref,
+            tags_csv,
+            ..
+        } => UiCommand::CreateEventTrigger {
+            request_id,
+            connection_id,
+            name,
+            event,
+            function_ref,
+            tags_csv,
+            confirmed: true,
+        },
+        DbObjectsConfirmation::AlterEventTrigger { name, mode, .. } => UiCommand::AlterEventTrigger {
+            request_id,
+            connection_id,
+            name,
+            mode,
+            confirmed: true,
+        },
+        DbObjectsConfirmation::DropEventTrigger { name, .. } => UiCommand::DropEventTrigger {
+            request_id,
+            connection_id,
+            name,
+            confirmed: true,
+        },
     }
 }

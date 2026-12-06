@@ -9,27 +9,10 @@ use super::{AgentPanel, AgentThreadMessage};
 
 impl AgentPanel {
     pub(super) fn submit_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.supports_database_provider() {
-            self.error = Some(format!(
-                "Agent does not support the {} database provider.",
-                self.connection.driver
-            ));
+        if let Err(message) = self.validate_prompt_submission() {
+            self.error = Some(message);
             cx.notify();
             return;
-        }
-        match self.provider_configured {
-            Some(true) => {}
-            Some(false) => {
-                self.error = Some("Configure an OpenAI or Groq API key in Agent Settings to start.".to_owned());
-                cx.notify();
-                return;
-            }
-            None => {
-                self.error =
-                    Some("Agent provider status is not available yet. Open Settings to configure a key.".to_owned());
-                cx.notify();
-                return;
-            }
         }
         if self.active_request_id.is_some() || self.pending_confirmation.is_some() {
             return;
@@ -43,29 +26,60 @@ impl AgentPanel {
         }
 
         let request_id = self.bridge.next_request_id();
+        let command = self.build_start_run_command(request_id, &prompt);
+        self.begin_prompt_run(request_id, prompt);
+
+        if self.dispatch(command) {
+            Self::clear_textarea(&input, window, cx);
+        } else {
+            self.session_state = AgentSessionState::Failed;
+            self.active_request_id = None;
+            self.workflow_request_ids.clear();
+            self.messages.pop();
+        }
+        cx.notify();
+    }
+
+    fn validate_prompt_submission(&self) -> Result<(), String> {
+        if !self.supports_database_provider() {
+            return Err(format!(
+                "Agent does not support the {} database provider.",
+                self.connection.driver
+            ));
+        }
+        match self.provider_configured {
+            Some(true) => Ok(()),
+            Some(false) => Err("Configure an OpenAI or Groq API key in Agent Settings to start.".to_owned()),
+            None => Err("Agent provider status is not available yet. Open Settings to configure a key.".to_owned()),
+        }
+    }
+
+    fn build_start_run_command(&self, request_id: db_pro_protocol::RequestId, prompt: &str) -> UiCommand {
         let context = AgentContext {
             document_id: self.document.document_id.clone(),
             document_version: self.document.document_version,
             connection_id: Some(self.connection.id.clone()),
             schema: None,
             current_sql: self.document.sql.clone(),
-            user_request: prompt.clone(),
+            user_request: prompt.to_owned(),
             selected_range: None,
             referenced_tables: Vec::new(),
             foreign_keys: Vec::new(),
             diagnostics: Vec::new(),
             result_summary: None,
         };
-        let command = UiCommand::StartAgentRun {
+        UiCommand::StartAgentRun {
             request_id,
-            prompt: prompt.clone(),
+            prompt: prompt.to_owned(),
             session: self.session.clone(),
             document: self.document.clone(),
             mode: AgentMode::Ask,
             allow_read_only_auto_run: false,
             context,
-        };
+        }
+    }
 
+    fn begin_prompt_run(&mut self, request_id: db_pro_protocol::RequestId, prompt: String) {
         self.messages.push(AgentThreadMessage {
             role: AgentMessageRole::User,
             content: prompt,
@@ -80,16 +94,6 @@ impl AgentPanel {
         self.activities.clear();
         self.pending_confirmation = None;
         self.notice = None;
-
-        if self.dispatch(command) {
-            Self::clear_textarea(&input, window, cx);
-        } else {
-            self.session_state = AgentSessionState::Failed;
-            self.active_request_id = None;
-            self.workflow_request_ids.clear();
-            self.messages.pop();
-        }
-        cx.notify();
     }
 
     pub(super) fn cancel_run(&mut self, cx: &mut Context<Self>) {

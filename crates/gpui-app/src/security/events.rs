@@ -11,17 +11,7 @@ impl SecurityPanel {
                 connection_id,
                 users,
             } if self.users_request == Some(*request_id) && connection_id == &self.connection.id => {
-                self.users_request = None;
-                self.users = Some(users.clone());
-                if self
-                    .selected_role
-                    .as_ref()
-                    .is_some_and(|role| !users.iter().any(|user| user.name.as_str() == role.as_str()))
-                {
-                    self.selected_role = None;
-                    self.privileges = None;
-                    self.memberships = None;
-                }
+                self.handle_users_loaded(users);
                 true
             }
             UiEvent::PrivilegesLoaded {
@@ -56,12 +46,7 @@ impl SecurityPanel {
             UiEvent::OperationCompleted { request_id, operation }
                 if self.action_request == Some(*request_id) && is_security_operation(operation) =>
             {
-                self.action_request = None;
-                self.notice = Some(format!("{} completed.", operation.replace('_', " ")));
-                self.refresh(cx);
-                if let Some(role) = self.selected_role.clone() {
-                    self.load_role_details(&role, cx);
-                }
+                self.handle_security_operation_completed(operation, cx);
                 true
             }
             UiEvent::DdlCompleted { request_id, .. } if self.action_request == Some(*request_id) => {
@@ -75,6 +60,29 @@ impl SecurityPanel {
             cx.notify();
         }
         handled
+    }
+
+    fn handle_users_loaded(&mut self, users: &[super::DatabaseUser]) {
+        self.users_request = None;
+        self.users = Some(users.to_vec());
+        if self
+            .selected_role
+            .as_ref()
+            .is_some_and(|role| !users.iter().any(|user| user.name.as_str() == role.as_str()))
+        {
+            self.selected_role = None;
+            self.privileges = None;
+            self.memberships = None;
+        }
+    }
+
+    fn handle_security_operation_completed(&mut self, operation: &str, cx: &mut Context<Self>) {
+        self.action_request = None;
+        self.notice = Some(format!("{} completed.", operation.replace('_', " ")));
+        self.refresh(cx);
+        if let Some(role) = self.selected_role.clone() {
+            self.load_role_details(&role, cx);
+        }
     }
 
     fn on_failure(&mut self, request_id: RequestId, message: &str) -> bool {
