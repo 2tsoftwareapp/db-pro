@@ -68,7 +68,7 @@ use parameters::QueryParameters;
 use schema::QuerySchema;
 use tab_state::QueryTab;
 
-const DEFAULT_SIDEBAR_WIDTH: f32 = 260.;
+const DEFAULT_SIDEBAR_WIDTH: f32 = 236.;
 
 struct PendingQuery {
     sql: String,
@@ -454,6 +454,30 @@ impl QueryWorkbench {
     pub(crate) fn cursor_position(&self, cx: &App) -> (usize, usize) {
         let pos = self.active_tab().editor.read(cx).cursor_position();
         (pos.line as usize + 1, pos.character as usize + 1)
+    }
+
+    /// Returns a context-specific status summary when a non-SQL subview (Table Preview
+    /// or ER Diagram) is active, or `None` when the SQL editor is active.
+    pub(crate) fn subview_status_summary(&self) -> Option<String> {
+        if let Some(preview) = &self.table_preview {
+            let staged = preview.edit.staged_count();
+            let suffix = if staged > 0 {
+                format!(" · {staged} pending")
+            } else {
+                String::new()
+            };
+            return Some(format!(
+                "{}.{} · {} rows{suffix}",
+                preview.schema, preview.table, preview.total_rows
+            ));
+        }
+        if self.schema_diagram_focus.is_some() {
+            return Some(format!(
+                "ER diagram · {}%",
+                (self.schema_diagram_zoom * 100.).round() as u32
+            ));
+        }
+        None
     }
 
     pub(crate) fn is_sidebar_collapsed(&self) -> bool {

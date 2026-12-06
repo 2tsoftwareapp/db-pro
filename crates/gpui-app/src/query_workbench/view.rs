@@ -138,13 +138,17 @@ impl QueryWorkbench {
 
     fn render_secondary_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
         let saved_count = self.saved_queries.as_ref().map_or(0, Vec::len);
-        let history_count = self.query_history.as_ref().map_or(0, Vec::len);
         let env_label = self.connection.environment.as_label();
         let env_tag = match env_label.to_ascii_lowercase().as_str() {
             "production" => Tag::danger().outline().xsmall().child("PROD"),
             "staging" => Tag::warning().outline().xsmall().child("STG"),
             "development" => Tag::success().outline().xsmall().child("DEV"),
             _ => Tag::secondary().outline().xsmall().child(env_label.to_owned()),
+        };
+        let saved_label = if saved_count > 0 {
+            format!("Saved ({saved_count})")
+        } else {
+            "Saved".to_owned()
         };
         div()
             .flex()
@@ -161,7 +165,7 @@ impl QueryWorkbench {
                     .ghost()
                     .xsmall()
                     .icon(LucideIcon::Bookmark)
-                    .label(format!("Saved ({saved_count})"))
+                    .label(saved_label)
                     .selected(self.saved_queries_expanded)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.saved_queries_expanded = !this.saved_queries_expanded;
@@ -173,7 +177,7 @@ impl QueryWorkbench {
                     .ghost()
                     .xsmall()
                     .icon(LucideIcon::Clock)
-                    .label(format!("History ({history_count})"))
+                    .label("History")
                     .selected(self.query_history_expanded)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.query_history_expanded = !this.query_history_expanded;

@@ -1,8 +1,11 @@
 use std::collections::HashSet;
 
 use db_pro_protocol::{UiCell, UiQueryResult, UiTableDataSort, UiTableInfo};
-use gpui_kit::component::table::{Column, ColumnSort, TableDelegate, TableState};
-use gpui_kit::{px, App, Context, IntoElement, WeakEntity, Window};
+use gpui_kit::component::{
+    table::{Column, ColumnSort, TableDelegate, TableState},
+    ActiveTheme as _,
+};
+use gpui_kit::{div, px, App, Context, IntoElement, ParentElement as _, Styled as _, WeakEntity, Window};
 
 use super::results_view::{render_typed_grid_cell, row_matches_filter};
 use super::QueryWorkbench;
@@ -13,6 +16,7 @@ pub(super) struct TableDataRows {
     workbench: WeakEntity<QueryWorkbench>,
     pk_columns: HashSet<String>,
     fk_columns: HashSet<String>,
+    staged_cells: HashSet<(usize, usize)>,
     filter: String,
     visible_indices: Option<Vec<usize>>,
 }
@@ -23,6 +27,7 @@ impl TableDataRows {
         sort: Option<UiTableDataSort>,
         workbench: WeakEntity<QueryWorkbench>,
         table_info: Option<&UiTableInfo>,
+        staged_cells: HashSet<(usize, usize)>,
     ) -> Self {
         let pk_columns = table_info
             .and_then(|info| info.primary_key.as_ref())
@@ -42,6 +47,7 @@ impl TableDataRows {
             workbench,
             pk_columns,
             fk_columns,
+            staged_cells,
             filter: String::new(),
             visible_indices: None,
         }
@@ -162,7 +168,31 @@ impl TableDelegate for TableDataRows {
         let Some(cell) = self.result.rows.get(actual_row).and_then(|row| row.get(column_index)) else {
             return gpui_kit::div().into_any_element();
         };
-        render_typed_grid_cell(cell, cx)
+        let is_dirty = self.staged_cells.contains(&(actual_row, column_index));
+        let rendered = render_typed_grid_cell(cell, cx);
+        if is_dirty {
+            div()
+                .w_full()
+                .h_full()
+                .flex()
+                .items_center()
+                .gap_1()
+                .px_1()
+                .rounded(px(3.))
+                .bg(cx.theme().warning.alpha(0.16))
+                .child(
+                    div()
+                        .w(px(5.))
+                        .h(px(5.))
+                        .flex_shrink_0()
+                        .rounded_full()
+                        .bg(cx.theme().warning),
+                )
+                .child(div().flex_1().min_w(px(0.)).child(rendered))
+                .into_any_element()
+        } else {
+            rendered
+        }
     }
 
     fn cell_label(&self, row_index: usize, column_index: usize, _: &App) -> Option<gpui_kit::SharedString> {

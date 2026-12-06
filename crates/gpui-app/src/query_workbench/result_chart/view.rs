@@ -65,9 +65,12 @@ impl QueryWorkbench {
                 .into_any_element();
         }
 
-        let projection = project_result(result, &config);
+        let mut projection = project_result(result, &config);
+        let total_projected = projection.points.len();
+        apply_chart_transform(&mut projection, self.chart.sort_mode, self.chart.limit);
+        let truncated_by_limit = projection.points.len() < total_projected;
         let header = self.render_chart_toolbar(result, &config, cx);
-        let summary = render_chart_summary(result, &config, &projection, cx);
+        let summary = render_chart_summary(result, &config, &projection, truncated_by_limit, cx);
         let chart_body = render_chart_visualization(result, &config, &projection, cx);
 
         div()
@@ -133,6 +136,26 @@ impl QueryWorkbench {
             }
             return row
                 .child(labeled_select("Agg", agg_sel, px(110.), cx))
+                .child(
+                    Button::new("chart-cycle-sort")
+                        .secondary()
+                        .xsmall()
+                        .label(self.chart.sort_mode.label())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.chart.sort_mode = this.chart.sort_mode.next();
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    Button::new("chart-cycle-limit")
+                        .secondary()
+                        .xsmall()
+                        .label(self.chart.limit.label())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.chart.limit = this.chart.limit.next();
+                            cx.notify();
+                        })),
+                )
                 .into_any_element();
         }
         render_fallback_cyclers(result, config, cx)
@@ -230,10 +253,30 @@ fn cycle_button(
     Button::new(id).secondary().xsmall().label(label).on_click(on_click)
 }
 
+fn apply_chart_transform(projection: &mut ChartProjection, sort_mode: super::ChartSortMode, limit: super::ChartLimit) {
+    match sort_mode {
+        super::ChartSortMode::Default => {}
+        super::ChartSortMode::ValueDesc => {
+            projection
+                .points
+                .sort_by(|a, b| b.y.partial_cmp(&a.y).unwrap_or(std::cmp::Ordering::Equal));
+        }
+        super::ChartSortMode::ValueAsc => {
+            projection
+                .points
+                .sort_by(|a, b| a.y.partial_cmp(&b.y).unwrap_or(std::cmp::Ordering::Equal));
+        }
+    }
+    if let Some(max) = limit.max_points() {
+        projection.points.truncate(max);
+    }
+}
+
 fn render_chart_summary(
     result: &UiQueryResult,
     config: &ChartConfig,
     projection: &ChartProjection,
+    truncated_by_limit: bool,
     cx: &App,
 ) -> AnyElement {
     let x_name = config
@@ -290,13 +333,14 @@ fn render_chart_summary(
         .child(left);
 
     if let Some((sum, avg, min, max)) = compute_chart_stats(&projection.points) {
+        let sum_label = if truncated_by_limit { "Shown Sum" } else { "Sum" };
         row = row.child(
             div()
                 .flex()
                 .flex_wrap()
                 .items_center()
                 .gap_1p5()
-                .child(render_metric_pill("Sum", format_compact_number(sum), cx))
+                .child(render_metric_pill(sum_label, format_compact_number(sum), cx))
                 .child(render_metric_pill("Avg", format_compact_number(avg), cx))
                 .child(render_metric_pill("Min", format_compact_number(min), cx))
                 .child(render_metric_pill("Max", format_compact_number(max), cx)),

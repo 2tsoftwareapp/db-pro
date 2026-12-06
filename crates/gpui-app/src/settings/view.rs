@@ -64,19 +64,6 @@ impl SettingsPanel {
             .border_b_1()
             .border_color(cx.theme().border)
             .child(div().text_size(px(18.)).child(Label::new(tr("app.settings"))))
-            .child(
-                Button::new("settings-reload")
-                    .ghost()
-                    .small()
-                    .icon(LucideIcon::RefreshCw)
-                    .tooltip(if self.loading {
-                        tr("common.loading")
-                    } else {
-                        "Reload settings from disk".to_owned()
-                    })
-                    .disabled(self.loading || self.saving)
-                    .on_click(cx.listener(|this, _, _, cx| this.reload(cx))),
-            )
             .into_any_element()
     }
 
@@ -241,24 +228,37 @@ impl SettingsPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let is_default = settings.default_connection_id.as_deref() == Some(connection.id.as_str());
-        let target = format!("{} · {} · {}", connection.name, connection.driver, connection.database);
+        let db_short = if connection.database.contains('/') || connection.database.contains('\\') {
+            std::path::Path::new(&connection.database)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(&connection.database)
+        } else {
+            &connection.database
+        };
+        let target = format!("{} · {} · {db_short}", connection.name, connection.driver);
         div()
             .flex()
-            .flex_col()
-            .gap_2()
+            .items_center()
+            .justify_between()
+            .gap_3()
             .pt_2()
             .border_t_1()
             .border_color(cx.theme().border)
-            .child(muted(format!("Current connection: {target}"), cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .min_w(px(0.))
+                    .child(div().text_size(px(13.)).child(Label::new("Startup connection")))
+                    .child(muted(target, cx)),
+            )
             .child(
                 Button::new("settings-default-connection")
                     .secondary()
                     .small()
-                    .label(if is_default {
-                        "Clear startup default"
-                    } else {
-                        "Use this connection on startup"
-                    })
+                    .label(if is_default { "Clear default" } else { "Use on startup" })
                     .disabled(self.loading || self.saving)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_default_connection(cx))),
             )

@@ -10,6 +10,7 @@ use gpui_kit::component::{
     label::Label,
     scroll::ScrollableElement as _,
     spinner::Spinner,
+    tab::{Tab, TabBar},
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
@@ -20,7 +21,7 @@ use gpui_kit::{
 
 use super::connection_fields::{field_visible, render_field};
 use super::{ConnectionOperation, MigrationShell};
-use crate::connection_editor::{ConnectionEditor, FieldKey};
+use crate::connection_editor::{ConnectionEditor, ConnectionEditorTab, FieldKey};
 #[path = "connection_editor_view/path_picker.rs"]
 mod path_picker;
 
@@ -159,29 +160,74 @@ impl MigrationShell {
     }
 
     fn render_editor_body(&self, editor: &ConnectionEditor, cx: &mut Context<Self>) -> AnyElement {
-        let mut body = div()
+        let is_sqlite = editor.template.driver == UiDriver::Sqlite;
+        let tabs: Vec<(ConnectionEditorTab, &'static str)> = if is_sqlite {
+            vec![
+                (ConnectionEditorTab::General, "General"),
+                (ConnectionEditorTab::Security, "Options"),
+                (ConnectionEditorTab::Advanced, "Advanced"),
+            ]
+        } else {
+            vec![
+                (ConnectionEditorTab::General, "General"),
+                (ConnectionEditorTab::Security, "Security & TLS"),
+                (ConnectionEditorTab::Ssh, "SSH Tunnel"),
+                (ConnectionEditorTab::Advanced, "Advanced"),
+            ]
+        };
+        let selected_idx = tabs.iter().position(|(tab, _)| *tab == editor.active_tab).unwrap_or(0);
+        let tab_targets: Vec<ConnectionEditorTab> = tabs.iter().map(|(tab, _)| *tab).collect();
+        let tab_bar = TabBar::new("connection-editor-tabs")
+            .segmented()
+            .small()
+            .selected_index(selected_idx)
+            .children(tabs.iter().map(|(_, label)| Tab::new().label(*label)))
+            .on_click(cx.listener(move |this, idx: &usize, _, cx| {
+                if let (Some(editor), Some(&target)) = (&mut this.editor, tab_targets.get(*idx)) {
+                    editor.active_tab = target;
+                    cx.notify();
+                }
+            }));
+
+        let mut content = div().flex().flex_col().gap_5().w_full().flex_1().min_h(px(0.));
+        match editor.active_tab {
+            ConnectionEditorTab::General => {
+                content = content
+                    .child(self.render_uri_import_group(editor, cx))
+                    .child(self.render_editor_section(
+                        "Database engine",
+                        false,
+                        self.render_driver_picker(editor, cx),
+                        cx,
+                    ))
+                    .child(self.render_editor_section(
+                        "Connection details",
+                        true,
+                        self.render_field_group(editor, &CORE_KEYS, cx),
+                        cx,
+                    ));
+            }
+            ConnectionEditorTab::Security => {
+                content = content.child(self.render_security_group(editor, cx));
+            }
+            ConnectionEditorTab::Ssh if !is_sqlite => {
+                content = content.child(self.render_ssh_group(editor, cx));
+            }
+            _ => {
+                content = content.child(self.render_metadata_group(editor, cx));
+            }
+        }
+
+        div()
             .flex()
             .flex_col()
-            .gap_5()
+            .gap_4()
             .w_full()
             .flex_1()
             .min_h(px(0.))
-            .child(self.render_uri_import_group(editor, cx))
-            .child(self.render_editor_section("Database engine", false, self.render_driver_picker(editor, cx), cx))
-            .child(self.render_editor_section(
-                "Connection details",
-                true,
-                self.render_field_group(editor, &CORE_KEYS, cx),
-                cx,
-            ))
-            .child(self.render_security_group(editor, cx));
-
-        if editor.template.driver != UiDriver::Sqlite {
-            body = body.child(self.render_ssh_group(editor, cx));
-        }
-
-        body = body.child(self.render_metadata_group(editor, cx));
-        body.pb_4().overflow_y_scrollbar().into_any_element()
+            .child(div().flex().items_center().child(tab_bar))
+            .child(content.pb_4().overflow_y_scrollbar())
+            .into_any_element()
     }
 
     fn render_editor_section(

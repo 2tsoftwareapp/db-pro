@@ -178,9 +178,19 @@ pub(crate) struct FieldInput {
     pub(crate) state: FieldState,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum ConnectionEditorTab {
+    #[default]
+    General,
+    Security,
+    Ssh,
+    Advanced,
+}
+
 #[derive(Clone)]
 pub(crate) struct ConnectionEditor {
     pub(crate) template: UiConnectionDraft,
+    pub(crate) active_tab: ConnectionEditorTab,
     pub(crate) fields: Vec<FieldInput>,
     pub(crate) uri_input: Entity<InputState>,
     pub(crate) uri_error: Option<String>,
@@ -224,6 +234,7 @@ impl ConnectionEditor {
             .new(|cx| InputState::new(window, cx).placeholder("postgres://user:pass@host:5432/dbname?sslmode=require"));
         Self {
             template: draft.clone(),
+            active_tab: ConnectionEditorTab::General,
             fields,
             uri_input,
             uri_error: None,
@@ -303,6 +314,7 @@ impl ConnectionEditor {
         }
         self.uri_input.update(cx, |state, cx| state.set_value("", window, cx));
         self.uri_error = None;
+        self.active_tab = ConnectionEditorTab::General;
         self.template = draft.clone();
         self.baseline = draft;
         self.editing_id = editing_id;
@@ -313,6 +325,9 @@ impl ConnectionEditor {
 
     pub(crate) fn switch_driver<T: 'static>(&mut self, driver: UiDriver, window: &mut Window, cx: &mut Context<T>) {
         self.template.driver = driver;
+        if driver == UiDriver::Sqlite && self.active_tab == ConnectionEditorTab::Ssh {
+            self.active_tab = ConnectionEditorTab::General;
+        }
         if self.editing_id.is_none() && driver != UiDriver::Sqlite && self.template.ssl_mode == UiSslMode::Disable {
             self.template.ssl_mode = UiSslMode::Require;
         }

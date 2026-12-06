@@ -337,7 +337,7 @@ impl QueryWorkbench {
             table: preview.table.clone(),
             limit: preview.page_size,
             offset: preview.offset,
-            filters: preview.filter.applied().cloned().into_iter().collect(),
+            filters: preview.filter.applied().to_vec(),
             sorts: preview.sort.clone().into_iter().collect(),
         };
         preview.error = None;
@@ -501,6 +501,11 @@ pub(super) fn ensure_table_state(
     let Some(mut result) = preview.result.clone() else {
         return;
     };
+    let staged_cells = preview
+        .table_info
+        .as_ref()
+        .map(|info| preview.edit.staged_cell_coords(&result, info))
+        .unwrap_or_default();
     if let Some(info) = preview.table_info.as_ref() {
         preview.edit.overlay(&mut result, info);
     }
@@ -508,7 +513,7 @@ pub(super) fn ensure_table_state(
     let quick_filter = preview.quick_filter.read(cx).value().to_string();
     let table_info = preview.table_info.clone();
     let table = cx.new(|cx| {
-        let mut delegate = TableDataRows::new(result, sort, workbench.clone(), table_info.as_ref());
+        let mut delegate = TableDataRows::new(result, sort, workbench.clone(), table_info.as_ref(), staged_cells);
         delegate.set_filter(&quick_filter);
         TableState::new(delegate, window, cx)
             .cell_selectable(true)

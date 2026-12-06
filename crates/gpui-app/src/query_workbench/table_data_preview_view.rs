@@ -148,7 +148,7 @@ impl QueryWorkbench {
             return centered_message("No table data loaded.", cx.theme().muted_foreground).into_any_element();
         };
         if result.rows.is_empty() {
-            return render_empty_preview(preview.filter.applied().is_some(), cx);
+            return render_empty_preview(!preview.filter.applied().is_empty(), cx);
         }
         let Some(table) = &preview.table_state else {
             return centered_message("Preparing table…", cx.theme().muted_foreground).into_any_element();

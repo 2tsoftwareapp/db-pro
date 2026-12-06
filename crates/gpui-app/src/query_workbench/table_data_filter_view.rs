@@ -8,7 +8,10 @@ use gpui_kit::component::{
 };
 use gpui_kit::{div, px, Context, IntoElement, ParentElement as _, Styled as _};
 
-use super::{table_data_filter::TableDataFilterState, QueryWorkbench};
+use super::{
+    table_data_filter::{operator_label, operator_needs_value, TableDataFilterState},
+    QueryWorkbench,
+};
 
 pub(super) fn render_table_data_filter(
     filter: &TableDataFilterState,
@@ -18,13 +21,13 @@ pub(super) fn render_table_data_filter(
     let Some(selector) = filter.selector() else {
         return div().into_any_element();
     };
-    let can_clear = filter.applied().is_some() || !filter.input().read(cx).value().trim().is_empty();
-    let applied_description = filter
-        .applied()
-        .map(|applied| format!("{} contains {}", applied.column, applied.value));
+    let applied = filter.applied();
+    let needs_value = operator_needs_value(&filter.selected_operator(cx));
+    let can_clear = !applied.is_empty() || !filter.input().read(cx).value().trim().is_empty();
 
-    let mut content = div()
+    let mut builder_row = div()
         .flex()
+        .flex_wrap()
         .items_center()
         .gap_1p5()
         .child(
@@ -38,7 +41,7 @@ pub(super) fn render_table_data_filter(
                 .child(Label::new("Filter table").text_color(cx.theme().muted_foreground)),
         )
         .child(
-            div().w(px(160.)).flex_shrink_0().child(
+            div().w(px(145.)).flex_shrink_0().child(
                 Select::new(selector)
                     .xsmall()
                     .placeholder("Column")
@@ -47,25 +50,40 @@ pub(super) fn render_table_data_filter(
             ),
         )
         .child(
+            div().w(px(108.)).flex_shrink_0().child(
+                Select::new(filter.operator_selector())
+                    .xsmall()
+                    .placeholder("Operator")
+                    .accessibility_label("Filter operator")
+                    .w_full(),
+            ),
+        );
+
+    if needs_value {
+        builder_row = builder_row.child(
             div()
-                .w(px(220.))
+                .w(px(180.))
                 .flex_shrink_0()
                 .child(Input::new(filter.input()).xsmall()),
-        )
+        );
+    }
+
+    builder_row = builder_row
         .child(
             Button::new("apply-table-filter")
                 .primary()
                 .xsmall()
-                .label("Apply")
+                .icon(LucideIcon::Plus)
+                .label("Add")
                 .disabled(request_pending || !filter.can_apply(cx))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.apply_table_preview_filter(cx);
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.apply_table_preview_filter(window, cx);
                     cx.notify();
                 })),
         )
         .child(
             Button::new("clear-table-filter")
-                .secondary()
+                .ghost()
                 .xsmall()
                 .label("Clear")
                 .disabled(request_pending || !can_clear)
@@ -74,14 +92,51 @@ pub(super) fn render_table_data_filter(
                     cx.notify();
                 })),
         );
-    if let Some(description) = applied_description {
-        content = content.child(
+
+    if applied.is_empty() {
+        return builder_row.into_any_element();
+    }
+
+    let mut chips_row = div().flex().flex_wrap().items_center().gap_1p5();
+    for (idx, cond) in applied.iter().enumerate() {
+        let op = operator_label(&cond.operator);
+        let text = if operator_needs_value(&cond.operator) {
+            format!("{} {op} {}", cond.column, cond.value)
+        } else {
+            format!("{} {op}", cond.column)
+        };
+        chips_row = chips_row.child(
             div()
-                .text_size(px(12.))
-                .text_color(cx.theme().muted_foreground)
-                .pl_1()
-                .child(Label::new(format!("Active: {description}")).text_color(cx.theme().muted_foreground)),
+                .flex()
+                .items_center()
+                .gap_1()
+                .pl_2()
+                .pr_1()
+                .py_0p5()
+                .rounded(px(6.))
+                .bg(cx.theme().secondary)
+                .border_1()
+                .border_color(cx.theme().border)
+                .child(div().text_xs().child(Label::new(text)))
+                .child(
+                    Button::new(("remove-table-filter", idx))
+                        .ghost()
+                        .xsmall()
+                        .icon(LucideIcon::X)
+                        .disabled(request_pending)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.remove_table_preview_filter(idx);
+                            cx.notify();
+                        })),
+                ),
         );
     }
-    content.into_any_element()
+
+    div()
+        .flex()
+        .flex_col()
+        .gap_1p5()
+        .child(builder_row)
+        .child(chips_row)
+        .into_any_element()
 }

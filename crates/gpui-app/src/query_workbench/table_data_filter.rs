@@ -4,20 +4,49 @@ use gpui_kit::{App, AppContext as _, Context, Entity, Window};
 
 use super::QueryWorkbench;
 
+const FILTER_OPERATORS: [(&str, UiTableFilterOperator); 11] = [
+    ("=", UiTableFilterOperator::Equals),
+    ("!=", UiTableFilterOperator::NotEquals),
+    ("contains", UiTableFilterOperator::Contains),
+    ("starts with", UiTableFilterOperator::StartsWith),
+    ("ends with", UiTableFilterOperator::EndsWith),
+    (">", UiTableFilterOperator::GreaterThan),
+    (">=", UiTableFilterOperator::GreaterThanOrEqual),
+    ("<", UiTableFilterOperator::LessThan),
+    ("<=", UiTableFilterOperator::LessThanOrEqual),
+    ("IS NULL", UiTableFilterOperator::IsNull),
+    ("IS NOT NULL", UiTableFilterOperator::IsNotNull),
+];
+
+pub(super) fn operator_label(op: &UiTableFilterOperator) -> &'static str {
+    FILTER_OPERATORS
+        .iter()
+        .find(|(_, candidate)| candidate == op)
+        .map_or("contains", |(label, _)| *label)
+}
+
+fn operator_from_label(label: &str) -> UiTableFilterOperator {
+    FILTER_OPERATORS
+        .iter()
+        .find(|(candidate, _)| *candidate == label)
+        .map_or(UiTableFilterOperator::Equals, |(_, op)| op.clone())
+}
+
+pub(super) fn operator_needs_value(op: &UiTableFilterOperator) -> bool {
+    !matches!(op, UiTableFilterOperator::IsNull | UiTableFilterOperator::IsNotNull)
+}
+
 pub(super) struct TableDataFilterState {
     columns: Vec<UiSchemaColumn>,
     selector: Option<Entity<SelectState<SearchableVec<String>>>>,
+    operator_selector: Entity<SelectState<SearchableVec<String>>>,
     input: Entity<InputState>,
-    applied: Option<UiTableDataFilter>,
+    applied: Vec<UiTableDataFilter>,
 }
 
 impl TableDataFilterState {
     pub(super) fn new(columns: &[UiSchemaColumn], window: &mut Window, cx: &mut Context<QueryWorkbench>) -> Self {
-        let columns = columns
-            .iter()
-            .filter(|column| is_text_type(&column.data_type))
-            .cloned()
-            .collect::<Vec<_>>();
+        let columns = columns.to_vec();
         let selector = (!columns.is_empty()).then(|| {
             let names = columns.iter().map(|column| column.name.clone()).collect::<Vec<_>>();
             cx.new(|cx| {
@@ -30,12 +59,25 @@ impl TableDataFilterState {
                 .searchable(true)
             })
         });
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Contains text"));
+        let op_labels = FILTER_OPERATORS
+            .iter()
+            .map(|(label, _)| (*label).to_owned())
+            .collect::<Vec<_>>();
+        let operator_selector = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(op_labels),
+                Some(gpui_kit::component::IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Filter value…"));
         Self {
             columns,
             selector,
+            operator_selector,
             input,
-            applied: None,
+            applied: Vec::new(),
         }
     }
 
@@ -43,35 +85,77 @@ impl TableDataFilterState {
         self.selector.as_ref()
     }
 
+    pub(super) fn operator_selector(&self) -> &Entity<SelectState<SearchableVec<String>>> {
+        &self.operator_selector
+    }
+
     pub(super) fn input(&self) -> &Entity<InputState> {
         &self.input
     }
 
-    pub(super) fn can_apply(&self, cx: &App) -> bool {
-        self.selected_column(cx).is_some() && !self.input.read(cx).value().trim().is_empty()
+    pub(super) fn selected_operator(&self, cx: &App) -> UiTableFilterOperator {
+        self.operator_selector
+            .read(cx)
+            .selected_value()
+            .map(|s| operator_from_label(s))
+            .unwrap_or(UiTableFilterOperator::Equals)
     }
 
-    pub(super) fn applied(&self) -> Option<&UiTableDataFilter> {
-        self.applied.as_ref()
+    pub(super) fn can_apply(&self, cx: &App) -> bool {
+        if self.selected_column(cx).is_none() {
+            return false;
+        }
+        let op = self.selected_operator(cx);
+        !operator_needs_value(&op) || !self.input.read(cx).value().trim().is_empty()
+    }
+
+    pub(super) fn applied(&self) -> &[UiTableDataFilter] {
+        &self.applied
     }
 
     pub(super) fn build_filter(&self, cx: &App) -> Option<UiTableDataFilter> {
         let column = self.selected_column(cx)?;
-        let value = self.input.read(cx).value().to_string();
-        (!value.trim().is_empty()).then(|| UiTableDataFilter {
+        let operator = self.selected_operator(cx);
+        let value = if operator_needs_value(&operator) {
+            let v = self.input.read(cx).value().to_string();
+            if v.trim().is_empty() {
+                return None;
+            }
+            v
+        } else {
+            String::new()
+        };
+        Some(UiTableDataFilter {
             column: column.name.clone(),
             data_type: column.data_type.clone(),
-            operator: UiTableFilterOperator::Contains,
+            operator,
             value,
         })
     }
 
-    pub(super) fn set_applied(&mut self, filter: Option<UiTableDataFilter>) {
-        self.applied = filter;
+    pub(super) fn push_applied(&mut self, filter: UiTableDataFilter) {
+        if let Some(existing) = self
+            .applied
+            .iter_mut()
+            .find(|f| f.column == filter.column && f.operator == filter.operator)
+        {
+            *existing = filter;
+        } else {
+            self.applied.push(filter);
+        }
+    }
+
+    pub(super) fn remove_applied(&mut self, index: usize) -> bool {
+        if index < self.applied.len() {
+            self.applied.remove(index);
+            true
+        } else {
+            false
+        }
     }
 
     pub(super) fn clear(&mut self, window: &mut Window, cx: &mut Context<QueryWorkbench>) {
-        self.applied = None;
+        self.applied.clear();
         self.input.update(cx, |input, cx| input.set_value("", window, cx));
     }
 
@@ -81,31 +165,38 @@ impl TableDataFilterState {
     }
 }
 
-fn is_text_type(data_type: &str) -> bool {
-    let normalized = data_type.to_ascii_lowercase();
-    ["char", "text", "clob", "string"]
-        .iter()
-        .any(|kind| normalized.contains(kind))
-}
-
 impl QueryWorkbench {
-    pub(super) fn apply_table_preview_filter(&mut self, cx: &App) {
+    pub(super) fn apply_table_preview_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(preview) = &mut self.table_preview else {
             return;
         };
         let Some(filter) = preview.filter.build_filter(cx) else {
             return;
         };
-        preview.filter.set_applied(Some(filter));
+        preview.filter.push_applied(filter);
+        preview
+            .filter
+            .input
+            .update(cx, |input, cx| input.set_value("", window, cx));
         preview.offset = 0;
         self.load_table_preview_page();
+    }
+
+    pub(super) fn remove_table_preview_filter(&mut self, index: usize) {
+        let Some(preview) = &mut self.table_preview else {
+            return;
+        };
+        if preview.filter.remove_applied(index) {
+            preview.offset = 0;
+            self.load_table_preview_page();
+        }
     }
 
     pub(super) fn clear_table_preview_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(preview) = &mut self.table_preview else {
             return;
         };
-        let had_filter = preview.filter.applied().is_some();
+        let had_filter = !preview.filter.applied().is_empty();
         preview.filter.clear(window, cx);
         if had_filter {
             preview.offset = 0;

@@ -23,7 +23,6 @@ pub(crate) struct StatusBarSnapshot {
     pub(crate) driver: String,
     pub(crate) database: String,
     pub(crate) readonly: bool,
-    pub(crate) section: WorkspaceSection,
     pub(crate) in_transaction: bool,
     pub(crate) is_running: bool,
     pub(crate) is_restoring: bool,
@@ -47,18 +46,23 @@ impl MigrationShell {
             .filter(|entry| !(entry.level == FeedbackLevel::Success && entry.title.eq_ignore_ascii_case("Connected")))
             .map(|entry| (entry.level, format_feedback_summary(&entry.title, &entry.detail)));
         let on_query = workspace.section == WorkspaceSection::Query;
-        let cursor_position = on_query.then(|| query.cursor_position(cx));
+        let subview_summary = on_query.then(|| query.subview_status_summary()).flatten();
+        let on_sql_editor = on_query && subview_summary.is_none();
+        let cursor_position = on_sql_editor.then(|| query.cursor_position(cx));
         let sidebar_collapsed = on_query.then(|| query.is_sidebar_collapsed());
-        let query_summary = on_query
-            .then(|| self.last_query_summaries.get(&workspace.connection.id).cloned())
-            .flatten();
+        let query_summary = if let Some(summary) = subview_summary {
+            Some(summary)
+        } else if on_sql_editor {
+            self.last_query_summaries.get(&workspace.connection.id).cloned()
+        } else {
+            None
+        };
 
         Some(StatusBarSnapshot {
             connection_name: workspace.connection.name.clone(),
             driver: workspace.connection.driver.clone(),
             database: workspace.connection.database.clone(),
             readonly: workspace.connection.readonly,
-            section: workspace.section,
             in_transaction,
             is_running,
             is_restoring: self.restoring_session.is_some(),
@@ -124,10 +128,7 @@ impl MigrationShell {
                 }))
                 .into_any_element();
         }
-        div()
-            .text_color(cx.theme().muted_foreground)
-            .child(snapshot.section.localized_label())
-            .into_any_element()
+        div().into_any_element()
     }
 
     fn render_status_left(&self, snapshot: &StatusBarSnapshot, cx: &mut Context<Self>) -> AnyElement {
@@ -152,10 +153,10 @@ impl MigrationShell {
             .when(!snapshot.database.is_empty(), |this| {
                 this.child(
                     div()
-                        .max_w(px(200.))
+                        .max_w(px(180.))
                         .truncate()
                         .text_color(cx.theme().muted_foreground)
-                        .child(snapshot.database.clone()),
+                        .child(compact_database_label(&snapshot.database)),
                 )
             })
             .when(snapshot.readonly, |this| {
@@ -238,6 +239,18 @@ impl MigrationShell {
                 )
             })
             .into_any_element()
+    }
+}
+
+fn compact_database_label(database: &str) -> String {
+    if database.contains('/') || database.contains('\\') {
+        std::path::Path::new(database)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(str::to_owned)
+            .unwrap_or_else(|| database.to_owned())
+    } else {
+        database.to_owned()
     }
 }
 

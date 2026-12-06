@@ -1,15 +1,29 @@
+use std::collections::HashSet;
+
 use db_pro_protocol::{RequestId, UiCell, UiQueryResult, UiTableInfo, UiTableMutation};
-use gpui_kit::component::input::{InputState, TextareaState};
-use gpui_kit::{App, AppContext as _, Context, Entity, Window};
+use gpui_kit::component::{
+    date_picker::{DatePickerEvent, DatePickerState},
+    input::{InputState, TextareaState},
+    time_field::TimePrecision,
+};
+use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Window};
 
 use super::QueryWorkbench;
 
 mod deletion;
 mod identity;
 pub(in crate::query_workbench) mod insertion;
-mod values;
+pub(in crate::query_workbench) mod values;
 use identity::{editable_column, row_key};
 use insertion::{InsertChange, InsertRowForm};
+use values::{format_cell_preview, CellEditorHint};
+
+pub(super) struct StagedDiffEntry {
+    pub(super) row_label: String,
+    pub(super) column: String,
+    pub(super) before: String,
+    pub(super) after: String,
+}
 
 #[derive(Clone, PartialEq, Eq)]
 struct RowKey {
@@ -40,11 +54,15 @@ pub(super) struct TableDataEdit {
     selected_cell: Option<(usize, usize)>,
     editing_cell: Option<(usize, usize)>,
     editor: Option<CellEditor>,
+    editor_hint: CellEditorHint,
+    date_picker: Option<Entity<DatePickerState>>,
+    _date_picker_sub: Option<Subscription>,
     staged: Vec<RowChange>,
     staged_deletes: Vec<RowKey>,
     staged_inserts: Vec<InsertChange>,
     insert_form: Option<InsertRowForm>,
     delete_confirmation_open: bool,
+    pub(super) review_open: bool,
     pub(super) apply_request: Option<RequestId>,
     pub(super) outcome_unknown: bool,
     pub(super) refreshed_after_unknown: bool,
@@ -58,16 +76,34 @@ impl TableDataEdit {
             selected_cell: None,
             editing_cell: None,
             editor: None,
+            editor_hint: CellEditorHint::Plain,
+            date_picker: None,
+            _date_picker_sub: None,
             staged: Vec::new(),
             staged_deletes: Vec::new(),
             staged_inserts: Vec::new(),
             insert_form: None,
             delete_confirmation_open: false,
+            review_open: false,
             apply_request: None,
             outcome_unknown: false,
             refreshed_after_unknown: false,
             conflict_requires_discard: false,
             error: None,
+        }
+    }
+
+    pub(super) fn editor_hint(&self) -> CellEditorHint {
+        self.editor_hint
+    }
+
+    pub(super) fn date_picker(&self) -> Option<&Entity<DatePickerState>> {
+        self.date_picker.as_ref()
+    }
+
+    pub(super) fn set_editor_text(&self, value: String, window: &mut Window, cx: &mut Context<QueryWorkbench>) {
+        if let Some(CellEditor::Text(editor)) = &self.editor {
+            editor.update(cx, |input, cx| input.set_value(value, window, cx));
         }
     }
 
@@ -173,6 +209,7 @@ impl TableDataEdit {
                 return;
             }
         };
+        let hint = values::editor_hint(&column_info.data_type, &raw);
         let editor = if binary {
             let editor = cx.new(|cx| {
                 TextareaState::new(window, cx)
@@ -180,12 +217,40 @@ impl TableDataEdit {
                     .placeholder("Hex bytes (00ff)")
             });
             editor.update(cx, |input, cx| input.set_value(raw, window, cx));
+            self.date_picker = None;
+            self._date_picker_sub = None;
             CellEditor::Binary(editor)
         } else {
             let editor = cx.new(|cx| InputState::new(window, cx).placeholder("Enter value"));
             editor.update(cx, |input, cx| input.set_value(raw, window, cx));
+            if matches!(hint, CellEditorHint::Date | CellEditorHint::DateTime) {
+                let is_datetime = hint == CellEditorHint::DateTime;
+                let picker = cx.new(|cx| {
+                    let state = DatePickerState::new(window, cx).date_format("%Y-%m-%d");
+                    if is_datetime {
+                        state.time_precision(TimePrecision::Second)
+                    } else {
+                        state
+                    }
+                });
+                let editor_for_sync = editor.clone();
+                let fmt = if is_datetime { "%Y-%m-%d %H:%M:%S" } else { "%Y-%m-%d" };
+                let sub = cx.subscribe_in(&picker, window, move |_, _, event: &DatePickerEvent, window, cx| {
+                    let DatePickerEvent::Change(dt) = event;
+                    if let Some(formatted) = dt.format(fmt) {
+                        editor_for_sync.update(cx, |input, cx| input.set_value(formatted.to_string(), window, cx));
+                        cx.notify();
+                    }
+                });
+                self.date_picker = Some(picker);
+                self._date_picker_sub = Some(sub);
+            } else {
+                self.date_picker = None;
+                self._date_picker_sub = None;
+            }
             CellEditor::Text(editor)
         };
+        self.editor_hint = hint;
         self.editor = Some(editor);
     }
 
@@ -199,6 +264,9 @@ impl TableDataEdit {
     pub(super) fn cancel_edit(&mut self) {
         self.editing_cell = None;
         self.editor = None;
+        self.editor_hint = CellEditorHint::Plain;
+        self.date_picker = None;
+        self._date_picker_sub = None;
         self.error = None;
     }
 
@@ -354,10 +422,55 @@ impl TableDataEdit {
         mutations
     }
 
+    pub(super) fn staged_cell_coords(&self, result: &UiQueryResult, info: &UiTableInfo) -> HashSet<(usize, usize)> {
+        let mut coords = HashSet::new();
+        if self.staged.is_empty() || self.outcome_unknown {
+            return coords;
+        }
+        for row_index in 0..result.rows.len() {
+            let Ok(key) = row_key(result, info, row_index) else {
+                continue;
+            };
+            let Some(change) = self.staged.iter().find(|change| change.key == key) else {
+                continue;
+            };
+            for cell in &change.cells {
+                if let Some(col_idx) = result.columns.iter().position(|c| c.name == cell.column) {
+                    coords.insert((row_index, col_idx));
+                }
+            }
+        }
+        coords
+    }
+
+    pub(super) fn staged_diff_entries(&self) -> Vec<StagedDiffEntry> {
+        let mut entries = Vec::new();
+        for row in &self.staged {
+            let row_label = row
+                .key
+                .columns
+                .iter()
+                .zip(row.key.values.iter())
+                .map(|(col, val)| format!("{col}={}", format_cell_preview(val)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            for cell in &row.cells {
+                entries.push(StagedDiffEntry {
+                    row_label: row_label.clone(),
+                    column: cell.column.clone(),
+                    before: format_cell_preview(&cell.original),
+                    after: format_cell_preview(&cell.value),
+                });
+            }
+        }
+        entries
+    }
+
     pub(super) fn clear(&mut self) {
         self.staged.clear();
         self.clear_deletes();
         self.clear_inserts();
+        self.review_open = false;
         self.outcome_unknown = false;
         self.refreshed_after_unknown = false;
         self.conflict_requires_discard = false;

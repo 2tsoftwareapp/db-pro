@@ -44,10 +44,76 @@ const NONE_SERIES_OPTION: &str = "(None)";
 #[allow(dead_code)] // Public alias for Wave 4B wiring.
 pub(crate) type ResultChartState = ResultChart;
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum ChartSortMode {
+    #[default]
+    Default,
+    ValueDesc,
+    ValueAsc,
+}
+
+impl ChartSortMode {
+    pub(super) fn next(self) -> Self {
+        match self {
+            Self::Default => Self::ValueDesc,
+            Self::ValueDesc => Self::ValueAsc,
+            Self::ValueAsc => Self::Default,
+        }
+    }
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Default => "Sort: Default",
+            Self::ValueDesc => "Sort: Value ↓",
+            Self::ValueAsc => "Sort: Value ↑",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum ChartLimit {
+    #[default]
+    All,
+    Top5,
+    Top10,
+    Top20,
+}
+
+impl ChartLimit {
+    pub(super) fn next(self) -> Self {
+        match self {
+            Self::All => Self::Top5,
+            Self::Top5 => Self::Top10,
+            Self::Top10 => Self::Top20,
+            Self::Top20 => Self::All,
+        }
+    }
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::All => "Limit: All",
+            Self::Top5 => "Top 5",
+            Self::Top10 => "Top 10",
+            Self::Top20 => "Top 20",
+        }
+    }
+
+    pub(super) fn max_points(self) -> Option<usize> {
+        match self {
+            Self::All => None,
+            Self::Top5 => Some(5),
+            Self::Top10 => Some(10),
+            Self::Top20 => Some(20),
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct ResultChart {
     pub(super) visible: bool,
     pub(crate) config: ChartConfig,
+    pub(super) sort_mode: ChartSortMode,
+    pub(super) limit: ChartLimit,
     x_selector: Option<Entity<SelectState<SearchableVec<String>>>>,
     y_selector: Option<Entity<SelectState<SearchableVec<String>>>>,
     series_selector: Option<Entity<SelectState<SearchableVec<String>>>>,

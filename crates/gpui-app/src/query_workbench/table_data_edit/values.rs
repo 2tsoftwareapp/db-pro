@@ -281,3 +281,82 @@ fn is_decimal_type(kind: &str) -> bool {
         .next()
         .is_some_and(|name| matches!(name.trim(), "numeric" | "decimal" | "number"))
 }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::query_workbench) enum CellEditorHint {
+    #[default]
+    Plain,
+    Boolean,
+    Date,
+    DateTime,
+    Json,
+    Binary,
+}
+
+pub(in crate::query_workbench) fn editor_hint(data_type: &str, current_raw: &str) -> CellEditorHint {
+    let kind = data_type.to_ascii_lowercase();
+    if is_binary_type(&kind) {
+        return CellEditorHint::Binary;
+    }
+    if kind.contains("bool") {
+        return CellEditorHint::Boolean;
+    }
+    if kind.contains("timestamp") || kind.contains("datetime") {
+        return CellEditorHint::DateTime;
+    }
+    if kind.contains("date") && !kind.contains("time") {
+        return CellEditorHint::Date;
+    }
+    if kind.contains("json") {
+        return CellEditorHint::Json;
+    }
+    let trimmed = current_raw.trim();
+    if is_text_type(&kind) {
+        if looks_like_iso_datetime(trimmed) {
+            return CellEditorHint::DateTime;
+        }
+        if looks_like_iso_date(trimmed) {
+            return CellEditorHint::Date;
+        }
+        if (trimmed.starts_with('{') && trimmed.ends_with('}')) || (trimmed.starts_with('[') && trimmed.ends_with(']'))
+        {
+            return CellEditorHint::Json;
+        }
+    }
+    CellEditorHint::Plain
+}
+
+fn looks_like_iso_date(value: &str) -> bool {
+    value.len() == 10 && chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d").is_ok()
+}
+
+fn looks_like_iso_datetime(value: &str) -> bool {
+    value.len() >= 16
+        && (chrono::NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S").is_ok()
+            || chrono::NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M:%S").is_ok()
+            || chrono::DateTime::parse_from_rfc3339(value).is_ok())
+}
+
+pub(in crate::query_workbench) fn today_iso_date() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
+pub(in crate::query_workbench) fn now_iso_timestamp() -> String {
+    chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()
+}
+
+pub(in crate::query_workbench) fn format_cell_preview(cell: &UiCell) -> String {
+    match cell {
+        UiCell::Null => "NULL".to_owned(),
+        UiCell::Boolean(v) => v.to_string(),
+        UiCell::Number(v) | UiCell::Text(v) | UiCell::Json(v) => {
+            if v.chars().count() > 48 {
+                let prefix: String = v.chars().take(48).collect();
+                format!("{prefix}…")
+            } else {
+                v.clone()
+            }
+        }
+        UiCell::Bytes(v) => format!("BLOB ({} chars)", v.len()),
+    }
+}
