@@ -4,11 +4,18 @@ mod history;
 mod task_card;
 
 use chrono::Utc;
-use db_pro_core::domain::saved_task::{SavedTask, SavedTaskRun, SavedTaskRunStatus};
+use db_pro_core::domain::saved_task::{SavedTask, SavedTaskPayload, SavedTaskRun, SavedTaskRunStatus};
 use db_pro_protocol::UiConnectionSummary;
-use gpui_kit::component::{label::Label, scroll::ScrollableElement as _, separator::Separator, ActiveTheme as _};
+use gpui_kit::component::{
+    input::{InputEvent, InputState},
+    label::Label,
+    scroll::ScrollableElement as _,
+    separator::Separator,
+    ActiveTheme as _,
+};
 use gpui_kit::{
-    div, px, AnyElement, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, Task, Window,
+    div, px, AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, KeyDownEvent,
+    ParentElement as _, Render, Styled as _, Subscription, Task, Window,
 };
 use uuid::Uuid;
 
@@ -50,6 +57,7 @@ pub(crate) struct TasksPanel {
     pub(super) query: Entity<QueryWorkbench>,
     connection: UiConnectionSummary,
     scope_filter: TaskScopeFilter,
+    pub(super) search_input: Option<(Entity<InputState>, Subscription)>,
     history_task_filter: Option<Uuid>,
     history_status_filter: HistoryStatusFilter,
     pub(super) editor: Option<TaskEditor>,
@@ -117,6 +125,7 @@ impl TasksPanel {
             query,
             connection,
             scope_filter: TaskScopeFilter::All,
+            search_input: None,
             history_task_filter: None,
             history_status_filter: HistoryStatusFilter::All,
             editor: None,
@@ -167,6 +176,46 @@ impl TasksPanel {
             cx,
         ));
         cx.notify();
+    }
+
+    fn open_duplicate_editor(&mut self, task_id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
+        self.refusal = None;
+        self.confirm = None;
+        let (task, connections) = {
+            let store = self.tasks.read(cx);
+            let task = store.store().tasks.iter().find(|t| t.id == task_id).cloned();
+            (task, store.connections().to_vec())
+        };
+        let Some(mut cloned) = task else {
+            return;
+        };
+        cloned.id = Uuid::new_v4();
+        cloned.name = format!("{} (Copy)", cloned.name.trim());
+        cloned.schedule = None;
+        self.editor = Some(TaskEditor::open(
+            EditorSeed {
+                task: Some(&cloned),
+                initial_sql: String::new(),
+                active_connection: &self.connection,
+                connections: &connections,
+            },
+            window,
+            cx,
+        ));
+        cx.notify();
+    }
+
+    fn ensure_search_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.search_input.is_some() {
+            return;
+        }
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Filter tasks…"));
+        let sub = cx.subscribe(&input, |_, _, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+        self.search_input = Some((input, sub));
     }
 
     pub(super) fn save_editor(&mut self, cx: &mut Context<Self>) {
@@ -337,8 +386,18 @@ impl TasksPanel {
             active: tasks.iter().filter(|t| t.connection_id == self.connection.id).count(),
             orphaned: tasks.iter().filter(|t| store.is_orphaned(t)).count(),
         };
+        let query = self
+            .search_input
+            .as_ref()
+            .map(|(input, _)| input.read(cx).value().trim().to_ascii_lowercase())
+            .unwrap_or_default();
         let filtered = filter_tasks(tasks, self.scope_filter, &self.connection.id, |t| store.is_orphaned(t))
             .into_iter()
+            .filter(|task| {
+                query.is_empty()
+                    || task.name.to_ascii_lowercase().contains(&query)
+                    || payload_kind_label(&task.payload).contains(&query)
+            })
             .cloned()
             .collect();
         (store.error().map(str::to_owned), filtered, counts)
@@ -347,6 +406,7 @@ impl TasksPanel {
 
 impl Render for TasksPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.ensure_search_input(window, cx);
         if let Some(path) = self.pending_backup_path.take() {
             if let Some(editor) = &self.editor {
                 editor.set_backup_path(&path, window, cx);
@@ -356,6 +416,7 @@ impl Render for TasksPanel {
         let (store_error, all_tasks, counts) = self.collect_render_snapshot(cx);
         let editor_el = self.render_active_editor(cx);
         let list = self.render_task_list(&all_tasks, now, cx);
+        let show_new_button = counts.total > 0 || self.editor.is_some();
 
         div()
             .flex()
@@ -365,7 +426,14 @@ impl Render for TasksPanel {
             .h_full()
             .min_h(px(0.))
             .gap_3()
-            .child(self.render_header(cx))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                if event.keystroke.key.eq_ignore_ascii_case("escape") && this.editor.is_some() {
+                    this.editor = None;
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
+            .child(self.render_header(show_new_button, cx))
             .children(
                 self.refusal
                     .as_ref()
@@ -385,5 +453,14 @@ impl Render for TasksPanel {
                         .child(self.render_history_section(cx)),
                 ),
             )
+    }
+}
+
+fn payload_kind_label(payload: &SavedTaskPayload) -> &'static str {
+    match payload {
+        SavedTaskPayload::Sql { .. } => "sql",
+        SavedTaskPayload::Export { .. } => "export",
+        SavedTaskPayload::Backup { .. } => "backup",
+        SavedTaskPayload::Maintenance { .. } => "maintenance",
     }
 }

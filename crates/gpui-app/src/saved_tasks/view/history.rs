@@ -5,18 +5,20 @@ use std::collections::HashMap;
 use db_pro_core::domain::saved_task::{SavedTaskRun, SavedTaskRunStatus, SavedTaskRunTrigger};
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
+    input::Input,
     label::Label,
     tab::{Tab, TabBar},
     tag::Tag,
     ActiveTheme as _, IconName, Sizable as _,
 };
+use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{div, px, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _};
 use uuid::Uuid;
 
 use super::{filter_runs, HistoryStatusFilter, ScopeCounts, TaskScopeFilter, TasksPanel};
 
 impl TasksPanel {
-    pub(super) fn render_header(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_header(&self, show_new_button: bool, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         div()
             .flex()
@@ -38,13 +40,16 @@ impl TasksPanel {
                         ),
                     ),
             )
-            .child(
-                Button::new("tasks-new-task")
-                    .primary()
-                    .icon(IconName::Plus)
-                    .label("New task")
-                    .on_click(cx.listener(|this, _, window, cx| this.open_new_editor(window, cx))),
-            )
+            .when(show_new_button, |row| {
+                row.child(
+                    Button::new("tasks-new-task")
+                        .primary()
+                        .small()
+                        .icon(IconName::Plus)
+                        .label("New task")
+                        .on_click(cx.listener(|this, _, window, cx| this.open_new_editor(window, cx))),
+                )
+            })
             .into_any_element()
     }
 
@@ -62,12 +67,14 @@ impl TasksPanel {
         ];
         div()
             .flex()
+            .flex_wrap()
             .items_center()
             .justify_between()
             .gap_2()
             .child(
                 TabBar::new("tasks-scope-filter")
                     .segmented()
+                    .small()
                     .selected_index(selected)
                     .children(labels.into_iter().map(|label| Tab::new().label(label)))
                     .on_click(cx.listener(|this, index: &usize, _, cx| {
@@ -77,20 +84,26 @@ impl TasksPanel {
                         }
                     })),
             )
+            .when(counts.total > 0, |row| {
+                row.when_some(self.search_input.as_ref(), |row, (input, _)| {
+                    row.child(div().w(px(220.)).child(Input::new(input).small()))
+                })
+            })
             .into_any_element()
     }
 
     pub(super) fn render_history_section(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (names, runs) = {
+        let (names, runs, total_runs) = {
             let store = self.tasks.read(cx).store();
             let names: HashMap<Uuid, String> = store.tasks.iter().map(|t| (t.id, t.name.clone())).collect();
+            let total_runs = store.runs.len();
             let runs = filter_runs(&store.runs, self.history_task_filter, self.history_status_filter)
                 .into_iter()
                 .cloned()
                 .collect::<Vec<_>>();
-            (names, runs)
+            (names, runs, total_runs)
         };
-        let header = self.render_history_header(&names, cx);
+        let header = self.render_history_header(&names, total_runs > 0, cx);
 
         let mut list = div().flex().flex_col().gap_1();
         if runs.is_empty() {
@@ -114,7 +127,12 @@ impl TasksPanel {
             .into_any_element()
     }
 
-    fn render_history_header(&self, names: &HashMap<Uuid, String>, cx: &mut Context<Self>) -> AnyElement {
+    fn render_history_header(
+        &self,
+        names: &HashMap<Uuid, String>,
+        has_runs: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mut left = div()
             .flex()
             .items_center()
@@ -142,7 +160,7 @@ impl TasksPanel {
             .justify_between()
             .gap_2()
             .child(left)
-            .child(self.render_history_status_tabs(cx))
+            .when(has_runs, |row| row.child(self.render_history_status_tabs(cx)))
             .into_any_element()
     }
 
@@ -158,6 +176,7 @@ impl TasksPanel {
             .unwrap_or(0);
         TabBar::new("history-status-filter")
             .segmented()
+            .small()
             .selected_index(selected)
             .children([
                 Tab::new().label("All"),

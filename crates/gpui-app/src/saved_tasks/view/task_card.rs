@@ -154,6 +154,15 @@ impl TasksPanel {
                 .on_click(cx.listener(move |this, _, window, cx| this.open_edit_editor(id, window, cx))),
         )
         .child(
+            Button::new(format!("task-dup-{id}"))
+                .ghost()
+                .small()
+                .icon(IconName::Copy)
+                .tooltip("Duplicate task")
+                .disabled(running)
+                .on_click(cx.listener(move |this, _, window, cx| this.open_duplicate_editor(id, window, cx))),
+        )
+        .child(
             Button::new(format!("task-hist-{id}"))
                 .ghost()
                 .small()
