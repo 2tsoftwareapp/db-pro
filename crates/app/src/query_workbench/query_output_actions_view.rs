@@ -32,6 +32,11 @@ fn bounded_explain_metric(value: f64) -> f32 {
     value.min(f32::MAX as f64) as f32
 }
 
+fn history_sql_preview(sql: &str) -> String {
+    let preview: String = sql.lines().take(2).collect::<Vec<_>>().join(" ");
+    crate::components::truncate_ellipsis(&preview, 120)
+}
+
 pub(super) fn draw_explain_pane(
     context: &mut QueryOutputActionsContext<'_>,
     ui: &mut egui::Ui,
@@ -281,12 +286,7 @@ pub(super) fn draw_history_pane(
                                 });
                             });
                             ui.add_space(2.0);
-                            let preview: String = entry.sql.lines().take(2).collect::<Vec<_>>().join(" ");
-                            let truncated = if preview.len() > 120 {
-                                format!("{}…", &preview[..117])
-                            } else {
-                                preview
-                            };
+                            let truncated = history_sql_preview(&entry.sql);
                             if ui
                                 .label(
                                     RichText::new(truncated)

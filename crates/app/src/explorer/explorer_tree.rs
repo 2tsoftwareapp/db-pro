@@ -58,10 +58,8 @@ pub(super) fn shorten_data_type(data_type: &str) -> String {
         "int2".to_string()
     } else if trimmed == "boolean" {
         "bool".to_string()
-    } else if data_type.len() > 14 {
-        format!("{}…", &data_type[..13])
     } else {
-        data_type.to_string()
+        crate::components::truncate_ellipsis(data_type, 14)
     }
 }
 
@@ -451,3 +449,7 @@ pub(super) fn column_icon_and_color(data_type: &str, is_pk: bool, is_fk: bool, t
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests/explorer_tree_tests.rs"]
+mod tests;
