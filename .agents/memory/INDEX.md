@@ -9,6 +9,8 @@
 | Release rustc pin 1.95.0 | environment | `entries/environment/2026-10-24-release-compiler-pin-195.md` | 2026-10-24 | RQM qualify |
 | UI theme token layers | pattern | `entries/patterns/2026-10-24-ui-theme-token-layers.md` | 2026-10-24 | Component audit |
 | Agent memory search | workflow | `entries/workflows/2026-10-24-agent-memory-search.md` | 2026-10-24 | Blueprint contract |
+| UTF-8 byte-slice preview panic | bugfix | `entries/bugfixes/2026-12-07-bugfix-utf8-byte-slice-preview-panic.md` | 2026-12-07 | UI truncate Unicode |
+| Query document connection context | bugfix | `entries/bugfixes/2026-12-07-bugfix-query-document-connection-context.md` | 2026-12-07 | Driver/schema binding |
 
 ## Corpus mirror wave `v1-plan-evidence-excerpt`
 
