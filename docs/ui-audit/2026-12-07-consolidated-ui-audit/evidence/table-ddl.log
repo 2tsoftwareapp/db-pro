@@ -1,0 +1,5 @@
+[2m2026-12-07T09:44:15.231171Z[0m [32m INFO[0m [2mdb_pro_runtime[0m[2m:[0m DB_PRO_DISABLE_KEYRING: OS keyring disabled — secrets use the encrypted-file + session stores (set DB_PRO_USE_KEYRING=1 to force the OS keyring)
+[2m2026-12-07T09:44:15.658688Z[0m [32m INFO[0m [2mdb_pro_runtime::worker[0m[2m:[0m connection started [3mrequest_id[0m[2m=[0m2 [3mconnection_id[0m[2m=[0m4e5eb490-d246-4cb6-855f-4e202b80f7fe
+[2m2026-12-07T09:44:15.659485Z[0m [32m INFO[0m [2mdb_pro_runtime::worker[0m[2m:[0m connection completed [3mrequest_id[0m[2m=[0m2 [3mconnection_id[0m[2m=[0m4e5eb490-d246-4cb6-855f-4e202b80f7fe
+[2m2026-12-07T09:44:15.767870Z[0m [32m INFO[0m [2mdb_pro_runtime::worker[0m[2m:[0m schema introspection started [3mrequest_id[0m[2m=[0m3 [3mconnection_id[0m[2m=[0m4e5eb490-d246-4cb6-855f-4e202b80f7fe [3mforce_refresh[0m[2m=[0mfalse [3minvalidate_cache[0m[2m=[0mfalse
+[2m2026-12-07T09:44:15.769630Z[0m [32m INFO[0m [2mdb_pro_runtime::worker[0m[2m:[0m schema introspection completed [3mrequest_id[0m[2m=[0m3 [3mconnection_id[0m[2m=[0m4e5eb490-d246-4cb6-855f-4e202b80f7fe [3mtables[0m[2m=[0m11

@@ -1,0 +1,709 @@
+{
+ "tool": "db-pro-ui-audit",
+ "matrix_version": 1,
+ "scenarios": [
+  {
+   "scenario": "shell-1440",
+   "viewport": "1440x900",
+   "status": "pass",
+   "exit_code": 0,
+   "schema_version": 4,
+   "theme": "Dark",
+   "issues": 0,
+   "errors": 0,
+   "warnings": 0,
+   "verdicts": {
+    "fail": 0,
+    "not_applicable": 1,
+    "pass": 11,
+    "skip": 0
+   },
+   "rules": {
+    "geometry.invalid": "pass",
+    "interactive.zero_size": "pass",
+    "overlap.suspicious": "pass",
+    "semantic.missing_name": "pass",
+    "semantic.disabled_mismatch": "pass",
+    "semantic.orphan_node": "pass",
+    "focus.orphaned": "pass",
+    "focus.unfocusable": "pass",
+    "visual.typography_hierarchy": "pass",
+    "visual.text_contrast": "pass",
+    "visual.touching_controls": "pass",
+    "visual.alignment_drift": "not_applicable"
+   }
+  },
+  {
+   "scenario": "shell-1920",
+   "viewport": "1920x1080",
+   "status": "pass",
+   "exit_code": 0,
+   "schema_version": 4,
+   "theme": "Dark",
+   "issues": 0,
+   "errors": 0,
+   "warnings": 0,
+   "verdicts": {
+    "fail": 0,
+    "not_applicable": 1,
+    "pass": 11,
+    "skip": 0
+   },
+   "rules": {
+    "geometry.invalid": "pass",
+    "interactive.zero_size": "pass",
+    "overlap.suspicious": "pass",
+    "semantic.missing_name": "pass",
+    "semantic.disabled_mismatch": "pass",
+    "semantic.orphan_node": "pass",
+    "focus.orphaned": "pass",
+    "focus.unfocusable": "pass",
+    "visual.typography_hierarchy": "pass",
+    "visual.text_contrast": "pass",
+    "visual.touching_controls": "pass",
+    "visual.alignment_drift": "not_applicable"
+   }
+  },
+  {
+   "scenario": "shell-800",
+   "viewport": "800x600",
+   "status": "pass",
+   "exit_code": 0,
+   "schema_version": 4,
+   "theme": "Dark",
+   "issues": 0,
+   "errors": 0,
+   "warnings": 0,
+   "verdicts": {
+    "fail": 0,
+    "not_applicable": 1,
+    "pass": 11,
+    "skip": 0
+   },
+   "rules": {
+    "geometry.invalid": "pass",
+    "interactive.zero_size": "pass",
+    "overlap.suspicious": "pass",
+    "semantic.missing_name": "pass",
+    "semantic.disabled_mismatch": "pass",
+    "semantic.orphan_node": "pass",
+    "focus.orphaned": "pass",
+    "focus.unfocusable": "pass",
+    "visual.typography_hierarchy": "pass",
+    "visual.text_contrast": "pass",
+    "visual.touching_controls": "pass",
+    "visual.alignment_drift": "not_applicable"
+   }
+  },
+  {
+   "scenario": "welcome-light",
+   "viewport": "1440x900",
+   "status": "pass",
+   "exit_code": 0,
+   "schema_version": 4,
+   "theme": "Light",
+   "issues": 0,
+   "errors": 0,
+   "warnings": 0,
+   "verdicts": {
+    "fail": 0,
+    "not_applicable": 1,
+    "pass": 11,
+    "skip": 0
+   },
+   "rules": {
+    "geometry.invalid": "pass",
+    "interactive.zero_size": "pass",
+    "overlap.suspicious": "pass",
+    "semantic.missing_name": "pass",
+    "semantic.disabled_mismatch": "pass",
+    "semantic.orphan_node": "pass",
+    "focus.orphaned": "pass",
+    "focus.unfocusable": "pass",
+    "visual.typography_hierarchy": "pass",
+    "visual.text_contrast": "pass",
+    "visual.touching_controls": "pass",
+    "visual.alignment_drift": "not_applicable"
+   }
+  },
+  {
+   "scenario": "query-dark",
+   "viewport": "1440x900",
+   "status": "pass",
+   "exit_code": 0,
+   "schema_version": 4,
+   "theme": "Dark",
+   "issues": 0,
+   "errors": 0,
+   "warnings": 0,
+   "verdicts": {
+    "fail": 0,
+    "not_applicable": 1,
+    "pass": 11,
+    "skip": 0
+   },
+   "rules": {
+    "geometry.invalid": "pass",
+    "interactive.zero_size": "pass",
+    "overlap.suspicious": "pass",
+    "semantic.missing_name": "pass",
+    "semantic.disabled_mismatch": "pass",
+    "semantic.orphan_node": "pass",
+    "focus.orphaned": "pass",
+    "focus.unfocusable": "pass",
+    "visual.typography_hierarchy": "pass",
+    "visual.text_contrast": "pass",
+    "visual.touching_controls": "pass",
+    "visual.alignment_drift": "not_applicable"
+   }
+  },
+  {
+   "scenario": "query-light",
+   "viewport": "1440x900",
+   "status": "pass",
+   "exit_code": 0,
+   "schema_version": 4,
+   "theme": "Light",
+   "issues": 0,
+   "errors": 0,
+   "warnings": 0,
+   "verdicts": {
+    "fail": 0,
+    "not_applicable": 1,
+    "pass": 11,
+    "skip": 0
+   },
+   "rules": {
+    "geometry.invalid": "pass",
+    "interactive.zero_size": "pass",
+    "overlap.suspicious": "pass",
+    "semantic.missing_name": "pass",
+    "semantic.disabled_mismatch": "pass",
+    "semantic.orphan_node": "pass",
+    "focus.orphaned": "pass",
+    "focus.unfocusable": "pass",
+    "visual.typography_hierarchy": "pass",
+    "visual.text_contrast": "pass",
+    "visual.touching_controls": "pass",
+    "visual.alignment_drift": "not_applicable"
+   }
+  },
+  {
+   "scenario": "table-indexes",
+   "viewport": "1440x900",
+   "status": "pass",
+   "exit_code": 0,
+   "schema_version": 4,
+   "theme": "Dark",
+   "issues": 0,
+   "errors": 0,
+   "warnings": 0,
+   "verdicts": {
+    "fail": 0,
+    "not_applicable": 1,
+    "pass": 11,
+    "skip": 0
+   },
+   "rules": {
+    "geometry.invalid": "pass",
+    "interactive.zero_size": "pass",
+    "overlap.suspicious": "pass",
+    "semantic.missing_name": "pass",
+    "semantic.disabled_mismatch": "pass",
+    "semantic.orphan_node": "pass",
+    "focus.orphaned": "pass",
+    "focus.unfocusable": "pass",
+    "visual.typography_hierarchy": "pass",
+    "visual.text_contrast": "pass",
+    "visual.touching_controls": "pass",
+    "visual.alignment_drift": "not_applicable"
+   }
+  },
+  {
+   "scenario": "table-structure-light",
+   "viewport": "1440x900",
+   "status": "pass",
+   "exit_code": 0,
+   "schema_version": 4,
+   "theme": "Light",
+   "issues": 0,
+   "errors": 0,
+   "warnings": 0,
+   "verdicts": {
+    "fail": 0,
+    "not_applicable": 1,
+    "pass": 11,
+    "skip": 0
+   },
+   "rules": {
+    "geometry.invalid": "pass",
+    "interactive.zero_size": "pass",
+    "overlap.suspicious": "pass",
+    "semantic.missing_name": "pass",
+    "semantic.disabled_mismatch": "pass",
+    "semantic.orphan_node": "pass",
+    "focus.orphaned": "pass",
+    "focus.unfocusable": "pass",
+    "visual.typography_hierarchy": "pass",
+    "visual.text_contrast": "pass",
+    "visual.touching_controls": "pass",
+    "visual.alignment_drift": "not_applicable"
+   }
+  },
+  {
+   "scenario": "settings",
+   "viewport": "1440x900",
+   "status": "pass",
+   "exit_code": 0,
+   "schema_version": 4,
+   "theme": "Dark",
+   "issues": 0,
+   "errors": 0,
+   "warnings": 0,
+   "verdicts": {
+    "fail": 0,
+    "not_applicable": 1,
+    "pass": 11,
+    "skip": 0
+   },
+   "rules": {
+    "geometry.invalid": "pass",
+    "interactive.zero_size": "pass",
+    "overlap.suspicious": "pass",
+    "semantic.missing_name": "pass",
+    "semantic.disabled_mismatch": "pass",
+    "semantic.orphan_node": "pass",
+    "focus.orphaned": "pass",
+    "focus.unfocusable": "pass",
+    "visual.typography_hierarchy": "pass",
+    "visual.text_contrast": "pass",
+    "visual.touching_controls": "pass",
+    "visual.alignment_drift": "not_applicable"
+   }
+  },
+  {
+   "scenario": "explorer-filter",
+   "viewport": "1440x900",
+   "status": "pass",
+   "exit_code": 0,
+   "schema_version": 4,
+   "theme": "Dark",
+   "issues": 0,
+   "errors": 0,
+   "warnings": 0,
+   "verdicts": {
+    "fail": 0,
+    "not_applicable": 1,
+    "pass": 11,
+    "skip": 0
+   },
+   "rules": {
+    "geometry.invalid": "pass",
+    "interactive.zero_size": "pass",
+    "overlap.suspicious": "pass",
+    "semantic.missing_name": "pass",
+    "semantic.disabled_mismatch": "pass",
+    "semantic.orphan_node": "pass",
+    "focus.orphaned": "pass",
+    "focus.unfocusable": "pass",
+    "visual.typography_hierarchy": "pass",
+    "visual.text_contrast": "pass",
+    "visual.touching_controls": "pass",
+    "visual.alignment_drift": "not_applicable"
+   }
+  },
+  {
+   "scenario": "new-connection-dialog",
+   "viewport": "1440x900",
+   "status": "fail",
+   "exit_code": 1,
+   "schema_version": 4,
+   "theme": "Dark",
+   "issues": 1,
+   "errors": 1,
+   "warnings": 0,
+   "verdicts": {
+    "fail": 1,
+    "not_applicable": 1,
+    "pass": 10,
+    "skip": 0
+   },
+   "rules": {
+    "geometry.invalid": "pass",
+    "interactive.zero_size": "pass",
+    "overlap.suspicious": "pass",
+    "semantic.missing_name": "fail",
+    "semantic.disabled_mismatch": "pass",
+    "semantic.orphan_node": "pass",
+    "focus.orphaned": "pass",
+    "focus.unfocusable": "pass",
+    "visual.typography_hierarchy": "pass",
+    "visual.text_contrast": "pass",
+    "visual.touching_controls": "pass",
+    "visual.alignment_drift": "not_applicable"
+   }
+  },
+  {
+   "scenario": "quick-open-light",
+   "viewport": "1440x900",
+   "status": "pass",
+   "exit_code": 0,
+   "schema_version": 4,
+   "theme": "Light",
+   "issues": 0,
+   "errors": 0,
+   "warnings": 0,
+   "verdicts": {
+    "fail": 0,
+    "not_applicable": 1,
+    "pass": 11,
+    "skip": 0
+   },
+   "rules": {
+    "geometry.invalid": "pass",
+    "interactive.zero_size": "pass",
+    "overlap.suspicious": "pass",
+    "semantic.missing_name": "pass",
+    "semantic.disabled_mismatch": "pass",
+    "semantic.orphan_node": "pass",
+    "focus.orphaned": "pass",
+    "focus.unfocusable": "pass",
+    "visual.typography_hierarchy": "pass",
+    "visual.text_contrast": "pass",
+    "visual.touching_controls": "pass",
+    "visual.alignment_drift": "not_applicable"
+   }
+  },
+  {
+   "scenario": "fixture-broken",
+   "viewport": "1440x900",
+   "status": "fail",
+   "exit_code": 1,
+   "schema_version": 4,
+   "theme": "Dark",
+   "issues": 3,
+   "errors": 2,
+   "warnings": 1,
+   "verdicts": {
+    "fail": 3,
+    "not_applicable": 1,
+    "pass": 8,
+    "skip": 0
+   },
+   "rules": {
+    "geometry.invalid": "pass",
+    "interactive.zero_size": "fail",
+    "overlap.suspicious": "fail",
+    "semantic.missing_name": "fail",
+    "semantic.disabled_mismatch": "pass",
+    "semantic.orphan_node": "pass",
+    "focus.orphaned": "pass",
+    "focus.unfocusable": "pass",
+    "visual.typography_hierarchy": "pass",
+    "visual.text_contrast": "pass",
+    "visual.touching_controls": "pass",
+    "visual.alignment_drift": "not_applicable"
+   }
+  },
+  {
+   "scenario": "results-dock",
+   "viewport": "1440x900",
+   "status": "pass",
+   "exit_code": 0,
+   "schema_version": 4,
+   "theme": "Dark",
+   "issues": 0,
+   "errors": 0,
+   "warnings": 0,
+   "verdicts": {
+    "fail": 0,
+    "not_applicable": 1,
+    "pass": 11,
+    "skip": 0
+   },
+   "rules": {
+    "geometry.invalid": "pass",
+    "interactive.zero_size": "pass",
+    "overlap.suspicious": "pass",
+    "semantic.missing_name": "pass",
+    "semantic.disabled_mismatch": "pass",
+    "semantic.orphan_node": "pass",
+    "focus.orphaned": "pass",
+    "focus.unfocusable": "pass",
+    "visual.typography_hierarchy": "pass",
+    "visual.text_contrast": "pass",
+    "visual.touching_controls": "pass",
+    "visual.alignment_drift": "not_applicable"
+   }
+  },
+  {
+   "scenario": "results-dock-light",
+   "viewport": "1440x900",
+   "status": "pass",
+   "exit_code": 0,
+   "schema_version": 4,
+   "theme": "Light",
+   "issues": 0,
+   "errors": 0,
+   "warnings": 0,
+   "verdicts": {
+    "fail": 0,
+    "not_applicable": 1,
+    "pass": 11,
+    "skip": 0
+   },
+   "rules": {
+    "geometry.invalid": "pass",
+    "interactive.zero_size": "pass",
+    "overlap.suspicious": "pass",
+    "semantic.missing_name": "pass",
+    "semantic.disabled_mismatch": "pass",
+    "semantic.orphan_node": "pass",
+    "focus.orphaned": "pass",
+    "focus.unfocusable": "pass",
+    "visual.typography_hierarchy": "pass",
+    "visual.text_contrast": "pass",
+    "visual.touching_controls": "pass",
+    "visual.alignment_drift": "not_applicable"
+   }
+  },
+  {
+   "scenario": "table-data",
+   "viewport": "1440x900",
+   "status": "unsupported",
+   "exit_code": 2,
+   "note": "no report produced \u2014 scenario unsupported in this build/run"
+  },
+  {
+   "scenario": "table-ddl",
+   "viewport": "1440x900",
+   "status": "unsupported",
+   "exit_code": 2,
+   "note": "no report produced \u2014 scenario unsupported in this build/run"
+  },
+  {
+   "scenario": "table-profile",
+   "viewport": "1440x900",
+   "status": "unsupported",
+   "exit_code": 0,
+   "note": "no report produced \u2014 scenario unsupported in this build/run"
+  },
+  {
+   "scenario": "diagram",
+   "viewport": "1440x900",
+   "status": "pass",
+   "exit_code": 0,
+   "schema_version": 4,
+   "theme": "Dark",
+   "issues": 0,
+   "errors": 0,
+   "warnings": 0,
+   "verdicts": {
+    "fail": 0,
+    "not_applicable": 1,
+    "pass": 11,
+    "skip": 0
+   },
+   "rules": {
+    "geometry.invalid": "pass",
+    "interactive.zero_size": "pass",
+    "overlap.suspicious": "pass",
+    "semantic.missing_name": "pass",
+    "semantic.disabled_mismatch": "pass",
+    "semantic.orphan_node": "pass",
+    "focus.orphaned": "pass",
+    "focus.unfocusable": "pass",
+    "visual.typography_hierarchy": "pass",
+    "visual.text_contrast": "pass",
+    "visual.touching_controls": "pass",
+    "visual.alignment_drift": "not_applicable"
+   }
+  },
+  {
+   "scenario": "history",
+   "viewport": "1440x900",
+   "status": "pass",
+   "exit_code": 0,
+   "schema_version": 4,
+   "theme": "Dark",
+   "issues": 0,
+   "errors": 0,
+   "warnings": 0,
+   "verdicts": {
+    "fail": 0,
+    "not_applicable": 1,
+    "pass": 11,
+    "skip": 0
+   },
+   "rules": {
+    "geometry.invalid": "pass",
+    "interactive.zero_size": "pass",
+    "overlap.suspicious": "pass",
+    "semantic.missing_name": "pass",
+    "semantic.disabled_mismatch": "pass",
+    "semantic.orphan_node": "pass",
+    "focus.orphaned": "pass",
+    "focus.unfocusable": "pass",
+    "visual.typography_hierarchy": "pass",
+    "visual.text_contrast": "pass",
+    "visual.touching_controls": "pass",
+    "visual.alignment_drift": "not_applicable"
+   }
+  },
+  {
+   "scenario": "schema-compare",
+   "viewport": "1440x900",
+   "status": "pass",
+   "exit_code": 0,
+   "schema_version": 4,
+   "theme": "Dark",
+   "issues": 0,
+   "errors": 0,
+   "warnings": 0,
+   "verdicts": {
+    "fail": 0,
+    "not_applicable": 1,
+    "pass": 11,
+    "skip": 0
+   },
+   "rules": {
+    "geometry.invalid": "pass",
+    "interactive.zero_size": "pass",
+    "overlap.suspicious": "pass",
+    "semantic.missing_name": "pass",
+    "semantic.disabled_mismatch": "pass",
+    "semantic.orphan_node": "pass",
+    "focus.orphaned": "pass",
+    "focus.unfocusable": "pass",
+    "visual.typography_hierarchy": "pass",
+    "visual.text_contrast": "pass",
+    "visual.touching_controls": "pass",
+    "visual.alignment_drift": "not_applicable"
+   }
+  },
+  {
+   "scenario": "agent",
+   "viewport": "1440x900",
+   "status": "pass",
+   "exit_code": 0,
+   "schema_version": 4,
+   "theme": "Dark",
+   "issues": 0,
+   "errors": 0,
+   "warnings": 0,
+   "verdicts": {
+    "fail": 0,
+    "not_applicable": 1,
+    "pass": 11,
+    "skip": 0
+   },
+   "rules": {
+    "geometry.invalid": "pass",
+    "interactive.zero_size": "pass",
+    "overlap.suspicious": "pass",
+    "semantic.missing_name": "pass",
+    "semantic.disabled_mismatch": "pass",
+    "semantic.orphan_node": "pass",
+    "focus.orphaned": "pass",
+    "focus.unfocusable": "pass",
+    "visual.typography_hierarchy": "pass",
+    "visual.text_contrast": "pass",
+    "visual.touching_controls": "pass",
+    "visual.alignment_drift": "not_applicable"
+   }
+  },
+  {
+   "scenario": "component-gallery",
+   "viewport": "1440x900",
+   "status": "pass",
+   "exit_code": 0,
+   "schema_version": 4,
+   "theme": "Dark",
+   "issues": 0,
+   "errors": 0,
+   "warnings": 0,
+   "verdicts": {
+    "fail": 0,
+    "not_applicable": 1,
+    "pass": 11,
+    "skip": 0
+   },
+   "rules": {
+    "geometry.invalid": "pass",
+    "interactive.zero_size": "pass",
+    "overlap.suspicious": "pass",
+    "semantic.missing_name": "pass",
+    "semantic.disabled_mismatch": "pass",
+    "semantic.orphan_node": "pass",
+    "focus.orphaned": "pass",
+    "focus.unfocusable": "pass",
+    "visual.typography_hierarchy": "pass",
+    "visual.text_contrast": "pass",
+    "visual.touching_controls": "pass",
+    "visual.alignment_drift": "not_applicable"
+   }
+  },
+  {
+   "scenario": "screen-fixture-good",
+   "viewport": "1440x900",
+   "status": "pass",
+   "exit_code": 0,
+   "schema_version": 4,
+   "theme": "Dark",
+   "issues": 0,
+   "errors": 0,
+   "warnings": 0,
+   "verdicts": {
+    "fail": 0,
+    "not_applicable": 1,
+    "pass": 11,
+    "skip": 0
+   },
+   "rules": {
+    "geometry.invalid": "pass",
+    "interactive.zero_size": "pass",
+    "overlap.suspicious": "pass",
+    "semantic.missing_name": "pass",
+    "semantic.disabled_mismatch": "pass",
+    "semantic.orphan_node": "pass",
+    "focus.orphaned": "pass",
+    "focus.unfocusable": "pass",
+    "visual.typography_hierarchy": "pass",
+    "visual.text_contrast": "pass",
+    "visual.touching_controls": "pass",
+    "visual.alignment_drift": "not_applicable"
+   }
+  },
+  {
+   "scenario": "screen-fixture-ugly",
+   "viewport": "1440x900",
+   "status": "pass",
+   "exit_code": 0,
+   "schema_version": 4,
+   "theme": "Dark",
+   "issues": 0,
+   "errors": 0,
+   "warnings": 0,
+   "verdicts": {
+    "fail": 0,
+    "not_applicable": 1,
+    "pass": 11,
+    "skip": 0
+   },
+   "rules": {
+    "geometry.invalid": "pass",
+    "interactive.zero_size": "pass",
+    "overlap.suspicious": "pass",
+    "semantic.missing_name": "pass",
+    "semantic.disabled_mismatch": "pass",
+    "semantic.orphan_node": "pass",
+    "focus.orphaned": "pass",
+    "focus.unfocusable": "pass",
+    "visual.typography_hierarchy": "pass",
+    "visual.text_contrast": "pass",
+    "visual.touching_controls": "pass",
+    "visual.alignment_drift": "not_applicable"
+   }
+  }
+ ]
+}
