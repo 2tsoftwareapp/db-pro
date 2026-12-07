@@ -225,14 +225,7 @@ impl DbProApp {
         // UAT-8: the loaded schema explorer only applies when it describes the
         // same connection the document is bound to — otherwise a PG-bound doc
         // would offer SQLite's ["main"].
-        let doc_conn = self
-            .query
-            .session
-            .documents
-            .get(doc_idx)
-            .and_then(|d| d.connection_id.as_deref());
-        let global_conn = self.connection.lifecycle.active_connection_id();
-        let explorer_is_current = doc_conn.is_none() || doc_conn == global_conn;
+        let explorer_is_current = self.active_query_uses_explorer_connection();
         let available_schemas = if explorer_is_current && !self.schema.explorer.schema.schemas.is_empty() {
             self.schema.explorer.schema.schemas.clone()
         } else if !self.query_capabilities().allows(|caps| caps.schema.schemas) {
@@ -305,7 +298,7 @@ impl DbProApp {
     }
 
     fn refresh_query_parameter_count(&mut self) {
-        let driver = self.active_driver().to_owned();
+        let driver = self.active_query_driver().to_owned();
         let param_key = (
             self.query.session.active_document_index,
             self.query.session.active_buffer_version(),
@@ -454,7 +447,7 @@ impl DbProApp {
     /// Discovered bind placeholders for the active document (#225 discovery slice).
     fn draw_sql_parameters_panel(&mut self, ui: &mut egui::Ui) {
         let supports_parameters = self.query_capabilities().allows(|caps| caps.query.parameters);
-        let driver = self.active_driver().to_owned();
+        let driver = self.active_query_driver().to_owned();
         let mut context = query_parameters_view::QueryParametersContext {
             theme: self.theme,
             session: &mut self.query.session,

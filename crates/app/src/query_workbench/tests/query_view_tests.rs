@@ -820,3 +820,40 @@ mod issue541_dock_clone_tests {
         }
     }
 }
+
+mod document_binding_tests {
+    use super::super::*;
+
+    fn connection(id: &str, driver: &str) -> UiConnectionSummary {
+        UiConnectionSummary {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            host: String::new(),
+            port: 0,
+            database: String::new(),
+            username: String::new(),
+            driver: driver.to_owned(),
+            ssl_mode: crate::UiSslMode::Disable,
+            readonly: false,
+            create_if_missing: false,
+            tags: Vec::new(),
+            group: None,
+            favorite: false,
+            environment: db_pro_core::domain::connection::ConnectionEnvironment::Development,
+        }
+    }
+
+    #[test]
+    fn parameter_count_uses_the_document_bound_driver() {
+        let mut app = DbProApp::default();
+        app.connection.catalog.connections = vec![connection("pg", "postgresql"), connection("sqlite", "sqlite")];
+        app.connection.lifecycle.active_connection_id = Some("pg".to_owned());
+        app.set_document_connection(0, Some("sqlite".to_owned()));
+        app.set_active_query_text("select ?");
+
+        app.refresh_query_parameter_count();
+
+        assert_eq!(app.query.editor.param_count_cache, 1);
+        assert_eq!(app.query.editor.param_count_cache_driver, "sqlite");
+    }
+}

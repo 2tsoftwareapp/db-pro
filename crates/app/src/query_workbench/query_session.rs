@@ -165,6 +165,14 @@ impl DbProApp {
         self.query_connection_context().driver()
     }
 
+    /// Whether the Explorer's single loaded catalog describes the connection
+    /// the active query document will execute against.
+    pub(crate) fn active_query_uses_explorer_connection(&self) -> bool {
+        let document_connection = self.query.session.active_connection_id();
+        let explorer_connection = self.connection.lifecycle.active_connection_id();
+        document_connection.is_none() || document_connection == explorer_connection
+    }
+
     pub(crate) fn active_query_schema(&self) -> &str {
         self.query_connection_context().schema()
     }

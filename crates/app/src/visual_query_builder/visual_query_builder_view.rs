@@ -7,17 +7,19 @@ mod visual_query_builder_surface_view;
 
 impl DbProApp {
     pub(super) fn visual_builder_dialect(&self) -> BuilderDialect {
-        visual_query_builder_state::VisualQueryBuilderState::dialect_for_driver(self.active_driver())
+        visual_query_builder_state::VisualQueryBuilderState::dialect_for_driver(self.active_query_driver())
     }
 
     pub(super) fn draw_visual_query_builder(&mut self, ui: &mut egui::Ui) {
         let action = {
             let dialect = self.visual_builder_dialect();
+            let use_explorer_catalog = self.active_query_uses_explorer_connection();
+            let (table_details, views) = visual_builder_catalog(&self.schema.explorer.schema, use_explorer_catalog);
             let mut context = visual_query_builder_surface_view::VisualQueryBuilderContext {
                 theme: self.theme,
                 state: &mut self.query.editor.visual_builder,
-                table_details: &self.schema.explorer.schema.table_details,
-                views: &self.schema.explorer.schema.views,
+                table_details,
+                views,
                 dialect,
             };
             context.draw(ui)
@@ -71,3 +73,18 @@ impl DbProApp {
         }
     }
 }
+
+fn visual_builder_catalog(
+    schema: &UiSchemaSummary,
+    use_explorer_catalog: bool,
+) -> (&[UiTableSummary], &[UiViewSummary]) {
+    if use_explorer_catalog {
+        (&schema.table_details, &schema.views)
+    } else {
+        (&[], &[])
+    }
+}
+
+#[cfg(test)]
+#[path = "tests/visual_query_builder_view_tests.rs"]
+mod visual_query_builder_view_tests;
