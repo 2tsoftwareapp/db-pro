@@ -43,9 +43,18 @@ impl DbProApp {
         self.draw_query_context_chrome(ui);
         self.draw_query_transaction_chrome(ui);
         self.draw_visual_query_builder_surface(ui);
+        let optional_panel_height = if self.query.editor.query_params_panel_open {
+            let driver = self.active_query_driver().to_owned();
+            let parameter_count =
+                crate::query::discover_sql_parameters_for_driver(self.query.session.active_text(), &driver).len();
+            query_parameters_view::panel_height(ui.available_height(), parameter_count)
+        } else {
+            0.0
+        };
         let layout = query_layout_surface_view::calculate(query_layout_surface_view::QueryPanelLayoutContext {
             available_width: ui.available_width(),
             available_height: ui.available_height(),
+            optional_panel_height,
             bottom_panel_open: self.workspace.bottom_panel_open,
             output_dock_maximized: self.query.editor.query_output_dock_maximized,
             bottom_panel_height: self.workspace.bottom_panel_height,
@@ -59,6 +68,7 @@ impl DbProApp {
                     Layout::top_down(Align::Min),
                     |ui| {
                         self.draw_query_editor_stack(ui, layout.editor_height);
+                        self.draw_query_optional_panels(ui, layout.optional_panel_height);
                     },
                 );
                 let mut splitter_context = query_output_dock_surface_view::QueryOutputDockContext {
@@ -79,7 +89,7 @@ impl DbProApp {
             });
         } else {
             self.draw_query_editor_stack(ui, layout.editor_height);
-            self.draw_query_optional_panels(ui);
+            self.draw_query_optional_panels(ui, layout.optional_panel_height);
             if layout.dock_open {
                 self.draw_query_output_dock(ui, layout.dock_height);
             }
@@ -203,12 +213,15 @@ impl DbProApp {
         query_search_view::draw_editor_search_overlay(&mut context, ui.ctx());
     }
 
-    fn draw_query_optional_panels(&mut self, ui: &mut egui::Ui) {
+    fn draw_query_optional_panels(&mut self, ui: &mut egui::Ui, parameter_panel_height: f32) {
         if self.query.editor.snippets_open {
             self.draw_sql_snippets(ui);
         }
         if self.query.editor.query_params_panel_open {
-            self.draw_sql_parameters_panel(ui);
+            crate::components::ScrollArea::new(self.theme)
+                .auto_shrink([false, true])
+                .max_height(parameter_panel_height)
+                .show(ui, |ui| self.draw_sql_parameters_panel(ui));
         }
     }
 

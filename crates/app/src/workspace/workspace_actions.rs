@@ -490,6 +490,25 @@ impl DbProApp {
         self.theme = DbProTheme::light();
     }
 
+    /// Capture helper: open a query with a bind parameter panel for layout evidence.
+    pub fn open_query_parameters_for_capture(&mut self, light: bool) {
+        self.open_query_workspace_for_capture();
+        if let Some(document) = self
+            .query
+            .session
+            .documents
+            .get_mut(self.query.session.active_document_index)
+        {
+            document.set_text("SELECT :customer_id;");
+            document.dirty = false;
+        }
+        self.query.editor.query_params_panel_open = true;
+        if light {
+            self.preferences.dark_mode = false;
+            self.theme = DbProTheme::light();
+        }
+    }
+
     /// Capture helper: overflowing workspace tab strip with the last query active.
     pub fn open_workspace_tabs_overflow_for_capture(&mut self, light: bool) {
         self.open_query_workspace_for_capture();

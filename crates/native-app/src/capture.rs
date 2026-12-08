@@ -51,6 +51,8 @@ const EDIT_CONNECTION_ENV: &str = "DB_PRO_CAPTURE_EDIT_CONNECTION";
 
 /// When set, switch to the Query workspace before capturing (UI05 editor-first shots).
 const QUERY_WORKSPACE_ENV: &str = "DB_PRO_CAPTURE_QUERY";
+/// When set with [`QUERY_WORKSPACE_ENV`], show the bind-parameter panel and its compact row layout.
+const QUERY_PARAMETERS_ENV: &str = "DB_PRO_CAPTURE_QUERY_PARAMETERS";
 
 /// When set with [`QUERY_WORKSPACE_ENV`], force light theme for the Query capture.
 const QUERY_LIGHT_ENV: &str = "DB_PRO_CAPTURE_QUERY_LIGHT";
@@ -483,7 +485,10 @@ impl CaptureApp {
         if std::env::var_os(QUERY_WORKSPACE_ENV).is_none() {
             return false;
         }
-        if std::env::var_os(QUERY_LIGHT_ENV).is_some() {
+        if std::env::var_os(QUERY_PARAMETERS_ENV).is_some() {
+            self.inner
+                .open_query_parameters_for_capture(std::env::var_os(QUERY_LIGHT_ENV).is_some());
+        } else if std::env::var_os(QUERY_LIGHT_ENV).is_some() {
             self.inner.open_query_workspace_for_capture_light();
         } else {
             self.inner.open_query_workspace_for_capture();

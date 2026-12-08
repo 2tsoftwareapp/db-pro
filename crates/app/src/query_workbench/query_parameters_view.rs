@@ -10,6 +10,13 @@ pub(super) struct QueryParametersContext<'a> {
     pub(super) driver: &'a str,
 }
 
+pub(super) fn panel_height(available_height: f32, parameter_count: usize) -> f32 {
+    if parameter_count == 0 {
+        return 0.0;
+    }
+    (80.0 + parameter_count as f32 * 72.0).min(available_height.max(0.0) * 0.4)
+}
+
 pub(super) fn draw_parameters_panel(context: &mut QueryParametersContext<'_>, ui: &mut egui::Ui) {
     let params = crate::query::discover_sql_parameters_for_driver(context.session.active_text(), context.driver);
     if params.is_empty() {
@@ -59,28 +66,48 @@ fn draw_parameter_row(
         .is_some_and(|document| document.parameter_secrets.contains(&parameter.name));
     let mut value_changed = false;
     let mut secret_changed = false;
-    ui.horizontal(|ui| {
-        let kind = match parameter.kind {
-            crate::query::ParameterKind::Numbered => "numbered",
-            crate::query::ParameterKind::Named => "named",
-            crate::query::ParameterKind::Positional => "positional",
-        };
+    let kind = match parameter.kind {
+        crate::query::ParameterKind::Numbered => "numbered",
+        crate::query::ParameterKind::Named => "named",
+        crate::query::ParameterKind::Positional => "positional",
+    };
+    let draw_label = |ui: &mut egui::Ui| {
         ui.label(
             RichText::new(format!("{} ({kind})", parameter.name))
                 .small()
                 .color(theme.text_secondary),
         );
-        let response = crate::components::input::Input::new(
-            &mut value,
-            format!("Value for {}", parameter.name),
-            theme,
-        )
-        .width(180.0)
-        .password(is_secret)
-        .show(ui);
-        value_changed = response.changed();
-        secret_changed = Checkbox::new(&mut is_secret, "secret", theme).show(ui).changed();
-    });
+    };
+    if crate::components::width_tier(ui.available_width()) == crate::components::WidthTier::Compact {
+        ui.vertical(|ui| {
+            draw_label(ui);
+            let input_width = ui.available_width();
+            let response = crate::components::input::Input::new(
+                &mut value,
+                format!("Value for {}", parameter.name),
+                theme,
+            )
+            .width(input_width)
+            .password(is_secret)
+            .show(ui);
+            value_changed = response.changed();
+            secret_changed = Checkbox::new(&mut is_secret, "secret", theme).show(ui).changed();
+        });
+    } else {
+        ui.horizontal(|ui| {
+            draw_label(ui);
+            let response = crate::components::input::Input::new(
+                &mut value,
+                format!("Value for {}", parameter.name),
+                theme,
+            )
+            .width(180.0)
+            .password(is_secret)
+            .show(ui);
+            value_changed = response.changed();
+            secret_changed = Checkbox::new(&mut is_secret, "secret", theme).show(ui).changed();
+        });
+    }
     if let Some(document) = session.documents.get_mut(document_index) {
         // An untouched field must stay absent. A present key is filled, so writing
         // "" here would bind an empty string instead of failing closed.

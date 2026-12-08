@@ -1,9 +1,11 @@
 //! Query workspace panel geometry.
 use super::super::*;
 
+#[derive(Clone, Copy)]
 pub(super) struct QueryPanelLayoutContext {
     pub(super) available_width: f32,
     pub(super) available_height: f32,
+    pub(super) optional_panel_height: f32,
     pub(super) bottom_panel_open: bool,
     pub(super) output_dock_maximized: bool,
     pub(super) bottom_panel_height: f32,
@@ -18,6 +20,7 @@ pub(super) struct QueryPanelLayout {
     pub(super) dock_width: f32,
     pub(super) editor_height: f32,
     pub(super) editor_width: f32,
+    pub(super) optional_panel_height: f32,
 }
 
 /// Height of the bottom output dock for this frame.
@@ -60,7 +63,10 @@ pub(super) fn calculate(context: QueryPanelLayoutContext) -> QueryPanelLayout {
     let status_height = query_status_bar_surface_view::QUERY_STATUS_HEIGHT;
     match context.dock_position {
         OutputDockPosition::Bottom => {
-            let (dock_height, editor_height) = vertical_split(&context, status_height);
+            let mut content_context = context;
+            content_context.available_height =
+                (content_context.available_height - content_context.optional_panel_height).max(0.0);
+            let (dock_height, editor_height) = vertical_split(&content_context, status_height);
             QueryPanelLayout {
                 dock_open: context.bottom_panel_open,
                 dock_position: OutputDockPosition::Bottom,
@@ -68,10 +74,12 @@ pub(super) fn calculate(context: QueryPanelLayoutContext) -> QueryPanelLayout {
                 dock_width: context.available_width,
                 editor_height,
                 editor_width: context.available_width,
+                optional_panel_height: context.optional_panel_height,
             }
         }
         OutputDockPosition::Right => {
             let full_height = (context.available_height - status_height).max(120.0);
+            let editor_height = (full_height - context.optional_panel_height).max(80.0);
             let dock_width = if !context.bottom_panel_open {
                 0.0
             } else if context.output_dock_maximized {
@@ -89,8 +97,9 @@ pub(super) fn calculate(context: QueryPanelLayoutContext) -> QueryPanelLayout {
                 dock_position: OutputDockPosition::Right,
                 dock_height: full_height,
                 dock_width,
-                editor_height: full_height,
+                editor_height,
                 editor_width,
+                optional_panel_height: context.optional_panel_height,
             }
         }
     }
