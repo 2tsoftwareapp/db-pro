@@ -1,7 +1,8 @@
 # Connection form runtime captures
 
 All images were captured from the native app using the deterministic connection
-fixtures. Retina output is 2× the logical viewport size.
+fixtures built from source commit `cdc61721807441aff400ccadeca2aa9f89f4ca9f`.
+Retina output is 2× the logical viewport size.
 
 | Requested logical viewport | Theme / state | Image | Actual output | Capture result |
 |---|---|---|---|---|

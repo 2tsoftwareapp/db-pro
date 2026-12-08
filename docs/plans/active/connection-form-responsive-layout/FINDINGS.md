@@ -27,7 +27,8 @@ at this baseline and are outside this focused slice.
 
 ## Disposition
 
-The core form rows now use `FormGrid` cells sized from their local parent; the
-SQLite Browse action moves below its path field at compact width. Unit geometry
+At implementation SHA `cdc61721807441aff400ccadeca2aa9f89f4ca9f`, the core form
+rows use `FormGrid` cells sized from their local parent; the SQLite Browse
+action moves below its path field at compact width. Unit geometry
 tests pass and the compact captures show the fields/action within the dialog.
 The advanced subpanel follow-up and exact-size runtime captures remain open.

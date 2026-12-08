@@ -14,7 +14,7 @@
 
 ## 2. Progress checkpoint
 
-- Current HEAD: `335abe9d8fdf329b829d272ddcaea25016ab4234`
+- Current HEAD: `cdc61721807441aff400ccadeca2aa9f89f4ca9f`
 - Completed acceptance rows: core field pairs use local-width `FormGrid`; SQLite Browse stacks at compact width; 3 layout tests pass; 480×800 and 1280×800 light/dark captures inspected.
 - Remaining acceptance rows: exact 1440×900 and 1920×1080 captures in both themes; advanced-panel migration is a separately scoped follow-up.
 - Findings / risks: P2 — advanced cloud/certificate/SSH/tags subpanel rows remain outside scope; exact-size runtime evidence is pending.
@@ -23,21 +23,28 @@
 
 ## 3. Implementation handoff / review request
 
-Implementation handoff pending final SHA and quality gates. Changed paths are
-`crates/app/src/connection/{layout.rs,form_fields.rs,view.rs,tests/layout_tests.rs}`,
-`crates/app/src/workspace/workspace_actions.rs`, `crates/native-app/src/capture.rs`,
-the plan and its runtime evidence. The standard dialog dimensions remain
-clamped by shared dialog geometry. Core fields wrap; advanced subpanels are not
-claimed as migrated.
+| Field | Value |
+|---|---|
+| Exact SHA | `cdc61721807441aff400ccadeca2aa9f89f4ca9f` |
+| Commit list | `cdc61721 fix(ui): adapt connection forms to compact layouts` |
+| File / surface inventory | `connection/form_fields.rs` — general/server fields use local-width responsive cells; `connection/layout.rs` — FormGrid adapter and SQLite row width; `connection/view.rs` — stack SQLite Browse at compact width; `connection/tests/layout_tests.rs` — layout geometry tests; `workspace/workspace_actions.rs` + `native-app/capture.rs` — deterministic SQLite capture; plan/evidence files — lifecycle and screenshots. |
+| Acceptance mapping | Compact core field rows → FormGrid adapter and two geometry tests; SQLite Browse → narrow layout and two light/dark captures; standard state behavior → 1280×800 normal/loading/error captures in both themes; exact taller viewports → pending due host cap. |
+| Commands and counts | Focused tests: 3 passed / 0 failed / 0 ignored; app check, capture build, format check, UI architecture check, release build and `git diff --check` all passed (see `VERIFICATION.md`). |
+| CI run IDs / status | Not run; no CI run on local `main`. |
+| Known limitations | Exact 1440×900 and 1920×1080 viewport captures are pending; advanced connection subpanels remain fixed-layout follow-up. |
+| Migrations / config implications | None; capture-only `DB_PRO_CAPTURE_SQLITE_CONNECTION` fixture was added. No persisted data or provider contract changes. |
+| Out-of-scope changes | Advanced cloud, SSL certificate, SSH and tags subpanel rows; unrelated dirty workspace changes were not staged. |
 
 ## 4. Review outcome
 
 | Field | Value |
 |---|---|
-| Reviewed SHA | Pending final local commit |
-| Verdict | Review pending final quality gates |
-| P0 / P1 / P2 counts | 0 / 0 / 1 scoped P2 follow-up |
-| CI disposition | Local focused tests, check, formatting, UI architecture and release build passed; no CI run |
+| Reviewed SHA | `cdc61721807441aff400ccadeca2aa9f89f4ca9f` |
+| Verdict | ACCEPT WITH P2 — implementer self-review only; no independent reviewer |
+| P0 / P1 / P2 counts | 0 / 0 / 1 open follow-up (`advanced_panels.rs:161,238`) |
+| CI disposition | Focused local gates passed; no CI run |
+| Findings | Advanced option rows still use the legacy fixed `form_row` at the implementation SHA above; exact-size runtime evidence is also pending. Both are recorded as scope/verification follow-ups. |
+| Next task(s) unblocked | Migrate advanced connection subpanels as a separate audit slice after the compact core form review. |
 
 ## 5. Research / audit handoff
 

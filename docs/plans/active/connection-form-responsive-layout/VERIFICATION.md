@@ -1,6 +1,7 @@
 # Verification
 
-Focused layout tests, app check and the capture-enabled native build passed.
+At implementation SHA `cdc61721807441aff400ccadeca2aa9f89f4ca9f`, focused layout
+tests, app check and the capture-enabled native build passed.
 Exact 1440×900 and 1920×1080 viewport captures are still pending because the
 host caps taller captures at 838 logical points.
 
