@@ -464,43 +464,27 @@ impl<'view, 'bridge> ConnectionDialogView<'view, 'bridge> {
         );
         ui.add_space(SPACE_XXS);
 
-        let (input_w, button_w) = sqlite_file_row(avail, gap);
-
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            ui.vertical(|ui| {
-                ui.set_width(input_w);
-                ui.set_max_width(input_w);
-                let show_database_error = !self.dialog.error.is_empty() && self.dialog.draft.database.trim().is_empty();
-                let mut db_input = Input::new(&mut self.dialog.draft.database, "/path/to/database.db", self.theme)
-                    .label(t!("connection.database_file_path"))
-                    .required(true)
-                    .id_salt(focus_id::SQLITE_DATABASE_FILE)
-                    .width(input_w)
-                    .leading_icon(Icon::FolderArchive)
-                    .clearable(true);
-                if show_database_error {
-                    db_input = db_input.error_text(t!("connection.validation_database_required"));
-                }
-                db_input.show(ui);
+        if crate::components::width_tier(avail) == crate::components::WidthTier::Compact {
+            self.draw_sqlite_path_input(ui, avail);
+            ui.add_space(SPACE_XS);
+            self.draw_sqlite_browse_button(ui);
+        } else {
+            let (input_w, button_w) = sqlite_file_row(avail, gap);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                ui.vertical(|ui| {
+                    ui.set_width(input_w);
+                    ui.set_max_width(input_w);
+                    self.draw_sqlite_path_input(ui, input_w);
+                });
+                ui.vertical(|ui| {
+                    ui.set_width(button_w);
+                    ui.set_max_width(button_w);
+                    ui.add_space(20.0); // Align with input below label
+                    self.draw_sqlite_browse_button(ui);
+                });
             });
-            ui.vertical(|ui| {
-                ui.set_width(button_w);
-                ui.set_max_width(button_w);
-                ui.add_space(20.0); // Align with input below label
-                if Button::new(self.theme)
-                    .icon(Icon::FolderOpen)
-                    .text(t!("connection.browse_file"))
-                    .variant(ButtonVariant::Secondary)
-                    .size(ButtonSize::Sm)
-                    .show(ui)
-                    .clicked()
-                {
-                    let request_id = self.command_dispatcher.next_request_id();
-                    self.dispatch_command(UiCommand::PickSqliteFile { request_id });
-                }
-            });
-        });
+        }
         ui.add_space(SPACE_SM);
 
         // Embedded SQLite Engine Info Card
@@ -515,6 +499,35 @@ impl<'view, 'bridge> ConnectionDialogView<'view, 'bridge> {
             "sqlite_tags_panel",
             t!("connection.tags_placeholder_sqlite").as_ref(),
         );
+    }
+
+    fn draw_sqlite_path_input(&mut self, ui: &mut egui::Ui, width: f32) {
+        let show_database_error = !self.dialog.error.is_empty() && self.dialog.draft.database.trim().is_empty();
+        let mut db_input = Input::new(&mut self.dialog.draft.database, "/path/to/database.db", self.theme)
+            .label(t!("connection.database_file_path"))
+            .required(true)
+            .id_salt(focus_id::SQLITE_DATABASE_FILE)
+            .width(width)
+            .leading_icon(Icon::FolderArchive)
+            .clearable(true);
+        if show_database_error {
+            db_input = db_input.error_text(t!("connection.validation_database_required"));
+        }
+        db_input.show(ui);
+    }
+
+    fn draw_sqlite_browse_button(&mut self, ui: &mut egui::Ui) {
+        if Button::new(self.theme)
+            .icon(Icon::FolderOpen)
+            .text(t!("connection.browse_file"))
+            .variant(ButtonVariant::Secondary)
+            .size(ButtonSize::Sm)
+            .show(ui)
+            .clicked()
+        {
+            let request_id = self.command_dispatcher.next_request_id();
+            self.dispatch_command(UiCommand::PickSqliteFile { request_id });
+        }
     }
 }
 

@@ -3,13 +3,13 @@
 // egui painter/view file: fns are linear layout code; branches are per-state paint variants.
 use super::config::*;
 use super::layout::*;
+use crate::DbProTheme;
 use crate::UiDriver;
+use crate::components::Label;
 use crate::components::input::{Input, PasswordInput};
 use crate::components::selection::Checkbox;
 use crate::components::tabs::SegmentedTabs;
-use crate::components::Label;
 use crate::tokens::*;
-use crate::DbProTheme;
 use egui::RichText;
 use lucide_icons::Icon;
 
@@ -36,38 +36,34 @@ fn labeled_cell(ui: &mut egui::Ui, label: &str, theme: DbProTheme, body: impl Fn
 impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
     /// Draw general connection profile fields (Name, Group, Favorite, Environment, Safety).
     pub(crate) fn draw_general_profile_fields(&mut self, ui: &mut egui::Ui) {
-        let avail = ui.available_width();
         let focus_name = self.dialog.focus_name_on_open;
-        let gap = SPACE_SM;
 
         section_label(ui, &t!("connection.general"), self.theme);
 
-        // Row 1: Connection Name (65%), Folder/Group + Favorite toggle (35%)
-        let widths = row_widths(avail, gap, &[65.0, 35.0]);
+        // Row 1: connection name and folder/group.
         let show_name_error = !self.dialog.error.is_empty() && self.dialog.draft.name.trim().is_empty();
-        let mut name_input = Input::new(
-            &mut self.dialog.draft.name,
-            t!("connection.connection_name_placeholder"),
-            self.theme,
-        )
-        .label(t!("connection.connection_name"))
-        .required(true)
-        .id_salt(focus_id::NAME)
-        .auto_focus(focus_name)
-        .width(widths[0])
-        .leading_icon(Icon::Tag)
-        .clearable(true);
-        if show_name_error {
-            name_input = name_input.error_text(t!("connection.validation_name_required"));
-        }
-        form_row(
+        responsive_form_row(
             ui,
-            &widths,
             vec![
-                Box::new(|ui| {
+                Box::new(|ui, width| {
+                    let mut name_input = Input::new(
+                        &mut self.dialog.draft.name,
+                        t!("connection.connection_name_placeholder"),
+                        self.theme,
+                    )
+                    .label(t!("connection.connection_name"))
+                    .required(true)
+                    .id_salt(focus_id::NAME)
+                    .auto_focus(focus_name)
+                    .width(width)
+                    .leading_icon(Icon::Tag)
+                    .clearable(true);
+                    if show_name_error {
+                        name_input = name_input.error_text(t!("connection.validation_name_required"));
+                    }
                     name_input.show(ui);
                 }),
-                Box::new(|ui| {
+                Box::new(|ui, width| {
                     ui.spacing_mut().indent = 0.0;
                     Label::new(t!("connection.folder_group"), self.theme).show(ui);
                     ui.add_space(SPACE_XXS);
@@ -77,13 +73,12 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
                         self.theme,
                     )
                     .id_salt(focus_id::GROUP)
-                    .width(widths[1])
+                    .width(width)
                     .leading_icon(Icon::Folder)
                     .clearable(true)
                     .show(ui);
                 }),
             ],
-            gap,
         );
         if focus_name {
             self.dialog.focus_name_on_open = false;
@@ -91,13 +86,11 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
         ui.add_space(SPACE_SM);
 
         // Row 2: Environment & Safety Policy — even split
-        let widths = row_widths(avail, gap, &[50.0, 50.0]);
         let is_production = self.dialog.draft.environment == "Production";
-        form_row(
+        responsive_form_row(
             ui,
-            &widths,
             vec![
-                Box::new(|ui| {
+                Box::new(|ui, _width| {
                     labeled_cell(ui, &t!("connection.environment"), self.theme, |ui| {
                         let mut env_idx = environment_to_index(&self.dialog.draft.environment);
                         SegmentedTabs::new(&mut env_idx, ENVIRONMENT_OPTIONS, self.theme)
@@ -106,7 +99,7 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
                         self.dialog.draft.environment = index_to_environment(env_idx).to_owned();
                     });
                 }),
-                Box::new(|ui| {
+                Box::new(|ui, _width| {
                     labeled_cell(ui, &t!("connection.safety_policy"), self.theme, |ui| {
                         ui.horizontal(|ui| {
                             Checkbox::new(
@@ -136,7 +129,6 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
                     });
                 }),
             ],
-            gap,
         );
         ui.add_space(SPACE_MD);
     }
@@ -144,12 +136,9 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
     /// Draw server & credentials section for network-based databases (PostgreSQL, MySQL, SQL Server).
     pub(crate) fn draw_server_credentials_fields(&mut self, ui: &mut egui::Ui) {
         let avail = ui.available_width();
-        let gap = SPACE_SM;
-
         section_label(ui, &t!("connection.server_credentials"), self.theme);
 
-        // Row 1: Host (68%) + Port (32%)
-        let widths = row_widths(avail, gap, &[68.0, 32.0]);
+        // Row 1: Host + Port.
         let port_hint = t!(
             "connection.field_example",
             value = default_port_for_driver(self.dialog.draft.driver)
@@ -162,11 +151,10 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
             "connection.validation_port_invalid"
         };
         let show_host_error = !self.dialog.error.is_empty() && self.dialog.draft.host.trim().is_empty();
-        form_row(
+        responsive_form_row(
             ui,
-            &widths,
             vec![
-                Box::new(|ui| {
+                Box::new(|ui, width| {
                     let mut host_input = Input::new(
                         &mut self.dialog.draft.host,
                         t!("connection.field_example", value = "localhost"),
@@ -175,19 +163,19 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
                     .label(t!("connection.host"))
                     .required(true)
                     .id_salt(focus_id::HOST)
-                    .width(widths[0])
+                    .width(width)
                     .leading_icon(Icon::Server);
                     if show_host_error {
                         host_input = host_input.error_text(t!("connection.validation_host_required"));
                     }
                     host_input.show(ui);
                 }),
-                Box::new(|ui| {
-                    let mut port_input = Input::new(&mut self.dialog.draft.port, port_hint, self.theme)
+                Box::new(|ui, width| {
+                    let mut port_input = Input::new(&mut self.dialog.draft.port, port_hint.clone(), self.theme)
                         .label(t!("connection.port"))
                         .required(true)
                         .id_salt(focus_id::PORT)
-                        .width(widths[1])
+                        .width(width)
                         .leading_icon(Icon::Hash);
                     if show_port_error {
                         port_input = port_input.error_text(t!(port_error_key));
@@ -195,12 +183,10 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
                     port_input.show(ui);
                 }),
             ],
-            gap,
         );
         ui.add_space(SPACE_SM);
 
         // Row 2: Database Name (50%) + Username (50%)
-        let widths = row_widths(avail, gap, &[1.0, 1.0]);
         let db_hint = t!(
             "connection.field_example",
             value = default_database_for_driver(self.dialog.draft.driver)
@@ -216,16 +202,15 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
         );
         let show_database_error = !self.dialog.error.is_empty() && self.dialog.draft.database.trim().is_empty();
         let show_username_error = !self.dialog.error.is_empty() && self.dialog.draft.username.trim().is_empty();
-        form_row(
+        responsive_form_row(
             ui,
-            &widths,
             vec![
-                Box::new(|ui| {
-                    let mut db_input = Input::new(&mut self.dialog.draft.database, db_hint, self.theme)
+                Box::new(|ui, width| {
+                    let mut db_input = Input::new(&mut self.dialog.draft.database, db_hint.clone(), self.theme)
                         .label(database_label)
                         .required(true)
                         .id_salt(focus_id::DATABASE)
-                        .width(widths[0])
+                        .width(width)
                         .leading_icon(Icon::Database)
                         .clearable(true);
                     if show_database_error {
@@ -233,12 +218,12 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
                     }
                     db_input.show(ui);
                 }),
-                Box::new(|ui| {
-                    let mut user_input = Input::new(&mut self.dialog.draft.username, user_hint, self.theme)
+                Box::new(|ui, width| {
+                    let mut user_input = Input::new(&mut self.dialog.draft.username, user_hint.clone(), self.theme)
                         .label(t!("connection.username"))
                         .required(true)
                         .id_salt(focus_id::USERNAME)
-                        .width(widths[1])
+                        .width(width)
                         .leading_icon(Icon::User);
                     if show_username_error {
                         user_input = user_input.error_text(t!("connection.validation_username_required"));
@@ -246,7 +231,6 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
                     user_input.show(ui);
                 }),
             ],
-            gap,
         );
         ui.add_space(SPACE_SM);
 
@@ -265,11 +249,10 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
         } else {
             t!("connection.password")
         };
-        form_row(
+        responsive_form_row(
             ui,
-            &widths,
             vec![
-                Box::new(|ui| {
+                Box::new(|ui, width| {
                     PasswordInput::new(
                         &mut self.dialog.draft.password,
                         pwd_placeholder,
@@ -278,10 +261,10 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
                     )
                     .label(pwd_label)
                     .id_salt(focus_id::PASSWORD)
-                    .width(widths[0])
+                    .width(width)
                     .show(ui);
                 }),
-                Box::new(|ui| {
+                Box::new(|ui, width| {
                     labeled_cell(ui, &t!("connection.ssl_mode"), self.theme, |ui| {
                         let mut ssl_idx = ssl_mode_to_index(self.dialog.draft.ssl_mode);
                         SegmentedTabs::new(&mut ssl_idx, SSL_MODE_OPTIONS, self.theme)
@@ -294,17 +277,14 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
                             crate::UiSslMode::Require | crate::UiSslMode::VerifyCa => self.theme.warning,
                             crate::UiSslMode::VerifyFull => self.theme.text_muted,
                         };
-                        let guidance_width = widths[1];
+                        let guidance_width = width;
                         let guidance = super::view::ssl_mode_guidance(self.dialog.draft.ssl_mode);
                         // Painter call keeps the hint pinned to the cell's left
                         // edge — `Label` placement proved inconsistent inside
                         // `add_sized` + wrap (renders centered/offset).
-                        let galley = ui.painter().layout(
-                            guidance.to_string(),
-                            font_caption(),
-                            guidance_color,
-                            guidance_width,
-                        );
+                        let galley =
+                            ui.painter()
+                                .layout(guidance.to_string(), font_caption(), guidance_color, guidance_width);
                         let (rect, _) = ui.allocate_exact_size(
                             egui::vec2(guidance_width, galley.size().y.max(14.0)),
                             egui::Sense::hover(),
@@ -313,7 +293,6 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
                     });
                 }),
             ],
-            gap,
         );
 
         ui.add_space(SPACE_XS);

@@ -356,6 +356,16 @@ impl DbProApp {
         self.open_connection_dialog_for_capture(None, false);
     }
 
+    /// Capture helper: open the SQLite connection form with its Browse action.
+    pub fn open_sqlite_connection_for_capture(&mut self, light: bool) {
+        self.open_connection_dialog_for_capture(Some(light), false);
+        self.connection.dialog.set_draft(UiConnectionDraft {
+            driver: crate::UiDriver::Sqlite,
+            database: "/tmp/example.db".to_owned(),
+            ..UiConnectionDraft::default()
+        });
+    }
+
     /// Capture/evidence helper: open the Oracle connection form in a chosen state.
     pub fn open_oracle_connection_for_capture(&mut self, light: bool, state: &str) {
         self.open_connection_dialog_for_capture(Some(light), false);
@@ -369,7 +379,8 @@ impl DbProApp {
             "pending" => {
                 let request_id = self.next_request_id();
                 self.connection.lifecycle.set_pending_request(Some(request_id));
-                self.connection.lifecycle
+                self.connection
+                    .lifecycle
                     .set_pending_operation(Some(connection::PendingConnectionOperation::Test));
             }
             "error" => {
