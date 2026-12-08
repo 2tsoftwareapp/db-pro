@@ -22,7 +22,7 @@
 
 ## 3. Implementation handoff / review request
 
-Implementation is in the local working tree based on the audited baseline SHA above; the implementation commit SHA will be recorded after the scoped commit is created.
+Implementation source SHA: `64d7177b`. The commit is on local `main`; it is not pushed and has no PR.
 
 - Added `WidthTier` and `width_tier` to `responsive_layout`, using the immediate parent width and the audited 520/900-point boundaries.
 - Added `FormGrid`, capped at two columns and composed from `ResponsiveGrid`.
@@ -51,8 +51,8 @@ Six runtime Gallery captures were inspected (1280×800 logical exact; 1440×900 
 
 | Field | Value |
 |---|---|
-| Reviewed SHA | To be recorded after the scoped local implementation commit |
-| Verdict | ACCEPT WITH P2 — implementation reviewed; exact-height capture evidence remains pending |
+| Reviewed SHA | `64d7177b` |
+| Verdict | ACCEPT WITH P2 — self-review; independent review pending; exact-height capture evidence remains pending |
 | P0 / P1 / P2 counts | Introduced: 0 / 0 / 1 (host-capped viewport evidence) |
 | CI disposition | Local checks listed above passed; CI not run |
 
