@@ -25,8 +25,8 @@ Implemented measured-width allocation in `MetadataText` and a 180-point schema c
 
 | Field | Value |
 |---|---|
-| Reviewed SHA | Pending scoped implementation commit |
-| Verdict | ACCEPT WITH P2 — exact-height and long-schema runtime evidence remain pending |
+| Reviewed SHA | `4ee0b540` |
+| Verdict | ACCEPT WITH P2 — self-review; independent review not run; exact-height and long-schema runtime evidence remain pending |
 | P0 / P1 / P2 counts | 0 / 0 / 1 |
 | CI disposition | Local checks passed; CI not run |
 

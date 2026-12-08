@@ -1,7 +1,7 @@
 # Verification
 
-The focused implementation checks passed. Source changes are based on
-`65d6adec0496c26c15c031cabeb80c4378d6b3b`. Lifecycle stays `RUNTIME_VERIFY`:
+The focused implementation checks passed. Source implementation SHA is
+`4ee0b540`. Lifecycle stays `RUNTIME_VERIFY`:
 the host cannot provide the exact taller logical viewports requested by the UI
 acceptance gate, and runtime captures use the seeded short schema `main`.
 
