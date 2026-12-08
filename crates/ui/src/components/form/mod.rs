@@ -1,5 +1,6 @@
 mod config;
 pub mod field;
+mod grid;
 mod handler;
 pub mod rules;
 pub mod state;
@@ -10,5 +11,6 @@ mod ui;
 mod tests;
 
 pub use field::{FormField, Label};
+pub use grid::FormGrid;
 pub use rules::{CustomValidator, FieldRule, ValidationMode};
 pub use state::FormState;

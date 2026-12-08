@@ -224,15 +224,136 @@ impl DbProApp {
         self.draw_section_heading(
             ui,
             "Layout primitives",
-            "Aspect ratio containers and visual separators for composing native surfaces.",
+            "Local-width policies for forms, actions and side panels across compact, medium and wide surfaces.",
         );
 
         Card::new(theme).fill_width().show(ui, |ui| {
-            AspectRatio::sixteen_nine().show(ui, |ui| {
-                ui.centered_and_justified(|ui| {
-                    ui.label("16:9 content region");
-                });
+            ui.label(
+                RichText::new("Adaptive layout specimens")
+                    .size(FONT_SIZE_UI_LABEL)
+                    .strong()
+                    .color(theme.text_secondary),
+            );
+            ui.add_space(SPACE_SM);
+
+            let parent_width = ui.available_width();
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(SPACE_MD, SPACE_MD);
+                for (specimen_index, requested_width) in [360.0_f32, 640.0, 940.0].into_iter().enumerate() {
+                    let specimen_width = requested_width.min(parent_width);
+                    let tier = match width_tier(specimen_width) {
+                        WidthTier::Compact => "Compact",
+                        WidthTier::Medium => "Medium",
+                        WidthTier::Wide => "Wide",
+                    };
+                    let mut host = "db.internal".to_owned();
+                    let mut database = String::new();
+                    let long_schema = "analytics_customer_events_archive_2026_partition_eu_west_1";
+
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(specimen_width, 260.0),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            Card::new(theme).fill_width().show(ui, |ui| {
+                                ui.label(
+                                    RichText::new(format!("{tier} · {:.0} pt", specimen_width))
+                                        .font(font_caption())
+                                        .color(theme.text_tertiary),
+                                );
+                                ui.add_space(SPACE_XS);
+                                FormGrid::new(220.0).show(
+                                    ui,
+                                    [("Host", &mut host), ("Database", &mut database)],
+                                    |cell, (label, value)| {
+                                        let mut field = FormField::new(label, value, "", theme)
+                                            .id_salt(("layout_specimen", specimen_index, label));
+                                        if label == "Host" {
+                                            field = field.helper_text("Server address");
+                                        } else {
+                                            field = field.error_text("Required for a connection");
+                                        }
+                                        field.show(cell);
+                                    },
+                                );
+                                ui.add_space(SPACE_SM);
+                                MetadataText::new(long_schema, theme)
+                                    .max_width((specimen_width - 32.0).max(0.0))
+                                    .show(ui);
+
+                                let actions = action_row_metrics(
+                                    specimen_width,
+                                    ActionRowWidths {
+                                        context: 180.0,
+                                        input: 220.0,
+                                        primary: 120.0,
+                                        secondary: 120.0,
+                                        overflow_trigger: 72.0,
+                                        ..Default::default()
+                                    },
+                                );
+                                let panel = PanelPolicy::new(480.0, 220.0).resolve(specimen_width, true);
+                                if actions.context_wraps {
+                                    Badge::new("public.customer_events", theme)
+                                        .variant(BadgeVariant::Secondary)
+                                        .show(ui);
+                                }
+                                ui.horizontal_wrapped(|ui| {
+                                    if !actions.context_wraps {
+                                        Badge::new("public.customer_events", theme)
+                                            .variant(BadgeVariant::Secondary)
+                                            .show(ui);
+                                    }
+                                    Button::new(theme)
+                                        .text("Run query")
+                                        .size(ButtonSize::Sm)
+                                        .show(ui);
+                                    if actions.secondary_overflow {
+                                        Button::new(theme)
+                                            .text("More actions")
+                                            .variant(ButtonVariant::Ghost)
+                                            .size(ButtonSize::Sm)
+                                            .tooltip("Explain or copy the query")
+                                            .show(ui);
+                                    } else {
+                                        Button::new(theme)
+                                            .text("Explain")
+                                            .variant(ButtonVariant::Outline)
+                                            .size(ButtonSize::Sm)
+                                            .show(ui);
+                                        Button::new(theme)
+                                            .text("Copy SQL")
+                                            .variant(ButtonVariant::Ghost)
+                                            .size(ButtonSize::Sm)
+                                            .show(ui);
+                                    }
+                                });
+                                ui.label(
+                                    RichText::new(format!(
+                                        "Actions: {} · Side panel: {:?}",
+                                        if actions.secondary_overflow { "secondary in overflow" } else { "all visible" },
+                                        panel.presentation
+                                    ))
+                                    .font(font_caption())
+                                    .color(theme.text_secondary),
+                                );
+                            });
+                        },
+                    );
+                }
             });
+
+            ui.add_space(SPACE_LG);
+            ui.allocate_ui_with_layout(
+                egui::vec2(parent_width.min(480.0), 280.0),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    AspectRatio::sixteen_nine().show(ui, |ui| {
+                        ui.centered_and_justified(|ui| {
+                            ui.label("16:9 content region");
+                        });
+                    });
+                },
+            );
 
             Separator::horizontal(theme).label("or").show(ui);
 

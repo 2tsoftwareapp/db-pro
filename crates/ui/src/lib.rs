@@ -21,11 +21,15 @@ pub use chart::{ChartAggregation, ChartConfig, ChartEngine, ChartPoint, ChartPro
 pub use components::*;
 // Named re-export for component helpers added after the legacy glob, per the
 // `lib.rs` API-contract rule (a new public item must be listed explicitly).
+pub use components::chrome::{action_row_metrics, ActionRowMetrics, ActionRowWidths};
 pub use components::common::popup_content_frame;
 pub use components::diff::{
     build_split_diff, clip_review_tokens, review_language_for_label, tokenize_review_source, ReviewLanguage, SplitDiff,
     SplitDiffRow, SplitDiffViewer,
 };
+pub use components::form::FormGrid;
+pub use components::metadata_text::MetadataText;
+pub use components::responsive_layout::{width_tier, PanelMetrics, PanelPolicy, PanelPresentation, WidthTier};
 pub use i18n::UiLanguage;
 pub use runtime::{
     RequestId, TaskBridge, UiCell, UiCheckConstraint, UiColumn, UiCommand, UiConnectionDraft, UiConnectionSummary,

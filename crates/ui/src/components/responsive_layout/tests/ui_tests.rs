@@ -2,6 +2,27 @@
 use super::*;
 
 #[test]
+fn width_tier_uses_compact_below_520_points() {
+    assert_eq!(width_tier(0.0), WidthTier::Compact);
+    assert_eq!(width_tier(519.99), WidthTier::Compact);
+}
+
+#[test]
+fn width_tier_uses_medium_from_520_through_900_points() {
+    assert_eq!(width_tier(520.0), WidthTier::Medium);
+    assert_eq!(width_tier(900.0), WidthTier::Medium);
+    assert_eq!(width_tier(900.01), WidthTier::Wide);
+}
+
+#[test]
+fn width_tier_normalizes_invalid_widths() {
+    assert_eq!(width_tier(-1.0), WidthTier::Compact);
+    assert_eq!(width_tier(f32::NAN), WidthTier::Compact);
+    assert_eq!(width_tier(f32::NEG_INFINITY), WidthTier::Compact);
+    assert_eq!(width_tier(f32::INFINITY), WidthTier::Compact);
+}
+
+#[test]
 fn container_is_bounded_and_centered() {
     assert_eq!(
         container_width(900.0, Some(600.0), 20.0),

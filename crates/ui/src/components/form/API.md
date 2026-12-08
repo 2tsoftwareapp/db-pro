@@ -11,12 +11,18 @@ FormField::new("Host", &mut host, "localhost", theme)
     .required(true)
     .error_text(state.get_error("host").unwrap_or(""))
     .show(ui);
+
+let fields = [("Host", &mut host), ("Database", &mut database)];
+FormGrid::new(240.0).show(ui, fields, |ui, (label, value)| {
+    FormField::new(label, value, "", theme).show(ui);
+});
 ```
 
 ## Rendering
 
 - `Label::new(text, theme)` supports `.required(bool)`, `.enabled(bool)`, and `.show(ui) -> Response`.
 - `FormField::new(label, value: &mut String, placeholder, theme)` supports `.id_salt(hashable)`, `.helper_text(text)`, `.error_text(text)`, `.required(bool)`, `.enabled(bool)`, and `.show(ui) -> Response`.
+- `FormGrid::new(min_field_width)` lays fields out in up to two columns using local available width; `.gap(points)` overrides the default form-field spacing and `.show(ui, fields, closure) -> Vec<R>` returns one closure result per field.
 - Input accessibility name contains the field label, required context, and displayed helper/error context. Error text wins; blank context is omitted. The label is the default ID salt; use a unique salt for repeated labels.
 
 ## Validation

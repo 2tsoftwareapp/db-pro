@@ -29,6 +29,7 @@ pub mod hover_card;
 pub mod input;
 pub mod interact;
 pub mod logs;
+pub mod metadata_text;
 pub mod nav;
 pub mod overlay;
 pub mod radio_group;
@@ -60,7 +61,10 @@ pub use card::{
     card_content, card_footer, card_header, selectable_frame, Card, MetricCard, MetricTrend, MetricTrendDirection,
     MetricTrendTone,
 };
-pub use chrome::{toolbar_button, Avatar, AvatarShape, AvatarSize, AvatarStatus, EmptyState, Skeleton, Toolbar};
+pub use chrome::{
+    action_row_metrics, toolbar_button, ActionRowMetrics, ActionRowWidths, Avatar, AvatarShape, AvatarSize,
+    AvatarStatus, EmptyState, Skeleton, Toolbar,
+};
 pub use code::{sql_layouter, CodeBlock, InlineCode};
 pub use collapsible::Collapsible;
 pub use command::{CommandEmpty, CommandGroup, CommandInput, CommandItem};
@@ -79,10 +83,11 @@ pub use diff::{
 };
 pub use explain::{ExplainPlanTree, PlanNode};
 pub use feedback::{kbd_badge, kbd_combo, separator_with_text, status_dot, Progress, Spinner};
-pub use form::{FieldRule, FormField, FormState, Label, ValidationMode};
+pub use form::{FieldRule, FormField, FormGrid, FormState, Label, ValidationMode};
 pub use hover_card::HoverCard;
 pub use input::{Input, PasswordInput, SearchInput, Textarea};
 pub use logs::{LogEntry, LogLevel, LogViewer};
+pub use metadata_text::MetadataText;
 pub use nav::{section_label, sidebar_item, Breadcrumb, BreadcrumbItem, PageHeader, Pagination, SectionHeader};
 pub use overlay::{
     context_action_menu, ctx_menu_item, floating_surface, is_context_menu_triggered, popup_dismiss_scrim, DropdownItem,
@@ -90,7 +95,10 @@ pub use overlay::{
     Tooltip, TooltipPosition,
 };
 pub use radio_group::{RadioGroup, RadioGroupOption};
-pub use responsive_layout::{container_width, grid_metrics, Container, ContainerWidth, GridMetrics, ResponsiveGrid};
+pub use responsive_layout::{
+    container_width, grid_metrics, width_tier, Container, ContainerWidth, GridMetrics, PanelMetrics, PanelPolicy,
+    PanelPresentation, ResponsiveGrid, WidthTier,
+};
 pub use scroll_area::{name_scroll_bars, ScrollArea};
 pub use select::{dropdown_should_open_above, Select, SelectSize, SelectVariant};
 pub use selection::{Checkbox, Radio, Slider, Switch};

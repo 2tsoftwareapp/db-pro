@@ -39,3 +39,9 @@ Comment non-obvious code flow in English at the boundary between layers: caller 
 
 `common_utils` remains a compatibility facade for existing callers. New code should import from
 `components::common` or the explicit root re-exports rather than adding to a catch-all module.
+
+## Layout helpers
+
+- [Responsive layout](responsive_layout/README.md) provides width tiers, grids, containers and side-panel sizing policy.
+- [Forms](form/README.md) includes `FormGrid` for one- or two-column layouts based on local width.
+- [MetadataText](metadata_text/README.md) keeps long database identifiers readable in constrained rows.

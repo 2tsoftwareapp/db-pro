@@ -8,6 +8,7 @@ Small native egui chrome widgets used by DB Pro surfaces: avatars, skeleton plac
 - `Skeleton`: animated placeholder block. A width of `0.0` or less fills available space; positive widths are clamped to it. Negative/non-finite available widths become zero. Negative heights/rounding become zero; non-finite heights/rounding use defaults.
 - `EmptyState`: centered icon/title/description block with an optional action button response.
 - `Toolbar` and `toolbar_button`: themed compact toolbar frame and standard icon button helper.
+- `action_row_metrics`, `ActionRowWidths`, and `ActionRowMetrics`: pure local-width layout policy; secondary actions overflow before primary controls wrap, and callers retain rendering/state ownership.
 
 These names are re-exported from both `components::chrome::*` and `components::*`.
 

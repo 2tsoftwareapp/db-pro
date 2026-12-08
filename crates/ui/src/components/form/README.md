@@ -4,7 +4,7 @@
 
 ## Public API
 
-- `FormField` and `Label`: builders for rendered form controls.
+- `FormField` and `Label`: builders for rendered form controls; `FormGrid` lays fields out in up to two columns from the local parent width.
 - `FormState`: registration, validation, touched/dirty tracking, and submission.
 - `FieldRule`, `CustomValidator`, and `ValidationMode`: validation configuration.
 

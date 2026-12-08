@@ -8,6 +8,29 @@ use egui::{Align, Layout, Response, Sense, Ui, UiBuilder, Vec2};
 
 use super::{config, handler};
 
+/// Shared local-width vocabulary for responsive feature layouts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WidthTier {
+    Compact,
+    Medium,
+    Wide,
+}
+
+/// Resolve a layout tier from the immediate parent's available width in points.
+///
+/// Widths below 520 points are compact, widths through 900 points are medium,
+/// and larger widths are wide. Invalid and negative widths normalize to zero.
+pub fn width_tier(available_width: f32) -> WidthTier {
+    let available = finite_nonnegative(available_width);
+    if available < 520.0 {
+        WidthTier::Compact
+    } else if available <= 900.0 {
+        WidthTier::Medium
+    } else {
+        WidthTier::Wide
+    }
+}
+
 /// Bounded fluid content width, including optional horizontal gutters.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ContainerWidth {
