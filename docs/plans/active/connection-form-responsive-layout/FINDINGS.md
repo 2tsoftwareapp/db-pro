@@ -20,15 +20,20 @@ The audit calls out the dialog's fixed requested dimensions. At the source
 baseline above, the shared `calculate_dialog_layout` clamps width and body height
 to viewport bounds. This slice does not change that already-responsive behavior.
 
-## Open follow-up
+## Advanced-panel follow-up
 
-Advanced cloud, certificate, SSH and tags subpanel rows still use fixed layouts
-at this baseline and are outside this focused slice.
+At baseline, cloud preset controls, SSL client-certificate inputs and SSH
+connection fields also used fixed-width layouts. They now use local-width
+`FormGrid` cells; the compact Cloud preset places Apply below its selector.
+Geometry coverage exercises the four-cell SSH row. Runtime screenshots of the
+advanced panels remain pending because the current capture fixture only captures
+the dialog's initial scroll position.
 
 ## Disposition
 
-At implementation SHA `cdc61721807441aff400ccadeca2aa9f89f4ca9f`, the core form
-rows use `FormGrid` cells sized from their local parent; the SQLite Browse
-action moves below its path field at compact width. Unit geometry
-tests pass and the compact captures show the fields/action within the dialog.
-The advanced subpanel follow-up and exact-size runtime captures remain open.
+At implementation SHA `4f4c2afef56ff5d6556ed083aba1fd0b311afce0`, the core
+form rows use `FormGrid` cells sized from their local parent; the SQLite Browse
+action moves below its path field at compact width. This follow-up applies the
+same local-width behavior to SSL/SSH rows and stacks Cloud preset Apply when
+compact. Focused geometry tests pass. Advanced-panel screenshots and exact-size
+viewport captures remain open runtime gates.

@@ -1,7 +1,11 @@
 # Verification
 
-At implementation SHA `cdc61721807441aff400ccadeca2aa9f89f4ca9f`, focused layout
-tests, app check and the capture-enabled native build passed.
+At implementation SHA `4f4c2afef56ff5d6556ed083aba1fd0b311afce0`, focused layout
+tests, app check, formatting, UI architecture, release build and the
+capture-enabled native build passed. The added advanced fixture launches the
+dialog with SSL and SSH enabled, but the automatic screenshot remains at the
+initial scroll position and does not show those panels; visual verification of
+their rows is still pending.
 Exact 1440×900 and 1920×1080 viewport captures are still pending because the
 host caps taller captures at 838 logical points.
 
@@ -15,7 +19,14 @@ host caps taller captures at 838 logical points.
 | `cargo +1.100.1 fmt --all -- --check` | Passed |
 | `bash scripts/check-ui-architecture.sh` | Passed (`UI architecture boundary: PASS`) |
 | `cargo +1.100.1 build --release --locked -p db-pro-native` | Passed; optimized release build finished in 29.91s |
-| `git diff --check` | Passed; rerun required after final evidence edits |
+| `git diff --check` | Passed after source and evidence updates |
+| `cargo +1.100.1 test -p db-pro-app connection::layout::tests -- --test-threads=1` (advanced-row update) | Passed, 3 tests |
+| `cargo +1.100.1 check -p db-pro-app` (advanced-row update) | Passed |
+| `cargo +1.100.1 fmt --all -- --check` (advanced-row update) | Passed |
+| `bash scripts/check-ui-architecture.sh` (advanced-row update) | Passed (`UI architecture boundary: PASS`) |
+| `cargo +1.100.1 build --release --locked -p db-pro-native` (advanced-row update) | Passed |
+| `cargo +1.100.1 build --locked -p db-pro-native --features capture` (advanced-row update) | Passed |
+| Advanced fixture, `DB_PRO_CAPTURE_TO=/tmp/connection-advanced-480-dark.png DB_PRO_WINDOW_SIZE=480x800 DB_PRO_CAPTURE_CONNECTION_ADVANCED=1 ./target/debug/db-pro-native` | Exit 0; screenshot shows initial dialog scroll position only, so SSL/SSH rows are not visually verified |
 
 ## Provider matrix
 
