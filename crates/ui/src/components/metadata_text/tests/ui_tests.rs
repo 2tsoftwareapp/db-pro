@@ -81,6 +81,12 @@ fn metadata_text_respects_max_width() {
     assert!(bounds.width() <= 72.0);
 }
 
+#[test]
+fn metadata_text_does_not_reserve_max_width_for_short_value() {
+    let (_, bounds) = render_text("users", 200.0);
+    assert!(bounds.width() < 200.0);
+}
+
 fn render_text(source: &str, max_width: f32) -> (Vec<String>, Rect) {
     let context = Context::default();
     let theme = DbProTheme::light();

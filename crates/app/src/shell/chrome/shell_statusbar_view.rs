@@ -7,6 +7,8 @@ const STATUSBAR_HEIGHT: f32 = 28.0;
 /// elided by the fixed-size label.
 const STATUS_MESSAGE_W: f32 = 260.0;
 const STATUS_MESSAGE_H: f32 = 18.0;
+/// Maximum width for the schema segment before the status controls.
+const STATUS_SCHEMA_MAX_WIDTH: f32 = 180.0;
 /// Width reserved for the right-aligned group (toggle button + encoding +
 /// context label) so a long identity/message run can never overlap it.
 const STATUS_RIGHT_RESERVE: f32 = 210.0;
@@ -110,7 +112,9 @@ impl ShellStatusbarContext<'_> {
             }
         }
         if let Some(schema) = self.schema {
-            ui.label(RichText::new(schema).font(font_caption()).color(self.theme.text_muted));
+            crate::components::MetadataText::new(schema, self.theme)
+                .max_width(STATUS_SCHEMA_MAX_WIDTH)
+                .show(ui);
         }
         if let Some(duration_ms) = self.duration_ms {
             ui.label(

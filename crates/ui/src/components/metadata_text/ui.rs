@@ -37,18 +37,24 @@ impl<'a> MetadataText<'a> {
         let font = font_body();
         let theme = self.theme;
         let text = self.text;
-        let displayed = ui.fonts_mut(|fonts| {
-            truncate_to_width(text, width, |candidate| {
+        let (displayed, display_width) = ui.fonts_mut(|fonts| {
+            let displayed = truncate_to_width(text, width, |candidate| {
                 fonts
                     .layout_no_wrap(candidate.to_owned(), font.clone(), theme.text_primary)
                     .size()
                     .x
-            })
+            });
+            let display_width = fonts
+                .layout_no_wrap(displayed.clone(), font.clone(), theme.text_primary)
+                .size()
+                .x
+                .min(width);
+            (displayed, display_width)
         });
 
         let height = ui.fonts_mut(|fonts| fonts.row_height(&font));
         let response = ui.add_sized(
-            Vec2::new(width, height),
+            Vec2::new(display_width, height),
             egui::Label::new(RichText::new(displayed.as_str()).font(font).color(theme.text_primary)).truncate(),
         );
         response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
