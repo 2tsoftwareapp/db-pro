@@ -38,6 +38,8 @@ const CONNECTION_TEST_PENDING_ENV: &str = "DB_PRO_CAPTURE_CONNECTION_TEST_PENDIN
 const CONNECTION_ERROR_ENV: &str = "DB_PRO_CAPTURE_CONNECTION_ERROR";
 /// When set, show the SQLite path field and Browse action for layout evidence.
 const SQLITE_CONNECTION_ENV: &str = "DB_PRO_CAPTURE_SQLITE_CONNECTION";
+/// When set, show expanded SSL and SSH sections for advanced form layout evidence.
+const ADVANCED_CONNECTION_ENV: &str = "DB_PRO_CAPTURE_CONNECTION_ADVANCED";
 /// When set with either connection-dialog capture mode, use the light theme.
 const CONNECTION_LIGHT_ENV: &str = "DB_PRO_CAPTURE_CONNECTION_LIGHT";
 const ORACLE_CONNECTION_ENV: &str = "DB_PRO_CAPTURE_ORACLE_CONNECTION";
@@ -453,7 +455,9 @@ impl CaptureApp {
     /// Connection-dialog captures: open the dialog surface, nothing else.
     fn open_dialog_capture(&mut self) -> bool {
         let inner = &mut self.inner;
-        if std::env::var_os(SQLITE_CONNECTION_ENV).is_some() {
+        if std::env::var_os(ADVANCED_CONNECTION_ENV).is_some() {
+            inner.open_advanced_connection_for_capture(std::env::var_os(CONNECTION_LIGHT_ENV).is_some());
+        } else if std::env::var_os(SQLITE_CONNECTION_ENV).is_some() {
             inner.open_sqlite_connection_for_capture(std::env::var_os(CONNECTION_LIGHT_ENV).is_some());
         } else if std::env::var_os(CONNECTION_TEST_PENDING_ENV).is_some() {
             if std::env::var_os(ORACLE_CONNECTION_ENV).is_some() {

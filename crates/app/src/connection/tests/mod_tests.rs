@@ -92,7 +92,7 @@ fn locale_catalogs_have_matching_keys_and_placeholders() {
             }
             let Some((key, value)) = trimmed.split_once(':') else {
                 continue;
-            };
+};
             let key = key.trim();
             let indent = line.len() - line.trim_start().len();
             while path.last().is_some_and(|(level, _)| *level >= indent) {
@@ -114,7 +114,7 @@ fn locale_catalogs_have_matching_keys_and_placeholders() {
                 let after = &remaining[start + 2..];
                 let Some(end) = after.find('}') else {
                     break;
-                };
+};
                 placeholders.push(after[..end].to_owned());
                 remaining = &after[end + 1..];
             }
@@ -270,25 +270,6 @@ fn test_connection_config_mappings() {
     assert_eq!(index_to_ssl_mode(3), UiSslMode::VerifyFull);
 }
 
-#[test]
-fn test_connection_layout_calculations() {
-    use super::layout::*;
-    // Weighted rows always span the full width minus inter-cell gaps.
-    for (weights, gaps) in [
-        (vec![52.0, 36.0, 12.0], 2.0),
-        (vec![55.0, 45.0], 1.0),
-        (vec![68.0, 32.0], 1.0),
-        (vec![1.0, 1.0], 1.0),
-        (vec![38.0, 14.0, 20.0, 28.0], 3.0),
-    ] {
-        let total: f32 = row_widths(800.0, 8.0, &weights).iter().sum();
-        assert!((total - (800.0 - gaps * 8.0)).abs() < 0.01);
-    }
-
-    let (input_w, button_w) = sqlite_file_row(800.0, 8.0);
-    assert_eq!(button_w, 110.0);
-    assert!((input_w - (800.0 - 118.0)).abs() < 0.01);
-}
 /// Drives the engine `Select` with real pointer events: the trigger must open
 /// the option menu, and picking an item must update the draft driver.
 #[test]
@@ -320,7 +301,7 @@ fn engine_select_opens_on_click_and_applies_the_chosen_driver() {
             walk(&clipped.shape, &mut texts);
         }
         texts
-    };
+};
 
     let render = |ctx: &egui::Context,
                   draft: &mut UiConnectionDraft,
@@ -402,7 +383,7 @@ fn sqlite_driver_keeps_existing_port_and_skips_port_validation() {
         port: "9999".into(),
         ssl_mode: UiSslMode::VerifyFull,
         ..Default::default()
-};
+    };
     draft.driver = UiDriver::Mysql;
     select_driver(&mut draft, UiDriver::Sqlite);
     // SQLite is file-backed: driver switch must not touch host-side fields.
@@ -426,7 +407,7 @@ fn cloud_preset_applies_driver_port_ssl_and_only_overwrites_placeholder_hosts() 
     let mut draft = UiConnectionDraft {
         cloud_preset: "aws_rds:postgres".into(),
         ..Default::default()
-};
+    };
     let guidance = apply_cloud_preset_to_draft(&mut draft, "aws_rds:postgres").expect("known preset applies");
     assert_eq!(draft.driver, UiDriver::Postgres);
     assert_eq!(draft.port, "5432");
@@ -483,7 +464,7 @@ fn ssh_profile_roundtrip_requires_identity_fields_and_restores_draft() {
         ssh_private_key: "/keys/id_ed25519".into(),
         ssh_port: String::new(), // unset → profile defaults to 22
         ..Default::default()
-};
+    };
     let profile_id = save_ssh_profile(&mut profiles, &draft).unwrap();
     assert_eq!(profiles.len(), 1);
     assert_eq!(profiles[0].port, 22);

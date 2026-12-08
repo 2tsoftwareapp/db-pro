@@ -366,6 +366,27 @@ impl DbProApp {
         });
     }
 
+    /// Capture helper: open expanded SSL and SSH sections with representative values.
+    pub fn open_advanced_connection_for_capture(&mut self, light: bool) {
+        self.open_connection_dialog_for_capture(Some(light), false);
+        self.connection.dialog.set_draft(UiConnectionDraft {
+            name: "Production read replica".to_owned(),
+            host: "db.example.com".to_owned(),
+            database: "app".to_owned(),
+            username: "readonly".to_owned(),
+            ssl_mode: crate::UiSslMode::VerifyFull,
+            ssl_root_cert_path: "/certs/root-ca.crt".to_owned(),
+            ssl_client_cert_path: "/certs/client.crt".to_owned(),
+            ssl_client_key_path: "/certs/client.key".to_owned(),
+            ssh_tunnel_enabled: true,
+            ssh_host: "bastion.example.com".to_owned(),
+            ssh_port: "22".to_owned(),
+            ssh_user: "ubuntu".to_owned(),
+            ssh_private_key: "/keys/id_ed25519".to_owned(),
+            ..UiConnectionDraft::default()
+        });
+    }
+
     /// Capture/evidence helper: open the Oracle connection form in a chosen state.
     pub fn open_oracle_connection_for_capture(&mut self, light: bool, state: &str) {
         self.open_connection_dialog_for_capture(Some(light), false);

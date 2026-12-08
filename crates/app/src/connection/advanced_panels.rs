@@ -4,13 +4,13 @@
 use super::config::*;
 use super::layout::*;
 use super::mapper::apply_connection_snippet;
+use crate::components::Label;
 use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::components::card::Card;
 use crate::components::collapsible::Collapsible;
 use crate::components::input::Input;
 use crate::components::selection::Checkbox;
 use crate::components::tabs::SegmentedTabs;
-use crate::components::Label;
 use crate::tokens::*;
 use crate::{DbProTheme, UiCommand, UiSslMode};
 use egui::{FontFamily, FontId, RichText};
@@ -45,48 +45,17 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
             self.theme,
             |ui| {
                 ui.add_space(SPACE_XS);
-                ui.horizontal(|ui| {
-                    let mut selected_idx = CLOUD_PRESET_OPTIONS
-                        .iter()
-                        .position(|option| option.key == self.dialog.draft.cloud_preset)
-                        .map(|index| index + 1)
-                        .unwrap_or(0);
-                    let preset_labels: Vec<String> = std::iter::once("None (manual)".to_owned())
-                        .chain(CLOUD_PRESET_OPTIONS.iter().map(|option| option.label.to_owned()))
-                        .collect();
-                    let selected_text = if self.dialog.draft.cloud_preset.is_empty() {
-                        t!("connection.cloud_preset_placeholder").to_string()
-                    } else {
-                        CLOUD_PRESET_OPTIONS
-                            .iter()
-                            .find(|option| option.key == self.dialog.draft.cloud_preset)
-                            .map(|option| option.label.to_owned())
-                            .unwrap_or_else(|| self.dialog.draft.cloud_preset.clone())
-                    };
-                    let idx_before = selected_idx;
-                    crate::components::Select::new("cloud_preset", &mut selected_idx, &preset_labels)
-                        .theme(self.theme)
-                        .size(crate::components::SelectSize::Sm)
-                        .width(260.0)
-                        .selected_text(selected_text)
-                        .show(ui);
-                    if selected_idx != idx_before && selected_idx < preset_labels.len() {
-                        self.dialog.draft.cloud_preset = if selected_idx == 0 {
-                            String::new()
-                        } else {
-                            CLOUD_PRESET_OPTIONS[selected_idx - 1].key.to_owned()
-                        };
-                    }
-                    if Button::new(self.theme)
-                        .text(t!("connection.apply_preset"))
-                        .variant(ButtonVariant::Secondary)
-                        .size(ButtonSize::Sm)
-                        .show(ui)
-                        .clicked()
-                    {
-                        self.apply_cloud_preset();
-                    }
-                });
+                if crate::components::width_tier(ui.available_width()) == crate::components::WidthTier::Compact {
+                    let width = ui.available_width();
+                    self.draw_cloud_preset_select(ui, width);
+                    ui.add_space(SPACE_XS);
+                    self.draw_cloud_preset_apply_button(ui);
+                } else {
+                    ui.horizontal(|ui| {
+                        self.draw_cloud_preset_select(ui, 260.0);
+                        self.draw_cloud_preset_apply_button(ui);
+                    });
+                }
                 ui.add_space(SPACE_XS);
                 ui.horizontal(|ui| {
                     let mut auth_idx = if self.dialog.draft.auth_kind == "ephemeral_token" {
@@ -147,7 +116,6 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
             return;
         }
 
-        let gap = SPACE_SM;
         ui.add_space(SPACE_SM);
         Card::new(self.theme).show(ui, |ui| {
             Label::new(t!("connection.ssl_certs_title"), self.theme).show(ui);
@@ -157,40 +125,36 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
                 .leading_icon(Icon::FileCode)
                 .show(ui);
             ui.add_space(SPACE_XS);
-            let widths = row_widths(ui.available_width(), gap, &[1.0, 1.0]);
-            form_row(
+            responsive_form_row(
                 ui,
-                &widths,
                 vec![
-                    Box::new(|ui| {
+                    Box::new(|ui, width| {
                         Input::new(
                             &mut self.dialog.draft.ssl_client_cert_path,
                             "/path/to/client.crt",
                             self.theme,
                         )
                         .label(t!("connection.client_cert_path"))
-                        .width(widths[0])
+                        .width(width)
                         .show(ui);
                     }),
-                    Box::new(|ui| {
+                    Box::new(|ui, width| {
                         Input::new(
                             &mut self.dialog.draft.ssl_client_key_path,
                             "/path/to/client.key",
                             self.theme,
                         )
                         .label(t!("connection.client_key_path"))
-                        .width(widths[1])
+                        .width(width)
                         .show(ui);
                     }),
                 ],
-                gap,
             );
         });
     }
 
     /// Panel 3: SSH Bastion Tunnel
     pub(crate) fn draw_ssh_tunnel_panel(&mut self, ui: &mut egui::Ui) {
-        let gap = SPACE_SM;
         ui.add_space(SPACE_SM);
         Card::new(self.theme).show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -219,9 +183,6 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
             if self.dialog.draft.ssh_tunnel_enabled {
                 ui.add_space(SPACE_SM);
 
-                // Host 38% / Port 14% / User 20% / Key 28%
-                let widths = row_widths(ui.available_width(), gap, &[38.0, 14.0, 20.0, 28.0]);
-                let key_w = widths[3];
                 let show_ssh_host_error = !self.dialog.error.is_empty() && self.dialog.draft.ssh_host.trim().is_empty();
                 let show_ssh_port_error =
                     !self.dialog.error.is_empty() && !super::logic::is_valid_port(&self.dialog.draft.ssh_port);
@@ -235,48 +196,47 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
                     !self.dialog.error.is_empty() && self.dialog.draft.ssh_private_key.trim().is_empty();
                 let mut browse_key_clicked = false;
 
-                form_row(
+                responsive_form_row(
                     ui,
-                    &widths,
                     vec![
-                        Box::new(|ui| {
+                        Box::new(|ui, width| {
                             let mut ssh_host =
                                 Input::new(&mut self.dialog.draft.ssh_host, "bastion.example.com", self.theme)
                                     .label(t!("connection.ssh_host"))
                                     .required(true)
-                                    .width(widths[0])
+                                    .width(width)
                                     .leading_icon(Icon::Server);
                             if show_ssh_host_error {
                                 ssh_host = ssh_host.error_text(t!("connection.validation_ssh_host_required"));
                             }
                             ssh_host.show(ui);
                         }),
-                        Box::new(|ui| {
+                        Box::new(|ui, width| {
                             let mut ssh_port = Input::new(&mut self.dialog.draft.ssh_port, "22", self.theme)
                                 .label(t!("connection.port"))
                                 .required(true)
-                                .width(widths[1])
+                                .width(width)
                                 .leading_icon(Icon::Hash);
                             if show_ssh_port_error {
                                 ssh_port = ssh_port.error_text(t!(ssh_port_error_key));
                             }
                             ssh_port.show(ui);
                         }),
-                        Box::new(|ui| {
+                        Box::new(|ui, width| {
                             let mut ssh_user = Input::new(&mut self.dialog.draft.ssh_user, "ubuntu", self.theme)
                                 .label(t!("connection.ssh_user"))
                                 .required(true)
-                                .width(widths[2])
+                                .width(width)
                                 .leading_icon(Icon::User);
                             if show_ssh_user_error {
                                 ssh_user = ssh_user.error_text(t!("connection.validation_ssh_user_required"));
                             }
                             ssh_user.show(ui);
                         }),
-                        Box::new(|ui| {
+                        Box::new(|ui, width| {
                             ssh_key_cell(
                                 ui,
-                                key_w,
+                                width,
                                 show_ssh_key_error,
                                 &mut browse_key_clicked,
                                 &mut self.dialog.draft.ssh_private_key,
@@ -284,7 +244,6 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
                             );
                         }),
                     ],
-                    gap,
                 );
                 if browse_key_clicked {
                     let request_id = self.command_dispatcher.next_request_id();
@@ -358,11 +317,57 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
         );
         self.dialog.tags_panel_open = open;
     }
+
+    fn draw_cloud_preset_select(&mut self, ui: &mut egui::Ui, width: f32) {
+        let mut selected_idx = CLOUD_PRESET_OPTIONS
+            .iter()
+            .position(|option| option.key == self.dialog.draft.cloud_preset)
+            .map(|index| index + 1)
+            .unwrap_or(0);
+        let preset_labels: Vec<String> = std::iter::once("None (manual)".to_owned())
+            .chain(CLOUD_PRESET_OPTIONS.iter().map(|option| option.label.to_owned()))
+            .collect();
+        let selected_text = if self.dialog.draft.cloud_preset.is_empty() {
+            t!("connection.cloud_preset_placeholder").to_string()
+        } else {
+            CLOUD_PRESET_OPTIONS
+                .iter()
+                .find(|option| option.key == self.dialog.draft.cloud_preset)
+                .map(|option| option.label.to_owned())
+                .unwrap_or_else(|| self.dialog.draft.cloud_preset.clone())
+        };
+        let idx_before = selected_idx;
+        crate::components::Select::new("cloud_preset", &mut selected_idx, &preset_labels)
+            .theme(self.theme)
+            .size(crate::components::SelectSize::Sm)
+            .width(width)
+            .selected_text(selected_text)
+            .show(ui);
+        if selected_idx != idx_before && selected_idx < preset_labels.len() {
+            self.dialog.draft.cloud_preset = if selected_idx == 0 {
+                String::new()
+            } else {
+                CLOUD_PRESET_OPTIONS[selected_idx - 1].key.to_owned()
+            };
+        }
+    }
+
+    fn draw_cloud_preset_apply_button(&mut self, ui: &mut egui::Ui) {
+        if Button::new(self.theme)
+            .text(t!("connection.apply_preset"))
+            .variant(ButtonVariant::Secondary)
+            .size(ButtonSize::Sm)
+            .show(ui)
+            .clicked()
+        {
+            self.apply_cloud_preset();
+        }
+    }
 }
 
 /// SSH private-key cell: label + path input + browse button, split inside the
 /// column width the row already reserved. The browse click is returned via the
-/// flag so the caller can dispatch after `form_row` ends (closures borrow
+/// flag so the caller can dispatch after `responsive_form_row` ends (closures borrow
 /// disjoint `draft` fields; dispatch needs the whole view).
 fn ssh_key_cell(
     ui: &mut egui::Ui,

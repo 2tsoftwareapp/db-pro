@@ -2,7 +2,7 @@ use super::*;
 use egui::{CentralPanel, Layout, Pos2, RawInput, Rect, Sense, Vec2};
 use std::cell::RefCell;
 
-fn field_row_rects(parent_width: f32) -> (Rect, Vec<Rect>) {
+fn field_row_rects(parent_width: f32, cell_count: usize) -> (Rect, Vec<Rect>) {
     let ctx = egui::Context::default();
     let row_rects = RefCell::new(Vec::new());
     let mut parent_rect = Rect::NOTHING;
@@ -21,18 +21,15 @@ fn field_row_rects(parent_width: f32) -> (Rect, Vec<Rect>) {
                         parent_rect = ui.max_rect();
                         responsive_form_row(
                             ui,
-                            vec![
-                                Box::new(|ui, width| {
-                                    row_rects
-                                        .borrow_mut()
-                                        .push(ui.allocate_exact_size(Vec2::new(width, 20.0), Sense::hover()).0);
-                                }),
-                                Box::new(|ui, width| {
-                                    row_rects
-                                        .borrow_mut()
-                                        .push(ui.allocate_exact_size(Vec2::new(width, 20.0), Sense::hover()).0);
-                                }),
-                            ],
+                            (0..cell_count)
+                                .map(|_| {
+                                    Box::new(|ui: &mut egui::Ui, width| {
+                                        row_rects
+                                            .borrow_mut()
+                                            .push(ui.allocate_exact_size(Vec2::new(width, 20.0), Sense::hover()).0);
+                                    }) as Box<dyn FnOnce(&mut egui::Ui, f32)>
+                                })
+                                .collect(),
                         );
                     },
                 );
@@ -44,16 +41,16 @@ fn field_row_rects(parent_width: f32) -> (Rect, Vec<Rect>) {
 
 #[test]
 fn responsive_form_row_stacks_inside_a_compact_parent() {
-    let (parent, cells) = field_row_rects(420.0);
+    let (parent, cells) = field_row_rects(420.0, 4);
 
-    assert_eq!(cells.len(), 2);
-    assert!(cells[0].min.y < cells[1].min.y);
+    assert_eq!(cells.len(), 4);
+    assert!(cells.windows(2).all(|pair| pair[0].min.y < pair[1].min.y));
     assert!(cells.iter().all(|cell| cell.max.x <= parent.max.x));
 }
 
 #[test]
 fn responsive_form_row_keeps_two_columns_when_they_fit() {
-    let (parent, cells) = field_row_rects(700.0);
+    let (parent, cells) = field_row_rects(700.0, 2);
 
     assert_eq!(cells.len(), 2);
     assert_eq!(cells[0].min.y, cells[1].min.y);
