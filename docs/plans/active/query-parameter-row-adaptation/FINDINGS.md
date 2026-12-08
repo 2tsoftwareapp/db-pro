@@ -2,7 +2,7 @@
 
 ## P2 — Query parameter controls can overflow their panel
 
-- **Evidence:** At baseline `c564816b`, `draw_parameter_row` lays out the label,
+- **Evidence:** At baseline `c564816b4d333ecf2a045d3399bd72132d5401a9`, `draw_parameter_row` lays out the label,
   fixed 180-point input and secret checkbox in one `ui.horizontal` row.
 - **Failure scenario:** A compact editor/output panel is narrower than the row's
   combined minimum, so trailing controls can be clipped or drawn outside the

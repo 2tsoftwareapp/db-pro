@@ -6,8 +6,9 @@ State: RUNTIME_VERIFY.
 
 The layout audit identifies Query Workbench parameter rows as a non-wrapping
 sequence of placeholder, value input and secret checkbox (§4.5). At source
-baseline `c564816b`, `draw_parameter_row` uses `ui.horizontal` and a fixed 180-point
-input in `crates/app/src/query_workbench/query_parameters_view.rs`.
+baseline `c564816b4d333ecf2a045d3399bd72132d5401a9`, `draw_parameter_row` uses
+`ui.horizontal` and a fixed 180-point input in
+`crates/app/src/query_workbench/query_parameters_view.rs`.
 
 ## Goal
 

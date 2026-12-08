@@ -6,7 +6,7 @@
 |---|---|
 | Agent identity | Codex |
 | Task state | Review |
-| Baseline SHA | `c564816b` |
+| Baseline SHA | `c564816b4d333ecf2a045d3399bd72132d5401a9` |
 | Branch / PR | `main` / no PR |
 | Scope | Allow query bind parameter controls to wrap within narrow workbench panels. |
 | Out of scope | Query semantics, persistence and other workbench surfaces. |
@@ -20,7 +20,7 @@
 
 ## 3. Implementation handoff / review request
 
-Implementation SHA: pending local commit. Scope is limited to parameter-row
+Implementation SHA: `52720b17a907df956e16979b61d7db1a27b7dc81`. Scope is limited to parameter-row
 adaptation, optional-panel height reservation/scrolling, deterministic capture
 fixture, focused tests and this plan evidence. The 1280×800 light/dark captures
 show all parameter controls above the status bar. High-window captures are
@@ -30,7 +30,7 @@ host-capped at 838 logical points; exact required sizes remain open.
 
 | Field | Value |
 |---|---|
-| Reviewed SHA | Pending local commit |
+| Reviewed SHA | `52720b17a907df956e16979b61d7db1a27b7dc81` |
 | Verdict | ACCEPT WITH P2 — runtime viewport gate remains open |
 | P0 / P1 / P2 counts | 0 / 0 / 2 audit findings addressed; exact viewport evidence pending |
 | CI disposition | Focused checks passed; release build pending |
