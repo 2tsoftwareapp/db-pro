@@ -33,6 +33,7 @@ fn dialect_uses_the_document_bound_driver() {
     let app = app_with_document_bound_to_sqlite();
 
     assert_eq!(app.visual_builder_dialect(), BuilderDialect::Sqlite);
+    assert_eq!(app.editor_dialect(), crate::editor::SqlDialect::SQLite);
 }
 
 fn table(schema: &str, name: &str) -> crate::UiTableSummary {

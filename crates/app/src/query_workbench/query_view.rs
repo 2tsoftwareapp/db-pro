@@ -100,7 +100,7 @@ impl DbProApp {
     }
 
     fn refresh_query_diagnostics(&mut self, ui: &egui::Ui) {
-        let driver = self.active_driver().to_owned();
+        let driver = self.active_query_driver().to_owned();
         let lint = self.preferences.settings.editor.lint.clone();
         query_diagnostics_view::refresh_diagnostics(&mut self.query, &driver, &lint);
         if let Some(deadline) = self.query.editor.diagnostics_debounce_at {

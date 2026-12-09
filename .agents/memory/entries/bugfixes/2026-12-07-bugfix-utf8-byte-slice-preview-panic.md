@@ -6,8 +6,8 @@ type: bugfix
 scope: project
 status: active
 created: "2026-12-07"
-updated: "2026-12-07"
-verified_on: "2026-12-07"
+updated: "2026-12-08"
+verified_on: "2026-12-08"
 confidence: high
 tags: [rust, utf8, unicode, ui-preview, panic, truncation]
 applies_to:
@@ -19,6 +19,8 @@ sources:
   - "crates/app/src/query_workbench/query_output_actions_view.rs"
   - "crates/app/src/explorer/explorer_tree.rs"
   - "crates/ui/src/components/common/format.rs"
+  - "crates/app/src/diagram_surface/diagram_view.rs"
+  - "docs/plans/active/ui-audit-context-utf8-remediation/AGENT_EVIDENCE.md"
 related: []
 supersedes: null
 ---
@@ -63,3 +65,4 @@ Trong Rust, cắt `String`/`str` theo byte offset cố định như `&s[..117]` 
 ## Lịch sử thay đổi
 
 - 2026-12-07 — Tạo mới sau khi sửa hai panic P1 trong Query History và Explorer.
+- 2026-12-08 — Consolidated UI audit phát hiện thêm ER foreign-key label dùng byte slice tại offset cố định; renderer chuyển sang `truncate_ellipsis`. Test Unicode boundary hiện có pass (`cargo +1.100.1 test -p db-pro-ui truncate_ellipsis_preserves_unicode_boundaries`), app suite pass 819/819. Evidence nguồn: `docs/plans/active/ui-audit-context-utf8-remediation/AGENT_EVIDENCE.md`.

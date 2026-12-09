@@ -5,6 +5,9 @@ pub(crate) struct OverlayState {
     /// Result frozen at the moment the export dialog opens (#404) — a newer
     /// result must never leak into a dialog opened against older data.
     pub(super) export_snapshot: Option<crate::UiQueryResult>,
+    /// SQL dialect frozen with the result snapshot so switching Explorer or
+    /// query tabs cannot change the generated script after the dialog opens.
+    pub(super) export_driver: Option<String>,
     pub(super) export_format: ExportFormat,
     pub(super) export_path: String,
     /// How a NULL cell is spelled in CSV/TSV exports (#612).

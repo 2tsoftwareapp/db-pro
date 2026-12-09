@@ -117,7 +117,10 @@ impl DbProApp {
         // a query that finishes between open and Export must not rewrite what
         // the user previewed.
         if self.overlay.export_snapshot.is_none() {
-            self.overlay.export_snapshot = result.cloned();
+            if let Some(result) = result {
+                self.overlay.export_snapshot = Some(result.clone());
+                self.overlay.export_driver = Some(self.active_query_driver().to_owned());
+            }
         }
         // #396: pre-fill the export target only from the source the result actually shows —
         // a browsed table (or view) in the Table/SchemaObject data view. A query result has no
@@ -141,10 +144,15 @@ impl DbProApp {
             self.overlay.export_path_is_default = true;
         }
         let result = self.overlay.export_snapshot.clone();
+        let driver = self
+            .overlay
+            .export_driver
+            .clone()
+            .unwrap_or_else(|| self.active_query_driver().to_owned());
         // COPY … FROM stdin is a PostgreSQL script; hide it for other drivers and
         // fall back so a format remembered from another connection cannot be exported.
         let copy_supported = matches!(
-            crate::app::connection::mapper::ui_driver_from_str(self.active_driver()),
+            crate::app::connection::mapper::ui_driver_from_str(&driver),
             crate::UiDriver::Postgres
         );
         if !copy_supported && self.overlay.export_format == ExportFormat::SqlCopy {
@@ -166,6 +174,7 @@ impl DbProApp {
             Some(query_dialog_surface_view::ExportDialogAction::Cancel) => {
                 self.overlay.export_open = false;
                 self.overlay.export_snapshot = None;
+                self.overlay.export_driver = None;
                 self.overlay.export_overwrite_pending = None;
                 self.overlay.export_table_name.clear();
             }
@@ -308,12 +317,17 @@ impl DbProApp {
                     self.overlay.export_overwrite_pending = None;
                     self.overlay.export_open = false;
                     self.overlay.export_snapshot = None;
+                    self.overlay.export_driver = None;
                     self.overlay.export_table_name.clear();
                     return;
                 }
             }
         } else {
-            let driver = self.active_driver().to_owned();
+            let driver = self
+                .overlay
+                .export_driver
+                .clone()
+                .unwrap_or_else(|| self.active_query_driver().to_owned());
             match self.overlay.export_format {
                 // Empty field falls back to a visible placeholder rather than `INSERT INTO ""` (#426).
                 ExportFormat::SqlInsert => result_grid_export::format_result_sql_insert(
@@ -372,6 +386,7 @@ impl DbProApp {
         self.overlay.export_overwrite_pending = None;
         self.overlay.export_open = false;
         self.overlay.export_snapshot = None;
+        self.overlay.export_driver = None;
         self.overlay.export_table_name.clear();
     }
 

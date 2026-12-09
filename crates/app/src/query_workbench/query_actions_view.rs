@@ -167,7 +167,7 @@ impl DbProApp {
             self.query.editor.query_cursor_column = document.cursor.col + 1;
         }
         self.workspace.active_tab = WorkspaceTab::Query;
-        let driver = self.active_driver().to_owned();
+        let driver = self.active_query_driver().to_owned();
         let lint = self.preferences.settings.editor.lint.clone();
         query_diagnostics_view::refresh_diagnostics(&mut self.query, &driver, &lint);
         self.feedback.runtime_message = "Snippet inserted".to_owned();

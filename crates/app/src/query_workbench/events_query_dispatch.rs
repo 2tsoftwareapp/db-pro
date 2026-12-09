@@ -160,7 +160,7 @@ impl DbProApp {
     /// SQL dialect for editor features. `numbered_parameters` is a placeholder-style
     /// capability, not a dialect — MySQL/SQL Server would be mis-formatted as SQLite.
     pub(crate) fn editor_dialect(&self) -> crate::editor::SqlDialect {
-        let driver = self.active_driver();
+        let driver = self.active_query_driver();
         if driver.eq_ignore_ascii_case("postgresql") || driver.eq_ignore_ascii_case("postgres") {
             crate::editor::SqlDialect::Postgres
         } else if driver.eq_ignore_ascii_case("sqlite") {
@@ -301,6 +301,15 @@ impl DbProApp {
             self.feedback.runtime_message = "Create or select a connection first".to_owned();
             return false;
         };
+        let Some(driver) = self
+            .connection
+            .catalog
+            .find(&connection_id)
+            .map(|connection| connection.driver.clone())
+        else {
+            self.feedback.runtime_message = "Connection details are unavailable for this query".to_owned();
+            return false;
+        };
         let (sql, execution_range) = self
             .query
             .session
@@ -320,8 +329,8 @@ impl DbProApp {
         // The toolbar row cap only guards interactive editor runs — saved
         // tasks and other send_query_run callers keep their exact text.
         let applied_limit =
-            query_row_limit::effective_row_limit(&sql, self.query.execution.query_row_limit, self.active_driver());
-        let sql = query_row_limit::apply_row_limit(&sql, self.query.execution.query_row_limit, self.active_driver());
+            query_row_limit::effective_row_limit(&sql, self.query.execution.query_row_limit, &driver);
+        let sql = query_row_limit::apply_row_limit(&sql, self.query.execution.query_row_limit, &driver);
         let options = QueryRunOptions {
             execution_range,
             version: self.query.session.active_buffer_version(),
@@ -409,9 +418,18 @@ impl DbProApp {
         {
             close_completion(doc);
         }
+        let Some(driver) = self
+            .connection
+            .catalog
+            .find(&connection_id)
+            .map(|connection| connection.driver.clone())
+        else {
+            self.feedback.runtime_message = "Connection details are unavailable for this query".to_owned();
+            return;
+        };
         let applied_limit =
-            query_row_limit::effective_row_limit(&sql, self.query.execution.query_row_limit, self.active_driver());
-        let sql = query_row_limit::apply_row_limit(&sql, self.query.execution.query_row_limit, self.active_driver());
+            query_row_limit::effective_row_limit(&sql, self.query.execution.query_row_limit, &driver);
+        let sql = query_row_limit::apply_row_limit(&sql, self.query.execution.query_row_limit, &driver);
         let options = QueryRunOptions {
             execution_range,
             version: self.query.session.active_buffer_version(),
@@ -464,11 +482,11 @@ impl DbProApp {
         let target_label = match origin {
             PendingDestructiveRunOrigin::InlineQuery => self.active_connection_name().to_owned(),
             PendingDestructiveRunOrigin::QueryEditor | PendingDestructiveRunOrigin::ExplainAnalyze => {
-                let schema = self.active_schema();
+                let schema = self.active_query_schema();
                 if schema.is_empty() {
-                    self.active_connection_name().to_owned()
+                    self.active_query_connection_name().to_owned()
                 } else {
-                    format!("{} · {schema}", self.active_connection_name())
+                    format!("{} · {schema}", self.active_query_connection_name())
                 }
             }
         };
@@ -555,16 +573,24 @@ impl DbProApp {
             bound_params,
             applied_row_limit,
         } = options;
+        let Some(driver) = self
+            .connection
+            .catalog
+            .find(&connection_id)
+            .map(|connection| connection.driver.clone())
+        else {
+            self.feedback.runtime_message = "Connection details are unavailable for this query".to_owned();
+            return None;
+        };
         let request_id = self.next_request_id();
-        let mut command = match bound_params {
-            // Pre-bound typed arguments (routine workbench): the SQL already holds
-            // provider placeholders, so editor discovery must not re-scan it (#252).
-            Some(params) => self
-                .query_execution_context()
-                .prepare_bound_run(request_id, connection_id, sql, params, all_statements),
-            None => self
-                .query_execution_context()
-                .prepare_query_run(request_id, connection_id, sql, all_statements)?,
+        let mut command = {
+            let mut context = self.query_execution_context_with_driver(driver);
+            match bound_params {
+                // Pre-bound typed arguments (routine workbench): the SQL already holds
+                // provider placeholders, so editor discovery must not re-scan it (#252).
+                Some(params) => context.prepare_bound_run(request_id, connection_id, sql, params, all_statements),
+                None => context.prepare_query_run(request_id, connection_id, sql, all_statements)?,
+            }
         };
         command.session_id = self.query.session.active_document().map(|document| document.id.clone());
         let runtime_command = query_run_command(&command);
@@ -600,7 +626,7 @@ impl DbProApp {
             sql: request.sql.clone(),
             params: request.params.clone(),
             analyze: request.analyze,
-            schema: self.query.session.active_schema().map(str::to_owned),
+            schema: self.active_query_schema().to_owned().into(),
             session_id: self.query.session.active_document().map(|document| document.id.clone()),
         };
         if !self.dispatch_command(command) {
@@ -648,6 +674,13 @@ impl DbProApp {
 
     fn query_execution_context(&mut self) -> query_execution_actions::QueryExecutionContext<'_> {
         let driver = self.active_driver().to_owned();
+        self.query_execution_context_with_driver(driver)
+    }
+
+    fn query_execution_context_with_driver(
+        &mut self,
+        driver: String,
+    ) -> query_execution_actions::QueryExecutionContext<'_> {
         query_execution_actions::QueryExecutionContext::new(
             &mut self.query.session,
             &mut self.query.editor,

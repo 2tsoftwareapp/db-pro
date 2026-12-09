@@ -823,6 +823,7 @@ mod issue541_dock_clone_tests {
 
 mod document_binding_tests {
     use super::super::*;
+    use crate::app::overlay_state::ExportFormat;
 
     fn connection(id: &str, driver: &str) -> UiConnectionSummary {
         UiConnectionSummary {
@@ -855,5 +856,41 @@ mod document_binding_tests {
 
         assert_eq!(app.query.editor.param_count_cache, 1);
         assert_eq!(app.query.editor.param_count_cache_driver, "sqlite");
+    }
+
+    #[test]
+    fn export_dialect_stays_with_the_frozen_result_context() {
+        let mut app = DbProApp::default();
+        app.connection.catalog.connections = vec![connection("pg", "postgresql"), connection("sqlite", "sqlite")];
+        app.connection.lifecycle.active_connection_id = Some("pg".to_owned());
+        app.set_document_connection(0, Some("sqlite".to_owned()));
+        app.overlay.export_open = true;
+        app.overlay.export_format = ExportFormat::SqlCopy;
+        let result = UiQueryResult {
+            columns: vec![crate::UiColumn {
+                name: "id".to_owned(),
+                data_type: "int".to_owned(),
+                nullable: false,
+            }],
+            rows: vec![vec![crate::UiCell::Number("1".to_owned())]],
+            row_count: 1,
+            duration_ms: 0,
+        };
+        let ctx = egui::Context::default();
+        DbProTheme::install_fonts(&ctx);
+        crate::test_frame::frame(&ctx, Default::default(), |ui| {
+            app.draw_export_dialog(ui, Some(&result));
+        });
+        assert_eq!(app.overlay.export_driver.as_deref(), Some("sqlite"));
+        assert_eq!(app.overlay.export_format, ExportFormat::Csv);
+
+        app.set_document_connection(0, Some("pg".to_owned()));
+        app.overlay.export_format = ExportFormat::SqlCopy;
+        crate::test_frame::frame(&ctx, Default::default(), |ui| {
+            app.draw_export_dialog(ui, Some(&result));
+        });
+
+        assert_eq!(app.overlay.export_driver.as_deref(), Some("sqlite"));
+        assert_eq!(app.overlay.export_format, ExportFormat::Csv);
     }
 }

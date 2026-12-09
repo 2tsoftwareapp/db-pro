@@ -6,8 +6,8 @@ type: bugfix
 scope: project
 status: active
 created: "2026-12-07"
-updated: "2026-12-07"
-verified_on: "2026-12-07"
+updated: "2026-12-08"
+verified_on: "2026-12-08"
 confidence: high
 tags: [query-workbench, visual-query-builder, connection-binding, schema-catalog, sql-parameters]
 applies_to:
@@ -19,6 +19,7 @@ sources:
   - "crates/app/src/query_workbench/query_session.rs"
   - "crates/app/src/query_workbench/query_view.rs"
   - "crates/app/src/visual_query_builder/visual_query_builder_view.rs"
+  - "docs/plans/active/ui-audit-context-utf8-remediation/AGENT_EVIDENCE.md"
 related: []
 supersedes: null
 ---
@@ -65,3 +66,4 @@ Query document có thể bind vào connection khác với connection đang chọ
 ## Lịch sử thay đổi
 
 - 2026-12-07 — Tạo mới sau khi sửa driver/catalog mismatch ở Query Parameters và Visual Query Builder.
+- 2026-12-08 — Audit xác nhận cùng nguyên nhân còn ở query execution/row-limit, diagnostics/dialect, destructive target, Agent context và export. Khi `send_query_run` nhận `connection_id` tường minh, lookup driver từ chính ID đó; nếu thiếu metadata thì báo lỗi rõ thay vì mượn driver Explorer. Regression tests `query_dispatch_uses_the_document_connection_driver`, `destructive_statement_is_held_until_it_is_confirmed`, `agent_context_does_not_borrow_explorer_schema_for_another_document_connection` và `export_dialect_stays_with_the_frozen_result_context` đều nằm trong app suite 819/819 pass ngày 2026-12-08. Chi tiết SHA/source blob nằm trong plan `docs/plans/active/ui-audit-context-utf8-remediation/AGENT_EVIDENCE.md`.

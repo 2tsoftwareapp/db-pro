@@ -4629,6 +4629,74 @@ fn query_dispatch_uses_the_active_connection_not_the_first_connection() {
 }
 
 #[test]
+fn query_dispatch_uses_the_document_connection_driver() {
+    let (bridge, command_rx, _event_tx) = TaskBridge::with_channels();
+    let mut app = DbProApp::with_task_bridge(bridge);
+    let mut explorer = connection_summary_with_ssl_mode(UiSslMode::Disable);
+    explorer.id = "explorer".to_owned();
+    explorer.name = "Explorer".to_owned();
+    let mut document = connection_summary_with_ssl_mode(UiSslMode::Disable);
+    document.id = "document".to_owned();
+    document.name = "Document SQL Server".to_owned();
+    document.driver = "SQL Server".to_owned();
+    *app.connection.catalog.connections_mut() = vec![explorer, document];
+    *app.connection.lifecycle.active_connection_id_mut() = Some("explorer".to_owned());
+    app.connection.lifecycle.set_connected(true);
+    app.set_document_connection(0, Some("document".to_owned()));
+    app.set_active_query_text("SELECT * FROM users WHERE id = :id".to_owned());
+    app.query.execution.query_row_limit = Some(10);
+    if let Some(doc) = app.query.session.documents.get_mut(0) {
+        doc.parameter_values.insert(":id".to_owned(), "7".to_owned());
+    }
+
+    app.dispatch_query();
+
+    let UiCommand::RunQuery {
+        connection_id,
+        sql,
+        params,
+        schema,
+        ..
+    } = command_rx.try_recv().expect("query command expected")
+    else {
+        panic!("expected RunQuery command");
+    };
+    assert_eq!(connection_id, "document");
+    assert_eq!(sql, "SELECT TOP 10 * FROM users WHERE id = @p1");
+    assert_eq!(schema, None);
+    assert_eq!(
+        params,
+        vec![db_pro_core::domain::query::QueryParam::Text("7".to_owned())]
+    );
+}
+
+#[test]
+fn agent_context_does_not_borrow_explorer_schema_for_another_document_connection() {
+    let mut app = DbProApp::default();
+    let mut explorer = connection_summary_with_ssl_mode(UiSslMode::Disable);
+    explorer.id = "explorer".to_owned();
+    explorer.name = "Explorer".to_owned();
+    let mut document = connection_summary_with_ssl_mode(UiSslMode::Disable);
+    document.id = "document".to_owned();
+    document.name = "Document SQLite".to_owned();
+    document.driver = "SQLite".to_owned();
+    app.connection.catalog.connections = vec![explorer, document];
+    app.connection.lifecycle.active_connection_id = Some("explorer".to_owned());
+    app.set_document_connection(0, Some("document".to_owned()));
+    app.schema.explorer.schema.tables = vec!["explorer_only_table".to_owned()];
+    app.schema.explorer.selected_table = Some("explorer_only_table".to_owned());
+
+    let context = app.agent_context();
+
+    assert_eq!(context.connection_name.as_deref(), Some("Document SQLite"));
+    assert_eq!(context.driver, "SQLite");
+    assert_eq!(context.schema.as_deref(), Some("main"));
+    assert!(context.tables.is_empty());
+    assert!(context.columns.is_empty());
+    assert!(context.selected_table.is_none());
+}
+
+#[test]
 fn dispatch_caps_reads_with_the_toolbar_row_limit() {
     let (bridge, command_rx, event_tx) = TaskBridge::with_channels();
     let mut app = DbProApp::with_task_bridge(bridge);
@@ -6946,24 +7014,17 @@ fn every_runtime_message_reaches_the_status_bar() {
 fn destructive_statement_is_held_until_it_is_confirmed() {
     let (bridge, command_rx, _event_tx) = TaskBridge::with_channels();
     let mut app = DbProApp::with_task_bridge(bridge);
-    *app.connection.catalog.connections_mut() = vec![UiConnectionSummary {
-        id: "active".to_owned(),
-        name: "Active".to_owned(),
-        host: "localhost".to_owned(),
-        port: 5432,
-        database: "active".to_owned(),
-        username: "postgres".to_owned(),
-        driver: "PostgreSQL".to_owned(),
-        ssl_mode: UiSslMode::Disable,
-        readonly: false,
-        create_if_missing: false,
-        tags: vec![],
-        group: None,
-        favorite: false,
-        environment: db_pro_core::domain::connection::ConnectionEnvironment::Development,
-    }];
+    let mut explorer = connection_summary_with_ssl_mode(UiSslMode::Disable);
+    explorer.id = "active".to_owned();
+    explorer.name = "Explorer".to_owned();
+    let mut document = connection_summary_with_ssl_mode(UiSslMode::Disable);
+    document.id = "document".to_owned();
+    document.name = "Document".to_owned();
+    *app.connection.catalog.connections_mut() = vec![explorer, document];
     *app.connection.lifecycle.active_connection_id_mut() = Some("active".to_owned());
     app.connection.lifecycle.set_connected(true);
+    app.set_document_connection(0, Some("document".to_owned()));
+    app.set_document_schema(0, Some("tenant_doc".to_owned()));
     app.set_active_query_text("DROP TABLE users");
 
     app.dispatch_query();
@@ -6978,15 +7039,21 @@ fn destructive_statement_is_held_until_it_is_confirmed() {
         .pending_destructive_run()
         .expect("the statement must be held for confirmation");
     assert_eq!(pending.sql(), "DROP TABLE users");
+    assert_eq!(pending.target_label(), "Document · tenant_doc");
     assert!(!pending.all_statements());
     assert!(app.feedback.runtime_message.contains("held for confirmation"));
 
     app.confirm_pending_destructive_run();
 
-    let UiCommand::RunQuery { sql, .. } = command_rx.try_recv().expect("confirmed statement must be dispatched") else {
+    let UiCommand::RunQuery {
+        sql,
+        connection_id,
+        ..
+    } = command_rx.try_recv().expect("confirmed statement must be dispatched") else {
         panic!("expected RunQuery command");
     };
     assert_eq!(sql, "DROP TABLE users");
+    assert_eq!(connection_id, "document");
     assert!(app.query.execution.pending_destructive_run().is_none());
 }
 

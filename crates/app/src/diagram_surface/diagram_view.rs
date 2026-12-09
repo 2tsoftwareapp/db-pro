@@ -882,11 +882,7 @@ pub(super) fn paint_scene_edges(
         // node is highlighted (hover/drag/click-pin) so dense maps stay clean.
         if scene.lod.shows_edge_labels() || (emphasized && highlight.is_some()) {
             let label = diagram_foreign_key_label(&edge.foreign_key);
-            let display_label = if label.len() > 36 {
-                format!("{}…", &label[..34])
-            } else {
-                label
-            };
+            let display_label = crate::components::truncate_ellipsis(&label, 35);
             let label_color = if emphasized {
                 theme.text_secondary
             } else {

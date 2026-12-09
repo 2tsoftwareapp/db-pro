@@ -29,15 +29,19 @@ struct AgentRunInputs {
 
 impl DbProApp {
     pub(super) fn agent_context(&self) -> AgentContext {
-        let connection_name = Some(self.active_connection_name().to_owned());
-        let driver = self.active_driver().to_owned();
-        let selected_columns = self
-            .table
-            .state
-            .table_info
-            .as_ref()
-            .map(|info| info.columns.iter().map(|column| column.name.clone()).collect())
-            .unwrap_or_default();
+        let explorer_matches_query = self.active_query_uses_explorer_connection();
+        let connection_name = Some(self.active_query_connection_name().to_owned());
+        let driver = self.active_query_driver().to_owned();
+        let selected_columns = if explorer_matches_query {
+            self.table
+                .state
+                .table_info
+                .as_ref()
+                .map(|info| info.columns.iter().map(|column| column.name.clone()).collect())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let current_sql = if self.query.session.selected_text.trim().is_empty() {
             self.query.session.active_text().to_owned()
         } else {
@@ -54,10 +58,16 @@ impl DbProApp {
         AgentContext {
             connection_name,
             driver,
-            tables: self.active_schema_table_names(),
-            columns: self.active_schema_column_names(),
-            schema: Some(self.active_schema().to_owned()),
-            selected_table: self.schema.explorer.selected_table.clone(),
+            tables: explorer_matches_query
+                .then(|| self.active_schema_table_names())
+                .unwrap_or_default(),
+            columns: explorer_matches_query
+                .then(|| self.active_schema_column_names())
+                .unwrap_or_default(),
+            schema: Some(self.active_query_schema().to_owned()),
+            selected_table: explorer_matches_query
+                .then(|| self.schema.explorer.selected_table.clone())
+                .flatten(),
             selected_columns,
             current_sql,
             result_summary,
@@ -161,21 +171,20 @@ impl DbProApp {
             return Err(AgentPromptPreparationError::ProviderNotConfigured);
         }
         let document_id = document.id.clone();
-        let connection_id = document
-            .connection_id
-            .clone()
-            .or_else(|| self.connection.lifecycle.active_connection_id().map(str::to_owned));
-        let schema = document
-            .schema
-            .clone()
-            .or_else(|| Some(self.active_schema().to_owned()));
+        let connection_id = self.active_query_connection_id().map(str::to_owned);
+        let schema = Some(self.active_query_schema().to_owned());
         let snapshot = agent_context::document_snapshot(document);
+        let table_details = if self.active_query_uses_explorer_connection() {
+            self.schema.explorer.schema.table_details.as_slice()
+        } else {
+            &[]
+        };
         let context = agent_context::build_context(
             prompt,
             document,
             connection_id.as_deref(),
             schema.as_deref(),
-            &self.schema.explorer.schema.table_details,
+            table_details,
         );
 
         Ok(AgentRunInputs {
