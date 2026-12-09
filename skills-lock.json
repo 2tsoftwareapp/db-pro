@@ -1,251 +1,266 @@
 {
-  "version": 1,
   "skills": {
     "api-and-interface-design": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "e0b01afd4e2e445ec31d1b083bd0b81a9d1665d5a7f961a1bf57e521625fef27",
       "skillPath": "skills/api-and-interface-design/SKILL.md",
-      "computedHash": "8bdbf1fca81bef9258d7e0d9726f933f25677ec8537792e084a3fb7c54acf2ba"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "api-contract-tester": {
-      "source": "truongnat/universal-qa-skills",
-      "sourceType": "github",
+      "computedHash": "9741b3e32e1aa56072575f90007c5d904bff6fce4181bfd2676f344fae4ccc87",
       "skillPath": ".agents/skills/api-contract-tester/SKILL.md",
-      "computedHash": "fbf510106a63977e87688f6296704fd2c29fab7288c9f7014c3aa56b841fbb5c"
+      "source": "truongnat/universal-qa-skills",
+      "sourceType": "github"
     },
     "browser-testing-with-devtools": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "faada493db081854d597976b3b11421f1176d81caadadf53e8312745d29eb20a",
       "skillPath": "skills/browser-testing-with-devtools/SKILL.md",
-      "computedHash": "639950ea71851d9c4919608cba8b6276cd1ba30cd82acdc4949c701537eed661"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "ci-cd-and-automation": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "80b7002a828a0ab619364172eb9cbcd7ff08ec39dc5a2fc2794fb3acc6c02cf3",
       "skillPath": "skills/ci-cd-and-automation/SKILL.md",
-      "computedHash": "578b098a7d2352ccdac8b8abdc40eb6803538e81cf8382f138da6188a655087c"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "clean-code-architecture-auditor": {
-      "source": "truongnat/universal-qa-skills",
-      "sourceType": "github",
+      "computedHash": "72573a7dad759eda589806688cad08b877b6ddf6f923d63b65934c26de497114",
       "skillPath": ".agents/skills/clean-code-architecture-auditor/SKILL.md",
-      "computedHash": "1f486bd26d679d89b32af1aa8eb1e112e5770d82af27f377cd1ecb79b0fecb91"
+      "source": "truongnat/universal-qa-skills",
+      "sourceType": "github"
     },
     "code-review-and-quality": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "863d871e7b8c00ed4d0f38e36497f5febda0f5b17150dedebf6ebbcf31a35ad6",
       "skillPath": "skills/code-review-and-quality/SKILL.md",
-      "computedHash": "0667c7af98996c0bec4fb0eb444680bdbf1da1d6a3cfdf5dbe8cbd350d9d2752"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "code-simplification": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "2fcb05c8539171b51d3ac967b3bb8e25a65d765036d8a9f3c295a7d73cf1da90",
       "skillPath": "skills/code-simplification/SKILL.md",
-      "computedHash": "7973e746e8e2ea5004d520da970c15a106824b8d6be1bcff48908aec021f3677"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "compatibility-localization-tester": {
-      "source": "truongnat/universal-qa-skills",
-      "sourceType": "github",
+      "computedHash": "06a419d2cf5c191082b4b0d109463afcd49dcfd299c9ab22c2f0cb119ceb1390",
       "skillPath": ".agents/skills/compatibility-localization-tester/SKILL.md",
-      "computedHash": "f56a5a3ac720b7c00401217138ee61f0bf17648375ceae8b43fffd33e8e53751"
+      "source": "truongnat/universal-qa-skills",
+      "sourceType": "github"
     },
     "constraint-driven-development": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "4ba46d6b7b0fd1a50779e019a13d277bb6062b7fa1c0d940d433b3a7d71489f9",
       "skillPath": "skills/constraint-driven-development/SKILL.md",
-      "computedHash": "7cdf20ff7d27eb3103b206033a1d87af7afe4a648162f09cd382fc8e3cb9a42b"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "context-engineering": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "2a94634d9b648c733d6c25723a48784d8a5da0e55c3a743398eb3b22ea4dc329",
       "skillPath": "skills/context-engineering/SKILL.md",
-      "computedHash": "807434a4b178635a5539a1da241815ba7228f00b71f8e3ccd529472ce3bcaf80"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "data-integrity-tester": {
-      "source": "truongnat/universal-qa-skills",
-      "sourceType": "github",
+      "computedHash": "0a96aab3426f9e27d65ba2feef3d37c0407e4fcf9e8b53c6510a36defe983c76",
       "skillPath": ".agents/skills/data-integrity-tester/SKILL.md",
-      "computedHash": "97c30fa06756a34f9c425fc5475e0870d8aea56a8cbc2bd972be9f67e9d20fd4"
+      "source": "truongnat/universal-qa-skills",
+      "sourceType": "github"
     },
     "debugging-and-error-recovery": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "493f4a0759a468ad963a7cd45713d28b23f4f9893ec7765f91f7c612ef5265b5",
       "skillPath": "skills/debugging-and-error-recovery/SKILL.md",
-      "computedHash": "6f437bc609eb8d0dc7f4768c17c9aeb85c9c7632bc36703af9f1367ffb47237a"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "deprecation-and-migration": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "749bcd3b8a31fbe2f59d1dd27ab36909b3f9d3bc5a4e7057fc7fecad14f32e87",
       "skillPath": "skills/deprecation-and-migration/SKILL.md",
-      "computedHash": "0d7b2002e250c02a260f6bc502d7a798ab8e8ca0c020c54d7b0f16053935c72c"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "documentation-and-adrs": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "9d35bb8278cda29d0f2e02f425390596486f834d85a48b674ef09f0bcc25fcd2",
       "skillPath": "skills/documentation-and-adrs/SKILL.md",
-      "computedHash": "f1bd038e74194364c1dcdb3dd0a72194ffd3ca9d3a103c125ca1a62e801a0cc4"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "doubt-driven-development": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "66d08630b4bcda3ddc1e26b8cc32d8056291b7f8ac102f93533eb346d8dd853b",
       "skillPath": "skills/doubt-driven-development/SKILL.md",
-      "computedHash": "b13f18a68abf2a1fd0c30adeac9bec0ee551adec9f2a1dc2700f1a6e3eb48092"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "exploratory-bug-hunter": {
-      "source": "truongnat/universal-qa-skills",
-      "sourceType": "github",
+      "computedHash": "24217ac13f071396a69ba282e3f5cdd803405bd414f842405e56431d6243e44e",
       "skillPath": ".agents/skills/exploratory-bug-hunter/SKILL.md",
-      "computedHash": "d72399165e413400d41516e03a455b9c2da489a6c064f1b39d6a3cea32aa2acc"
+      "source": "truongnat/universal-qa-skills",
+      "sourceType": "github"
     },
     "frontend-ui-engineering": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "7cc65d7bd0a87fcc2dc8940067754872d14eb748882d3b745a877481510827a5",
       "skillPath": "skills/frontend-ui-engineering/SKILL.md",
-      "computedHash": "49bb6ccfc41753bdd679f368ce75629ae9d424c5b8abc33faf949a4a55f919a1"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "functional-tester": {
-      "source": "truongnat/universal-qa-skills",
-      "sourceType": "github",
+      "computedHash": "e61990b93e807e295e6df99268388958a2b4f12f738f573a7fd6e25dad591cc6",
       "skillPath": ".agents/skills/functional-tester/SKILL.md",
-      "computedHash": "b9705b2efbf88e4cd502d514a189071e53485d44542eec9d0b7bf7b75c2cc9a3"
+      "source": "truongnat/universal-qa-skills",
+      "sourceType": "github"
     },
     "git-workflow-and-versioning": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "3463db975b3bba5e7f9d117abfba3126b694085bdac50683072ee971fe56ae21",
       "skillPath": "skills/git-workflow-and-versioning/SKILL.md",
-      "computedHash": "e8e0d1cc98c0a6b81d2979442ae92addae32cd5194fb5c4eac4ac5228b408770"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "idea-refine": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "d99d88702012055f82b3d3a2174ea467dfb51a9abd7c583020f91a2b7333836b",
       "skillPath": "skills/idea-refine/SKILL.md",
-      "computedHash": "9fc0ae5d8a074872a636d22f9c6fe71e041b86cddc9fe5af90ef654f5032ec5d"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "incremental-implementation": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "62ef93c6389f110af49ed4fad1fe2c27d3d9dd2d8fe0d0f6db089489c3d4aac3",
       "skillPath": "skills/incremental-implementation/SKILL.md",
-      "computedHash": "bb1198705f46dc9ff75fb5685a7a872de5924d743b44eb202135f5046750ab7e"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "interview-me": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "68615337944c1d56cd9db6b934e247ff1d67600dd9db3d41cc9bf7236b9d986c",
       "skillPath": "skills/interview-me/SKILL.md",
-      "computedHash": "4229002dd862e6e037c8a01c3e31d9af097465c58b2c3611912edb2af005f303"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "logic-concurrency-tester": {
-      "source": "truongnat/universal-qa-skills",
-      "sourceType": "github",
+      "computedHash": "fb6c95703e74794837de155eaa274e53870ef3069e05e6f8feb90603f7af5b08",
       "skillPath": ".agents/skills/logic-concurrency-tester/SKILL.md",
-      "computedHash": "3ed1889c7e093e1284a5f45a9bbced9c3324b6e50e7cc754224ee4ef234235b8"
+      "source": "truongnat/universal-qa-skills",
+      "sourceType": "github"
     },
     "observability-and-instrumentation": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "71661b8e1558d7eed8cdf93bfb731da1c3afed9b895b049ecf92792af0d8a364",
       "skillPath": "skills/observability-and-instrumentation/SKILL.md",
-      "computedHash": "e5eba32f952a29d20c0383728a9505d0ca2a90f1d8d075603e53804b441b2dd2"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "performance-optimization": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "8f0d4a7a23292ffeeef9d6b841826d4df5773a11e35a6c36ffeca2644b8de4cc",
       "skillPath": "skills/performance-optimization/SKILL.md",
-      "computedHash": "c88cbe0824ce94b4bc2d2d43519dc717afc529db1672388c2a5c7d695faccb8c"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "performance-reliability-tester": {
-      "source": "truongnat/universal-qa-skills",
-      "sourceType": "github",
+      "computedHash": "9086a04ba391e98544e62440360a3dcbe95b5a17f3e5ec78c6897dad8578cffa",
       "skillPath": ".agents/skills/performance-reliability-tester/SKILL.md",
-      "computedHash": "969dc8112bd09ea30d3672ab7f52ce1f23347960ef2dff3450b7dc8a315ad652"
+      "source": "truongnat/universal-qa-skills",
+      "sourceType": "github"
     },
     "planning-and-task-breakdown": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "11b51e8874c451ef4d0d18f4a56f9210310f5364cc1b176a7df1ff36014cef41",
       "skillPath": "skills/planning-and-task-breakdown/SKILL.md",
-      "computedHash": "0dc14a1402cdabd376f2d81d2225fcb4a18ee63d58b945ff83affeb024285b8f"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "qa-orchestrator": {
-      "source": "truongnat/universal-qa-skills",
-      "sourceType": "github",
+      "computedHash": "8909f9a8f7a37a3fddb892a41522818d2779a3358f0d1251b3a37a26a5cc31bc",
       "skillPath": ".agents/skills/qa-orchestrator/SKILL.md",
-      "computedHash": "74b30781a5765ba7f02a906d36b4654b1dc7148b9a72d2795f5b1bc7994609a0"
+      "source": "truongnat/universal-qa-skills",
+      "sourceType": "github"
     },
     "release-readiness-auditor": {
-      "source": "truongnat/universal-qa-skills",
-      "sourceType": "github",
+      "computedHash": "42e5839f59336acad0bb0327a1b6c97c914becb8cabe655c3371dd5ec3b2c483",
       "skillPath": ".agents/skills/release-readiness-auditor/SKILL.md",
-      "computedHash": "a2f02fd72df3ab111adff2bc1af4b15c2a1c43de361fa0a0a234a8439c933a10"
+      "source": "truongnat/universal-qa-skills",
+      "sourceType": "github"
     },
     "requirements-test-designer": {
-      "source": "truongnat/universal-qa-skills",
-      "sourceType": "github",
+      "computedHash": "299480d7de96682fc004a8888bf090c35a4f05e6c538b1cd4733ee0dc9e124d5",
       "skillPath": ".agents/skills/requirements-test-designer/SKILL.md",
-      "computedHash": "a2dce2027e77f65ec9d4d62609136b2554af26b85818505eee7b08270f6422f7"
+      "source": "truongnat/universal-qa-skills",
+      "sourceType": "github"
     },
     "security-and-hardening": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "d842824db83689a0f962652fd9bc291e0516a95d0dc4a8789b48cc64b30cce59",
       "skillPath": "skills/security-and-hardening/SKILL.md",
-      "computedHash": "32a1243d6eb45fd342c1f4e9f9ee5f1651a1e9fdccb86dcbbbee5d6f455ed362"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "security-privacy-auditor": {
-      "source": "truongnat/universal-qa-skills",
-      "sourceType": "github",
+      "computedHash": "74da1131545f98ec397cfca18ad2615c121e754326cb05a586a263afd3389ad5",
       "skillPath": ".agents/skills/security-privacy-auditor/SKILL.md",
-      "computedHash": "bd3449474f3349e5d65f6d0cc3d12ac1413199c6e08e843158ada886fb4a1815"
+      "source": "truongnat/universal-qa-skills",
+      "sourceType": "github"
     },
     "shipping-and-launch": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "fe2c58f8d74d7c398859d1e67edd7820fa7d5b156a9a250eedc11231f87a3753",
       "skillPath": "skills/shipping-and-launch/SKILL.md",
-      "computedHash": "85afde7a62dac2d9abeef806f93a6920d11b4396bc637685a02f1637086c8aab"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "source-driven-development": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "d42621fac185da1053a4a44bd967ea5783760637962c7bc77f57494479bcdabc",
       "skillPath": "skills/source-driven-development/SKILL.md",
-      "computedHash": "d1923bb807f7db157a794f07a590ca639b3789b2f1a5eabef993f8df24791e2a"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "spec-driven-development": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "8ee02eca7b4c80150a0f0dea28faa8ad1d27eb677744901e06ef938ca7414e77",
       "skillPath": "skills/spec-driven-development/SKILL.md",
-      "computedHash": "90a53ee823e49fd1518a01e6cf64968d4848bce3fc0b0115b1c19b7e5a87a5ca"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "test-automation-auditor": {
-      "source": "truongnat/universal-qa-skills",
-      "sourceType": "github",
+      "computedHash": "b59e33afacd155ac81102fc08fe6c3b9cc43d484af19d1db1ce575f32f2b5a77",
       "skillPath": ".agents/skills/test-automation-auditor/SKILL.md",
-      "computedHash": "235a630d9dd68639fd58bd4b811e4819c1f70423db11d92864290f5874824e13"
+      "source": "truongnat/universal-qa-skills",
+      "sourceType": "github"
     },
     "test-driven-development": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "7b5b9d5a6de3719059b83ecdae6b467f2c2190973ba8eacff1e1d69cfea92183",
       "skillPath": "skills/test-driven-development/SKILL.md",
-      "computedHash": "efb654aa37612ab1e7470e547b06a322c5e1837b6879525e32aa432d1281692b"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "ui-design-review": {
-      "source": "mastepanoski/claude-skills",
-      "sourceType": "github",
+      "computedHash": "7327928facec31436ed44d7d65c84d1081f40c1a20fc37d770a740dcccbd5c78",
       "skillPath": "skills/ui-design-review/SKILL.md",
-      "computedHash": "b8d7199e8908328f4ae8a3d13f6c5f5a4508a52155e41433704a539d576e4501"
+      "source": "mastepanoski/claude-skills",
+      "sourceType": "github"
     },
     "ui-visual-tester": {
-      "source": "truongnat/universal-qa-skills",
-      "sourceType": "github",
+      "computedHash": "6fe2ca94d254bd4ff7f945b279de9751fc4fba1befd64d84e34b728b76b52f28",
       "skillPath": ".agents/skills/ui-visual-tester/SKILL.md",
-      "computedHash": "f1ef3213ca3723c9a45e3b71de1ce2feefee096dbbb7c1f0c7907c9391450364"
+      "source": "truongnat/universal-qa-skills",
+      "sourceType": "github"
     },
     "using-agent-skills": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "64ee1ea9d458df9cd5cdbf40dd0961a0322d9be6b85e45f9de8abae65b4fe7b1",
       "skillPath": "skills/using-agent-skills/SKILL.md",
-      "computedHash": "4221dc84c943696829025a42c7961b257afdb8f1ba20af42463434a0d9c03812"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "ux-accessibility-auditor": {
-      "source": "truongnat/universal-qa-skills",
-      "sourceType": "github",
+      "computedHash": "4e4bd7d00925a4f6188aa1e45450d6ea910c1d24dcaf4fe31d088880866038d3",
       "skillPath": ".agents/skills/ux-accessibility-auditor/SKILL.md",
-      "computedHash": "e2c79f2b7e476146c01695ae03b0e2a9d91dce9e0a5ac68a138f7f4809424da2"
+      "source": "truongnat/universal-qa-skills",
+      "sourceType": "github"
+    },
+    "ux-writing": {
+      "commit": "98cacde4ba2dd10ed28df43a8d53eef1e321c539",
+      "computedHash": "c051ec320cea2ee7e23e56d36bfafe7aa72c9229b1769b34c4d61f26dd691c33",
+      "installMode": "copy",
+      "skillPath": "SKILL.md",
+      "source": "content-designer/ux-writing-skill",
+      "sourceType": "github"
+    },
+    "ui-ux-pro-max": {
+      "computedHash": "9efcb51c7dc697b99ee3e88fb83576e0c1a050793c211d0834a55d558d524e78",
+      "installMode": "copy",
+      "skillPath": ".agents/skills/ui-ux-pro-max/SKILL.md",
+      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }

@@ -44,6 +44,8 @@ Skill mô tả **cách làm**; template (`.agents/template/`) mô tả **đầu 
 | `addyosmani/agent-skills` | 25 | Engineering / process |
 | `truongnat/universal-qa-skills` | 15 | QA / release testing |
 | `mastepanoski/claude-skills` | 1 | `ui-design-review` |
+| `nextlevelbuilder/ui-ux-pro-max-skill` | 1 | UI/UX design research and native desktop guidance |
+| `content-designer/ux-writing-skill` | 1 | User-facing copy, errors and empty states |
 | Superpowers | 15 | Không trong lock — workflow agent |
 
 ## Script-skill nội bộ (ngoài `.agents/skills`)
