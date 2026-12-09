@@ -17,6 +17,7 @@ struct ConnectorCopy {
     connector: Arc<dyn DbConnector>,
     handles: HashMap<String, ConnectionHandle>,
     runtime: tokio::runtime::Handle,
+    before_write: Option<String>,
 }
 
 impl ConnectorCopy {
@@ -30,6 +31,7 @@ impl ConnectorCopy {
             connector,
             handles: HashMap::from([("source".into(), source), ("target".into(), target)]),
             runtime,
+            before_write: None,
         }
     }
 
@@ -87,6 +89,11 @@ impl TableCopyConnector for ConnectorCopy {
         statements: Vec<ParameterizedTransactionStatement>,
     ) -> Result<(), String> {
         let handle = self.handle(connection_id)?;
+        if let Some(sql) = &self.before_write {
+            self.runtime
+                .block_on(self.connector.execute(&handle, sql, &[]))
+                .map_err(|error| error.to_string())?;
+        }
         self.runtime
             .block_on(self.connector.execute_parameterized_transaction_with_atomic_targets(
                 &handle,
@@ -202,7 +209,115 @@ fn sqlite_copy_preserves_binary_null_and_composite_key_identity() {
 }
 
 #[test]
-fn sqlite_copy_rolls_back_replace_when_insert_fails() {
+fn sqlite_replace_preserves_target_columns_and_cascade_children() {
+    let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
+    let connector: Arc<dyn DbConnector> = Arc::new(SQLiteConnector::new());
+    let config = ConnectionConfig {
+        name: "copy-preservation".into(),
+        driver: DriverType::SQLite,
+        database: ":memory:".into(),
+        ..ConnectionConfig::default()
+    };
+    let source = runtime.block_on(connector.connect(&config, "")).expect("source");
+    let target = runtime.block_on(connector.connect(&config, "")).expect("target");
+    for (handle, sql) in [
+        (source, "CREATE TABLE orders (id TEXT, note TEXT)"),
+        (source, "INSERT INTO orders VALUES ('a', 'new')"),
+        (target, "PRAGMA foreign_keys = ON"),
+        (target, "CREATE TABLE orders (id TEXT PRIMARY KEY COLLATE NOCASE, note TEXT, local TEXT NOT NULL DEFAULT 'default')"),
+        (target, "CREATE TABLE children (parent TEXT REFERENCES orders(id) ON DELETE CASCADE ON UPDATE CASCADE)"),
+        (target, "INSERT INTO orders VALUES ('A', 'old', 'keep')"),
+        (target, "INSERT INTO children VALUES ('A')"),
+    ] {
+        runtime.block_on(connector.execute(&handle, sql, &[])).expect("setup fixture");
+    }
+    let copy = ConnectorCopy::new(connector.clone(), runtime.handle().clone(), source, target);
+    let mut copy_request = request();
+    copy_request.columns = vec!["id".into(), "note".into()];
+    copy_request.key_columns = vec!["id".into()];
+    let output = copy_tables(&copy, &copy_request).expect("replace existing row");
+    assert_eq!(output.rows_written, 1);
+    let result = runtime
+        .block_on(connector.query(&target, "SELECT id, note, local FROM orders", &[]))
+        .expect("read parent");
+    assert_eq!(
+        result.rows[0].0,
+        vec![
+            CellValue::Text("A".into()),
+            CellValue::Text("new".into()),
+            CellValue::Text("keep".into())
+        ]
+    );
+    let children = runtime
+        .block_on(connector.query(&target, "SELECT parent FROM children", &[]))
+        .expect("read children");
+    assert_eq!(children.rows.len(), 1);
+    assert_eq!(children.rows[0].0[0], CellValue::Text("A".into()));
+    // A selection containing only keys must still validate the existing row.
+    copy_request.columns = vec!["id".into()];
+    copy_tables(&copy, &copy_request).expect("key-only replace");
+    runtime
+        .block_on(connector.disconnect(&source))
+        .expect("disconnect source");
+    runtime
+        .block_on(connector.disconnect(&target))
+        .expect("disconnect target");
+}
+
+#[test]
+fn sqlite_replace_row_count_guard_rolls_back_the_entire_copy() {
+    for (race, remaining) in [
+        ("DELETE FROM orders", 0),
+        ("INSERT INTO orders VALUES (1, 'duplicate')", 2),
+    ] {
+        let runtime = tokio::runtime::Runtime::new().expect("runtime");
+        let connector: Arc<dyn DbConnector> = Arc::new(SQLiteConnector::new());
+        let config = ConnectionConfig {
+            driver: DriverType::SQLite,
+            database: ":memory:".into(),
+            ..ConnectionConfig::default()
+        };
+        let source = runtime.block_on(connector.connect(&config, "")).expect("source");
+        let target = runtime.block_on(connector.connect(&config, "")).expect("target");
+        for (handle, sql) in [
+            (source, "CREATE TABLE orders (id INTEGER, note TEXT)"),
+            (target, "CREATE TABLE orders (id INTEGER, note TEXT)"),
+            (
+                source,
+                "INSERT INTO orders VALUES (2, 'insert first'), (1, 'replace second')",
+            ),
+            (target, "INSERT INTO orders VALUES (1, 'existing')"),
+        ] {
+            runtime
+                .block_on(connector.execute(&handle, sql, &[]))
+                .expect("setup fixture");
+        }
+        let mut copy = ConnectorCopy::new(connector.clone(), runtime.handle().clone(), source, target);
+        copy.before_write = Some(race.into());
+        let mut copy_request = request();
+        copy_request.columns = vec!["id".into(), "note".into()];
+        copy_request.key_columns = vec!["id".into()];
+        copy_tables(&copy, &copy_request).expect_err("zero/multi-row update must abort");
+        let rows = runtime
+            .block_on(connector.query(&target, "SELECT id, note FROM orders", &[]))
+            .expect("read rollback");
+        assert_eq!(rows.rows.len(), remaining);
+        assert!(rows.rows.iter().all(|row| row.0[0] == CellValue::Int64(1)));
+        assert!(rows
+            .rows
+            .iter()
+            .all(|row| row.0[1] != CellValue::Text("replace second".into())));
+        runtime
+            .block_on(connector.disconnect(&source))
+            .expect("disconnect source");
+        runtime
+            .block_on(connector.disconnect(&target))
+            .expect("disconnect target");
+    }
+}
+
+#[test]
+fn sqlite_copy_rolls_back_replace_when_update_fails() {
     let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
     let connector: Arc<dyn DbConnector> = Arc::new(SQLiteConnector::new());
     let config = ConnectionConfig {
@@ -248,7 +363,7 @@ fn sqlite_copy_rolls_back_replace_when_insert_fails() {
     copy_request.columns = vec!["id".into(), "note".into()];
     copy_request.key_columns = vec!["id".into()];
     let copy = ConnectorCopy::new(connector.clone(), runtime.handle().clone(), source, target);
-    let error = copy_tables(&copy, &copy_request).expect_err("replacement insert must fail");
+    let error = copy_tables(&copy, &copy_request).expect_err("replacement update must fail");
     assert!(error.contains("CHECK constraint failed"), "{error}");
 
     let rows = runtime
@@ -387,6 +502,15 @@ fn postgres_copy_preserves_typed_values_and_composite_replace() {
         ))
         .expect("seed conflicting target row");
 
+    for sql in [
+        "ALTER TABLE orders ADD COLUMN local TEXT NOT NULL DEFAULT 'default'",
+        "UPDATE orders SET local = 'keep'",
+        "CREATE TABLE children (tenant TEXT, id BIGINT, FOREIGN KEY (tenant, id) REFERENCES orders(tenant, id) ON DELETE CASCADE)",
+        "INSERT INTO children VALUES ('b', 1)",
+    ] {
+        runtime.block_on(connector.execute(&target, sql, &[])).expect("setup preservation fixture");
+    }
+
     let mut copy_request = request();
     copy_request.columns = vec![
         "tenant".into(),
@@ -424,6 +548,19 @@ fn postgres_copy_preserves_typed_values_and_composite_replace() {
         "{row:?}"
     );
 
+    let local = runtime
+        .block_on(connector.query(&target, "SELECT local FROM orders WHERE tenant = 'b'", &[]))
+        .expect("read target-only column");
+    assert_eq!(local.rows[0].0[0], CellValue::Text("keep".into()));
+    let children = runtime
+        .block_on(connector.query(&target, "SELECT tenant, id FROM children", &[]))
+        .expect("read cascade children");
+    assert_eq!(children.rows.len(), 1);
+    assert_eq!(
+        children.rows[0].0,
+        vec![CellValue::Text("b".into()), CellValue::Int64(1)]
+    );
+
     runtime
         .block_on(connector.disconnect(&source))
         .expect("disconnect source");
@@ -445,7 +582,7 @@ fn postgres_copy_preserves_typed_values_and_composite_replace() {
 
 #[test]
 #[ignore = "requires the disposable PostgreSQL integration fixture"]
-fn postgres_copy_rolls_back_replace_when_insert_fails() {
+fn postgres_copy_rolls_back_replace_when_update_fails() {
     let Some((config, password)) = postgres_config() else {
         eprintln!("DATABASE_URL is not set; PostgreSQL rollback evidence was not collected");
         return;
@@ -515,7 +652,7 @@ fn postgres_copy_rolls_back_replace_when_insert_fails() {
     copy_request.columns = vec!["id".into(), "note".into()];
     copy_request.key_columns = vec!["id".into()];
     let copy = ConnectorCopy::new(connector.clone(), runtime.handle().clone(), source, target);
-    let error = copy_tables(&copy, &copy_request).expect_err("replacement insert must fail");
+    let error = copy_tables(&copy, &copy_request).expect_err("replacement update must fail");
     assert!(error.contains("violates check constraint"), "{error}");
 
     let rows = runtime
@@ -880,7 +1017,7 @@ fn mysql_copy_preserves_typed_values_and_composite_replace() {
 
 #[test]
 #[ignore = "requires DATABASE_URL=mysql://... and MYSQL_REFERENCE_DATABASE"]
-fn mysql_copy_rolls_back_replace_when_insert_fails() {
+fn mysql_copy_rolls_back_replace_when_update_fails() {
     let Some(mut fixture) = mysql_fixture("mysql_copy_rollback") else {
         eprintln!("skipping MySQL rollback copy: MySQL DATABASE_URL or MYSQL_REFERENCE_DATABASE is unavailable");
         return;
@@ -1384,7 +1521,7 @@ fn sqlserver_copy_preserves_typed_values_and_composite_replace() {
 
 #[test]
 #[ignore = "requires SQLSERVER_URL with CREATE DATABASE permission"]
-fn sqlserver_copy_rolls_back_replace_when_insert_fails() {
+fn sqlserver_copy_rolls_back_replace_when_update_fails() {
     let Some(mut fixture) = sqlserver_fixture() else {
         eprintln!("skipping SQL Server rollback copy: SQLSERVER_URL is unavailable");
         return;

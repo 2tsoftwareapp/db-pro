@@ -336,37 +336,64 @@ fn write_statements(
         .map(|index| connector.placeholder(target_id, index))
         .collect::<Result<Vec<_>, _>>()?
         .join(", ");
-    let delete_placeholders = (1..=key_indices.len())
-        .map(|index| connector.placeholder(target_id, index))
-        .collect::<Result<Vec<_>, _>>()?;
-    let delete_predicate = key_indices
+    // Conflict keys locate the existing row; keep its identity (including
+    // collation-equivalent key values) and any columns not selected for copy.
+    let value_indices: Vec<usize> = (0..columns.len())
+        .filter(|index| !key_indices.contains(index))
+        .collect();
+    let assignments = value_indices
         .iter()
-        .zip(delete_placeholders.iter())
-        .map(|(column_index, placeholder)| {
+        .enumerate()
+        .map(|(index, column_index)| {
             Ok(format!(
-                "{} = {placeholder}",
-                connector.quote(target_id, &columns[*column_index])?
+                "{} = {}",
+                connector.quote(target_id, &columns[*column_index])?,
+                connector.placeholder(target_id, index + 1)?
+            ))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let assignments = if assignments.is_empty() {
+        let key = connector.quote(target_id, &columns[key_indices[0]])?;
+        format!("{key} = {key}")
+    } else {
+        assignments.join(", ")
+    };
+    let update_predicate = key_indices
+        .iter()
+        .enumerate()
+        .map(|(index, column_index)| {
+            Ok(format!(
+                "{} = {}",
+                connector.quote(target_id, &columns[*column_index])?,
+                connector.placeholder(target_id, value_indices.len() + index + 1)?
             ))
         })
         .collect::<Result<Vec<_>, String>>()?
         .join(" AND ");
 
     for write in written {
-        let key = row_key(&write.row, key_indices)?;
-        if write.replace_existing {
-            statements.push(ParameterizedTransactionStatement {
-                sql: format!("DELETE FROM {qualified_table} WHERE {delete_predicate}"),
-                params: key.iter().map(cell_to_param).collect(),
+        let statement = if write.replace_existing {
+            let key = row_key(&write.row, key_indices)?;
+            let mut params: Vec<QueryParam> = value_indices
+                .iter()
+                .map(|index| cell_to_param(&write.row.0[*index]))
+                .collect();
+            params.extend(key.iter().map(cell_to_param));
+            ParameterizedTransactionStatement {
+                sql: format!("UPDATE {qualified_table} SET {assignments} WHERE {update_predicate}"),
+                params,
                 expect_affected_rows: true,
                 max_affected_rows: Some(1),
-            });
-        }
-        statements.push(ParameterizedTransactionStatement {
-            sql: format!("INSERT INTO {qualified_table} ({column_sql}) VALUES ({insert_placeholders})"),
-            params: write.row.0.iter().map(cell_to_param).collect(),
-            expect_affected_rows: true,
-            max_affected_rows: None,
-        });
+            }
+        } else {
+            ParameterizedTransactionStatement {
+                sql: format!("INSERT INTO {qualified_table} ({column_sql}) VALUES ({insert_placeholders})"),
+                params: write.row.0.iter().map(cell_to_param).collect(),
+                expect_affected_rows: true,
+                max_affected_rows: None,
+            }
+        };
+        statements.push(statement);
     }
     Ok(statements)
 }

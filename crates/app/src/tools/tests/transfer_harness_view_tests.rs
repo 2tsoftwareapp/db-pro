@@ -260,10 +260,14 @@ fn chosen_copy_reads_tables_from_empty_form() {
     );
     assert_eq!(management.transfer.transfer_jobs[0].status, TransferStatus::Succeeded);
     let writes = replace.executes.lock().expect("execute log");
-    assert!(writes.iter().any(|(sql, _)| sql.contains("DELETE FROM")), "{writes:?}");
-    assert!(writes
-        .iter()
-        .any(|(_, params)| params == &["1".to_owned(), "Alice".to_owned()]));
+    assert!(
+        writes.iter().any(|(sql, params)| {
+            sql.contains("UPDATE \"public\".\"orders\" SET \"name\" = $1 WHERE \"id\" = $2")
+                && params == &["Alice".to_owned(), "1".to_owned()]
+        }),
+        "{writes:?}"
+    );
+    assert!(!writes.iter().any(|(sql, _)| sql.contains("DELETE FROM")), "{writes:?}");
     assert!(writes
         .iter()
         .any(|(_, params)| params == &["2".to_owned(), "Bob".to_owned()]));

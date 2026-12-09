@@ -338,7 +338,7 @@ fn composite_key_can_be_non_leading_and_replace_uses_full_predicate() {
 
     assert_eq!(output.rows_written, 2);
     let executes = connector.executes.lock().expect("execute log");
-    assert_eq!(executes.len(), 3, "{executes:?}");
+    assert_eq!(executes.len(), 2, "{executes:?}");
     assert_eq!(
         executes[0].params,
         vec![
@@ -349,21 +349,39 @@ fn composite_key_can_be_non_leading_and_replace_uses_full_predicate() {
     );
     assert_eq!(
         executes[1].sql,
-        "DELETE FROM \"public\".\"orders\" WHERE \"tenant\" = $1 AND \"id\" = $2"
+        "UPDATE \"public\".\"orders\" SET \"name\" = $1 WHERE \"tenant\" = $2 AND \"id\" = $3"
     );
     assert_eq!(
         executes[1].params,
-        vec![QueryParam::Text("b".into()), QueryParam::Int64(1)]
-    );
-    assert_eq!(executes[1].max_affected_rows, Some(1));
-    assert_eq!(
-        executes[2].params,
         vec![
-            QueryParam::Int64(1),
+            QueryParam::Text("New B".into()),
             QueryParam::Text("b".into()),
-            QueryParam::Text("New B".into())
+            QueryParam::Int64(1)
         ]
     );
+    assert!(executes[1].expect_affected_rows);
+    assert_eq!(executes[1].max_affected_rows, Some(1));
+}
+
+#[test]
+fn key_only_replace_preserves_existing_key_and_requires_exactly_one_row() {
+    let source = result(&[("id", false)], vec![vec![text("a")]]);
+    let target = result(&[("id", false)], vec![vec![text("A")]]);
+    let connector = FixtureCopy::case_insensitive(source, target);
+    let mut copy_request = request(CopyFormat::Csv, TransferConflictPolicy::Replace);
+    copy_request.columns = vec!["id".into()];
+
+    copy_tables(&connector, &copy_request).expect("key-only copy");
+
+    let executes = connector.executes.lock().expect("execute log");
+    assert_eq!(executes.len(), 1);
+    assert_eq!(
+        executes[0].sql,
+        "UPDATE \"public\".\"orders\" SET \"id\" = \"id\" WHERE \"id\" = $1"
+    );
+    assert_eq!(executes[0].params, vec![QueryParam::Text("a".into())]);
+    assert!(executes[0].expect_affected_rows);
+    assert_eq!(executes[0].max_affected_rows, Some(1));
 }
 
 #[test]
@@ -379,10 +397,15 @@ fn replace_detects_target_conflicts_with_database_collation() {
         .expect("case-insensitive target conflict must be replaced");
 
     let executes = connector.executes.lock().expect("execute log");
-    assert_eq!(executes.len(), 2, "{executes:?}");
-    assert!(executes[0].sql.starts_with("DELETE FROM"), "{executes:?}");
-    assert_eq!(executes[0].params, vec![QueryParam::Text("a".into())]);
-    assert!(executes[1].sql.starts_with("INSERT INTO"), "{executes:?}");
+    assert_eq!(executes.len(), 1, "{executes:?}");
+    assert_eq!(
+        executes[0].sql,
+        "UPDATE \"public\".\"orders\" SET \"name\" = $1 WHERE \"id\" = $2"
+    );
+    assert_eq!(
+        executes[0].params,
+        vec![QueryParam::Text("Replacement".into()), QueryParam::Text("a".into())]
+    );
 }
 
 #[test]
@@ -467,7 +490,7 @@ fn copy_reads_source_and_target_and_applies_conflict() {
     assert_eq!(json.rows_written, 2);
     let executes = connector.executes.lock().expect("execute log");
     assert!(
-        executes.iter().any(|(_, sql, _)| sql.starts_with("DELETE FROM")),
+        executes.iter().any(|(_, sql, _)| sql.starts_with("UPDATE ")),
         "{executes:?}"
     );
     assert!(executes
@@ -564,8 +587,8 @@ impl TableCopyConnector for ReplaceFailureCopy {
             };
             if statement.sql.starts_with("DELETE FROM") {
                 pending.retain(|(id, _)| id != key);
-            } else if statement.sql.starts_with("INSERT INTO") {
-                return Err("injected replacement insert failure".into());
+            } else if statement.sql.starts_with("UPDATE ") {
+                return Err("injected replacement update failure".into());
             } else {
                 return Err(format!("unexpected statement: {}", statement.sql));
             }
@@ -579,9 +602,9 @@ impl TableCopyConnector for ReplaceFailureCopy {
 fn replace_failure_preserves_the_existing_target_row() {
     let connector = ReplaceFailureCopy::new();
     let error = copy_tables(&connector, &request(CopyFormat::Csv, TransferConflictPolicy::Replace))
-        .expect_err("the injected replacement insert must fail");
+        .expect_err("the injected replacement update must fail");
 
-    assert!(error.contains("injected replacement insert failure"), "{error}");
+    assert!(error.contains("injected replacement update failure"), "{error}");
     assert_eq!(
         *connector.target.lock().expect("target rows"),
         vec![("1".into(), "Existing".into())],
