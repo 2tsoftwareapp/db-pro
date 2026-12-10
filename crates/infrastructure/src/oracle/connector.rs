@@ -103,6 +103,11 @@ impl OracleConnector {
                     "Oracle custom CA/client certificates require wallet support".into(),
                 ));
             }
+            // oracle-rs builds its rustls config from the process-wide provider, and this binary
+            // links both `ring` and `aws-lc-rs`, so rustls cannot pick a default and panics. That panic
+            // killed the connect task and left the UI on "Connecting" forever. `Err` only means a
+            // provider is already installed, which is what we need.
+            let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
             oracle_config = oracle_config
                 .with_tls()
                 .map_err(|error| DbError::SslError(format!("Oracle TLS setup failed: {error}")))?;

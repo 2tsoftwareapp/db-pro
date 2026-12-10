@@ -1867,6 +1867,7 @@ dependencies = [
  "oracle-rs",
  "rand 0.10.4",
  "rusqlite",
+ "rustls",
  "serde",
  "serde_json",
  "sqlx",
