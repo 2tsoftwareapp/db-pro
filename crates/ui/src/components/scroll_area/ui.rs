@@ -17,6 +17,7 @@ pub struct ScrollArea {
     stick_to_bottom: Option<bool>,
     vertical_scroll_offset: Option<f32>,
     horizontal_scroll_offset: Option<f32>,
+    show_scrollbars: bool,
     // Retained as part of the stable constructor contract; ScrollArea currently uses egui's
     // native visuals directly and has no theme-specific paint decisions.
     #[allow(dead_code)]
@@ -34,6 +35,7 @@ impl ScrollArea {
             stick_to_bottom: None,
             vertical_scroll_offset: None,
             horizontal_scroll_offset: None,
+            show_scrollbars: false,
             theme,
         }
     }
@@ -53,6 +55,11 @@ impl ScrollArea {
     }
     pub fn auto_shrink(mut self, shrink: [bool; 2]) -> Self {
         self.auto_shrink = shrink;
+        self
+    }
+    /// Show draggable scrollbars only when the enabled axes overflow.
+    pub fn scrollbars(mut self, visible: bool) -> Self {
+        self.show_scrollbars = visible;
         self
     }
     pub fn max_height(mut self, max_height: f32) -> Self {
@@ -77,7 +84,11 @@ impl ScrollArea {
         // selected presentation settings on egui's native scroll container.
         let mut area = egui::ScrollArea::new(handler::scroll_axes(self.horizontal, self.vertical))
             .auto_shrink(self.auto_shrink)
-            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+            .scroll_bar_visibility(if self.show_scrollbars {
+                egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded
+            } else {
+                egui::scroll_area::ScrollBarVisibility::AlwaysHidden
+            });
         if let Some(max_height) = self.max_height {
             area = area.max_height(max_height);
         }
@@ -155,3 +166,7 @@ pub fn name_scroll_bars(ctx: &egui::Context, scroll_area_id: egui::Id, label: &s
         });
     }
 }
+
+#[cfg(test)]
+#[path = "tests/ui_tests.rs"]
+mod tests;

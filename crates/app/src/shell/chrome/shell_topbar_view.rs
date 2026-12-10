@@ -247,12 +247,9 @@ impl ShellTopbarContext<'_> {
                 if self.connection_name.len() > 22 {
                     response.on_hover_text(self.connection_name);
                 }
-                let driver_tag = if self.driver.to_ascii_lowercase().contains("sqlite") {
-                    "SQLite"
-                } else {
-                    "PostgreSQL"
-                };
-                Badge::new(driver_tag, self.theme)
+                let driver_name = db_pro_core::domain::connection::DriverType::from_name(self.driver)
+                    .map_or(self.driver, |driver| driver.display_name());
+                Badge::new(driver_name, self.theme)
                     .variant(BadgeVariant::Secondary)
                     .compact(true)
                     .show(ui);

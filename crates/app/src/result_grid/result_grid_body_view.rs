@@ -90,6 +90,7 @@ pub(super) fn draw_body(
             let header_scroll = crate::components::ScrollArea::new(context.theme)
                 .horizontal(true)
                 .vertical(false)
+                .auto_shrink([false, true])
                 .id_salt("result-grid-columns-scroll")
                 .show_with_output(ui, |ui| {
                     ui.spacing_mut().item_spacing = Vec2::ZERO;

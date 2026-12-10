@@ -11,5 +11,6 @@ ScrollArea::new(theme).both().max_height(400.0).show(ui, |ui| {
 ```
 
 `horizontal`, `vertical`, and `both` preserve egui's `[horizontal, vertical]` axis order.
-The component temporarily removes the clip margin while egui paints scrollbars and restores
-the caller's visuals before returning, so sibling widgets keep their original style.
+Use `.scrollbars(true)` for a draggable thumb when content overflows. The shared theme
+reserves a gutter for its hover width, keeping text and trailing badges clear of the thumb.
+egui owns wheel, dragging, scroll state and accessible controls.

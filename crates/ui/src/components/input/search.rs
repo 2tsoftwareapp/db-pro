@@ -12,7 +12,7 @@ use crate::{
             layout::{paint_field_chrome, resolve_field_width, FieldChromeState},
         },
     },
-    tokens::{FONT_SIZE_KBD, RADIUS_INPUT, SPACE_SM, SPACE_XS, STROKE_THIN},
+    tokens::{component::button::BUTTON_ICON_SIZE_SM, FONT_SIZE_KBD, RADIUS_INPUT, SPACE_SM, SPACE_XS, STROKE_THIN},
     DbProTheme,
 };
 
@@ -64,10 +64,14 @@ impl<'a> SearchInput<'a> {
         .show(ui, |ui| {
             ui.set_min_width(inner_w);
             ui.set_max_width(inner_w);
+            // The clear button must fit before laying out the icon and text, or
+            // the row grows after them and shifts the baseline on the first keystroke.
+            let row_height = ui.spacing().interact_size.y.max(BUTTON_ICON_SIZE_SM.y);
+            ui.spacing_mut().interact_size.y = row_height;
             // Bound the row height instead of inheriting the dialog's full remaining
             // height. Keep reading order left-to-right even in a right-aligned toolbar.
             ui.allocate_ui_with_layout(
-                egui::vec2(inner_w, ui.spacing().interact_size.y),
+                egui::vec2(inner_w, row_height),
                 Layout::left_to_right(Align::Center),
                 |ui| {
                     let icon = ui.label(
@@ -98,6 +102,7 @@ impl<'a> SearchInput<'a> {
                         TextEdit::singleline(self.value)
                             .hint_text(RichText::new(self.placeholder).color(self.theme.text_muted))
                             .desired_width((inner_w - reserved).max(0.0))
+                            .align(egui::Align2::LEFT_CENTER)
                             .margin(Margin::ZERO)
                             .frame(egui::Frame::NONE)
                             .text_color(self.theme.text_primary),

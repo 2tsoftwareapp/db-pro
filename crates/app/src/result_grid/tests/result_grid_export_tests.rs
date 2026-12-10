@@ -303,3 +303,9 @@ fn review_r7_raw_csv_keeps_field_and_row_boundaries() {
         assert_eq!(format_cell_csv(&UiCell::Text(input.into())), expected);
     }
 }
+
+#[test]
+fn oracle_table_snippet_uses_fetch_first() {
+    assert_eq!(select_top_snippet("Oracle", "\"APP\".\"CUSTOMERS\"", 100),
+        "SELECT *\nFROM \"APP\".\"CUSTOMERS\"\nFETCH FIRST 100 ROWS ONLY;");
+}

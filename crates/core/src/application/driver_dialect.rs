@@ -18,16 +18,7 @@ impl DriverDialect {
 }
 
 pub fn driver_type_from_name(driver: &str) -> DriverType {
-    let name = driver.to_ascii_lowercase();
-    if name.contains("mysql") || name.contains("maria") {
-        DriverType::Mysql
-    } else if name.contains("sqlserver") || name.contains("mssql") || name.contains("sql server") {
-        DriverType::SqlServer
-    } else if name.contains("sqlite") {
-        DriverType::SQLite
-    } else {
-        DriverType::Postgres
-    }
+    DriverType::from_name(driver).unwrap_or(DriverType::Postgres)
 }
 
 impl SqlDialect for DriverDialect {

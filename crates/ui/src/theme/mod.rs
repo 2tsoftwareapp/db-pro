@@ -11,8 +11,8 @@ use crate::tokens::{
     component::button::BUTTON_DEFAULT_PADDING,
     semantic::{subtle_wash, SemanticTokens},
     FONT_SIZE_BADGE, FONT_SIZE_MONO_UI, FONT_SIZE_UI_LABEL, RADIUS_BUTTON, RADIUS_DIALOG, RADIUS_POPOVER,
-    SHADOW_ALPHA_DARK, SHADOW_ALPHA_LIGHT, SHADOW_BLUR, SHADOW_OFFSET_Y, SPACE_2XL, SPACE_MD, SPACE_SM, SPACE_XS,
-    STROKE_THIN, WINDOW_SHADOW_ALPHA,
+    SHADOW_ALPHA_DARK, SHADOW_ALPHA_LIGHT, SHADOW_BLUR, SHADOW_OFFSET_Y, SPACE_2XL, SPACE_3XL, SPACE_MD, SPACE_SM,
+    SPACE_XS, STROKE_THIN, WINDOW_SHADOW_ALPHA,
 };
 
 // Renderer adapter mapping: these translate design tokens into egui's own style
@@ -464,13 +464,17 @@ impl DbProTheme {
             style.visuals = visuals;
             style.spacing.item_spacing = EGUI_ITEM_SPACING;
             style.spacing.button_padding = EGUI_BUTTON_PADDING;
-            // macOS-style overlay scrollbars: nothing painted at rest, thin thumb on
-            // hover/scroll, expanding slightly when the bar itself is hovered.
+            // Reserve the hover width so the thumb never covers labels or trailing badges.
             style.spacing.scroll = egui::style::ScrollStyle {
+                bar_width: SPACE_SM,
+                floating_width: SPACE_XS,
+                floating_allocated_width: SPACE_SM + SPACE_XS,
+                handle_min_length: SPACE_3XL,
+                foreground_color: true,
                 dormant_background_opacity: 0.0,
-                dormant_handle_opacity: 0.0,
+                dormant_handle_opacity: 0.8,
                 active_background_opacity: 0.0,
-                active_handle_opacity: 0.5,
+                active_handle_opacity: 0.9,
                 interact_background_opacity: 0.0,
                 interact_handle_opacity: 1.0,
                 ..egui::style::ScrollStyle::thin()

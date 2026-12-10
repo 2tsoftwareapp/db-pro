@@ -23,7 +23,7 @@ db-pro-core = { path = "../core" }
 db-pro-app = { path = "../app" }
 db-pro-ui = { path = "../ui" }
 db-pro-runtime = { path = "../runtime" }
-eframe = { version = "0.38.0", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "accesskit", "persistence"] }
+eframe = { version = "0.38.0", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "accesskit", "persistence", "clipboard"] }
 # Already in the lock file as an `eframe` dependency, so `--locked --offline` works.
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 tokio.workspace = true

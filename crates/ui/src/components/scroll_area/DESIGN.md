@@ -1,6 +1,6 @@
 # ScrollArea design
 
-`ScrollArea` is a thin builder around egui's native scroll container. It translates horizontal/vertical flags to egui's `[horizontal, vertical]` ordering, applies auto-shrink and optional maximum height, then renders the caller closure. The handler temporarily adjusts scrollbar clip visuals and restores the caller's previous visuals before returning.
+`ScrollArea` is a thin builder around egui's native scroll container. It translates horizontal/vertical flags to egui's `[horizontal, vertical]` ordering, applies auto-shrink, optional maximum height and scrollbar visibility, then renders the caller closure. `DbProTheme` owns the native scrollbar style; opted-in bars reserve room for the expanded thumb and remain visible at rest when content overflows.
 
 The component adds no custom scrollbar painting, keyboard model, or retained data state. egui owns pointer wheel, drag, and keyboard scroll behavior. Keep the child content's focus and accessible labels in the child widgets; the scroll wrapper does not add a role.
 

@@ -153,7 +153,8 @@ configure. See LIM-019 in [known limitations](docs/release/known-limitations.md)
 
 ### Prerequisites
 
-- Rust toolchain from `rust-toolchain.toml` (pinned to **1.95.0**)
+- Rust toolchain from `rust-toolchain.toml` (nguồn phiên bản chuẩn, được Makefile đọc tự động)
+- GNU Make, POSIX shell và `rustup` (Windows: chạy Make trong Git Bash/MSYS2 với MSVC toolchain)
 - Native windowing/GL development headers
   - macOS: Xcode command line tools
   - Linux: `libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev`; at runtime a D-Bus
@@ -167,8 +168,34 @@ No Node.js, pnpm, or WebView runtime is required.
 ```bash
 git clone https://github.com/truongnat/db-pro.git
 cd db-pro
-cargo run -p db-pro-native
+make help
+make setup
+make doctor
+make run
 ```
+
+`setup` cài toolchain đã pin cùng `rustfmt`, `clippy` và nightly rustfmt theo
+quy định format của repo; không đổi Rust mặc định
+của máy. Các lệnh dùng `cargo +<pin>` nên vẫn đúng khi terminal đặt
+`RUSTUP_TOOLCHAIN` khác phiên bản repo. Cài các thư viện native ở trên bằng
+package manager của hệ điều hành nếu máy chưa có.
+
+| Lệnh | Mục đích |
+|---|---|
+| `make` / `make help` | Liệt kê các lệnh và cách dùng |
+| `make build` | Build bản dev |
+| `make release` | Build bản release tối ưu |
+| `make run-release` | Build và mở bản release khi build thành công |
+| `make run ARGS="--help"` | Truyền tham số cho app |
+| `make doctor` | Kiểm tra compiler và thư mục output của Cargo |
+| `make check` / `make lint` / `make test` | Kiểm tra workspace bằng toolchain đã pin |
+| `make fmt` / `make fmt-check` | Format hoặc kiểm tra format bằng nightly |
+| `make verify` | Chạy tuần tự fmt-check, check, lint và test |
+
+Chạy Make từ thư mục repo; từ nơi khác dùng `make -C /path/to/db-pro <target>`.
+`run` và `run-release` dùng `cargo run` để Cargo tự tìm executable; không giả định
+binary nằm ở `./target/release`. Cấu hình Cargo hoặc `CARGO_TARGET_DIR` vẫn
+được giữ nguyên. Không tự xóa build cache hoặc dữ liệu ứng dụng.
 
 Runtime state (`meta.db` plus the credential store) goes to `./.db-pro-data` when that directory
 already exists — the usual case for a checkout — otherwise to your per-user data directory
@@ -181,10 +208,7 @@ build can additionally prompt for keychain access on first launch.
 ### Rust quality gates
 
 ```bash
-cargo fmt --all -- --check
-cargo check --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+make verify
 ```
 
 PostgreSQL integration tests are `#[ignore]`d by default and require `DATABASE_URL`; they run
@@ -193,9 +217,10 @@ with `cargo test -p db-pro-infrastructure --test pg_integration -- --ignored`.
 ### Build a release binary
 
 ```bash
-cargo build --release --locked -p db-pro-native
-# -> target/release/db-pro-native (default layout; a cargo `target-dir`/`build.target`
-#    setting or a Windows build moves it — tooling should read the path cargo reports)
+make release
+
+# Build rồi mở app:
+make run-release
 ```
 
 Release archives are produced by `.github/workflows/release.yml` (or locally with

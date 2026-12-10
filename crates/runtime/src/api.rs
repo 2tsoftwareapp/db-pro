@@ -6,7 +6,7 @@ use db_pro_core::application::{
     MonitoringService, QueryService, RlsService, SchemaService, TableDataMutation, TableDataService, UserService,
 };
 use db_pro_core::domain::backup::{BackupOptions, BackupResult, RestoreOptions};
-use db_pro_core::domain::connection::{Connection, ConnectionConfig, ConnectionId, DriverType};
+use db_pro_core::domain::connection::{Connection, ConnectionConfig, ConnectionId};
 use db_pro_core::domain::cross_connection::{DataDiff, SchemaDiff};
 use db_pro_core::domain::error::DbError;
 use db_pro_core::domain::history::{QueryHistory, SavedQuery, SavedQueryFolder};
@@ -931,13 +931,7 @@ fn summary_from_connection(connection: db_pro_core::domain::connection::Connecti
         port: connection.config.port,
         database: connection.config.database,
         username: connection.config.username,
-        driver: match connection.config.driver {
-            DriverType::Postgres => "PostgreSQL".to_owned(),
-            DriverType::SQLite => "SQLite".to_owned(),
-            DriverType::Mysql => "MySQL".to_owned(),
-            DriverType::SqlServer => "SQL Server".to_owned(),
-            DriverType::Oracle => "Oracle".to_owned(),
-        },
+        driver: connection.config.driver.display_name().to_owned(),
         ssl_mode: connection.config.ssl_mode,
         readonly: connection.config.readonly,
         create_if_missing: connection.config.create_if_missing,

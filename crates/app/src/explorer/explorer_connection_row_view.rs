@@ -141,16 +141,19 @@ impl ConnectionRowContext<'_> {
         }
     }
 
-    fn badge_text(&self) -> &'static str {
+    fn badge_text(&self) -> &str {
         if self.is_failed {
             "ERR"
-        } else if self.connection.driver.eq_ignore_ascii_case("postgresql") {
-            "PG"
         } else {
-            "SQLITE"
+            db_pro_core::domain::connection::DriverType::from_name(&self.connection.driver)
+                .map_or(&self.connection.driver, |driver| driver.short_name())
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests/explorer_connection_row_view_tests.rs"]
+mod tests;
 
 fn connection_context_menu(
     ui: &mut egui::Ui,

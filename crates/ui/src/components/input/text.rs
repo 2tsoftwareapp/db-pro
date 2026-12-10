@@ -192,6 +192,7 @@ impl<'a> Input<'a> {
                         text_edit
                             .hint_text(RichText::new(self.placeholder.as_ref()).color(self.theme.text_muted))
                             .desired_width(edit_w)
+                            .align(egui::Align2::LEFT_CENTER)
                             .margin(Margin::ZERO)
                             .frame(egui::Frame::NONE)
                             .password(self.password)

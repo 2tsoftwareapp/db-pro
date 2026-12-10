@@ -289,3 +289,21 @@ fn without_secrets_clears_ssh_password_for_profile_export() {
     assert_eq!(exported.version, 1);
     assert!(exported.connections[0].ssh_tunnel.as_ref().unwrap().password.is_none());
 }
+
+#[test]
+fn provider_names_round_trip_and_unknown_names_are_rejected() {
+    for driver in [
+        DriverType::Postgres,
+        DriverType::SQLite,
+        DriverType::Mysql,
+        DriverType::SqlServer,
+        DriverType::Oracle,
+    ] {
+        assert_eq!(DriverType::from_name(driver.display_name()), Some(driver));
+        assert!(!driver.short_name().is_empty());
+    }
+    assert_eq!(DriverType::from_name(" ORACLE "), Some(DriverType::Oracle));
+    assert_eq!(DriverType::from_name("mssql"), Some(DriverType::SqlServer));
+    assert_eq!(DriverType::from_name("unknown-provider"), None);
+    assert_eq!(DriverType::from_name(""), None);
+}

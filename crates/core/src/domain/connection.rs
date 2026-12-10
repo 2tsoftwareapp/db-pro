@@ -46,6 +46,37 @@ pub enum DriverType {
     Oracle,
 }
 
+impl DriverType {
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "postgres" | "postgresql" | "pg" => Some(Self::Postgres),
+            "sqlite" | "sqlite3" => Some(Self::SQLite),
+            "mysql" | "mariadb" => Some(Self::Mysql),
+            "sql server" | "sqlserver" | "mssql" => Some(Self::SqlServer),
+            "oracle" => Some(Self::Oracle),
+            _ => None,
+        }
+    }
+
+    pub fn display_name(self) -> &'static str {
+        self.labels().0
+    }
+
+    pub fn short_name(self) -> &'static str {
+        self.labels().1
+    }
+
+    fn labels(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Postgres => ("PostgreSQL", "PG"),
+            Self::SQLite => ("SQLite", "SQLITE"),
+            Self::Mysql => ("MySQL", "MYSQL"),
+            Self::SqlServer => ("SQL Server", "MSSQL"),
+            Self::Oracle => ("Oracle", "ORA"),
+        }
+    }
+}
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SslMode {

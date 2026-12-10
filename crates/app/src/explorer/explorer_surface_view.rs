@@ -17,7 +17,7 @@ use super::{
     Button, ButtonSize, ButtonVariant, ConnectionCatalogState, ConnectionLifecycleState, DbProTheme, Icon,
     SchemaExplorerState, UiConnectionSummary, UiTableInfo,
 };
-use crate::components::ScrollArea;
+use crate::components::{name_scroll_bars, ScrollArea};
 use eframe::egui;
 use crate::tokens::{SPACE_SM, SPACE_XS};
 
@@ -92,17 +92,18 @@ impl ExplorerSurfaceContext<'_> {
             ui.add_space(SPACE_XS);
         }
 
-        let tree_width = ui
-            .max_rect()
-            .width()
-            .max(ui.available_width())
-            .min(ui.clip_rect().width());
         let scroll_h = ui.available_height();
-        ScrollArea::new(self.theme)
+        let scroll = ScrollArea::new(self.theme)
+            .scrollbars(true)
             .id_salt(EXPLORER_SCROLL_ID)
             .auto_shrink([false, false])
             .max_height(scroll_h)
-            .show(ui, |ui| {
+            .show_with_output(ui, |ui| {
+                let tree_width = ui
+                    .max_rect()
+                    .width()
+                    .max(ui.available_width())
+                    .min(ui.clip_rect().width());
                 ui.set_min_width(tree_width);
                 ui.set_max_width(tree_width);
                 ui.expand_to_include_x(ui.max_rect().left() + tree_width);
@@ -163,6 +164,7 @@ impl ExplorerSurfaceContext<'_> {
                     CatalogSurface::Empty => actions.extend(self.draw_empty_state(ui)),
                 }
             });
+        name_scroll_bars(ui.ctx(), scroll.id, "Database explorer");
         actions
     }
 

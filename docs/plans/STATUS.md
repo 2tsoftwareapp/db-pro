@@ -2,6 +2,16 @@
 
 Canonical lifecycle: `BACKLOG → PLANNING → IMPLEMENTING → REVIEW → RUNTIME_VERIFY → COMPLETED`.
 
+- [Scrollbar sidebar](active/sidebar-scrollbars/PLAN.md): `IMPLEMENTING` — core opt-in, theme và gutter đã sửa; đang kiểm chứng native runtime.
+
+- [Oracle catalog và nhãn provider](active/oracle-catalog-provider-labels/PLAN.md): `RUNTIME_VERIFY` — Oracle native UI preview đủ 15 dòng ở 3 kích thước/light-dark, provider labels dùng chung, row-layout regression và release pass; lỗi nền workspace vẫn mở.
+
+- [Input alignment và clipboard](active/input-alignment-clipboard/PLAN.md): `RUNTIME_VERIFY` — test input/release và clipboard X11 pass; Wayland/cross-platform pending.
+
+| Cập nhật | Trạng thái | Kiểm chứng |
+|---|---|---|
+| [Build local](completed/local-build-tooling/PLAN.md) — 2026-12-09 | COMPLETED | 5 kiểm tra Make; help, doctor và release build thật pass; xem [VERIFICATION.md](completed/local-build-tooling/VERIFICATION.md) |
+
 > **Newest evidence set — 2026-10-13.** `docs/plans/_audit-2026-10-13/` (see `INDEX.md`)
 > re-audited every plan in this file against HEAD and produced fresh runtime artifacts:
 > **102 native captures** across 34 surfaces × 3 requested sizes (`captures/`,

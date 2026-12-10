@@ -633,3 +633,76 @@ fn click_then_type_in_the_same_frame_goes_to_the_clicked_field() {
         "the previously focused field must not receive the character"
     );
 }
+
+#[test]
+fn single_line_text_stays_centered_when_hint_becomes_short_value() {
+    use crate::{
+        components::{Input, PasswordInput, SearchInput},
+        DbProTheme,
+    };
+    use egui::{CentralPanel, Context, RawInput, Shape};
+
+    for theme in [DbProTheme::light(), DbProTheme::dark()] {
+        for control in ["input", "password", "search"] {
+            let mut empty_rect = None;
+            for initial in ["", "a"] {
+                let ctx = Context::default();
+                DbProTheme::install_fonts(&ctx);
+                theme.apply(&ctx);
+                let mut value = initial.to_owned();
+                let mut visible = true;
+                let output = crate::test_frame::frame(&ctx, RawInput::default(), |ctx| {
+                    CentralPanel::default().show(ctx, |ui| match control {
+                        "password" => {
+                            PasswordInput::new(&mut value, "hint", &mut visible, theme)
+                                .width(300.0)
+                                .show(ui);
+                        }
+                        "search" => {
+                            SearchInput::new(&mut value, "hint", theme).width(300.0).show(ui);
+                        }
+                        _ => {
+                            Input::new(&mut value, "hint", theme)
+                                .leading_icon(lucide_icons::Icon::Tag)
+                                .clearable(true)
+                                .width(300.0)
+                                .show(ui);
+                        }
+                    });
+                });
+                let frame = output
+                    .shapes
+                    .iter()
+                    .find_map(|shape| match &shape.shape {
+                        Shape::Rect(rect) if rect.fill == theme.surface_field => Some(rect.rect),
+                        _ => None,
+                    })
+                    .expect("field frame");
+                if initial.is_empty() {
+                    empty_rect = Some(frame);
+                } else {
+                    assert_eq!(
+                        frame,
+                        empty_rect.expect("empty field geometry"),
+                        "{control} must not move or resize after typing"
+                    );
+                }
+                let expected = if initial.is_empty() { "hint" } else { initial };
+                let text = output
+                    .shapes
+                    .iter()
+                    .find_map(|shape| match &shape.shape {
+                        Shape::Text(text) if text.galley.text() == expected => Some(text),
+                        _ => None,
+                    })
+                    .expect("field text");
+                let text_center = text.pos.y + text.galley.size().y * 0.5;
+                assert!(
+                    (text_center - frame.center().y).abs() <= 1.0,
+                    "{control} value={initial:?}: text center {text_center}, frame {:?}",
+                    frame
+                );
+            }
+        }
+    }
+}

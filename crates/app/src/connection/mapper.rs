@@ -9,17 +9,7 @@ use db_pro_core::domain::connection::{ConnectionConfig, ConnectionEnvironment, D
 
 /// Convert string representation of driver into [`UiDriver`].
 pub fn ui_driver_from_str(driver: &str) -> UiDriver {
-    if driver.eq_ignore_ascii_case("sqlite") {
-        UiDriver::Sqlite
-    } else if driver.eq_ignore_ascii_case("mysql") {
-        UiDriver::Mysql
-    } else if driver.eq_ignore_ascii_case("sql server") || driver.eq_ignore_ascii_case("sqlserver") {
-        UiDriver::SqlServer
-    } else if driver.eq_ignore_ascii_case("oracle") {
-        UiDriver::Oracle
-    } else {
-        UiDriver::Postgres
-    }
+    driver_from_domain(DriverType::from_name(driver).unwrap_or(DriverType::Postgres))
 }
 
 /// Convert [`UiDriver`] to domain [`DriverType`].
