@@ -50,6 +50,9 @@ pub(super) async fn introspect(
     result.indexes = super::schema_indexes::introspect(connector, handle).await?;
     result.foreign_keys = super::schema_foreign_keys::introspect(connector, handle).await?;
     result.check_constraints = super::schema_check_constraints::introspect(connector, handle).await?;
+    result.views = super::schema_objects::read_views(connector, handle).await?;
+    result.functions = super::schema_objects::read_routines(connector, handle).await?;
+    result.triggers = super::schema_objects::read_triggers(connector, handle).await?;
     mark_primary_key_columns(&mut result);
     Ok(result)
 }
