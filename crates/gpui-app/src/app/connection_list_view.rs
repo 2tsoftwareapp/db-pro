@@ -2,6 +2,7 @@
 
 use db_pro_protocol::UiConnectionSummary;
 use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
@@ -12,13 +13,17 @@ use gpui_kit::component::{
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, AppContext as _, Context, Entity, IntoElement as _, ParentElement as _, Styled as _,
-    Subscription, Window,
+    div, px, AnyElement, AppContext as _, ClipboardItem, Context, Entity, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, Styled as _, Subscription, Window,
 };
 
+use super::connection_menu::{
+    connection_menu_entries, connection_uri, open_button_label, ConnectionMenuAction, ConnectionMenuState, MenuEntry,
+};
 use super::i18n::tr;
 use super::preferences::pinned_default_connection_id;
 use super::theme::{driver_accent_color, driver_short_tag, environment_badge_color};
+use super::workspace_section::WorkspaceSection;
 use super::MigrationShell;
 
 const DRIVER_FILTERS: [(&str, &str); 5] = [
@@ -97,8 +102,20 @@ impl MigrationShell {
             .any(|workspace| workspace.connection.id == connection.id);
         let is_startup = pinned_default_connection_id(cx).as_deref() == Some(connection.id.as_str());
         let accent = driver_accent_color(&connection.driver, cx.theme());
+        let state = ConnectionMenuState {
+            is_open,
+            is_pinned: is_startup,
+            busy: self.pending_connect.is_some()
+                || self.pending_editor_load_request.is_some()
+                || self.delete.is_pending()
+                || self.pending_disconnect.is_some(),
+        };
+        let entries = connection_menu_entries(state);
+        let selected = connection.clone();
+        let shell = cx.entity().downgrade();
 
         div()
+            .id(format!("connection-row-{}", connection.id))
             .flex()
             .items_center()
             .justify_between()
@@ -116,7 +133,83 @@ impl MigrationShell {
             .child(div().w(px(3.)).h(px(36.)).rounded(px(2.)).flex_shrink_0().bg(accent))
             .child(self.render_connection_details(connection, is_open, is_startup, cx))
             .child(self.render_connection_actions(connection, is_open, is_startup, cx))
+            .context_menu(move |mut menu, _, _| {
+                for entry in &entries {
+                    match entry {
+                        MenuEntry::Separator => menu = menu.separator(),
+                        MenuEntry::Item {
+                            action,
+                            label,
+                            icon,
+                            danger,
+                            enabled,
+                        } => {
+                            let mut item = PopupMenuItem::new(*label);
+                            if let Some(icon) = icon {
+                                item = item.icon(*icon);
+                            }
+                            if *danger {
+                                item = item.danger();
+                            }
+                            item = item.disabled(!*enabled);
+                            let action = *action;
+                            let connection = selected.clone();
+                            let shell = shell.clone();
+                            menu = menu.item(item.on_click(move |_, window, cx| {
+                                let _ = shell.update(cx, |this, cx| {
+                                    this.run_connection_menu_action(action, &connection, window, cx);
+                                });
+                            }));
+                        }
+                    }
+                }
+                menu
+            })
             .into_any_element()
+    }
+
+    fn run_connection_menu_action(
+        &mut self,
+        action: ConnectionMenuAction,
+        connection: &UiConnectionSummary,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use ConnectionMenuAction as Action;
+
+        match action {
+            Action::Open | Action::GoTo => self.open_connection(connection.clone(), cx),
+            Action::NewQuery => {
+                if let Some(query) = self
+                    .workspaces
+                    .iter()
+                    .find(|workspace| workspace.connection.id == connection.id)
+                    .map(|workspace| workspace.query.clone())
+                {
+                    self.select_workspace(&connection.id);
+                    query.update(cx, |query, cx| query.open_sql("", window, cx));
+                    self.show_section(WorkspaceSection::Query, cx);
+                    cx.notify();
+                }
+            }
+            Action::Disconnect => {
+                if self
+                    .workspaces
+                    .iter()
+                    .any(|workspace| workspace.connection.id == connection.id)
+                {
+                    self.select_workspace(&connection.id);
+                    self.request_close_active_workspace(cx);
+                    cx.notify();
+                }
+            }
+            Action::Edit => self.open_edit_connection(connection.id.clone(), cx),
+            Action::Duplicate => self.open_duplicate_connection(connection.id.clone(), cx),
+            Action::TogglePin => self.toggle_pinned_default_connection(connection.id.clone(), cx),
+            Action::CopyName => cx.write_to_clipboard(ClipboardItem::new_string(connection.name.clone())),
+            Action::CopyUri => cx.write_to_clipboard(ClipboardItem::new_string(connection_uri(connection))),
+            Action::Delete => self.request_delete_connection(connection.id.clone(), cx),
+        }
     }
 
     fn render_connection_details(
@@ -204,13 +297,8 @@ impl MigrationShell {
         let edit_id = connection.id.clone();
         let duplicate_id = connection.id.clone();
         let pin_id = connection.id.clone();
-        let open_label = if self.pending_connect.is_some() {
-            "Connecting…"
-        } else if is_open {
-            "Switch"
-        } else {
-            "Open"
-        };
+        let pending_connect_id = self.pending_connect.as_ref().map(|(_, pending)| pending.id.as_str());
+        let open_label = open_button_label(pending_connect_id, &connection.id, is_open);
 
         div()
             .flex()

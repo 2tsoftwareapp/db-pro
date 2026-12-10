@@ -19,6 +19,7 @@ mod connection_delete;
 mod connection_editor_view;
 mod connection_fields;
 mod connection_list_view;
+mod connection_menu;
 pub(crate) mod i18n;
 pub(crate) mod keybindings;
 pub(crate) mod notifications;

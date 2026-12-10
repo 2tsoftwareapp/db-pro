@@ -76,3 +76,13 @@ grep -rn 'ui\.checkbox\|ui\.button(\|ui\.radio\|ui\.toggle_value\|egui::ComboBox
 ```
 
 Output phải rỗng. Thêm pattern mới vào lệnh này khi rule phình ra.
+
+## 7. Context menu (GPUI)
+
+- Dùng GPUI Kit `ContextMenuExt` và `PopupMenu` để dựng menu.
+- Lấy mục menu từ hàm thuần `*_menu_entries`, có unit test cho thứ tự và trạng thái.
+- Nhãn dài tối đa 14 ký tự, gồm 1–2 từ; thứ tự: làm việc → phiên → quản lý.
+- Mục xóa nằm cuối, dùng danger style và gọi luồng xác nhận hiện có.
+- Nội dung sao chép không chứa mật khẩu hoặc secret.
+- Không hiển thị mục khi chưa có handler thực sự.
+- Trạng thái pending của một hàng (`Connecting…`, `Deleting…`) phải so theo id của hàng đó. Trạng thái bận chung của màn hình chỉ được disable, không được đổi nhãn hay ẩn mục của hàng khác.

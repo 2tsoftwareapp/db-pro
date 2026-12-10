@@ -22,7 +22,7 @@ impl ConnectionDelete {
 }
 
 impl MigrationShell {
-    fn request_delete_connection(&mut self, connection_id: String, cx: &mut Context<Self>) {
+    pub(super) fn request_delete_connection(&mut self, connection_id: String, cx: &mut Context<Self>) {
         // An open workspace owns a live session and possibly unsaved SQL.
         if self
             .workspaces
