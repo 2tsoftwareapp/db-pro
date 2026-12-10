@@ -5,7 +5,16 @@ use std::rc::Rc;
 use db_pro_core::domain::history::Settings;
 use gpui_kit::base::{set_reduce_motion_preference, ReduceMotionPreference};
 use gpui_kit::component::{Theme, ThemeConfig, ThemeMode};
-use gpui_kit::{App, Hsla, Window};
+use gpui_kit::{px, App, Hsla, Window};
+
+pub(crate) const DEFAULT_UI_ZOOM: f32 = 1.0;
+pub(crate) const MIN_UI_ZOOM: f32 = 0.75;
+pub(crate) const MAX_UI_ZOOM: f32 = 1.5;
+pub(crate) const UI_ZOOM_STEP: f32 = 0.1;
+
+const BASE_UI_FONT_SIZE: f32 = 14.0;
+const BASE_MONO_FONT_SIZE: f32 = 13.0;
+const ZOOM_ENV_VAR: &str = "DB_PRO_GPUI_ZOOM";
 
 const LIGHT_THEME_JSON: &str = r##"{
   "is_default": true,
@@ -255,6 +264,40 @@ pub(crate) fn build_dark_theme_config() -> ThemeConfig {
     serde_json::from_str::<ThemeConfig>(DARK_THEME_JSON).expect("valid DB Pro dark theme JSON")
 }
 
+pub(crate) fn sanitize_ui_zoom(zoom: f32) -> f32 {
+    if !zoom.is_finite() {
+        return DEFAULT_UI_ZOOM;
+    }
+    ((zoom * 100.0).round() / 100.0).clamp(MIN_UI_ZOOM, MAX_UI_ZOOM)
+}
+
+pub(crate) fn step_ui_zoom(current: f32, delta: f32) -> f32 {
+    sanitize_ui_zoom(sanitize_ui_zoom(current) + delta)
+}
+
+pub(crate) fn resolve_ui_zoom(stored_zoom: f32) -> f32 {
+    std::env::var(ZOOM_ENV_VAR)
+        .ok()
+        .and_then(|raw| raw.trim().parse::<f32>().ok())
+        .map(sanitize_ui_zoom)
+        .unwrap_or_else(|| sanitize_ui_zoom(stored_zoom))
+}
+
+pub(crate) fn apply_ui_zoom(zoom: f32, window: Option<&mut Window>, cx: &mut App) -> f32 {
+    let zoom = sanitize_ui_zoom(zoom);
+    let font_size = px((BASE_UI_FONT_SIZE * zoom).clamp(10.0, 24.0));
+    let mono_font_size = px((BASE_MONO_FONT_SIZE * zoom).clamp(9.5, 22.0));
+    Theme::update(cx, |theme| {
+        theme.font_size = font_size;
+        theme.mono_font_size = mono_font_size;
+    });
+    if let Some(window) = window {
+        window.set_rem_size(font_size);
+        window.refresh();
+    }
+    zoom
+}
+
 /// Installs DB Pro Light ("Crisp Studio") and Dark ("DBX Charcoal") presets,
 /// applies the configured mode, and syncs the GPUI Base reduce-motion preference.
 pub(crate) fn install_brand_themes(settings: &Settings, cx: &mut App) {
@@ -266,15 +309,18 @@ pub(crate) fn install_brand_themes(settings: &Settings, cx: &mut App) {
     });
     let theme_name = std::env::var("DB_PRO_GPUI_THEME").unwrap_or_else(|_| settings.theme.clone());
     apply_theme_preference(&theme_name, None, cx);
+    apply_ui_zoom(resolve_ui_zoom(settings.ui_zoom), None, cx);
     apply_reduce_motion(settings.reduce_motion, cx);
 }
 
-pub(crate) fn apply_theme_preference(theme_name: &str, window: Option<&mut Window>, cx: &mut App) {
+pub(crate) fn apply_theme_preference(theme_name: &str, mut window: Option<&mut Window>, cx: &mut App) {
     match theme_name.trim().to_ascii_lowercase().as_str() {
-        "light" => Theme::change(ThemeMode::Light, window, cx),
-        "system" => Theme::sync_system_appearance(window, cx),
-        _ => Theme::change(ThemeMode::Dark, window, cx),
+        "light" => Theme::change(ThemeMode::Light, window.as_deref_mut(), cx),
+        "system" => Theme::sync_system_appearance(window.as_deref_mut(), cx),
+        _ => Theme::change(ThemeMode::Dark, window.as_deref_mut(), cx),
     }
+    let zoom = super::preferences::current_ui_zoom(cx);
+    apply_ui_zoom(zoom, window, cx);
 }
 
 pub(crate) fn apply_reduce_motion(reduce_motion: bool, cx: &mut App) {

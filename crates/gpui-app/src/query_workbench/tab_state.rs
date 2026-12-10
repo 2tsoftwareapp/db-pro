@@ -204,9 +204,12 @@ impl QueryTab {
 }
 
 pub(super) fn configured_editor_font_size(cx: &App) -> f32 {
-    cx.try_global::<AppSettings>()
+    let base = cx
+        .try_global::<AppSettings>()
         .map_or(14.0, |settings| settings.0.editor_font_size)
-        .clamp(10.0, 28.0)
+        .clamp(10.0, 28.0);
+    let zoom = crate::app::preferences::current_ui_zoom(cx);
+    (base * zoom).clamp(10.0, 36.0)
 }
 
 fn configured_tab_width(cx: &App) -> u8 {

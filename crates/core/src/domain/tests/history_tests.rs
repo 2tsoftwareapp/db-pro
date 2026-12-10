@@ -24,6 +24,7 @@ fn deserializing_legacy_settings_json_produces_safe_defaults() {
         "restore_tabs_on_startup must default to true"
     );
     assert_eq!(settings.editor_font_size, 14.0);
+    assert_eq!(settings.ui_zoom, 1.0);
     assert_eq!(settings.tab_width, 2);
     assert!(!settings.reduce_motion);
     assert!(settings.keybindings.is_empty());
@@ -35,6 +36,7 @@ fn settings_round_trips_extended_fields() {
         confirm_destructive_queries: false,
         restore_tabs_on_startup: false,
         editor_font_size: 16.5,
+        ui_zoom: 1.2,
         tab_width: 4,
         reduce_motion: true,
         ..Settings::default()

@@ -33,3 +33,15 @@ fn driver_short_tags_cover_all_supported_engines() {
     assert_eq!(driver_short_tag("Oracle"), "ORA");
     assert_eq!(driver_short_tag("Unknown"), "DB");
 }
+
+#[test]
+fn ui_zoom_clamps_and_steps_cleanly() {
+    assert_eq!(sanitize_ui_zoom(f32::NAN), DEFAULT_UI_ZOOM);
+    assert_eq!(sanitize_ui_zoom(0.2), MIN_UI_ZOOM);
+    assert_eq!(sanitize_ui_zoom(3.0), MAX_UI_ZOOM);
+    assert_eq!(step_ui_zoom(1.0, UI_ZOOM_STEP), 1.1);
+    assert_eq!(step_ui_zoom(1.1, UI_ZOOM_STEP), 1.2);
+    assert_eq!(step_ui_zoom(1.0, -UI_ZOOM_STEP), 0.9);
+    assert_eq!(step_ui_zoom(MAX_UI_ZOOM, UI_ZOOM_STEP), MAX_UI_ZOOM);
+    assert_eq!(step_ui_zoom(MIN_UI_ZOOM, -UI_ZOOM_STEP), MIN_UI_ZOOM);
+}

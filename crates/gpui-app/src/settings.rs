@@ -567,5 +567,6 @@ impl SettingsPanel {
 fn normalize_settings(settings: &mut Settings) {
     settings.page_size = settings.page_size.clamp(MIN_PAGE_SIZE, MAX_PAGE_SIZE);
     settings.editor_font_size = settings.editor_font_size.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE);
+    settings.ui_zoom = crate::app::theme::sanitize_ui_zoom(settings.ui_zoom);
     settings.tab_width = settings.tab_width.clamp(MIN_TAB_WIDTH, MAX_TAB_WIDTH);
 }

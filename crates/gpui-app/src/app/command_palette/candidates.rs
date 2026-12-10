@@ -365,6 +365,9 @@ pub(super) fn first_line_preview(sql: &str, max_chars: usize) -> String {
 fn command_icon(command_id: &str) -> LucideIcon {
     match command_id {
         "view.toggle_sidebar" => LucideIcon::PanelLeft,
+        "view.zoom_in" => LucideIcon::Plus,
+        "view.zoom_out" => LucideIcon::Minus,
+        "view.zoom_reset" => LucideIcon::RotateCcw,
         "editor.find" => LucideIcon::Search,
         "query.save" | "query.save_as" => LucideIcon::Save,
         "query.run" | "query.run_all" => LucideIcon::Play,
@@ -385,6 +388,9 @@ fn command_icon(command_id: &str) -> LucideIcon {
 fn command_action_for_id(command_id: &str) -> PaletteAction {
     match command_id {
         "view.toggle_sidebar" => PaletteAction::ToggleSidebar,
+        "view.zoom_in" => PaletteAction::ZoomIn,
+        "view.zoom_out" => PaletteAction::ZoomOut,
+        "view.zoom_reset" => PaletteAction::ZoomReset,
         "editor.find" => PaletteAction::FindInEditor,
         "query.save" => PaletteAction::SaveQuery,
         "query.save_as" => PaletteAction::SaveQueryAs,

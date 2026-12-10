@@ -31,6 +31,7 @@ pub(crate) struct StatusBarSnapshot {
     pub(crate) query_summary: Option<String>,
     pub(crate) cursor_position: Option<(usize, usize)>,
     pub(crate) sidebar_collapsed: Option<bool>,
+    pub(crate) ui_zoom: f32,
 }
 
 impl MigrationShell {
@@ -71,6 +72,7 @@ impl MigrationShell {
             query_summary,
             cursor_position,
             sidebar_collapsed,
+            ui_zoom: super::preferences::current_ui_zoom(cx),
         })
     }
 
@@ -205,6 +207,8 @@ impl MigrationShell {
 impl MigrationShell {
     fn render_status_right(&self, snapshot: &StatusBarSnapshot, cx: &mut Context<Self>) -> AnyElement {
         let sidebar_shortcut = if cfg!(target_os = "macos") { "⌘B" } else { "Ctrl+B" };
+        let reset_zoom_shortcut = if cfg!(target_os = "macos") { "⌘0" } else { "Ctrl+0" };
+        let show_zoom = (snapshot.ui_zoom - super::theme::DEFAULT_UI_ZOOM).abs() > 0.005;
         div()
             .flex()
             .items_center()
@@ -218,6 +222,20 @@ impl MigrationShell {
                     div()
                         .text_color(cx.theme().muted_foreground)
                         .child(format!("Ln {line}, Col {col}")),
+                )
+                .child(render_status_sep(cx))
+            })
+            .when(show_zoom, |this| {
+                this.child(
+                    Button::new("status-bar-zoom-reset")
+                        .ghost()
+                        .xsmall()
+                        .h(px(20.))
+                        .label(format!("{:.0}%", snapshot.ui_zoom * 100.0))
+                        .tooltip(format!("Reset zoom to 100% ({reset_zoom_shortcut})"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.reset_zoom(window, cx);
+                        })),
                 )
                 .child(render_status_sep(cx))
             })

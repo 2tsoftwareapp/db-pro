@@ -1,9 +1,12 @@
 use super::*;
 
 #[test]
-fn catalog_has_all_25_commands() {
+fn catalog_has_all_28_commands() {
     let catalog = default_keybinding_catalog();
-    assert_eq!(catalog.len(), 25);
+    assert_eq!(catalog.len(), 28);
+    assert_eq!(find_command("view.zoom_in").unwrap().default_shortcut, "mod+=");
+    assert_eq!(find_command("view.zoom_out").unwrap().default_shortcut, "mod+-");
+    assert_eq!(find_command("view.zoom_reset").unwrap().default_shortcut, "mod+0");
     assert_eq!(find_command("editor.comment").unwrap().default_shortcut, "mod+/");
     assert_eq!(find_command("settings.open").unwrap().default_shortcut, "mod+,");
     assert_eq!(find_command("query.close").unwrap().default_shortcut, "mod+w");
@@ -103,6 +106,85 @@ fn f5_can_be_rebound_via_user_override() {
         key_char: None,
     };
     assert_eq!(match_keystroke_command(&f5, &overrides, true), Some("query.run_all"));
+}
+
+#[test]
+fn zoom_shortcuts_match_equals_plus_minus_and_zero() {
+    let overrides = BTreeMap::new();
+    let cmd_eq = Keystroke {
+        modifiers: Modifiers {
+            platform: true,
+            ..Modifiers::default()
+        },
+        key: "=".to_owned(),
+        key_char: Some("=".to_owned()),
+    };
+    let cmd_shift_eq = Keystroke {
+        modifiers: Modifiers {
+            platform: true,
+            shift: true,
+            ..Modifiers::default()
+        },
+        key: "=".to_owned(),
+        key_char: Some("+".to_owned()),
+    };
+    let cmd_plus = Keystroke {
+        modifiers: Modifiers {
+            platform: true,
+            ..Modifiers::default()
+        },
+        key: "+".to_owned(),
+        key_char: Some("+".to_owned()),
+    };
+    let cmd_minus = Keystroke {
+        modifiers: Modifiers {
+            platform: true,
+            ..Modifiers::default()
+        },
+        key: "-".to_owned(),
+        key_char: Some("-".to_owned()),
+    };
+    let cmd_zero = Keystroke {
+        modifiers: Modifiers {
+            platform: true,
+            ..Modifiers::default()
+        },
+        key: "0".to_owned(),
+        key_char: Some("0".to_owned()),
+    };
+    let ctrl_eq = Keystroke {
+        modifiers: Modifiers {
+            control: true,
+            ..Modifiers::default()
+        },
+        key: "=".to_owned(),
+        key_char: Some("=".to_owned()),
+    };
+
+    assert_eq!(match_keystroke_command(&cmd_eq, &overrides, true), Some("view.zoom_in"));
+    assert_eq!(
+        match_keystroke_command(&cmd_shift_eq, &overrides, true),
+        Some("view.zoom_in")
+    );
+    assert_eq!(
+        match_keystroke_command(&cmd_plus, &overrides, true),
+        Some("view.zoom_in")
+    );
+    assert_eq!(
+        match_keystroke_command(&cmd_minus, &overrides, true),
+        Some("view.zoom_out")
+    );
+    assert_eq!(
+        match_keystroke_command(&cmd_zero, &overrides, true),
+        Some("view.zoom_reset")
+    );
+    assert_eq!(
+        match_keystroke_command(&ctrl_eq, &overrides, false),
+        Some("view.zoom_in")
+    );
+    assert_eq!(parse_chord("cmd++").unwrap().canonical_string(), "mod+=");
+    assert_eq!(parse_chord("mod+plus").unwrap().canonical_string(), "mod+=");
+    assert_eq!(parse_chord("mod+minus").unwrap().canonical_string(), "mod+-");
 }
 
 #[test]

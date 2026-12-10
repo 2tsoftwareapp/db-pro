@@ -38,9 +38,11 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
     application().with_assets(assets::AllAssets).run(move |cx| {
         init(cx);
         cx.set_global(copy_port);
-        preferences::apply_theme(&settings, cx);
-        preferences::apply_language(&settings);
-        cx.set_global(preferences::AppSettings(settings.clone()));
+        let mut runtime_settings = settings.clone();
+        runtime_settings.ui_zoom = super::theme::resolve_ui_zoom(settings.ui_zoom);
+        cx.set_global(preferences::AppSettings(runtime_settings.clone()));
+        preferences::apply_theme(&runtime_settings, cx);
+        preferences::apply_language(&runtime_settings);
         let session_path = super::session_restore::session_file_path(&data_dir);
         let pending_session = if capture_config.is_none() && settings.restore_tabs_on_startup {
             super::session_restore::load_session(&session_path)
@@ -67,6 +69,7 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
                 {
                     preferences::apply_theme_preference("system", Some(window), cx);
                 }
+                preferences::apply_ui_zoom(preferences::current_ui_zoom(cx), Some(window), cx);
                 let window_handle = window.window_handle();
                 cx.new(|cx| {
                     let mut shell = MigrationShell::new(bridge, runtime, window, cx);

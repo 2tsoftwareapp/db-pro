@@ -12,8 +12,8 @@ pub(crate) struct KeybindingCommand {
     pub(crate) workspace_only: bool,
 }
 
-/// 25-command keybinding catalog covering navigation, query workbench, tabs, settings, and sections.
-const CATALOG: [KeybindingCommand; 25] = [
+/// 28-command keybinding catalog covering navigation, zoom, query workbench, tabs, settings, and sections.
+const CATALOG: [KeybindingCommand; 28] = [
     KeybindingCommand {
         id: "palette.quick_open",
         title: "Quick Open",
@@ -43,6 +43,24 @@ const CATALOG: [KeybindingCommand; 25] = [
         title: "Toggle Sidebar",
         default_shortcut: "mod+b",
         workspace_only: true,
+    },
+    KeybindingCommand {
+        id: "view.zoom_in",
+        title: "Zoom In",
+        default_shortcut: "mod+=",
+        workspace_only: false,
+    },
+    KeybindingCommand {
+        id: "view.zoom_out",
+        title: "Zoom Out",
+        default_shortcut: "mod+-",
+        workspace_only: false,
+    },
+    KeybindingCommand {
+        id: "view.zoom_reset",
+        title: "Reset Zoom",
+        default_shortcut: "mod+0",
+        workspace_only: false,
     },
     KeybindingCommand {
         id: "editor.find",
@@ -225,13 +243,23 @@ impl ShortcutChord {
         } else {
             keystroke.modifiers.control && !keystroke.modifiers.platform
         };
+        let pressed = keystroke.key.trim().to_ascii_lowercase();
+        if self.key == "="
+            && self.want_mod
+            && !self.want_shift
+            && !self.want_alt
+            && primary_mod
+            && !keystroke.modifiers.alt
+            && (pressed == "=" || pressed == "+" || keystroke.key_char.as_deref() == Some("+"))
+        {
+            return true;
+        }
         if self.want_mod != primary_mod
             || self.want_shift != keystroke.modifiers.shift
             || self.want_alt != keystroke.modifiers.alt
         {
             return false;
         }
-        let pressed = keystroke.key.trim().to_ascii_lowercase();
         if pressed == self.key {
             return true;
         }
@@ -258,12 +286,17 @@ pub(crate) fn parse_chord(token: &str) -> Option<ShortcutChord> {
     if trimmed.is_empty() {
         return None;
     }
+    let normalized_token = if let Some(prefix) = trimmed.strip_suffix("++") {
+        format!("{prefix}+=")
+    } else {
+        trimmed
+    };
     let mut want_mod = false;
     let mut want_shift = false;
     let mut want_alt = false;
     let mut key_part: Option<&str> = None;
 
-    for raw in trimmed.split('+').map(str::trim) {
+    for raw in normalized_token.split('+').map(str::trim) {
         match raw {
             "" => return None,
             "mod" | "cmd" | "command" | "ctrl" | "control" => want_mod = true,
@@ -301,11 +334,13 @@ fn is_function_key(key: &str) -> bool {
 fn normalize_key_name(raw: &str) -> Option<String> {
     let normalized = match raw {
         "/" | "slash" => "/",
+        "=" | "+" | "plus" | "equal" => "=",
+        "-" | "minus" => "-",
         "enter" | "return" => "enter",
         "escape" | "esc" => "escape",
         "delete" | "del" => "delete",
         "backspace" | "space" | "tab" | "up" | "down" | "left" | "right" => raw,
-        "-" | "," | "." | "[" | "]" | ";" | "'" | "\\" | "=" => raw,
+        "," | "." | "[" | "]" | ";" | "'" | "\\" => raw,
         other if is_function_key(other) => other,
         other if other.len() == 1 && other.chars().all(|ch| ch.is_ascii_alphanumeric()) => other,
         _ => return None,

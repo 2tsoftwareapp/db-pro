@@ -74,6 +74,8 @@ pub struct Settings {
     pub restore_tabs_on_startup: bool,
     #[serde(default = "default_editor_font_size")]
     pub editor_font_size: f32,
+    #[serde(default = "default_ui_zoom")]
+    pub ui_zoom: f32,
     #[serde(default = "default_tab_width")]
     pub tab_width: u8,
     #[serde(default)]
@@ -90,6 +92,10 @@ fn default_editor_font_size() -> f32 {
     14.0
 }
 
+fn default_ui_zoom() -> f32 {
+    1.0
+}
+
 fn default_tab_width() -> u8 {
     2
 }
@@ -104,6 +110,7 @@ impl Default for Settings {
             confirm_destructive_queries: default_true(),
             restore_tabs_on_startup: default_true(),
             editor_font_size: default_editor_font_size(),
+            ui_zoom: default_ui_zoom(),
             tab_width: default_tab_width(),
             reduce_motion: false,
             keybindings: BTreeMap::new(),

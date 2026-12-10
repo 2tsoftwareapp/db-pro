@@ -179,6 +179,9 @@ pub(super) enum PaletteAction {
     SaveQuery,
     SaveQueryAs,
     ToggleSidebar,
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
     FindInEditor,
     ToggleComment,
     FocusResults,
@@ -277,6 +280,18 @@ impl MigrationShell {
                 }
                 true
             }
+            "view.zoom_in" => {
+                self.zoom_in(window, cx);
+                true
+            }
+            "view.zoom_out" => {
+                self.zoom_out(window, cx);
+                true
+            }
+            "view.zoom_reset" => {
+                self.reset_zoom(window, cx);
+                true
+            }
             _ => false,
         }
     }
@@ -300,6 +315,9 @@ impl MigrationShell {
     fn execute_command_id(&mut self, command_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let action = match command_id {
             "view.toggle_sidebar" => PaletteAction::ToggleSidebar,
+            "view.zoom_in" => PaletteAction::ZoomIn,
+            "view.zoom_out" => PaletteAction::ZoomOut,
+            "view.zoom_reset" => PaletteAction::ZoomReset,
             "editor.find" => PaletteAction::FindInEditor,
             "query.save" => PaletteAction::SaveQuery,
             "query.save_as" => PaletteAction::SaveQueryAs,
@@ -467,6 +485,9 @@ impl MigrationShell {
             PaletteAction::SaveQuery => self.with_query(window, cx, |query, _, cx| query.save_query(cx)),
             PaletteAction::SaveQueryAs => self.queue_workbench_intent(WorkbenchIntent::SaveQueryAs),
             PaletteAction::ToggleSidebar => self.toggle_sidebar_intent(cx),
+            PaletteAction::ZoomIn => self.zoom_in(window, cx),
+            PaletteAction::ZoomOut => self.zoom_out(window, cx),
+            PaletteAction::ZoomReset => self.reset_zoom(window, cx),
             PaletteAction::FindInEditor => self.queue_workbench_intent(WorkbenchIntent::FindInEditor),
             PaletteAction::ToggleComment => self.queue_workbench_intent(WorkbenchIntent::ToggleComment),
             PaletteAction::FocusResults => self.queue_workbench_intent(WorkbenchIntent::FocusResults),

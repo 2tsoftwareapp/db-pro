@@ -39,6 +39,17 @@ pub(crate) fn apply_theme_preference(theme_name: &str, window: Option<&mut Windo
     super::theme::apply_theme_preference(theme_name, window, cx);
 }
 
+pub(crate) fn current_ui_zoom(cx: &App) -> f32 {
+    cx.try_global::<AppSettings>()
+        .map_or(super::theme::DEFAULT_UI_ZOOM, |settings| {
+            super::theme::sanitize_ui_zoom(settings.0.ui_zoom)
+        })
+}
+
+pub(crate) fn apply_ui_zoom(zoom: f32, window: Option<&mut Window>, cx: &mut App) -> f32 {
+    super::theme::apply_ui_zoom(zoom, window, cx)
+}
+
 #[derive(Clone)]
 pub(super) struct SettingsStore {
     pub(super) repository: Arc<dyn SettingsRepository>,
@@ -89,6 +100,8 @@ impl MigrationShell {
             (ThemeMode::Dark, "dark")
         };
         Theme::change(mode, Some(window), cx);
+        let zoom = current_ui_zoom(cx);
+        apply_ui_zoom(zoom, Some(window), cx);
         if cx.try_global::<AppSettings>().is_some() {
             cx.update_global::<AppSettings, _>(|settings, _| settings.0.theme = name.to_owned());
         }
@@ -103,6 +116,42 @@ impl MigrationShell {
                 };
                 if let Err(error) = result {
                     tracing::warn!(%error, "could not save the theme");
+                }
+            });
+        }
+        cx.notify();
+    }
+
+    pub(super) fn zoom_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let next = super::theme::step_ui_zoom(current_ui_zoom(cx), super::theme::UI_ZOOM_STEP);
+        self.set_ui_zoom(next, window, cx);
+    }
+
+    pub(super) fn zoom_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let next = super::theme::step_ui_zoom(current_ui_zoom(cx), -super::theme::UI_ZOOM_STEP);
+        self.set_ui_zoom(next, window, cx);
+    }
+
+    pub(super) fn reset_zoom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_ui_zoom(super::theme::DEFAULT_UI_ZOOM, window, cx);
+    }
+
+    fn set_ui_zoom(&mut self, zoom: f32, window: &mut Window, cx: &mut Context<Self>) {
+        let next = apply_ui_zoom(zoom, Some(window), cx);
+        if cx.try_global::<AppSettings>().is_some() {
+            cx.update_global::<AppSettings, _>(|settings, _| settings.0.ui_zoom = next);
+        }
+        if let Some(store) = self.settings_store.clone() {
+            store.handle.spawn(async move {
+                let result = match store.repository.load().await {
+                    Ok(mut settings) => {
+                        settings.ui_zoom = next;
+                        store.repository.save(&settings).await
+                    }
+                    Err(error) => Err(error),
+                };
+                if let Err(error) = result {
+                    tracing::warn!(%error, "could not save UI zoom");
                 }
             });
         }
