@@ -115,7 +115,7 @@
         assert_eq!(app.query.session.active_text(), sql_server);
 
         let menu = include_str!("../explorer_connection_row_view.rs");
-        assert!(menu.contains("Open sample CREATE TABLE SQL…"));
+        assert!(menu.contains("\"Table Template\""));
         assert!(!menu.contains("Create Table (DDL)"));
     }
 

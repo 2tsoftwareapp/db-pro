@@ -155,6 +155,8 @@ impl ConnectionRowContext<'_> {
 #[path = "tests/explorer_connection_row_view_tests.rs"]
 mod tests;
 
+/// Rows are grouped by intent: open work on the database, manage the live session, then
+/// manage the saved connection. Labels stay short because the menu is sized for the sidebar.
 fn connection_context_menu(
     ui: &mut egui::Ui,
     response: &egui::Response,
@@ -162,158 +164,40 @@ fn connection_context_menu(
     theme: DbProTheme,
     modifier: &str,
 ) -> Vec<ConnectionRowAction> {
+    use ConnectionRowAction as Action;
+
     let mut actions = Vec::new();
+    let new_query_shortcut = format!("{modifier}T");
+    let text = theme.text_primary;
     context_action_menu(ui, response, theme, |ui, close_menu| {
+        let mut item = |ui: &mut egui::Ui, icon: Icon, label: &str, shortcut: Option<&str>, color, action| {
+            if ctx_menu_item(ui, Some(icon), label, shortcut, color, theme).clicked() {
+                actions.push(action);
+                *close_menu = true;
+            }
+        };
+
+        item(ui, Icon::FileCode2, "New Query", Some(&new_query_shortcut), text, Action::NewScript);
+        // Opens an editable CREATE TABLE sample; it never runs DDL by itself.
+        item(ui, Icon::Plus, "Table Template", None, text, Action::CreateTable);
+        item(ui, Icon::Workflow, "ER Diagram", None, text, Action::OpenErDiagram);
+        item(ui, Icon::Bot, "Ask AI", None, text, Action::AskAgent);
+
+        Separator::horizontal(theme).show(ui);
         if is_connected {
-            if ctx_menu_item(ui, Some(Icon::Unplug), "Disconnect", None, theme.text_primary, theme).clicked() {
-                actions.push(ConnectionRowAction::Disconnect);
-                *close_menu = true;
-            }
-            if ctx_menu_item(ui, Some(Icon::RefreshCw), "Reconnect", None, theme.text_primary, theme).clicked() {
-                actions.push(ConnectionRowAction::Reconnect);
-                *close_menu = true;
-            }
-            if ctx_menu_item(
-                ui,
-                Some(Icon::RotateCcw),
-                "Refresh Schema",
-                Some("F5"),
-                theme.text_primary,
-                theme,
-            )
-            .clicked()
-            {
-                actions.push(ConnectionRowAction::RefreshSchema);
-                *close_menu = true;
-            }
-        } else if ctx_menu_item(ui, Some(Icon::Plug), "Connect", None, theme.text_primary, theme).clicked() {
-            actions.push(ConnectionRowAction::Connect);
-            *close_menu = true;
+            item(ui, Icon::RotateCcw, "Refresh", Some("F5"), text, Action::RefreshSchema);
+            item(ui, Icon::RefreshCw, "Reconnect", None, text, Action::Reconnect);
+            item(ui, Icon::Unplug, "Disconnect", None, text, Action::Disconnect);
+        } else {
+            item(ui, Icon::Plug, "Connect", None, text, Action::Connect);
         }
 
         Separator::horizontal(theme).show(ui);
-        let new_script_shortcut = format!("{modifier}T");
-        if ctx_menu_item(
-            ui,
-            Some(Icon::FileCode2),
-            "SQL Editor / New Script",
-            Some(&new_script_shortcut),
-            theme.text_primary,
-            theme,
-        )
-        .clicked()
-        {
-            actions.push(ConnectionRowAction::NewScript);
-            *close_menu = true;
-        }
-        if ctx_menu_item(
-            ui,
-            Some(Icon::Workflow),
-            "View ER Diagram",
-            None,
-            theme.text_primary,
-            theme,
-        )
-        .clicked()
-        {
-            actions.push(ConnectionRowAction::OpenErDiagram);
-            *close_menu = true;
-        }
-        if ctx_menu_item(
-            ui,
-            Some(Icon::Bot),
-            "Ask AI Agent about Database",
-            None,
-            theme.text_primary,
-            theme,
-        )
-        .clicked()
-        {
-            actions.push(ConnectionRowAction::AskAgent);
-            *close_menu = true;
-        }
-
-        Separator::horizontal(theme).show(ui);
-        if ctx_menu_item(
-            ui,
-            Some(Icon::Plus),
-            "Open sample CREATE TABLE SQL…",
-            None,
-            theme.text_primary,
-            theme,
-        )
-        .clicked()
-        {
-            actions.push(ConnectionRowAction::CreateTable);
-            *close_menu = true;
-        }
-        if ctx_menu_item(
-            ui,
-            Some(Icon::Copy),
-            "Copy Connection Name",
-            None,
-            theme.text_primary,
-            theme,
-        )
-        .clicked()
-        {
-            actions.push(ConnectionRowAction::CopyName);
-            *close_menu = true;
-        }
-        if ctx_menu_item(
-            ui,
-            Some(Icon::Link),
-            "Copy Connection String",
-            None,
-            theme.text_primary,
-            theme,
-        )
-        .clicked()
-        {
-            actions.push(ConnectionRowAction::CopyConnectionString);
-            *close_menu = true;
-        }
-
-        Separator::horizontal(theme).show(ui);
-        if ctx_menu_item(
-            ui,
-            Some(Icon::Pencil),
-            "Edit Connection…",
-            Some("F4"),
-            theme.text_primary,
-            theme,
-        )
-        .clicked()
-        {
-            actions.push(ConnectionRowAction::Edit);
-            *close_menu = true;
-        }
-        if ctx_menu_item(
-            ui,
-            Some(Icon::CopyPlus),
-            "Duplicate Connection",
-            None,
-            theme.text_primary,
-            theme,
-        )
-        .clicked()
-        {
-            actions.push(ConnectionRowAction::Duplicate);
-            *close_menu = true;
-        }
-        if ctx_menu_item(
-            ui,
-            Some(Icon::Trash2),
-            "Delete Connection",
-            Some("Del"),
-            theme.danger,
-            theme,
-        )
-        .clicked()
-        {
-            actions.push(ConnectionRowAction::Delete);
-            *close_menu = true;
-        }
+        item(ui, Icon::Pencil, "Edit…", Some("F4"), text, Action::Edit);
+        item(ui, Icon::CopyPlus, "Duplicate", None, text, Action::Duplicate);
+        item(ui, Icon::Copy, "Copy Name", None, text, Action::CopyName);
+        item(ui, Icon::Link, "Copy URI", None, text, Action::CopyConnectionString);
+        item(ui, Icon::Trash2, "Delete", Some("Del"), theme.danger, Action::Delete);
     });
     actions
 }

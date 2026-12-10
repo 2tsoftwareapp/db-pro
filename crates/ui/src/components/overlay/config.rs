@@ -77,12 +77,12 @@ pub const TOAST_VERTICAL_PADDING: f32 = 10.0;
 /// Context menus are popover surfaces.
 pub const CONTEXT_MENU_RADIUS: f32 = RADIUS_POPOVER;
 pub const CONTEXT_MENU_SCREEN_INSET: f32 = 4.0;
-pub const CONTEXT_MENU_MAX_WIDTH: f32 = 230.0;
+pub const CONTEXT_MENU_MAX_WIDTH: f32 = 200.0;
 pub const CONTEXT_MENU_MAX_HEIGHT: f32 = 340.0;
-pub const CONTEXT_MENU_MIN_WIDTH: f32 = 210.0;
+pub const CONTEXT_MENU_MIN_WIDTH: f32 = 190.0;
 pub const CONTEXT_MENU_HORIZONTAL_PADDING: f32 = 4.0;
-pub const CONTEXT_MENU_VERTICAL_PADDING: f32 = 6.0;
-pub const CONTEXT_MENU_ITEM_HEIGHT: f32 = 26.0;
+pub const CONTEXT_MENU_VERTICAL_PADDING: f32 = 4.0;
+pub const CONTEXT_MENU_ITEM_HEIGHT: f32 = 24.0;
 /// Corner radius of context-menu rows on hover — `RADIUS_SM` role.
 pub const CONTEXT_MENU_ITEM_RADIUS: f32 = RADIUS_SM;
 pub const CONTEXT_MENU_ITEM_HORIZONTAL_PADDING: f32 = 8.0;
