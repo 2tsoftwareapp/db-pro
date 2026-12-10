@@ -7,7 +7,7 @@ use db_pro_core::application::result_export::qualified_sql_name;
 use db_pro_core::application::table_sql_templates::table_mutation_capabilities;
 use db_pro_core::domain::connection::DriverType;
 use db_pro_core::domain::history::SidebarTableNameFilter;
-use db_pro_protocol::{UiSchemaColumn, UiSchemaIndex, UiTableSummary, UiTriggerSummary};
+use db_pro_protocol::{UiSchemaColumn, UiSchemaIndex, UiSchemaSummary, UiTableSummary, UiTriggerSummary};
 use gpui_kit::assets::IconName;
 
 #[cfg(test)]
@@ -22,8 +22,47 @@ pub(super) enum ColumnBadge {
     Nullable,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum TableSectionKind {
+    Columns,
+    Indexes,
+    ForeignKeys,
+    Triggers,
+}
+
+impl TableSectionKind {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Columns => "Columns",
+            Self::Indexes => "Indexes",
+            Self::ForeignKeys => "Foreign Keys",
+            Self::Triggers => "Triggers",
+        }
+    }
+
+    pub(super) fn key_for(self, table_id: &str) -> String {
+        let suffix = match self {
+            Self::Columns => "columns",
+            Self::Indexes => "indexes",
+            Self::ForeignKeys => "fkeys",
+            Self::Triggers => "triggers",
+        };
+        format!("{table_id}::{suffix}")
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum SidebarRow {
+    /// Top-level database object group folder (`Tables`, `Views`, `Functions`, `Triggers`).
+    ObjectGroup {
+        kind: ObjectKind,
+        count: usize,
+    },
+    /// Leaf object under `Views`, `Functions`, or `Triggers`.
+    ObjectItem {
+        kind: ObjectKind,
+        index: usize,
+    },
     /// Shown only when the tables span more than one schema.
     Schema {
         name: String,
@@ -32,6 +71,13 @@ pub(super) enum SidebarRow {
     Table {
         id: String,
         index: usize,
+    },
+    /// Collapsible sub-folder inside an expanded table (`Columns`, `Indexes`, `Foreign Keys`, `Triggers`).
+    TableSection {
+        table_id: String,
+        table_index: usize,
+        section: TableSectionKind,
+        count: usize,
     },
     Column {
         table_id: String,
@@ -78,11 +124,22 @@ pub(super) fn column_badges(column: &UiSchemaColumn, is_fk: bool) -> Vec<ColumnB
     badges
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum SidebarSortOrder {
+    #[default]
+    Default,
+    Asc,
+    Desc,
+}
+
 pub(super) struct SidebarRowQuery<'a> {
     pub(super) tables: &'a [UiTableSummary],
     pub(super) indexes: &'a [UiSchemaIndex],
     pub(super) triggers: &'a [UiTriggerSummary],
     pub(super) expanded_ids: &'a HashSet<String>,
+    pub(super) collapsed_sections: &'a HashSet<String>,
+    pub(super) expanded_sections: &'a HashSet<String>,
+    pub(super) sort_order: SidebarSortOrder,
     pub(super) matcher: &'a SidebarQueryMatcher,
     pub(super) persistent: &'a SidebarTableNameFilter,
 }
@@ -91,11 +148,15 @@ pub(super) struct SidebarRowQuery<'a> {
 pub(super) fn build_rows(tables: &[UiTableSummary], expanded_ids: &HashSet<String>, filter: &str) -> Vec<SidebarRow> {
     let matcher = SidebarQueryMatcher::compile(filter, SidebarSearchMode::Contains);
     let persistent = SidebarTableNameFilter::default();
+    let empty = HashSet::new();
     build_rows_filtered(&SidebarRowQuery {
         tables,
         indexes: &[],
         triggers: &[],
         expanded_ids,
+        collapsed_sections: &empty,
+        expanded_sections: &empty,
+        sort_order: SidebarSortOrder::Default,
         matcher: &matcher,
         persistent: &persistent,
     })
@@ -104,7 +165,28 @@ pub(super) fn build_rows(tables: &[UiTableSummary], expanded_ids: &HashSet<Strin
 pub(super) fn build_rows_filtered(q: &SidebarRowQuery<'_>) -> Vec<SidebarRow> {
     let mut rows = Vec::new();
     let filtering = !q.matcher.is_empty();
-    for (index, table) in q.tables.iter().enumerate() {
+    let mut indices: Vec<usize> = (0..q.tables.len()).collect();
+    match q.sort_order {
+        SidebarSortOrder::Default => {}
+        SidebarSortOrder::Asc => {
+            indices.sort_by(|a, b| {
+                q.tables[*a]
+                    .name
+                    .to_ascii_lowercase()
+                    .cmp(&q.tables[*b].name.to_ascii_lowercase())
+            });
+        }
+        SidebarSortOrder::Desc => {
+            indices.sort_by(|a, b| {
+                q.tables[*b]
+                    .name
+                    .to_ascii_lowercase()
+                    .cmp(&q.tables[*a].name.to_ascii_lowercase())
+            });
+        }
+    }
+    for index in indices {
+        let table = &q.tables[index];
         if !passes_persistent_table_filter(q.persistent, &table.schema, &table.name) {
             continue;
         }
@@ -126,60 +208,241 @@ pub(super) fn build_rows_filtered(q: &SidebarRowQuery<'_>) -> Vec<SidebarRow> {
         }
         rows.push(SidebarRow::Table { id: id.clone(), index });
         let is_expanded = q.expanded_ids.contains(&id);
-        if is_expanded || (filtering && !parent_matches) {
-            let columns: Vec<_> = if !filtering || parent_matches {
-                (0..table.columns.len()).collect()
-            } else {
-                matching_columns
-            };
-            rows.extend(columns.into_iter().map(|column_index| SidebarRow::Column {
+        if filtering && !parent_matches {
+            rows.extend(matching_columns.into_iter().map(|column_index| SidebarRow::Column {
                 table_id: id.clone(),
                 table_index: index,
                 column_index,
             }));
-            if is_expanded {
-                append_table_relation_rows(&mut rows, &id, index, table, q.indexes, q.triggers);
-            }
+        } else if is_expanded {
+            append_table_sections(&mut rows, &id, index, table, q);
         }
     }
     rows
 }
 
-fn append_table_relation_rows(
+fn append_table_sections(
+    rows: &mut Vec<SidebarRow>,
+    table_id: &str,
+    table_index: usize,
+    table: &UiTableSummary,
+    q: &SidebarRowQuery<'_>,
+) {
+    append_columns_section(rows, table_id, table_index, table, q.collapsed_sections);
+    append_indexes_section(rows, table_id, table_index, table, q.indexes, q.expanded_sections);
+    append_fks_section(rows, table_id, table_index, table, q.expanded_sections);
+    append_triggers_section(rows, table_id, table_index, table, q.triggers, q.expanded_sections);
+}
+
+fn append_columns_section(
+    rows: &mut Vec<SidebarRow>,
+    table_id: &str,
+    table_index: usize,
+    table: &UiTableSummary,
+    collapsed: &HashSet<String>,
+) {
+    let key = TableSectionKind::Columns.key_for(table_id);
+    rows.push(SidebarRow::TableSection {
+        table_id: table_id.to_owned(),
+        table_index,
+        section: TableSectionKind::Columns,
+        count: table.columns.len(),
+    });
+    if !collapsed.contains(&key) {
+        rows.extend((0..table.columns.len()).map(|column_index| SidebarRow::Column {
+            table_id: table_id.to_owned(),
+            table_index,
+            column_index,
+        }));
+    }
+}
+
+fn append_indexes_section(
     rows: &mut Vec<SidebarRow>,
     table_id: &str,
     table_index: usize,
     table: &UiTableSummary,
     indexes: &[UiSchemaIndex],
-    triggers: &[UiTriggerSummary],
+    expanded: &HashSet<String>,
 ) {
-    rows.extend(
-        indexes
-            .iter()
-            .enumerate()
-            .filter(|(_, idx)| idx.schema == table.schema && idx.table_name == table.name)
-            .map(|(index_pos, _)| SidebarRow::Index {
-                table_id: table_id.to_owned(),
-                table_index,
-                index_pos,
-            }),
-    );
-    rows.extend((0..table.foreign_keys.len()).map(|fk_index| SidebarRow::ForeignKey {
+    let matched: Vec<usize> = indexes
+        .iter()
+        .enumerate()
+        .filter(|(_, idx)| idx.schema == table.schema && idx.table_name == table.name)
+        .map(|(pos, _)| pos)
+        .collect();
+    rows.push(SidebarRow::TableSection {
         table_id: table_id.to_owned(),
         table_index,
-        fk_index,
-    }));
-    rows.extend(
-        triggers
-            .iter()
-            .enumerate()
-            .filter(|(_, tr)| tr.schema == table.schema && tr.table_name == table.name)
-            .map(|(trigger_index, _)| SidebarRow::Trigger {
-                table_id: table_id.to_owned(),
-                table_index,
-                trigger_index,
-            }),
-    );
+        section: TableSectionKind::Indexes,
+        count: matched.len(),
+    });
+    if expanded.contains(&TableSectionKind::Indexes.key_for(table_id)) {
+        rows.extend(matched.into_iter().map(|index_pos| SidebarRow::Index {
+            table_id: table_id.to_owned(),
+            table_index,
+            index_pos,
+        }));
+    }
+}
+
+fn append_fks_section(
+    rows: &mut Vec<SidebarRow>,
+    table_id: &str,
+    table_index: usize,
+    table: &UiTableSummary,
+    expanded: &HashSet<String>,
+) {
+    rows.push(SidebarRow::TableSection {
+        table_id: table_id.to_owned(),
+        table_index,
+        section: TableSectionKind::ForeignKeys,
+        count: table.foreign_keys.len(),
+    });
+    if expanded.contains(&TableSectionKind::ForeignKeys.key_for(table_id)) {
+        rows.extend((0..table.foreign_keys.len()).map(|fk_index| SidebarRow::ForeignKey {
+            table_id: table_id.to_owned(),
+            table_index,
+            fk_index,
+        }));
+    }
+}
+
+fn append_triggers_section(
+    rows: &mut Vec<SidebarRow>,
+    table_id: &str,
+    table_index: usize,
+    table: &UiTableSummary,
+    triggers: &[UiTriggerSummary],
+    expanded: &HashSet<String>,
+) {
+    let matched: Vec<usize> = triggers
+        .iter()
+        .enumerate()
+        .filter(|(_, tr)| tr.schema == table.schema && tr.table_name == table.name)
+        .map(|(pos, _)| pos)
+        .collect();
+    rows.push(SidebarRow::TableSection {
+        table_id: table_id.to_owned(),
+        table_index,
+        section: TableSectionKind::Triggers,
+        count: matched.len(),
+    });
+    if expanded.contains(&TableSectionKind::Triggers.key_for(table_id)) {
+        rows.extend(matched.into_iter().map(|trigger_index| SidebarRow::Trigger {
+            table_id: table_id.to_owned(),
+            table_index,
+            trigger_index,
+        }));
+    }
+}
+
+pub(super) struct UnifiedExplorerOptions<'a> {
+    pub(super) expanded_groups: &'a HashSet<ObjectKind>,
+    pub(super) visible_kinds: &'a HashSet<ObjectKind>,
+    pub(super) sort_order: SidebarSortOrder,
+    pub(super) matcher: &'a SidebarQueryMatcher,
+}
+
+/// Appends top-level `Tables`, `Views`, `Functions`, and `Triggers` object groups into one
+/// unified database explorer tree.
+pub(super) fn build_unified_explorer_rows(
+    summary: &UiSchemaSummary,
+    table_rows: Vec<SidebarRow>,
+    opts: &UnifiedExplorerOptions<'_>,
+) -> Vec<SidebarRow> {
+    let filtering = !opts.matcher.is_empty();
+    let allows = |kind: ObjectKind| opts.visible_kinds.is_empty() || opts.visible_kinds.contains(&kind);
+    let table_count = table_rows
+        .iter()
+        .filter(|row| matches!(row, SidebarRow::Table { .. }))
+        .count();
+    let mut rows = Vec::new();
+    if allows(ObjectKind::Tables) && (table_count > 0 || !filtering) {
+        rows.push(SidebarRow::ObjectGroup {
+            kind: ObjectKind::Tables,
+            count: table_count,
+        });
+        if filtering || opts.expanded_groups.contains(&ObjectKind::Tables) {
+            rows.extend(table_rows);
+        }
+    }
+    if allows(ObjectKind::Views) {
+        append_object_group(
+            &mut rows,
+            ObjectKind::Views,
+            &summary.views,
+            |v| (&v.schema, &v.name),
+            opts,
+        );
+    }
+    if allows(ObjectKind::Functions) {
+        append_object_group(
+            &mut rows,
+            ObjectKind::Functions,
+            &summary.functions,
+            |f| (&f.schema, &f.name),
+            opts,
+        );
+    }
+    if allows(ObjectKind::Triggers) {
+        append_object_group(
+            &mut rows,
+            ObjectKind::Triggers,
+            &summary.triggers,
+            |t| (&t.schema, &t.name),
+            opts,
+        );
+    }
+    rows
+}
+
+fn append_object_group<T>(
+    rows: &mut Vec<SidebarRow>,
+    kind: ObjectKind,
+    items: &[T],
+    name_of: impl Fn(&T) -> (&str, &str),
+    opts: &UnifiedExplorerOptions<'_>,
+) {
+    let filtering = !opts.matcher.is_empty();
+    let mut matched: Vec<usize> = items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| {
+            let (schema, name) = name_of(item);
+            opts.matcher.matches_table(schema, name)
+        })
+        .map(|(idx, _)| idx)
+        .collect();
+    match opts.sort_order {
+        SidebarSortOrder::Default => {}
+        SidebarSortOrder::Asc => {
+            matched.sort_by(|a, b| {
+                name_of(&items[*a])
+                    .1
+                    .to_ascii_lowercase()
+                    .cmp(&name_of(&items[*b]).1.to_ascii_lowercase())
+            });
+        }
+        SidebarSortOrder::Desc => {
+            matched.sort_by(|a, b| {
+                name_of(&items[*b])
+                    .1
+                    .to_ascii_lowercase()
+                    .cmp(&name_of(&items[*a]).1.to_ascii_lowercase())
+            });
+        }
+    }
+    if matched.is_empty() && (filtering || items.is_empty()) {
+        return;
+    }
+    rows.push(SidebarRow::ObjectGroup {
+        kind,
+        count: matched.len(),
+    });
+    if filtering || opts.expanded_groups.contains(&kind) {
+        rows.extend(matched.into_iter().map(|index| SidebarRow::ObjectItem { kind, index }));
+    }
 }
 
 /// Groups table rows under one header per schema, in first-seen order, when the tables span
@@ -194,11 +457,12 @@ pub(super) fn group_by_schema(
     for row in rows {
         let table_index = match &row {
             SidebarRow::Table { index, .. } => *index,
-            SidebarRow::Column { table_index, .. }
+            SidebarRow::TableSection { table_index, .. }
+            | SidebarRow::Column { table_index, .. }
             | SidebarRow::Index { table_index, .. }
             | SidebarRow::ForeignKey { table_index, .. }
             | SidebarRow::Trigger { table_index, .. } => *table_index,
-            SidebarRow::Schema { .. } => continue,
+            SidebarRow::ObjectGroup { .. } | SidebarRow::ObjectItem { .. } | SidebarRow::Schema { .. } => continue,
         };
         let schema = &tables[table_index].schema;
         let group = match groups.iter().position(|(name, _, _)| name == schema) {
@@ -593,19 +857,49 @@ mod tests;
 /// The explorer row the keyboard cursor sits on, keyed by identity so it survives re-filtering.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum SidebarCursor {
+    ObjectGroup(ObjectKind),
+    ObjectItem {
+        kind: ObjectKind,
+        index: usize,
+    },
     Schema(String),
     Table(String),
-    Column { table_id: String, column_index: usize },
-    Index { table_id: String, index_pos: usize },
-    ForeignKey { table_id: String, fk_index: usize },
-    Trigger { table_id: String, trigger_index: usize },
+    TableSection {
+        table_id: String,
+        section: TableSectionKind,
+    },
+    Column {
+        table_id: String,
+        column_index: usize,
+    },
+    Index {
+        table_id: String,
+        index_pos: usize,
+    },
+    ForeignKey {
+        table_id: String,
+        fk_index: usize,
+    },
+    Trigger {
+        table_id: String,
+        trigger_index: usize,
+    },
 }
 
 impl SidebarCursor {
     fn of(row: &SidebarRow) -> Self {
         match row {
+            SidebarRow::ObjectGroup { kind, .. } => Self::ObjectGroup(*kind),
+            SidebarRow::ObjectItem { kind, index } => Self::ObjectItem {
+                kind: *kind,
+                index: *index,
+            },
             SidebarRow::Schema { name, .. } => Self::Schema(name.clone()),
             SidebarRow::Table { id, .. } => Self::Table(id.clone()),
+            SidebarRow::TableSection { table_id, section, .. } => Self::TableSection {
+                table_id: table_id.clone(),
+                section: *section,
+            },
             SidebarRow::Column {
                 table_id, column_index, ..
             } => Self::Column {
@@ -663,6 +957,8 @@ pub(super) enum SidebarKeyEffect {
     Expand(String),
     Collapse(String),
     ToggleSchema(String),
+    ToggleGroup(ObjectKind),
+    ToggleTableSection(String, TableSectionKind),
     Activate(SidebarCursor),
     None,
 }
@@ -695,9 +991,20 @@ pub(super) fn sidebar_key_effect(
             _ => SidebarKeyEffect::None,
         },
         (SidebarKey::Enter, SidebarRow::Schema { name, .. }) => SidebarKeyEffect::ToggleSchema(name.clone()),
+        (SidebarKey::Enter | SidebarKey::Right | SidebarKey::Left, SidebarRow::ObjectGroup { kind, .. }) => {
+            SidebarKeyEffect::ToggleGroup(*kind)
+        }
+        (SidebarKey::Enter | SidebarKey::Right, SidebarRow::TableSection { table_id, section, .. }) => {
+            SidebarKeyEffect::ToggleTableSection(table_id.clone(), *section)
+        }
+        (SidebarKey::Left, SidebarRow::TableSection { table_id, .. }) => rows
+            .iter()
+            .position(|row| matches!(row, SidebarRow::Table { id, .. } if id == table_id))
+            .map_or(SidebarKeyEffect::None, move_to),
         (SidebarKey::Right, SidebarRow::Table { id, .. }) => match rows.get(position + 1) {
             Some(
-                SidebarRow::Column { table_id, .. }
+                SidebarRow::TableSection { table_id, .. }
+                | SidebarRow::Column { table_id, .. }
                 | SidebarRow::Index { table_id, .. }
                 | SidebarRow::ForeignKey { table_id, .. }
                 | SidebarRow::Trigger { table_id, .. },

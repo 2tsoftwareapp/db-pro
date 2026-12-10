@@ -16,7 +16,9 @@ use gpui_kit::{
 
 use super::sidebar_filter::render_highlighted_text;
 use super::sidebar_menu::{with_sidebar_menu, SidebarMenuItem};
-use super::sidebar_model::{column_badges, object_icon, ColumnBadge, SidebarCursor, SidebarMenuTarget};
+use super::sidebar_model::{
+    column_badges, object_icon, ColumnBadge, SidebarCursor, SidebarMenuTarget, TableSectionKind,
+};
 use super::sidebar_objects::ObjectKind;
 use super::sidebar_vgroups::display_table_name;
 use super::sidebar_view::{COLUMN_ROW_HEIGHT, ROW_HEIGHT};
@@ -24,10 +26,35 @@ use super::QueryWorkbench;
 use crate::app::theme::{object_kind_color, ObjectKindToken};
 use crate::app::tokens;
 
+const TREE_INDENT_STEP: f32 = 16.;
+
+/// Wraps a tree row with `depth` vertical guide rails so every hierarchy level
+/// (`Group → Schema → Table → Section → Member`) reads cleanly at a glance.
+pub(super) fn wrap_tree_row_with_guides(depth: usize, row: AnyElement, cx: &Context<QueryWorkbench>) -> AnyElement {
+    if depth == 0 {
+        return row;
+    }
+    let guide_color = cx.theme().border.opacity(0.38);
+    let mut container = div().flex().items_center().w_full().h_full();
+    for _ in 0..depth {
+        container = container.child(
+            div()
+                .w(px(TREE_INDENT_STEP))
+                .h_full()
+                .flex_shrink_0()
+                .pl(px(11.))
+                .child(div().w(px(1.)).h_full().bg(guide_color)),
+        );
+    }
+    container
+        .child(div().flex_1().min_w(px(0.)).child(row))
+        .into_any_element()
+}
+
 pub(super) fn row_height_for(density: SidebarDensity) -> f32 {
     match density {
         SidebarDensity::Normal => ROW_HEIGHT,
-        SidebarDensity::Compact => 22.,
+        SidebarDensity::Compact => 24.,
     }
 }
 
@@ -138,6 +165,7 @@ pub(super) fn render_sidebar_table_entry(state: TableRowState<'_>, cx: &mut Cont
         .px_1p5()
         .rounded(tokens::radius_sm())
         .text_size(tokens::text_caption())
+        .font_medium()
         .cursor_pointer()
         .when(state.is_selected, |row| row.bg(colors.list_active))
         .hover(|row| row.bg(colors.secondary_hover))
@@ -251,7 +279,6 @@ pub(super) fn render_sidebar_column_row(state: ColumnRowState<'_>, cx: &mut Cont
     )
     .on_click(cx.listener(move |this, _, window, cx| {
         this.place_sidebar_cursor(cursor.clone(), window, cx);
-        this.insert_sidebar_column(&col_name, window, cx);
     }))
     .child(render_column_left(
         &badges,
@@ -271,17 +298,18 @@ fn render_column_left(
     highlight_spans: Option<&[(usize, usize)]>,
     cx: &Context<QueryWorkbench>,
 ) -> AnyElement {
+    let colors = cx.theme().colors;
     div()
         .flex()
         .items_center()
-        .gap_1()
+        .gap_1p5()
         .min_w(px(0.))
         .flex_1()
         .when(!has_relation_icon, |row| {
             row.child(
                 Icon::new(LucideIcon::Columns3)
                     .xsmall()
-                    .text_color(cx.theme().muted_foreground),
+                    .text_color(colors.muted_foreground),
             )
         })
         .children(badges.iter().filter_map(|badge| {
@@ -303,38 +331,49 @@ fn render_column_left(
         }))
         .child(
             div()
-                .min_w(px(0.))
                 .flex_1()
+                .min_w(px(0.))
+                .truncate()
                 .text_color(if column.nullable {
-                    cx.theme().muted_foreground
+                    colors.muted_foreground
                 } else {
-                    cx.theme().foreground
+                    colors.foreground
                 })
                 .child(render_highlighted_text(
                     &column.name,
                     highlight_spans,
-                    cx.theme().primary.opacity(0.22),
-                    cx.theme().foreground,
+                    colors.primary.opacity(0.22),
+                    colors.foreground,
                 )),
         )
         .into_any_element()
 }
 
 fn render_column_right(column: &UiSchemaColumn, is_pk: bool, cx: &Context<QueryWorkbench>) -> AnyElement {
+    let colors = cx.theme().colors;
     div()
         .flex()
         .items_center()
         .flex_shrink_0()
         .gap_1()
+        .when(column.nullable && !is_pk, |row| {
+            row.child(
+                div()
+                    .px_1()
+                    .rounded(tokens::radius_xs())
+                    .bg(colors.muted.opacity(0.6))
+                    .text_size(px(9.5))
+                    .text_color(colors.muted_foreground)
+                    .child("NULL"),
+            )
+        })
         .child(
             div()
                 .font_family(cx.theme().mono_font_family.clone())
-                .text_color(cx.theme().muted_foreground)
+                .text_size(tokens::text_badge())
+                .text_color(colors.muted_foreground)
                 .child(column.data_type.clone()),
         )
-        .when(column.nullable && !is_pk, |row| {
-            row.child(Tag::secondary().outline().xsmall().child("NULL"))
-        })
         .into_any_element()
 }
 
@@ -494,6 +533,91 @@ pub(super) fn render_sidebar_trigger_row(
     with_sidebar_menu(row, SidebarMenuTarget::Object, menu_item, cx.weak_entity())
 }
 
+pub(super) struct TableSectionRowState<'a> {
+    pub(super) table_id: &'a str,
+    pub(super) section: TableSectionKind,
+    pub(super) count: usize,
+    pub(super) is_open: bool,
+    pub(super) is_cursor: bool,
+    pub(super) density: SidebarDensity,
+}
+
+pub(super) fn render_sidebar_table_section_row(
+    state: TableSectionRowState<'_>,
+    cx: &mut Context<QueryWorkbench>,
+) -> AnyElement {
+    let colors = cx.theme().colors;
+    let table_id = state.table_id.to_owned();
+    let section = state.section;
+    let cursor = SidebarCursor::TableSection {
+        table_id: table_id.clone(),
+        section,
+    };
+    let chevron = if state.is_open {
+        LucideIcon::ChevronDown
+    } else {
+        LucideIcon::ChevronRight
+    };
+    let (icon, icon_color) = match section {
+        TableSectionKind::Columns => (LucideIcon::Columns3, colors.muted_foreground),
+        TableSectionKind::Indexes => (
+            LucideIcon::KeyRound,
+            object_kind_color(ObjectKindToken::PrimaryKey, cx.theme()),
+        ),
+        TableSectionKind::ForeignKeys => (
+            LucideIcon::Link2,
+            object_kind_color(ObjectKindToken::ForeignKey, cx.theme()),
+        ),
+        TableSectionKind::Triggers => (LucideIcon::Zap, object_kind_color(ObjectKindToken::Trigger, cx.theme())),
+    };
+    let dimmed = state.count == 0;
+    div()
+        .id(format!("sidebar-sec-{}", section.key_for(&table_id)))
+        .flex()
+        .items_center()
+        .gap_1()
+        .h(px(sub_row_height_for(state.density)))
+        .w_full()
+        .px_1p5()
+        .rounded(tokens::radius_sm())
+        .text_size(tokens::text_badge())
+        .text_color(if dimmed {
+            colors.muted_foreground.opacity(0.6)
+        } else {
+            colors.muted_foreground
+        })
+        .cursor_pointer()
+        .when(state.is_cursor, |row| row.bg(colors.list_active))
+        .hover(|row| row.bg(colors.secondary_hover))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.place_sidebar_cursor(cursor.clone(), window, cx);
+            this.toggle_sidebar_table_section(&table_id, section, cx);
+        }))
+        .child(Icon::new(chevron).xsmall().text_color(colors.muted_foreground))
+        .child(Icon::new(icon).xsmall().text_color(if dimmed {
+            colors.muted_foreground.opacity(0.55)
+        } else {
+            icon_color
+        }))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .flex_1()
+                .min_w(px(0.))
+                .child(div().truncate().child(section.label()))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_size(px(10.))
+                        .text_color(colors.muted_foreground.opacity(if dimmed { 0.55 } else { 0.85 }))
+                        .child(state.count.to_string()),
+                ),
+        )
+        .into_any_element()
+}
+
 fn sub_row_shell(
     id: String,
     is_cursor: bool,
@@ -507,8 +631,7 @@ fn sub_row_shell(
         .justify_between()
         .h(px(sub_row_height_for(density)))
         .w_full()
-        .pl_6()
-        .pr_2()
+        .px_1p5()
         .gap_1p5()
         .rounded(tokens::radius_sm())
         .text_size(tokens::text_badge())

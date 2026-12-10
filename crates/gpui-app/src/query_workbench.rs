@@ -45,7 +45,6 @@ mod saved_queries;
 mod schema;
 mod schema_diagram_view;
 mod schema_overview_view;
-mod schema_relations_view;
 mod schema_view;
 mod sidebar_filter;
 mod sidebar_filter_view;

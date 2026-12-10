@@ -56,6 +56,12 @@ fn expansion_is_keyed_by_table_id_and_order_is_stable() {
                 id: "public.b".into(),
                 index: 0
             },
+            SidebarRow::TableSection {
+                table_id: "public.b".into(),
+                table_index: 0,
+                section: TableSectionKind::Columns,
+                count: 2,
+            },
             SidebarRow::Column {
                 table_id: "public.b".into(),
                 table_index: 0,
@@ -65,6 +71,24 @@ fn expansion_is_keyed_by_table_id_and_order_is_stable() {
                 table_id: "public.b".into(),
                 table_index: 0,
                 column_index: 1
+            },
+            SidebarRow::TableSection {
+                table_id: "public.b".into(),
+                table_index: 0,
+                section: TableSectionKind::Indexes,
+                count: 0,
+            },
+            SidebarRow::TableSection {
+                table_id: "public.b".into(),
+                table_index: 0,
+                section: TableSectionKind::ForeignKeys,
+                count: 0,
+            },
+            SidebarRow::TableSection {
+                table_id: "public.b".into(),
+                table_index: 0,
+                section: TableSectionKind::Triggers,
+                count: 0,
             },
             SidebarRow::Table {
                 id: "public.a".into(),
@@ -301,18 +325,35 @@ fn expanded_table_emits_foreign_keys_and_triggers_and_keyboard_climbs_back() {
         super::super::sidebar_filter::SidebarSearchMode::Contains,
     );
     let persistent = db_pro_core::domain::history::SidebarTableNameFilter::default();
+    let collapsed_sections = HashSet::new();
+    let expanded_sections = HashSet::from([
+        TableSectionKind::Indexes.key_for("public.orders"),
+        TableSectionKind::ForeignKeys.key_for("public.orders"),
+        TableSectionKind::Triggers.key_for("public.orders"),
+    ]);
     let rows = build_rows_filtered(&SidebarRowQuery {
         tables: &tables,
         indexes: &indexes,
         triggers: &triggers,
         expanded_ids: &expanded,
+        collapsed_sections: &collapsed_sections,
+        expanded_sections: &expanded_sections,
+        sort_order: SidebarSortOrder::Default,
         matcher: &matcher,
         persistent: &persistent,
     });
-    assert_eq!(rows.len(), 6);
-    assert!(matches!(rows[3], SidebarRow::Index { index_pos: 0, .. }));
-    assert!(matches!(rows[4], SidebarRow::ForeignKey { fk_index: 0, .. }));
-    assert!(matches!(rows[5], SidebarRow::Trigger { trigger_index: 0, .. }));
+    assert_eq!(rows.len(), 10);
+    assert!(matches!(
+        rows[1],
+        SidebarRow::TableSection {
+            section: TableSectionKind::Columns,
+            count: 2,
+            ..
+        }
+    ));
+    assert!(matches!(rows[5], SidebarRow::Index { index_pos: 0, .. }));
+    assert!(matches!(rows[7], SidebarRow::ForeignKey { fk_index: 0, .. }));
+    assert!(matches!(rows[9], SidebarRow::Trigger { trigger_index: 0, .. }));
 
     let idx_cursor = SidebarCursor::Index {
         table_id: "public.orders".into(),
@@ -341,6 +382,149 @@ fn expanded_table_emits_foreign_keys_and_triggers_and_keyboard_climbs_back() {
 }
 
 #[test]
+fn unified_explorer_tree_shows_tables_views_functions_triggers_and_toggles_sections() {
+    let summary = db_pro_protocol::UiSchemaSummary {
+        schemas: vec!["main".into()],
+        tables: vec!["orders".into()],
+        columns: vec!["id".into(), "total".into()],
+        table_details: vec![table("orders", &["id", "total"])],
+        views: vec![db_pro_protocol::UiViewSummary {
+            schema: "main".into(),
+            name: "v_active_orders".into(),
+            definition: "SELECT * FROM orders".into(),
+        }],
+        functions: vec![db_pro_protocol::UiFunctionSummary {
+            schema: "main".into(),
+            name: "calc_tax".into(),
+            routine_type: "FUNCTION".into(),
+            data_type: "numeric".into(),
+            definition: String::new(),
+            identity_arguments: String::new(),
+            language: "sql".into(),
+            volatility: String::new(),
+            security_definer: false,
+            parameters: vec![],
+        }],
+        triggers: vec![db_pro_protocol::UiTriggerSummary {
+            schema: "main".into(),
+            name: "trg_orders".into(),
+            table_name: "orders".into(),
+            timing: "AFTER".into(),
+            event: "INSERT".into(),
+            definition: String::new(),
+            enabled: true,
+        }],
+        indexes: vec![],
+    };
+    let matcher = super::super::sidebar_filter::SidebarQueryMatcher::compile(
+        "",
+        super::super::sidebar_filter::SidebarSearchMode::Contains,
+    );
+    let groups = HashSet::from([ObjectKind::Tables, ObjectKind::Views]);
+    let table_rows = vec![SidebarRow::Table {
+        id: "public.orders".into(),
+        index: 0,
+    }];
+    let rows = build_unified_explorer_rows(
+        &summary,
+        table_rows,
+        &UnifiedExplorerOptions {
+            expanded_groups: &groups,
+            visible_kinds: &HashSet::new(),
+            sort_order: SidebarSortOrder::Default,
+            matcher: &matcher,
+        },
+    );
+    assert!(matches!(
+        rows[0],
+        SidebarRow::ObjectGroup {
+            kind: ObjectKind::Tables,
+            count: 1
+        }
+    ));
+    assert!(matches!(rows[1], SidebarRow::Table { .. }));
+    assert!(matches!(
+        rows[2],
+        SidebarRow::ObjectGroup {
+            kind: ObjectKind::Views,
+            count: 1
+        }
+    ));
+    assert!(matches!(
+        rows[3],
+        SidebarRow::ObjectItem {
+            kind: ObjectKind::Views,
+            index: 0
+        }
+    ));
+    assert!(matches!(
+        rows[4],
+        SidebarRow::ObjectGroup {
+            kind: ObjectKind::Functions,
+            count: 1
+        }
+    ));
+    assert!(matches!(
+        rows[5],
+        SidebarRow::ObjectGroup {
+            kind: ObjectKind::Triggers,
+            count: 1
+        }
+    ));
+
+    // Type filter limits tree to only selected object kinds
+    let views_only = build_unified_explorer_rows(
+        &summary,
+        vec![SidebarRow::Table {
+            id: "public.orders".into(),
+            index: 0,
+        }],
+        &UnifiedExplorerOptions {
+            expanded_groups: &groups,
+            visible_kinds: &HashSet::from([ObjectKind::Views]),
+            sort_order: SidebarSortOrder::Default,
+            matcher: &matcher,
+        },
+    );
+    assert_eq!(views_only.len(), 2);
+    assert!(matches!(
+        views_only[0],
+        SidebarRow::ObjectGroup {
+            kind: ObjectKind::Views,
+            count: 1
+        }
+    ));
+
+    // Sort order Asc / Desc sorts tables alphabetically
+    let unsorted = [
+        table("zebra", &["id"]),
+        table("alpha", &["id"]),
+        table("middle", &["id"]),
+    ];
+    let empty = HashSet::new();
+    let persistent = db_pro_core::domain::history::SidebarTableNameFilter::default();
+    let desc_rows = build_rows_filtered(&SidebarRowQuery {
+        tables: &unsorted,
+        indexes: &[],
+        triggers: &[],
+        expanded_ids: &empty,
+        collapsed_sections: &empty,
+        expanded_sections: &empty,
+        sort_order: SidebarSortOrder::Desc,
+        matcher: &matcher,
+        persistent: &persistent,
+    });
+    let names: Vec<&str> = desc_rows
+        .iter()
+        .filter_map(|r| match r {
+            SidebarRow::Table { index, .. } => Some(unsorted[*index].name.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(names, vec!["zebra", "middle", "alpha"]);
+}
+
+#[test]
 fn large_schema_five_thousand_tables_builds_and_filters_fast() {
     let tables: Vec<UiTableSummary> = (0..5_000)
         .map(|i| in_schema(&format!("schema_{}", i % 10), &format!("tbl_record_{i:04}")))
@@ -352,11 +536,15 @@ fn large_schema_five_thousand_tables_builds_and_filters_fast() {
     );
     let persistent = db_pro_core::domain::history::SidebarTableNameFilter::default();
     let started = std::time::Instant::now();
+    let empty_sections = HashSet::new();
     let rows = build_rows_filtered(&SidebarRowQuery {
         tables: &tables,
         indexes: &[],
         triggers: &[],
         expanded_ids: &expanded,
+        collapsed_sections: &empty_sections,
+        expanded_sections: &empty_sections,
+        sort_order: SidebarSortOrder::Default,
         matcher: &matcher,
         persistent: &persistent,
     });

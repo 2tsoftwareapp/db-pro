@@ -442,7 +442,6 @@ impl Render for QueryWorkbench {
         let workspace = self.render_workspace_panes(content, cx);
         let inspector = self.render_value_inspector_overlay(cx);
         let peek_structure = self.render_peek_structure_overlay(cx);
-        let filter_dialog = self.render_table_filter_dialog_overlay(cx);
         let vgroup_dialog = self.render_vgroup_dialog_overlay(cx);
 
         div()
@@ -453,7 +452,6 @@ impl Render for QueryWorkbench {
             .child(workspace)
             .children(inspector)
             .children(peek_structure)
-            .children(filter_dialog)
             .children(vgroup_dialog)
     }
 }

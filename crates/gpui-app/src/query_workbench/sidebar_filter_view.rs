@@ -1,28 +1,45 @@
-//! Sidebar search bar, mode toggle, and persistent Include/Exclude filter modal view.
+//! DBX-style sidebar search bar (`Search…` with inline `.*` toggle, Locate, List Options)
+//! and vertical checkmark dropdown menu.
+
+use std::collections::HashSet;
 
 use db_pro_core::domain::history::{SidebarDensity, SidebarObjectInfoMode, SidebarTableNameFilter};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
     input::{Input, InputState},
+    popover::Popover,
     tag::Tag,
-    ActiveTheme as _, Sizable as _, StyledExt as _,
+    ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _, KeyDownEvent,
-    MouseButton, ParentElement as _, Styled as _, Window,
+    div, px, Anchor, AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _,
+    KeyDownEvent, ParentElement as _, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
 };
 
-use super::sidebar_filter::{parse_filter_patterns, SidebarQueryMatcher};
-use super::sidebar_model::SidebarRow;
+use super::sidebar_filter::{parse_filter_patterns, SidebarQueryMatcher, SidebarSearchMode};
+use super::sidebar_model::{SidebarRow, SidebarSortOrder};
+use super::sidebar_objects::ObjectKind;
 use super::{QueryWorkbench, WorkbenchEvent};
 use crate::app::tokens;
 
+#[derive(Clone)]
 pub(super) struct PersistentFilterDialogState {
     pub(super) include_input: Entity<InputState>,
     pub(super) exclude_input: Entity<InputState>,
     pub(super) prefixes_input: Entity<InputState>,
+    pub(super) show_patterns: bool,
+}
+
+#[derive(Clone)]
+struct FilterDropdownSnapshot {
+    search_mode: SidebarSearchMode,
+    sort_order: SidebarSortOrder,
+    visible_kinds: HashSet<ObjectKind>,
+    density: SidebarDensity,
+    info_mode: SidebarObjectInfoMode,
+    has_name_filters: bool,
 }
 
 impl QueryWorkbench {
@@ -30,40 +47,74 @@ impl QueryWorkbench {
         let query = self.sidebar_filter_text(cx);
         let matcher = SidebarQueryMatcher::compile(&query, self.sidebar.search_mode);
         let has_regex_err = matcher.regex_error.is_some();
-        let has_persistent = !self.sidebar.persistent_filter.is_empty();
+        let has_active_filter = !self.sidebar.persistent_filter.is_empty()
+            || !self.sidebar.visible_kinds.is_empty()
+            || self.sidebar.sort_order != SidebarSortOrder::Default;
 
         let bar = div()
             .flex()
             .items_center()
             .gap_1()
             .children(self.render_filter_input(has_regex_err, cx))
-            .child(self.render_search_mode_button(cx))
-            .child(self.render_persistent_filter_button(has_persistent, cx));
+            .child(self.render_locate_square_button(cx))
+            .child(self.render_persistent_filter_button(has_active_filter, cx));
 
         div()
             .flex()
             .flex_col()
             .gap_1()
+            .px_1p5()
+            .py_1()
+            .border_b_1()
+            .border_color(cx.theme().border.opacity(0.6))
             .child(bar)
-            .children(self.render_filter_status_strip(matcher.regex_error.as_deref(), has_persistent, cx))
+            .children(self.render_filter_status_strip(matcher.regex_error.as_deref(), has_active_filter, cx))
             .into_any_element()
     }
 
     fn render_filter_input(&self, has_regex_err: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (filter, _) = self.sidebar.filter.as_ref()?;
+        let is_regex = self.sidebar.search_mode == SidebarSearchMode::Regex;
+        let colors = cx.theme().colors;
+        let regex_suffix = Button::new("sidebar-search-regex")
+            .ghost()
+            .xsmall()
+            .label(".*")
+            .tooltip(if is_regex {
+                "Regex search active (click to disable)"
+            } else {
+                "Use regular expression"
+            })
+            .when(is_regex, |btn| btn.text_color(colors.primary))
+            .on_click(cx.listener(|this, _, _, cx| {
+                let next = if this.sidebar.search_mode == SidebarSearchMode::Regex {
+                    SidebarSearchMode::Contains
+                } else {
+                    SidebarSearchMode::Regex
+                };
+                this.set_sidebar_search_mode(next, cx);
+            }));
         Some(
             div()
                 .flex_1()
                 .min_w(px(0.))
                 .when(has_regex_err, |el| {
-                    el.rounded(tokens::radius_sm())
-                        .border_1()
-                        .border_color(cx.theme().danger)
+                    el.rounded(tokens::radius_sm()).border_1().border_color(colors.danger)
                 })
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                     this.handle_filter_input_key(event, window, cx);
                 }))
-                .child(Input::new(filter).xsmall())
+                .child(
+                    Input::new(filter)
+                        .small()
+                        .cleanable(true)
+                        .prefix(
+                            Icon::new(LucideIcon::Search)
+                                .small()
+                                .text_color(colors.muted_foreground),
+                        )
+                        .suffix(regex_suffix),
+                )
                 .into_any_element(),
         )
     }
@@ -83,41 +134,67 @@ impl QueryWorkbench {
         }
     }
 
-    fn render_search_mode_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mode = self.sidebar.search_mode;
-        Button::new("sidebar-search-mode")
-            .ghost()
-            .xsmall()
-            .label(mode.badge())
-            .tooltip(mode.tooltip())
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.sidebar.search_mode = this.sidebar.search_mode.next();
-                cx.notify();
+    fn render_locate_square_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        let loading = self.active_tab().query_schema.request_id.is_some();
+        Button::new("sidebar-locate-btn")
+            .outline()
+            .small()
+            .icon(LucideIcon::LocateFixed)
+            .tooltip("Locate active tab")
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if !loading {
+                    this.locate_active_table_in_sidebar(window, cx);
+                }
             }))
             .into_any_element()
     }
 
     fn render_persistent_filter_button(&self, active: bool, cx: &mut Context<Self>) -> AnyElement {
-        Button::new("sidebar-persistent-filter")
-            .ghost()
-            .xsmall()
+        let is_open = self.sidebar.filter_dialog.is_some();
+        let dialog = self.sidebar.filter_dialog.clone();
+        let snapshot = FilterDropdownSnapshot {
+            search_mode: self.sidebar.search_mode,
+            sort_order: self.sidebar.sort_order,
+            visible_kinds: self.sidebar.visible_kinds.clone(),
+            density: self.sidebar.preferences.density,
+            info_mode: self.sidebar.preferences.info_mode,
+            has_name_filters: !self.sidebar.persistent_filter.is_empty()
+                || !self.sidebar.preferences.hidden_table_prefixes.is_empty(),
+        };
+        let workbench = cx.weak_entity();
+        let highlighted = active || is_open;
+        let trigger = Button::new("sidebar-persistent-filter")
+            .outline()
+            .small()
             .icon(LucideIcon::SlidersHorizontal)
-            .tooltip(if active {
-                "Table name filters active (click to edit)"
-            } else {
-                "Table name filters (Include / Exclude)"
-            })
-            .when(active, |btn| btn.text_color(cx.theme().primary))
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.open_table_filter_dialog(window, cx);
+            .tooltip("List & filter options")
+            .when(highlighted, |btn| btn.text_color(cx.theme().primary));
+
+        Popover::new("sidebar-filter-popover")
+            .anchor(Anchor::TopLeft)
+            .open(is_open)
+            .on_open_change(cx.listener(|this, open, window, cx| {
+                if *open {
+                    this.open_table_filter_dialog(window, cx);
+                } else {
+                    this.close_table_filter_dialog(cx);
+                }
             }))
+            .trigger(trigger)
+            .content(move |_, _, cx| {
+                if let Some(dialog) = &dialog {
+                    render_dbx_filter_menu(dialog, &snapshot, workbench.clone(), cx)
+                } else {
+                    div().into_any_element()
+                }
+            })
             .into_any_element()
     }
 
     fn render_filter_status_strip(
         &self,
         regex_error: Option<&str>,
-        has_persistent: bool,
+        has_active_filter: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         if let Some(err) = regex_error {
@@ -130,7 +207,7 @@ impl QueryWorkbench {
                     .into_any_element(),
             );
         }
-        if !has_persistent {
+        if !has_active_filter {
             return None;
         }
         Some(
@@ -146,11 +223,18 @@ impl QueryWorkbench {
                         .xsmall()
                         .label("Clear")
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.apply_persistent_table_filter(SidebarTableNameFilter::default(), cx);
+                            this.clear_all_sidebar_filters(cx);
                         })),
                 )
                 .into_any_element(),
         )
+    }
+
+    pub(super) fn clear_all_sidebar_filters(&mut self, cx: &mut Context<Self>) {
+        self.sidebar.visible_kinds.clear();
+        self.sidebar.sort_order = SidebarSortOrder::Default;
+        self.update_sidebar_preferences(|p| p.hidden_table_prefixes.clear(), cx);
+        self.apply_persistent_table_filter(SidebarTableNameFilter::default(), cx);
     }
 
     fn open_first_matching_sidebar_table(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -191,8 +275,16 @@ impl QueryWorkbench {
             include_input,
             exclude_input,
             prefixes_input,
+            show_patterns: false,
         });
         cx.notify();
+    }
+
+    pub(super) fn toggle_filter_patterns_section(&mut self, cx: &mut Context<Self>) {
+        if let Some(dialog) = &mut self.sidebar.filter_dialog {
+            dialog.show_patterns = !dialog.show_patterns;
+            cx.notify();
+        }
     }
 
     pub(super) fn close_table_filter_dialog(&mut self, cx: &mut Context<Self>) {
@@ -209,158 +301,262 @@ impl QueryWorkbench {
         });
         cx.notify();
     }
+}
 
-    pub(super) fn render_table_filter_dialog_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let dialog = self.sidebar.filter_dialog.as_ref()?;
-        let card = self.render_filter_dialog_card(dialog, cx);
-        Some(
+fn render_dbx_filter_menu(
+    dialog: &PersistentFilterDialogState,
+    snapshot: &FilterDropdownSnapshot,
+    workbench: WeakEntity<QueryWorkbench>,
+    cx: &App,
+) -> AnyElement {
+    div()
+        .w(px(236.))
+        .flex()
+        .flex_col()
+        .py_1()
+        .child(render_search_matching_section(
+            snapshot.search_mode,
+            workbench.clone(),
+            cx,
+        ))
+        .child(menu_divider(cx))
+        .child(render_sort_section(snapshot.sort_order, workbench.clone(), cx))
+        .child(menu_divider(cx))
+        .child(render_type_filter_section(
+            &snapshot.visible_kinds,
+            workbench.clone(),
+            cx,
+        ))
+        .child(menu_divider(cx))
+        .child(render_display_section(dialog, snapshot, workbench, cx))
+        .into_any_element()
+}
+
+fn menu_divider(cx: &App) -> AnyElement {
+    div()
+        .my_1()
+        .h(px(1.))
+        .w_full()
+        .bg(cx.theme().border.opacity(0.7))
+        .into_any_element()
+}
+
+fn menu_section_label(text: &'static str, cx: &App) -> AnyElement {
+    div()
+        .px_2p5()
+        .py_1()
+        .text_size(tokens::text_badge())
+        .font_medium()
+        .text_color(cx.theme().muted_foreground)
+        .child(text)
+        .into_any_element()
+}
+
+fn menu_check_row(
+    id: String,
+    checked: bool,
+    icon: Option<LucideIcon>,
+    label: &'static str,
+    cx: &App,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let colors = cx.theme().colors;
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap_2()
+        .mx_1()
+        .px_2()
+        .h(px(30.))
+        .rounded(tokens::radius_sm())
+        .text_size(tokens::text_ui())
+        .cursor_pointer()
+        .when(checked, |row| row.bg(colors.secondary).text_color(colors.foreground))
+        .when(!checked, |row| row.text_color(colors.foreground))
+        .hover(|row| row.bg(colors.secondary_hover))
+        .child(
             div()
-                .id("sidebar-table-filter-backdrop")
-                .absolute()
-                .inset_0()
+                .w(px(16.))
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(cx.theme().background.opacity(0.62))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, _, cx| this.close_table_filter_dialog(cx)),
-                )
-                .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                    if event.keystroke.key == "escape" {
-                        this.close_table_filter_dialog(cx);
-                        cx.stop_propagation();
-                    }
-                }))
-                .child(card)
-                .into_any_element(),
+                .flex_shrink_0()
+                .when(checked, |slot| {
+                    slot.child(Icon::new(LucideIcon::Check).small().text_color(colors.foreground))
+                }),
         )
-    }
+        .children(icon.map(|ic| Icon::new(ic).small().text_color(colors.muted_foreground)))
+        .child(div().flex_1().truncate().child(label))
+}
 
-    fn render_filter_dialog_card(&self, dialog: &PersistentFilterDialogState, cx: &mut Context<Self>) -> AnyElement {
-        let density_label = match self.sidebar.preferences.density {
-            SidebarDensity::Normal => "Density: Normal",
-            SidebarDensity::Compact => "Density: Compact",
-        };
-        let info_label = match self.sidebar.preferences.info_mode {
-            SidebarObjectInfoMode::RowCount => "Meta: Row Count",
-            SidebarObjectInfoMode::ColumnCount => "Meta: Col Count",
-            SidebarObjectInfoMode::Hidden => "Meta: Hidden",
-        };
-        div()
-            .id("sidebar-table-filter-dialog")
-            .w(px(440.))
-            .flex()
-            .flex_col()
-            .gap_3()
-            .p_4()
-            .rounded(tokens::radius_md())
-            .border_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().popover)
-            .text_color(cx.theme().popover_foreground)
-            .shadow_lg()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(self.render_filter_dialog_header(cx))
-            .child(
-                div()
-                    .text_size(tokens::text_badge())
-                    .text_color(cx.theme().muted_foreground)
-                    .child("Comma-separated wildcard patterns (* or % for any text, ? or _ for one char)."),
-            )
-            .child(render_filter_field("Include patterns", &dialog.include_input))
-            .child(render_filter_field("Exclude patterns", &dialog.exclude_input))
-            .child(render_filter_field("Hide table prefixes", &dialog.prefixes_input))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .child(
-                        Button::new("sidebar-opt-density")
-                            .secondary()
-                            .xsmall()
-                            .label(density_label)
-                            .on_click(cx.listener(|this, _, _, cx| this.cycle_sidebar_density(cx))),
-                    )
-                    .child(
-                        Button::new("sidebar-opt-info")
-                            .secondary()
-                            .xsmall()
-                            .label(info_label)
-                            .on_click(cx.listener(|this, _, _, cx| this.cycle_sidebar_info_mode(cx))),
-                    ),
-            )
-            .child(self.render_filter_dialog_actions(
-                dialog.include_input.clone(),
-                dialog.exclude_input.clone(),
-                dialog.prefixes_input.clone(),
+fn render_search_matching_section(
+    mode: SidebarSearchMode,
+    workbench: WeakEntity<QueryWorkbench>,
+    cx: &App,
+) -> AnyElement {
+    let items = [
+        ("Smart matching", SidebarSearchMode::Fuzzy),
+        ("Contains text", SidebarSearchMode::Contains),
+        ("Regex pattern", SidebarSearchMode::Regex),
+    ];
+    let mut section = div().flex().flex_col().child(menu_section_label("Search matching", cx));
+    for (label, target) in items {
+        let wb = workbench.clone();
+        section = section.child(
+            menu_check_row(format!("dbx-match-{label}"), mode == target, None, label, cx).on_click(move |_, _, cx| {
+                let _ = wb.update(cx, |this, cx| this.set_sidebar_search_mode(target, cx));
+            }),
+        );
+    }
+    section.into_any_element()
+}
+
+fn render_sort_section(sort: SidebarSortOrder, workbench: WeakEntity<QueryWorkbench>, cx: &App) -> AnyElement {
+    let items = [
+        ("Manual order", LucideIcon::ListOrdered, SidebarSortOrder::Default),
+        ("Name: A–Z", LucideIcon::ArrowDownAZ, SidebarSortOrder::Asc),
+        ("Name: Z–A", LucideIcon::ArrowUpZA, SidebarSortOrder::Desc),
+    ];
+    let mut section = div().flex().flex_col().child(menu_section_label("Sort objects", cx));
+    for (label, icon, target) in items {
+        let wb = workbench.clone();
+        section = section.child(
+            menu_check_row(format!("dbx-sort-{label}"), sort == target, Some(icon), label, cx).on_click(
+                move |_, _, cx| {
+                    let _ = wb.update(cx, |this, cx| this.set_sidebar_sort_order(target, cx));
+                },
+            ),
+        );
+    }
+    section.into_any_element()
+}
+
+fn render_type_filter_section(
+    visible_kinds: &HashSet<ObjectKind>,
+    workbench: WeakEntity<QueryWorkbench>,
+    cx: &App,
+) -> AnyElement {
+    let items = [
+        (ObjectKind::Tables, LucideIcon::Table, "Table"),
+        (ObjectKind::Views, LucideIcon::Eye, "View"),
+        (ObjectKind::Functions, LucideIcon::Braces, "Function"),
+        (ObjectKind::Triggers, LucideIcon::Zap, "Trigger"),
+    ];
+    let mut section = div().flex().flex_col().child(menu_section_label("Filter by type", cx));
+    for (kind, icon, label) in items {
+        let wb = workbench.clone();
+        section = section.child(
+            menu_check_row(
+                format!("dbx-type-{label}"),
+                visible_kinds.contains(&kind),
+                Some(icon),
+                label,
                 cx,
-            ))
-            .into_any_element()
+            )
+            .on_click(move |_, _, cx| {
+                let _ = wb.update(cx, |this, cx| this.toggle_sidebar_visible_kind(kind, cx));
+            }),
+        );
     }
+    section.into_any_element()
+}
 
-    fn render_filter_dialog_header(&self, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .child(
-                div()
-                    .text_size(tokens::text_ui())
-                    .font_semibold()
-                    .child("Table Name Filters"),
+fn render_display_section(
+    dialog: &PersistentFilterDialogState,
+    snapshot: &FilterDropdownSnapshot,
+    workbench: WeakEntity<QueryWorkbench>,
+    cx: &App,
+) -> AnyElement {
+    let wb_density = workbench.clone();
+    let wb_meta = workbench.clone();
+    let wb_patterns = workbench.clone();
+    let meta_label = match snapshot.info_mode {
+        SidebarObjectInfoMode::RowCount => "Meta: Row count",
+        SidebarObjectInfoMode::ColumnCount => "Meta: Column count",
+        SidebarObjectInfoMode::Hidden => "Meta: Hidden",
+    };
+    div()
+        .flex()
+        .flex_col()
+        .child(
+            menu_check_row(
+                "dbx-compact-rows".into(),
+                snapshot.density == SidebarDensity::Compact,
+                None,
+                "Compact rows",
+                cx,
             )
-            .child(
-                Button::new("filter-dialog-close")
-                    .ghost()
-                    .xsmall()
-                    .icon(LucideIcon::X)
-                    .on_click(cx.listener(|this, _, _, cx| this.close_table_filter_dialog(cx))),
+            .on_click(move |_, _, cx| {
+                let _ = wb_density.update(cx, |this, cx| this.cycle_sidebar_density(cx));
+            }),
+        )
+        .child(
+            menu_check_row("dbx-meta-mode".into(), false, None, meta_label, cx).on_click(move |_, _, cx| {
+                let _ = wb_meta.update(cx, |this, cx| this.cycle_sidebar_info_mode(cx));
+            }),
+        )
+        .child(
+            menu_check_row(
+                "dbx-name-filters".into(),
+                snapshot.has_name_filters,
+                Some(LucideIcon::ListFilter),
+                "Table name filters…",
+                cx,
             )
-            .into_any_element()
-    }
+            .on_click(move |_, _, cx| {
+                let _ = wb_patterns.update(cx, |this, cx| this.toggle_filter_patterns_section(cx));
+            }),
+        )
+        .when(dialog.show_patterns, |section| {
+            section.child(render_inline_patterns_editor(dialog, workbench, cx))
+        })
+        .into_any_element()
+}
 
-    fn render_filter_dialog_actions(
-        &self,
-        include_input: Entity<InputState>,
-        exclude_input: Entity<InputState>,
-        prefixes_input: Entity<InputState>,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .pt_1()
-            .child(
-                Button::new("filter-dialog-clear")
-                    .ghost()
-                    .xsmall()
-                    .label("Clear All")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.update_sidebar_preferences(|p| p.hidden_table_prefixes.clear(), cx);
-                        this.apply_persistent_table_filter(SidebarTableNameFilter::default(), cx);
-                    })),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .child(
-                        Button::new("filter-dialog-cancel")
-                            .secondary()
-                            .xsmall()
-                            .label("Cancel")
-                            .on_click(cx.listener(|this, _, _, cx| this.close_table_filter_dialog(cx))),
-                    )
-                    .child(
-                        Button::new("filter-dialog-apply")
-                            .primary()
-                            .xsmall()
-                            .label("Apply")
-                            .on_click(cx.listener(move |this, _, _, cx| {
+fn render_inline_patterns_editor(
+    dialog: &PersistentFilterDialogState,
+    workbench: WeakEntity<QueryWorkbench>,
+    cx: &App,
+) -> AnyElement {
+    let wb_clear = workbench.clone();
+    let wb_apply = workbench;
+    let include_input = dialog.include_input.clone();
+    let exclude_input = dialog.exclude_input.clone();
+    let prefixes_input = dialog.prefixes_input.clone();
+    div()
+        .flex()
+        .flex_col()
+        .gap_1p5()
+        .mx_2()
+        .mt_1()
+        .pt_2()
+        .border_t_1()
+        .border_color(cx.theme().border.opacity(0.6))
+        .child(render_filter_field("Include", &dialog.include_input, cx))
+        .child(render_filter_field("Exclude", &dialog.exclude_input, cx))
+        .child(render_filter_field("Hide prefixes", &dialog.prefixes_input, cx))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .pt_1()
+                .child(
+                    Button::new("filter-dropdown-clear")
+                        .ghost()
+                        .small()
+                        .label("Clear")
+                        .on_click(move |_, _, cx| {
+                            let _ = wb_clear.update(cx, |this, cx| this.clear_all_sidebar_filters(cx));
+                        }),
+                )
+                .child(
+                    Button::new("filter-dropdown-apply")
+                        .primary()
+                        .small()
+                        .label("Apply")
+                        .on_click(move |_, _, cx| {
+                            let _ = wb_apply.update(cx, |this, cx| {
                                 let prefixes = parse_filter_patterns(&prefixes_input.read(cx).value());
                                 this.update_sidebar_preferences(|p| p.hidden_table_prefixes = prefixes, cx);
                                 let filter = SidebarTableNameFilter {
@@ -368,19 +564,24 @@ impl QueryWorkbench {
                                     exclude: parse_filter_patterns(&exclude_input.read(cx).value()),
                                 };
                                 this.apply_persistent_table_filter(filter, cx);
-                            })),
-                    ),
-            )
-            .into_any_element()
-    }
+                            });
+                        }),
+                ),
+        )
+        .into_any_element()
 }
 
-fn render_filter_field(label: &'static str, input: &Entity<InputState>) -> AnyElement {
+fn render_filter_field(label: &'static str, input: &Entity<InputState>, cx: &App) -> AnyElement {
     div()
         .flex()
         .flex_col()
-        .gap_1()
-        .child(div().text_size(tokens::text_caption()).font_medium().child(label))
-        .child(Input::new(input).xsmall())
+        .gap_0p5()
+        .child(
+            div()
+                .text_size(tokens::text_badge())
+                .text_color(cx.theme().muted_foreground)
+                .child(label),
+        )
+        .child(Input::new(input).small())
         .into_any_element()
 }

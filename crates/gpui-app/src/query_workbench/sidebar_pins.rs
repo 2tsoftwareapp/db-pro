@@ -191,7 +191,7 @@ impl QueryWorkbench {
             return;
         };
         let schema_name = table_id.split('.').next().unwrap_or("").to_owned();
-        self.sidebar.kind = ObjectKind::Tables;
+        self.sidebar.expanded_groups.insert(ObjectKind::Tables);
         let mut expanded = self.sidebar_expanded_schemas(&summary, cx);
         if !schema_name.is_empty() {
             expanded.insert(schema_name);

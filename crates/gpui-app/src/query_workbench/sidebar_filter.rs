@@ -13,32 +13,6 @@ pub(super) enum SidebarSearchMode {
     Regex,
 }
 
-impl SidebarSearchMode {
-    pub(super) fn next(self) -> Self {
-        match self {
-            Self::Contains => Self::Fuzzy,
-            Self::Fuzzy => Self::Regex,
-            Self::Regex => Self::Contains,
-        }
-    }
-
-    pub(super) fn badge(self) -> &'static str {
-        match self {
-            Self::Contains => "Ab",
-            Self::Fuzzy => "~",
-            Self::Regex => ".*",
-        }
-    }
-
-    pub(super) fn tooltip(self) -> &'static str {
-        match self {
-            Self::Contains => "Search mode: Contains (click for Fuzzy)",
-            Self::Fuzzy => "Search mode: Fuzzy (click for Regex)",
-            Self::Regex => "Search mode: Regex (click for Contains)",
-        }
-    }
-}
-
 pub(super) struct SidebarQueryMatcher {
     mode: SidebarSearchMode,
     raw: String,
