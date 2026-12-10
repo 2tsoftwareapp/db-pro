@@ -20,10 +20,9 @@ impl QueryWorkbench {
             .flex_shrink_0()
             .child(
                 Button::new("open-schema-overview")
-                    .secondary()
+                    .ghost()
                     .xsmall()
                     .icon(LucideIcon::Network)
-                    .label("Overview")
                     .tooltip("Schema overview & ER diagram")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.show_schema_overview = true;
@@ -44,12 +43,19 @@ impl QueryWorkbench {
             }))
     }
 
+    /// The header shows a schema row only when there is a choice, a load or an error to show.
+    pub(super) fn schema_control_visible(&self) -> bool {
+        let schema = &self.active_tab().query_schema;
+        schema.selector.is_some() || schema.request_id.is_some() || schema.error.is_some()
+    }
+
     pub(super) fn render_schema_control(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let schema = &self.active_tab().query_schema;
         if let Some(selector) = &schema.selector {
             return div()
                 .child(
                     Select::new(selector)
+                        .xsmall()
                         .placeholder("Connection default")
                         .accessibility_label("Query schema")
                         .cleanable(true)
@@ -57,21 +63,10 @@ impl QueryWorkbench {
                 )
                 .into_any_element();
         }
-        if schema.request_id.is_some() {
-            return schema_status("Loading schema…", cx.theme().muted_foreground).into_any_element();
-        }
         if let Some(error) = &schema.error {
             return schema_status(&format!("Schema list unavailable: {error}"), cx.theme().danger).into_any_element();
         }
-        if schema.schemas.as_ref().is_some_and(Vec::is_empty) {
-            return schema_status("Using connection default.", cx.theme().muted_foreground).into_any_element();
-        }
-        div()
-            .text_size(px(12.))
-            .text_color(cx.theme().muted_foreground)
-            .pl_1()
-            .child(Label::new("Explorer").text_color(cx.theme().muted_foreground))
-            .into_any_element()
+        schema_status("Loading schema…", cx.theme().muted_foreground).into_any_element()
     }
 
     pub(super) fn render_table_columns(&self, cx: &mut Context<Self>) -> impl IntoElement {

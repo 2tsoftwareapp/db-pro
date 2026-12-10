@@ -13,6 +13,7 @@ use gpui_kit::*;
 use tokio::runtime::Runtime;
 
 mod activity_rail;
+mod activity_rail_model;
 mod capture;
 mod command_palette;
 mod connection_delete;

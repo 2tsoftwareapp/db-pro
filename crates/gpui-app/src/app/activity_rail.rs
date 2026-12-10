@@ -1,48 +1,43 @@
 //! Vertical 48px IDE Activity Rail for switching workspace perspectives.
 
-use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
-    button::{Button, ButtonVariants as _},
+    button::{Button, ButtonCustomVariant, ButtonVariants as _},
+    kbd::Kbd,
     scroll::ScrollableElement as _,
-    ActiveTheme as _, Placement, Selectable as _,
+    tooltip::Tooltip,
+    ActiveTheme as _, Selectable as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
-use gpui_kit::{div, px, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _};
+use gpui_kit::{
+    div, px, AnyElement, AppContext as _, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _,
+};
 
+use super::activity_rail_model::{rail_items, RailEntry, RailGroup, RailItem};
+use super::keybindings::parse_chord;
+use super::theme::{rail_group_color, RailGroupToken};
 use super::workspace_section::WorkspaceSection;
 use super::MigrationShell;
-
-const PRIMARY_SECTIONS: [(WorkspaceSection, LucideIcon); 7] = [
-    (WorkspaceSection::Query, LucideIcon::Terminal),
-    (WorkspaceSection::Builder, LucideIcon::Blocks),
-    (WorkspaceSection::Compare, LucideIcon::GitCompare),
-    (WorkspaceSection::Data, LucideIcon::ArrowLeftRight),
-    (WorkspaceSection::Files, LucideIcon::FolderOpen),
-    (WorkspaceSection::Agent, LucideIcon::Sparkles),
-    (WorkspaceSection::Tasks, LucideIcon::ListTodo),
-];
-
-const INFRA_SECTIONS: [(WorkspaceSection, LucideIcon); 6] = [
-    (WorkspaceSection::Monitoring, LucideIcon::Activity),
-    (WorkspaceSection::Security, LucideIcon::Shield),
-    (WorkspaceSection::Server, LucideIcon::Server),
-    (WorkspaceSection::Objects, LucideIcon::Layers),
-    (WorkspaceSection::Backup, LucideIcon::Archive),
-    (WorkspaceSection::Settings, LucideIcon::Settings),
-];
 
 impl MigrationShell {
     pub(super) fn render_activity_rail(&self, active: WorkspaceSection, cx: &mut Context<Self>) -> AnyElement {
         let tasks_active = self.saved_tasks.read(cx).has_running_tasks();
         let mut top = div().flex().flex_col().items_center().gap_1().w_full();
-        for (section, icon) in PRIMARY_SECTIONS {
-            let badge = section == WorkspaceSection::Tasks && tasks_active;
-            top = top.child(self.render_rail_item(section, icon, active == section, badge, cx));
-        }
-
         let mut bottom = div().flex().flex_col().items_center().gap_1().w_full();
-        for (section, icon) in INFRA_SECTIONS {
-            bottom = bottom.child(self.render_rail_item(section, icon, active == section, false, cx));
+        let mut in_infrastructure = false;
+        for entry in rail_items(active) {
+            match entry {
+                RailEntry::GroupBreak => in_infrastructure = true,
+                RailEntry::Item(item) => {
+                    let badge = item.section == WorkspaceSection::Tasks && tasks_active;
+                    let item = self.render_rail_item(item, badge, cx);
+                    if in_infrastructure {
+                        bottom = bottom.child(item);
+                    } else {
+                        top = top.child(item);
+                    }
+                }
+            }
         }
 
         div()
@@ -65,40 +60,59 @@ impl MigrationShell {
                     .flex_col()
                     .items_center()
                     .flex_shrink_0()
-                    .gap_2()
+                    .gap_1()
                     .w_full()
-                    .pt_1()
-                    .child(div().w(px(24.)).h(px(1.)).bg(cx.theme().sidebar_border))
+                    .pt_3()
                     .child(bottom),
             )
             .into_any_element()
     }
 
-    fn render_rail_item(
-        &self,
-        section: WorkspaceSection,
-        icon: LucideIcon,
-        active: bool,
-        badge: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let id = format!("activity-rail-{}", section.label().to_ascii_lowercase());
+    fn render_rail_item(&self, item: RailItem, badge: bool, cx: &mut Context<Self>) -> AnyElement {
+        let RailItem {
+            section,
+            group,
+            icon,
+            label,
+            shortcut,
+            active,
+        } = item;
+        let tint = rail_group_color(
+            match group {
+                RailGroup::Work => RailGroupToken::Work,
+                RailGroup::Infrastructure => RailGroupToken::Infrastructure,
+            },
+            cx.theme(),
+        );
+        let id = format!("activity-rail-{}", label.to_ascii_lowercase());
         let indicator_color = if active {
             cx.theme().primary
         } else {
             cx.theme().transparent
         };
-        let button = Button::new(id)
-            .ghost()
+        let button = Button::new(id.clone())
+            .custom(
+                ButtonCustomVariant::new(cx)
+                    .foreground(if active { cx.theme().primary } else { tint })
+                    .hover_foreground(if active {
+                        cx.theme().primary
+                    } else {
+                        cx.theme().foreground
+                    })
+                    .hover(cx.theme().sidebar_accent)
+                    .active(cx.theme().sidebar_accent),
+            )
             .selected(active)
             .w(px(34.))
             .h(px(34.))
             .icon(icon)
-            .tooltip(section.localized_label())
-            .tooltip_placement(Placement::Right)
+            .accessibility_label(section.localized_label())
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.show_section(section, cx);
             }));
+
+        let tooltip_label = section.localized_label();
+        let tooltip_chord = shortcut.and_then(parse_chord);
 
         div()
             .relative()
@@ -111,13 +125,14 @@ impl MigrationShell {
                 div()
                     .absolute()
                     .left_0()
-                    .w(px(2.))
-                    .h(px(20.))
+                    .w(px(3.))
+                    .h(px(24.))
                     .rounded(px(1.))
                     .bg(indicator_color),
             )
             .child(
                 div()
+                    .id(format!("{id}-tooltip"))
                     .relative()
                     .rounded(cx.theme().radius)
                     .when(active, |this| this.bg(cx.theme().sidebar_accent))
@@ -132,6 +147,13 @@ impl MigrationShell {
                                 .rounded_full()
                                 .bg(cx.theme().primary),
                         )
+                    })
+                    .tooltip(move |_, cx| {
+                        let is_macos = cfg!(target_os = "macos");
+                        let kbd = tooltip_chord
+                            .as_ref()
+                            .map(|chord| Kbd::new(chord.to_keystroke(is_macos)));
+                        cx.new(|_| Tooltip::new(tooltip_label.clone()).key_binding(kbd)).into()
                     }),
             )
             .into_any_element()

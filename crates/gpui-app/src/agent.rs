@@ -37,6 +37,8 @@ pub(crate) struct AgentPanel {
     pub(in crate::agent) configure_request: Option<RequestId>,
     pub(in crate::agent) pending_confirmation: Option<AgentPendingConfirmation>,
     pub(in crate::agent) prompt: Option<Entity<TextareaState>>,
+    /// Text another surface asked to put in the prompt; applied once the prompt input exists.
+    pub(in crate::agent) pending_prompt: Option<String>,
     pub(in crate::agent) api_key: Option<Entity<InputState>>,
     pub(in crate::agent) destructive_typed: Option<Entity<InputState>>,
     pub(in crate::agent) destructive_typed_hash: Option<String>,
@@ -82,6 +84,7 @@ impl AgentPanel {
             configure_request: None,
             pending_confirmation: None,
             prompt: None,
+            pending_prompt: None,
             api_key: None,
             destructive_typed: None,
             destructive_typed_hash: None,
@@ -92,6 +95,12 @@ impl AgentPanel {
             notice: None,
             error: None,
         }
+    }
+
+    /// Fill the prompt with `text` (replacing any draft) the next time the panel renders.
+    pub(crate) fn queue_prompt(&mut self, text: String, cx: &mut Context<Self>) {
+        self.pending_prompt = Some(text);
+        cx.notify();
     }
 
     pub(crate) fn is_busy(&self) -> bool {

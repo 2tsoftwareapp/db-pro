@@ -12,6 +12,12 @@ fn parses_all_capture_states_and_aliases() {
         Some(CaptureState::ConnectionEditor)
     );
     assert_eq!(CaptureState::parse("query"), Some(CaptureState::Query));
+    for raw in ["query_sidebar_expanded", "query-sidebar-expanded"] {
+        assert_eq!(CaptureState::parse(raw), Some(CaptureState::QuerySidebarExpanded));
+    }
+    for raw in ["query_sidebar_empty", "Query-Sidebar-Empty"] {
+        assert_eq!(CaptureState::parse(raw), Some(CaptureState::QuerySidebarEmpty));
+    }
     assert_eq!(CaptureState::parse("query_chart"), Some(CaptureState::QueryChart));
     assert_eq!(CaptureState::parse("table_preview"), Some(CaptureState::TablePreview));
     assert_eq!(CaptureState::parse("er_diagram"), Some(CaptureState::ErDiagram));
@@ -37,6 +43,8 @@ fn sample_database_requirement_matches_workspace_views() {
     assert!(!CaptureState::Connections.needs_sample_database());
     assert!(!CaptureState::ConnectionEditor.needs_sample_database());
     assert!(CaptureState::Query.needs_sample_database());
+    assert!(CaptureState::QuerySidebarExpanded.needs_sample_database());
+    assert!(CaptureState::QuerySidebarEmpty.needs_sample_database());
     assert!(CaptureState::QueryChart.needs_sample_database());
     assert!(CaptureState::TablePreview.needs_sample_database());
     assert!(CaptureState::ErDiagram.needs_sample_database());

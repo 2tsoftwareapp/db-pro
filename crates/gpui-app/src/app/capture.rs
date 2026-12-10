@@ -3,6 +3,7 @@
 //! Inert when `DB_PRO_CAPTURE_TO` is unset or empty so normal launches carry zero overhead.
 
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
 use std::process::Command;
 use std::time::Duration;
 
@@ -17,6 +18,8 @@ use super::MigrationShell;
 const CAPTURE_TO_ENV: &str = "DB_PRO_CAPTURE_TO";
 const CAPTURE_STATE_ENV: &str = "DB_PRO_CAPTURE_STATE";
 const CAPTURE_DELAY_ENV: &str = "DB_PRO_CAPTURE_DELAY_MS";
+/// Name of a saved connection to capture instead of the seeded sample database.
+const CAPTURE_CONNECTION_ENV: &str = "DB_PRO_CAPTURE_CONNECTION";
 const LEGACY_CONNECTION_FORM_ENV: &str = "DB_PRO_GPUI_CAPTURE_CONNECTION_FORM";
 
 const DEFAULT_DELAY_MS: u64 = 900;
@@ -91,6 +94,8 @@ pub(crate) enum CaptureState {
     Connections,
     ConnectionEditor,
     Query,
+    QuerySidebarExpanded,
+    QuerySidebarEmpty,
     QueryChart,
     TablePreview,
     ErDiagram,
@@ -105,6 +110,8 @@ impl CaptureState {
             "connections" => Some(Self::Connections),
             "connection_editor" | "connection-editor" => Some(Self::ConnectionEditor),
             "query" => Some(Self::Query),
+            "query_sidebar_expanded" | "query-sidebar-expanded" => Some(Self::QuerySidebarExpanded),
+            "query_sidebar_empty" | "query-sidebar-empty" => Some(Self::QuerySidebarEmpty),
             "query_chart" | "query-chart" => Some(Self::QueryChart),
             "table_preview" | "table-preview" => Some(Self::TablePreview),
             "er_diagram" | "er-diagram" => Some(Self::ErDiagram),
@@ -125,6 +132,7 @@ pub(crate) struct CaptureConfig {
     pub(crate) output_path: PathBuf,
     pub(crate) state: CaptureState,
     pub(crate) delay_ms: u64,
+    pub(crate) connection_name: Option<String>,
 }
 
 impl CaptureConfig {
@@ -139,6 +147,10 @@ impl CaptureConfig {
             output_path: PathBuf::from(output),
             state,
             delay_ms,
+            connection_name: std::env::var(CAPTURE_CONNECTION_ENV)
+                .ok()
+                .map(|name| name.trim().to_owned())
+                .filter(|name| !name.is_empty()),
         })
     }
 }
@@ -353,6 +365,23 @@ impl MigrationShell {
         let Some(connections) = self.connections.as_ref() else {
             return;
         };
+        let named = self.capture.as_ref().and_then(|c| c.config.connection_name.clone());
+        if let Some(name) = &named {
+            let Some(connection) = connections
+                .iter()
+                .find(|conn| conn.name.eq_ignore_ascii_case(name))
+                .cloned()
+            else {
+                tracing::warn!(%name, "capture connection not found; capturing the connection list");
+                self.start_capture_settle(cx);
+                return;
+            };
+            if self.pending_connect.is_none() {
+                self.open_connection(connection, cx);
+            }
+            self.set_capture_phase(CapturePhase::WaitWorkspace);
+            return;
+        }
         let target = sample_id
             .and_then(|id| connections.iter().find(|conn| conn.id == id))
             .or_else(|| {
@@ -403,6 +432,19 @@ impl MigrationShell {
         }
         match state {
             CaptureState::Query | CaptureState::QueryChart => {
+                self.start_capture_settle(cx);
+            }
+            CaptureState::QuerySidebarExpanded => {
+                query.update(cx, |workbench, cx| {
+                    // `orders` has a primary key and a foreign key to `customers`.
+                    workbench.expand_capture_sidebar_table("main.orders", cx);
+                });
+                self.start_capture_settle(cx);
+            }
+            CaptureState::QuerySidebarEmpty => {
+                query.update(cx, |workbench, cx| {
+                    workbench.set_capture_sidebar_filter("zz-no-such-object", window, cx);
+                });
                 self.start_capture_settle(cx);
             }
             CaptureState::TablePreview => {

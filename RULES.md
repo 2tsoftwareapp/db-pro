@@ -86,3 +86,11 @@ Output phải rỗng. Thêm pattern mới vào lệnh này khi rule phình ra.
 - Nội dung sao chép không chứa mật khẩu hoặc secret.
 - Không hiển thị mục khi chưa có handler thực sự.
 - Trạng thái pending của một hàng (`Connecting…`, `Deleting…`) phải so theo id của hàng đó. Trạng thái bận chung của màn hình chỉ được disable, không được đổi nhãn hay ẩn mục của hàng khác.
+
+## 8. Sidebar (GPUI)
+
+- Thanh icon và schema explorer chỉ dùng component GPUI Kit (`Button`, `Tooltip`, `Kbd`, `TabBar`, `Tag`, `Skeleton`, `Empty`); `div` chỉ để dàn layout.
+- Màu theo loại object lấy từ một hàm duy nhất `object_kind_color` trong `app/theme.rs`; icon theo loại lấy từ `sidebar_model::object_icon`. View không tự chọn màu hay icon.
+- Danh sách mục (`rail_items`, `build_rows`) sinh từ hàm thuần có unit test; trạng thái chọn và mở rộng so theo id.
+- Tooltip chỉ hiện phím tắt có thật trong bảng keybinding, không đặt phím tắt mới trong view.
+- Loading dùng `Skeleton`, rỗng hoặc không khớp bộ lọc dùng `Empty`, lỗi có nút thử lại.

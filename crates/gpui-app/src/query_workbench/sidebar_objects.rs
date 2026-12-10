@@ -2,9 +2,9 @@
 
 use db_pro_protocol::UiSchemaSummary;
 use gpui_kit::component::{
-    label::Label,
-    tab::{Tab, TabBar},
-    v_virtual_list, ActiveTheme as _, Sizable as _,
+    button::{Button, ButtonCustomVariant, ButtonVariants as _},
+    empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
+    v_virtual_list, ActiveTheme as _, Icon, Selectable as _, Sizable as _,
 };
 use gpui_kit::{
     div, px, size, AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
@@ -12,11 +12,14 @@ use gpui_kit::{
 };
 use std::rc::Rc;
 
+use super::sidebar_model::{object_icon, SidebarMenuTarget};
+use super::sidebar_view::{render_scrolling_list, with_sidebar_menu, SidebarMenuItem, SCROLLBAR_GUTTER};
 use super::QueryWorkbench;
+use crate::app::theme::{object_kind_color, ObjectKindToken};
 
-const ROW_HEIGHT: f32 = 28.;
+const ROW_HEIGHT: f32 = 26.;
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum ObjectKind {
     #[default]
     Tables,
@@ -26,18 +29,23 @@ pub(super) enum ObjectKind {
 }
 
 impl ObjectKind {
-    const ALL: [Self; 4] = [Self::Tables, Self::Views, Self::Functions, Self::Triggers];
+    pub(super) const ALL: [Self; 4] = [Self::Tables, Self::Views, Self::Functions, Self::Triggers];
 
-    fn label(self, count: Option<usize>) -> String {
-        let base = match self {
+    fn label(self) -> &'static str {
+        match self {
             Self::Tables => "Tables",
             Self::Views => "Views",
             Self::Functions => "Funcs",
             Self::Triggers => "Triggers",
-        };
-        match count {
-            Some(n) if n > 0 => format!("{base} ({n})"),
-            _ => base.to_owned(),
+        }
+    }
+
+    fn token(self) -> ObjectKindToken {
+        match self {
+            Self::Tables => ObjectKindToken::Table,
+            Self::Views => ObjectKindToken::View,
+            Self::Functions => ObjectKindToken::Function,
+            Self::Triggers => ObjectKindToken::Trigger,
         }
     }
 
@@ -50,21 +58,27 @@ impl ObjectKind {
         }
     }
 
-    /// Display name and definition of every object of this kind.
-    fn objects(self, summary: &UiSchemaSummary) -> Vec<(String, String)> {
+    /// Display name, definition and secondary metadata of every object of this kind.
+    fn objects(self, summary: &UiSchemaSummary) -> Vec<(String, String, String)> {
         match self {
             Self::Tables => Vec::new(),
             Self::Views => summary
                 .views
                 .iter()
-                .map(|view| (format!("{}.{}", view.schema, view.name), view.definition.clone()))
+                .map(|view| {
+                    (
+                        format!("{}.{}", view.schema, view.name),
+                        view.definition.clone(),
+                        "VIEW".into(),
+                    )
+                })
                 .collect(),
             Self::Functions => summary
                 .functions
                 .iter()
                 .map(|function| {
                     let name = format!("{}.{}({})", function.schema, function.name, function.identity_arguments);
-                    (name, function.definition.clone())
+                    (name, function.definition.clone(), function.data_type.clone())
                 })
                 .collect(),
             Self::Triggers => summary
@@ -72,7 +86,7 @@ impl ObjectKind {
                 .iter()
                 .map(|trigger| {
                     let name = format!("{}.{} on {}", trigger.schema, trigger.name, trigger.table_name);
-                    (name, trigger.definition.clone())
+                    (name, trigger.definition.clone(), trigger.event.clone())
                 })
                 .collect(),
         }
@@ -80,53 +94,119 @@ impl ObjectKind {
 }
 
 impl QueryWorkbench {
+    /// One compact segment per kind. The selected segment is tinted with its kind color and
+    /// carries the label; the others show icon and count only (label in the tooltip), so all
+    /// four fit a ~240px sidebar. Empty kinds are dimmed but stay clickable.
     pub(super) fn render_object_kinds(&self, cx: &mut Context<Self>) -> AnyElement {
-        let selected = ObjectKind::ALL
-            .iter()
-            .position(|kind| *kind == self.sidebar.kind)
-            .unwrap_or_default();
         let summary = self.active_tab().query_schema.summary.as_deref();
-        TabBar::new("sidebar-object-kinds")
-            .segmented()
-            .xsmall()
-            .selected_index(selected)
-            .children(
-                ObjectKind::ALL
-                    .iter()
-                    .map(|kind| Tab::new().label(kind.label(summary.map(|s| kind.count(s))))),
-            )
-            .on_click(cx.listener(|this, index: &usize, _, cx| {
-                if let Some(kind) = ObjectKind::ALL.get(*index) {
-                    this.sidebar.kind = *kind;
+        let mut row = div()
+            .flex()
+            .items_center()
+            .gap_0p5()
+            .p_0p5()
+            .rounded(cx.theme().radius)
+            .bg(cx.theme().muted);
+        for kind in ObjectKind::ALL {
+            let count = summary.map_or(0, |summary| kind.count(summary));
+            let selected = kind == self.sidebar.kind;
+            let kind_color = object_kind_color(kind.token(), cx.theme());
+            let icon_color = if selected || count > 0 {
+                kind_color
+            } else {
+                cx.theme().muted_foreground.opacity(0.6)
+            };
+            let text = match (selected, count) {
+                (true, 0) => kind.label().to_owned(),
+                (true, count) => format!("{} {count}", kind.label()),
+                (false, 0) => String::new(),
+                (false, count) => count.to_string(),
+            };
+            let variant = if selected {
+                ButtonCustomVariant::new(cx)
+                    .color(kind_color)
+                    .foreground(cx.theme().foreground)
+                    .hover_foreground(cx.theme().foreground)
+                    .hover(kind_color.opacity(0.25))
+                    .active(kind_color.opacity(0.3))
+            } else {
+                ButtonCustomVariant::new(cx)
+                    .foreground(if count > 0 {
+                        cx.theme().muted_foreground
+                    } else {
+                        cx.theme().muted_foreground.opacity(0.6)
+                    })
+                    .hover_foreground(cx.theme().foreground)
+                    .hover(cx.theme().secondary_hover)
+                    .active(cx.theme().secondary_active)
+            };
+            let mut button = Button::new(format!("sidebar-object-kind-{}", kind.label().to_ascii_lowercase()))
+                .custom(variant)
+                .xsmall()
+                .selected(selected)
+                .icon(Icon::new(object_icon(kind)).text_color(icon_color))
+                .tooltip(kind.label())
+                .accessibility_label(kind.label())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.sidebar.kind = kind;
                     cx.notify();
-                }
-            }))
-            .into_any_element()
+                }));
+            if !text.is_empty() {
+                button = button.label(text);
+            }
+            row = row.child(if selected {
+                div().flex_1().min_w(px(0.)).child(button.w_full())
+            } else {
+                div().flex_shrink_0().child(button)
+            });
+        }
+        row.into_any_element()
     }
 
     pub(super) fn render_object_list(&self, filter: &str, cx: &mut Context<Self>) -> AnyElement {
+        if self.active_tab().query_schema.error.is_some() || self.active_tab().query_schema.request_id.is_some() {
+            return self.render_sidebar_status(cx);
+        }
         let Some(summary) = &self.active_tab().query_schema.summary else {
-            return div().flex_1().into_any_element();
+            return self.render_sidebar_status(cx);
         };
         let mut objects = self.sidebar.kind.objects(summary);
         let total = objects.len();
-        objects.retain(|(name, _)| name.to_lowercase().contains(filter));
+        objects.retain(|(name, _, _)| name.to_lowercase().contains(filter));
         if objects.is_empty() {
-            let message = if total == 0 { "None found." } else { "No matches." };
-            return div()
-                .flex_1()
-                .text_size(px(12.))
-                .child(Label::new(message).text_color(cx.theme().muted_foreground))
+            let message = if total == 0 {
+                "No objects found"
+            } else {
+                "No matching objects"
+            };
+            return Empty::new()
+                .header(
+                    EmptyHeader::new()
+                        .media(
+                            EmptyMedia::new()
+                                .with_variant(EmptyMediaVariant::Icon)
+                                .child(Icon::new(object_icon(self.sidebar.kind))),
+                        )
+                        .title(EmptyTitle::new().child(message))
+                        .description(EmptyDescription::new().child("Try another filter or reload the schema.")),
+                )
                 .into_any_element();
         }
         let sizes = Rc::new(vec![size(px(0.), px(ROW_HEIGHT)); objects.len()]);
+        let kind = self.sidebar.kind;
         let rows = v_virtual_list(cx.entity(), "sidebar-objects", sizes, move |_, range, _, cx| {
             range
                 .map(|row| {
-                    let (name, definition) = objects[row].clone();
+                    let (name, definition, meta) = objects[row].clone();
+                    let menu_item = SidebarMenuItem {
+                        schema: String::new(),
+                        name: name.clone(),
+                        column: None,
+                        definition: Some(definition.clone()),
+                    };
                     let colors = cx.theme().colors;
-                    div()
-                        .id(format!("sidebar-object-{row}"))
+                    let token = kind.token();
+                    let row = div()
+                        .id(format!("sidebar-object-{name}"))
                         .flex()
                         .items_center()
                         .h(px(ROW_HEIGHT))
@@ -144,10 +224,27 @@ impl QueryWorkbench {
                                 this.open_sql(&definition, window, cx);
                             }
                         }))
-                        .child(div().truncate().child(Label::new(name)))
+                        .gap_1p5()
+                        .child(
+                            Icon::new(object_icon(kind))
+                                .xsmall()
+                                .text_color(object_kind_color(token, cx.theme())),
+                        )
+                        .child(div().flex_1().min_w(px(0.)).truncate().child(name))
+                        .child(
+                            div()
+                                .max_w(px(90.))
+                                .truncate()
+                                .text_size(px(10.))
+                                .text_color(cx.theme().muted_foreground)
+                                .child(meta),
+                        );
+                    with_sidebar_menu(row, SidebarMenuTarget::Object, menu_item, cx.weak_entity())
                 })
                 .collect::<Vec<_>>()
-        });
-        div().flex_1().min_h(px(80.)).child(rows).into_any_element()
+        })
+        .pr(px(SCROLLBAR_GUTTER))
+        .track_scroll(&self.sidebar.object_scroll);
+        render_scrolling_list(rows.into_any_element(), &self.sidebar.object_scroll)
     }
 }

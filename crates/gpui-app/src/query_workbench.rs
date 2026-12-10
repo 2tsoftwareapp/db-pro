@@ -14,7 +14,7 @@ use gpui_kit::component::{
     input::{InputEvent, InputState},
     resizable::{ResizablePanelEvent, ResizableState},
 };
-use gpui_kit::{px, App, AppContext as _, Context, Entity, Subscription, Window};
+use gpui_kit::{px, App, AppContext as _, Context, Entity, EventEmitter, Subscription, Window};
 
 use crate::app::keybindings::WorkbenchIntent;
 use crate::app::notifications::FeedbackLevel;
@@ -47,6 +47,7 @@ mod schema_diagram_view;
 mod schema_overview_view;
 mod schema_relations_view;
 mod schema_view;
+mod sidebar_model;
 mod sidebar_objects;
 mod sidebar_view;
 mod snippet_session;
@@ -75,6 +76,14 @@ struct PendingQuery {
     params: Vec<QueryParam>,
     schema: Option<String>,
 }
+
+/// Requests the workbench makes of the surrounding shell.
+pub(crate) enum WorkbenchEvent {
+    /// Open the Agent section with this prompt.
+    AskAgent(String),
+}
+
+impl EventEmitter<WorkbenchEvent> for QueryWorkbench {}
 
 pub(crate) struct QueryWorkbench {
     bridge: TaskBridgeSender,
@@ -210,7 +219,7 @@ impl QueryWorkbench {
             query_history_expanded: false,
             table_preview: None,
             show_schema_overview: false,
-            sidebar: sidebar_view::SchemaSidebar::default(),
+            sidebar: sidebar_view::SchemaSidebar::new(cx),
             sidebar_collapsed: false,
             sidebar_width: DEFAULT_SIDEBAR_WIDTH,
             sidebar_resizable,

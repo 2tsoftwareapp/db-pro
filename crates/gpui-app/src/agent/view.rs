@@ -62,6 +62,9 @@ impl AgentPanel {
             self.prompt = Some(prompt);
             self.input_subscriptions.push(subscription);
         }
+        if let (Some(text), Some(prompt)) = (self.pending_prompt.take(), self.prompt.clone()) {
+            prompt.update(cx, |input, cx| input.set_value(text, window, cx));
+        }
         if self.settings_open && self.api_key.is_none() {
             let api_key = cx.new(|cx| {
                 InputState::new(window, cx)

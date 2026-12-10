@@ -7,7 +7,7 @@ use crate::db_objects::DbObjectsPanel;
 use crate::files::FilesPanel;
 use crate::monitoring::MonitoringPanel;
 use crate::query_builder::QueryBuilderPanel;
-use crate::query_workbench::QueryWorkbench;
+use crate::query_workbench::{QueryWorkbench, WorkbenchEvent};
 use crate::saved_tasks::TasksPanel;
 use crate::schema_compare::SchemaComparePanel;
 use crate::security::SecurityPanel;
@@ -64,6 +64,14 @@ impl MigrationShell {
         }
         let agent = cx.new(|_| AgentPanel::new(self.bridge.sender(), connection.clone()));
         agent.update(cx, |panel, _| panel.attach_query(query.clone()));
+        let agent_for_events = agent.clone();
+        cx.subscribe(&query, move |shell, _, event: &WorkbenchEvent, cx| match event {
+            WorkbenchEvent::AskAgent(prompt) => {
+                agent_for_events.update(cx, |panel, cx| panel.queue_prompt(prompt.clone(), cx));
+                shell.show_section(WorkspaceSection::Agent, cx);
+            }
+        })
+        .detach();
         if let Some(event) = &self.agent_provider {
             agent.update(cx, |panel, cx| panel.on_event(event, cx));
         }

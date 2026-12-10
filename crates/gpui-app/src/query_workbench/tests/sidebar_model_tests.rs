@@ -1,0 +1,361 @@
+use super::*;
+use db_pro_protocol::UiSchemaForeignKey;
+
+fn table(name: &str, columns: &[&str]) -> UiTableSummary {
+    UiTableSummary {
+        schema: "public".into(),
+        name: name.into(),
+        row_count: None,
+        columns: columns
+            .iter()
+            .map(|name| UiSchemaColumn {
+                name: (*name).into(),
+                data_type: "text".into(),
+                nullable: false,
+                is_primary_key: false,
+            })
+            .collect(),
+        foreign_keys: Vec::<UiSchemaForeignKey>::new(),
+    }
+}
+
+#[test]
+fn object_kinds_have_distinct_icons() {
+    let paths = ObjectKind::ALL.map(|kind| gpui_kit::assets::IconNamed::path(object_icon(kind)));
+    for (index, path) in paths.iter().enumerate() {
+        assert!(!paths[..index].contains(path));
+    }
+}
+
+#[test]
+fn column_badges_detect_pk_fk_and_nullable() {
+    let column = UiSchemaColumn {
+        name: "owner_id".into(),
+        data_type: "integer".into(),
+        nullable: true,
+        is_primary_key: true,
+    };
+    assert_eq!(
+        column_badges(&column, true),
+        vec![ColumnBadge::Pk, ColumnBadge::Fk, ColumnBadge::Nullable]
+    );
+    assert_eq!(
+        column_badges(&column, false),
+        vec![ColumnBadge::Pk, ColumnBadge::Nullable]
+    );
+}
+
+#[test]
+fn expansion_is_keyed_by_table_id_and_order_is_stable() {
+    let tables = [table("b", &["id", "name"]), table("a", &["id"])];
+    let expanded = HashSet::from(["public.b".to_owned()]);
+    assert_eq!(
+        build_rows(&tables, &expanded, ""),
+        vec![
+            SidebarRow::Table {
+                id: "public.b".into(),
+                index: 0
+            },
+            SidebarRow::Column {
+                table_id: "public.b".into(),
+                table_index: 0,
+                column_index: 0
+            },
+            SidebarRow::Column {
+                table_id: "public.b".into(),
+                table_index: 0,
+                column_index: 1
+            },
+            SidebarRow::Table {
+                id: "public.a".into(),
+                index: 1
+            },
+        ]
+    );
+}
+
+#[test]
+fn filter_matches_columns_case_insensitively_and_keeps_parent() {
+    let tables = [table("users", &["ID", "Email"]), table("orders", &["id"])];
+    assert_eq!(
+        build_rows(&tables, &HashSet::new(), "eMAIL"),
+        vec![
+            SidebarRow::Table {
+                id: "public.users".into(),
+                index: 0
+            },
+            SidebarRow::Column {
+                table_id: "public.users".into(),
+                table_index: 0,
+                column_index: 1
+            },
+        ]
+    );
+    assert!(build_rows(&[], &HashSet::new(), "").is_empty());
+}
+
+#[test]
+fn menu_labels_are_short_and_targets_have_their_own_actions() {
+    for target in [
+        SidebarMenuTarget::Table,
+        SidebarMenuTarget::Column,
+        SidebarMenuTarget::Object,
+    ] {
+        let entries = sidebar_menu_entries(target);
+        assert!(!matches!(entries.first(), Some(SidebarMenuEntry::Separator)));
+        assert!(!matches!(entries.last(), Some(SidebarMenuEntry::Separator)));
+        for entry in &entries {
+            if let SidebarMenuEntry::Item { label, .. } = entry {
+                assert!(label.chars().count() <= 14, "{label}");
+            }
+        }
+    }
+    let actions = |target| {
+        sidebar_menu_entries(target)
+            .into_iter()
+            .filter_map(|entry| match entry {
+                SidebarMenuEntry::Item { action, .. } => Some(action),
+                SidebarMenuEntry::Separator => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(actions(SidebarMenuTarget::Table)[0], SidebarMenuAction::ViewData);
+    assert_eq!(
+        actions(SidebarMenuTarget::Column),
+        vec![SidebarMenuAction::InsertName, SidebarMenuAction::CopyName]
+    );
+    assert_eq!(actions(SidebarMenuTarget::Object)[0], SidebarMenuAction::OpenDefinition);
+}
+
+#[test]
+fn select_rows_sql_uses_each_driver_row_limit_and_quotes_names() {
+    assert_eq!(
+        select_rows_sql("oracle", "PAAS_DEV", "AP_TERMS"),
+        "SELECT * FROM \"PAAS_DEV\".\"AP_TERMS\" FETCH FIRST 100 ROWS ONLY;"
+    );
+    assert!(select_rows_sql("sqlserver", "dbo", "t").starts_with("SELECT TOP 100 * FROM "));
+    assert!(select_rows_sql("postgres", "public", "orders").ends_with(" LIMIT 100;"));
+    assert!(select_rows_sql("sqlite", "main", "we\"ird").contains("\"we\"\"ird\""));
+}
+
+#[test]
+fn drop_table_is_the_only_danger_entry_and_sits_last() {
+    let entries = sidebar_menu_entries(SidebarMenuTarget::Table);
+    let Some(SidebarMenuEntry::Item { action, .. }) = entries.last() else {
+        panic!("table menu must end with an item");
+    };
+    assert_eq!(*action, SidebarMenuAction::DropTable);
+    let dangers = entries
+        .iter()
+        .filter(|entry| matches!(entry, SidebarMenuEntry::Item { action, .. } if action.is_danger()))
+        .count();
+    assert_eq!(dangers, 1);
+}
+
+#[test]
+fn drop_and_agent_text_quote_or_name_the_table() {
+    assert_eq!(
+        drop_table_sql("oracle", "PAAS_DEV", "T\"X"),
+        "DROP TABLE \"PAAS_DEV\".\"T\"\"X\";"
+    );
+    assert!(ask_agent_table_prompt("main", "orders").contains("main.orders"));
+    assert!(ask_agent_table_prompt("", "orders").contains("table orders:"));
+}
+
+fn nav_rows() -> Vec<SidebarRow> {
+    vec![
+        SidebarRow::Table {
+            id: "main.a".into(),
+            index: 0,
+        },
+        SidebarRow::Column {
+            table_id: "main.a".into(),
+            table_index: 0,
+            column_index: 0,
+        },
+        SidebarRow::Column {
+            table_id: "main.a".into(),
+            table_index: 0,
+            column_index: 1,
+        },
+        SidebarRow::Table {
+            id: "main.b".into(),
+            index: 1,
+        },
+    ]
+}
+
+#[test]
+fn arrows_walk_rows_and_stop_at_the_ends() {
+    let rows = nav_rows();
+    let open = HashSet::from(["main.a".to_owned()]);
+    let first = SidebarCursor::Table("main.a".into());
+    let last = SidebarCursor::Table("main.b".into());
+    assert_eq!(
+        sidebar_key_effect(&rows, &open, None, SidebarKey::Down),
+        SidebarKeyEffect::Move(first.clone(), 0)
+    );
+    assert_eq!(
+        sidebar_key_effect(&rows, &open, Some(&first), SidebarKey::Up),
+        SidebarKeyEffect::None
+    );
+    assert_eq!(
+        sidebar_key_effect(&rows, &open, Some(&last), SidebarKey::Down),
+        SidebarKeyEffect::None
+    );
+    assert_eq!(
+        sidebar_key_effect(&rows, &open, Some(&first), SidebarKey::Down),
+        SidebarKeyEffect::Move(
+            SidebarCursor::Column {
+                table_id: "main.a".into(),
+                column_index: 0
+            },
+            1
+        )
+    );
+}
+
+#[test]
+fn right_expands_then_enters_and_left_climbs_then_collapses() {
+    let rows = nav_rows();
+    let open = HashSet::from(["main.a".to_owned()]);
+    let a = SidebarCursor::Table("main.a".into());
+    let b = SidebarCursor::Table("main.b".into());
+    let col = SidebarCursor::Column {
+        table_id: "main.a".into(),
+        column_index: 1,
+    };
+    assert_eq!(
+        sidebar_key_effect(&rows, &open, Some(&b), SidebarKey::Right),
+        SidebarKeyEffect::Expand("main.b".into())
+    );
+    assert!(matches!(
+        sidebar_key_effect(&rows, &open, Some(&a), SidebarKey::Right),
+        SidebarKeyEffect::Move(_, 1)
+    ));
+    assert_eq!(
+        sidebar_key_effect(&rows, &open, Some(&col), SidebarKey::Left),
+        SidebarKeyEffect::Move(a.clone(), 0)
+    );
+    assert_eq!(
+        sidebar_key_effect(&rows, &open, Some(&a), SidebarKey::Left),
+        SidebarKeyEffect::Collapse("main.a".into())
+    );
+    assert_eq!(
+        sidebar_key_effect(&rows, &open, Some(&b), SidebarKey::Left),
+        SidebarKeyEffect::None
+    );
+    assert_eq!(
+        sidebar_key_effect(&rows, &open, Some(&col), SidebarKey::Enter),
+        SidebarKeyEffect::Activate(col)
+    );
+}
+
+#[test]
+fn stale_cursor_restarts_at_the_first_row_and_keys_are_mapped() {
+    let rows = nav_rows();
+    let gone = SidebarCursor::Table("main.zz".into());
+    assert!(matches!(
+        sidebar_key_effect(&rows, &HashSet::new(), Some(&gone), SidebarKey::Up),
+        SidebarKeyEffect::Move(_, 0)
+    ));
+    assert_eq!(
+        sidebar_key_effect(&[], &HashSet::new(), None, SidebarKey::Down),
+        SidebarKeyEffect::None
+    );
+    assert_eq!(SidebarKey::from_keystroke("left"), Some(SidebarKey::Left));
+    assert_eq!(SidebarKey::from_keystroke("a"), None);
+}
+
+fn in_schema(schema: &str, name: &str) -> UiTableSummary {
+    let mut summary = table(name, &["id"]);
+    summary.schema = schema.to_owned();
+    summary
+}
+
+#[test]
+fn single_schema_has_no_headers() {
+    let tables = [table("a", &["id"]), table("b", &["id"])];
+    let rows = build_rows(&tables, &HashSet::new(), "");
+    assert_eq!(group_by_schema(rows.clone(), &tables, &HashSet::new(), false), rows);
+}
+
+#[test]
+fn schemas_group_in_first_seen_order_and_collapse() {
+    let tables = [in_schema("APP", "a"), in_schema("HR", "b"), in_schema("APP", "c")];
+    let rows = build_rows(&tables, &HashSet::new(), "");
+    let open = HashSet::from(["APP".to_owned()]);
+    assert_eq!(
+        group_by_schema(rows.clone(), &tables, &open, false),
+        vec![
+            SidebarRow::Schema {
+                name: "APP".into(),
+                table_count: 2
+            },
+            SidebarRow::Table {
+                id: "APP.a".into(),
+                index: 0
+            },
+            SidebarRow::Table {
+                id: "APP.c".into(),
+                index: 2
+            },
+            SidebarRow::Schema {
+                name: "HR".into(),
+                table_count: 1
+            },
+        ]
+    );
+    let filtered = group_by_schema(rows, &tables, &HashSet::new(), true);
+    assert_eq!(
+        filtered.len(),
+        5,
+        "an active filter shows matches inside collapsed schemas"
+    );
+}
+
+#[test]
+fn schema_rows_toggle_and_tables_climb_to_their_schema() {
+    let rows = vec![
+        SidebarRow::Schema {
+            name: "APP".into(),
+            table_count: 1,
+        },
+        SidebarRow::Table {
+            id: "APP.a".into(),
+            index: 0,
+        },
+        SidebarRow::Schema {
+            name: "HR".into(),
+            table_count: 1,
+        },
+    ];
+    let none = HashSet::new();
+    let app = SidebarCursor::Schema("APP".into());
+    let hr = SidebarCursor::Schema("HR".into());
+    let a = SidebarCursor::Table("APP.a".into());
+    assert!(matches!(
+        sidebar_key_effect(&rows, &none, Some(&app), SidebarKey::Right),
+        SidebarKeyEffect::Move(_, 1)
+    ));
+    assert_eq!(
+        sidebar_key_effect(&rows, &none, Some(&hr), SidebarKey::Right),
+        SidebarKeyEffect::ToggleSchema("HR".into())
+    );
+    assert_eq!(
+        sidebar_key_effect(&rows, &none, Some(&app), SidebarKey::Left),
+        SidebarKeyEffect::ToggleSchema("APP".into())
+    );
+    assert_eq!(
+        sidebar_key_effect(&rows, &none, Some(&hr), SidebarKey::Left),
+        SidebarKeyEffect::None
+    );
+    assert_eq!(
+        sidebar_key_effect(&rows, &none, Some(&a), SidebarKey::Left),
+        SidebarKeyEffect::Move(app, 0)
+    );
+    assert_eq!(
+        sidebar_key_effect(&rows, &none, Some(&hr), SidebarKey::Enter),
+        SidebarKeyEffect::ToggleSchema("HR".into())
+    );
+}

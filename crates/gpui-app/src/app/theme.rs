@@ -308,6 +308,41 @@ pub(crate) fn driver_accent_color(driver: &str, theme: &Theme) -> Hsla {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum ObjectKindToken {
+    Table,
+    View,
+    Function,
+    Trigger,
+    PrimaryKey,
+    ForeignKey,
+}
+
+pub(crate) fn object_kind_color(kind: ObjectKindToken, theme: &Theme) -> Hsla {
+    match kind {
+        ObjectKindToken::Table => theme.info,
+        ObjectKindToken::View => theme.primary,
+        ObjectKindToken::Function | ObjectKindToken::PrimaryKey => theme.warning,
+        ObjectKindToken::Trigger => theme.danger,
+        ObjectKindToken::ForeignKey => theme.success,
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum RailGroupToken {
+    Work,
+    Infrastructure,
+}
+
+/// Icon tint for an inactive activity-rail item. Faded so the rail stays calm;
+/// the active item keeps the full accent.
+pub(crate) fn rail_group_color(group: RailGroupToken, theme: &Theme) -> Hsla {
+    match group {
+        RailGroupToken::Work => theme.info.opacity(0.7),
+        RailGroupToken::Infrastructure => theme.warning.opacity(0.5),
+    }
+}
+
 pub(crate) fn environment_badge_color(environment: &str, theme: &Theme) -> Hsla {
     match environment.trim().to_ascii_lowercase().as_str() {
         "production" => theme.danger,
