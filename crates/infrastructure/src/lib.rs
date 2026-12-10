@@ -2,6 +2,7 @@ pub mod backup;
 pub mod connector;
 pub mod error;
 pub mod meta;
+pub mod mongodb;
 pub mod mysql;
 pub mod oracle;
 pub mod postgres;

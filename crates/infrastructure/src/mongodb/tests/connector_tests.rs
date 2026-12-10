@@ -1,0 +1,44 @@
+use super::*;
+
+#[test]
+fn accepts_standard_and_srv_uris() {
+    assert!(validate_uri("mongodb://localhost:27017/").is_ok());
+    assert!(validate_uri("mongodb+srv://cluster.example.com/").is_ok());
+}
+
+#[test]
+fn rejects_credentials_in_uri() {
+    assert!(validate_uri("mongodb://alice:secret@localhost/").is_err());
+    assert!(validate_uri("mongodb://localhost/?tlsCertificateKeyFilePassword=secret").is_err());
+}
+
+#[test]
+fn rejects_write_and_unclassified_aggregation_stages() {
+    assert!(parse_read_pipeline(r#"[{"$match":{}},{"$limit":2}]"#).is_ok());
+    for pipeline in [
+        r#"[{"$out":"other"}]"#,
+        r#"[{"$merge":"other"}]"#,
+        r#"[{"$unknown":{}}]"#,
+    ] {
+        assert!(parse_read_pipeline(pipeline).is_err(), "{pipeline}");
+    }
+}
+
+#[test]
+fn canonical_extended_json_preserves_bson_id_and_int64() {
+    let document =
+        parse_document(r#"{"_id":{"$oid":"507f1f77bcf86cd799439011"},"count":{"$numberLong":"9007199254740993"}}"#)
+            .unwrap();
+    assert!(matches!(document.get("_id"), Some(Bson::ObjectId(_))));
+    assert_eq!(document.get_i64("count").unwrap(), 9_007_199_254_740_993);
+    let encoded = bson::to_vec(&document).unwrap();
+    let decoded: Document = bson::from_slice(&encoded).unwrap();
+    assert_eq!(decoded, document);
+}
+
+#[test]
+fn canonical_value_wrapper_preserves_null_and_missing_distinction() {
+    let bytes = bson::to_vec(&doc! {"value": Bson::Null}).unwrap();
+    assert_eq!(decode_value(&bytes).unwrap(), Bson::Null);
+    assert!(decode_value(&bson::to_vec(&doc! {}).unwrap()).is_err());
+}
