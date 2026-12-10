@@ -39,3 +39,7 @@ __pycache__/
 .kilo
 .jules
 .claude/
+.cursor/
+.omp/
+.openclaw/
+.skills/

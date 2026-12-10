@@ -3,15 +3,15 @@ SHELL := /bin/sh
 
 override TOOLCHAIN := $(shell sed -n 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' rust-toolchain.toml)
 CARGO := cargo +$(TOOLCHAIN)
-APP := db-pro-native
+APP ?= db-pro-gpui
 ARGS ?=
 
 .PHONY: help setup doctor build release run run-release check fmt fmt-check lint test verify require-pin
 
 help: ## Hiển thị lệnh và cách dùng (mặc định)
-	@printf 'DB Pro — build và chạy app native\n\n'
+	@printf 'DB Pro — build và chạy app GPUI (%s)\n\n' '$(APP)'
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  make %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
-	@printf '\nVí dụ: make run-release\n       make run ARGS="--help"\n\nRust pin: %s (rust-toolchain.toml)\n' '$(TOOLCHAIN)'
+	@printf '\nVí dụ: make run\n       make run-release\n       make run APP=db-pro-native\n       make run ARGS="--help"\n\nRust pin: %s (rust-toolchain.toml)\n' '$(TOOLCHAIN)'
 
 require-pin:
 	@printf '%s\n' '$(TOOLCHAIN)' | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$$' || { printf '%s\n' 'Error: rust-toolchain.toml must declare an exact channel pin.' >&2; exit 1; }
