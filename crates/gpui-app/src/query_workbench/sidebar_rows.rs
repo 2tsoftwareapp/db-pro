@@ -1,6 +1,7 @@
 //! Individual row renderers for the schema explorer table tree (schema, table, column, FK, trigger).
 
-use db_pro_protocol::{UiSchemaColumn, UiSchemaForeignKey, UiTableSummary, UiTriggerSummary};
+use db_pro_core::domain::history::{SidebarDensity, SidebarObjectInfoMode, SidebarPreferences};
+use db_pro_protocol::{UiSchemaColumn, UiSchemaForeignKey, UiSchemaIndex, UiTableSummary, UiTriggerSummary};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
@@ -17,16 +18,32 @@ use super::sidebar_filter::render_highlighted_text;
 use super::sidebar_menu::{with_sidebar_menu, SidebarMenuItem};
 use super::sidebar_model::{column_badges, object_icon, ColumnBadge, SidebarCursor, SidebarMenuTarget};
 use super::sidebar_objects::ObjectKind;
+use super::sidebar_vgroups::display_table_name;
 use super::sidebar_view::{COLUMN_ROW_HEIGHT, ROW_HEIGHT};
 use super::QueryWorkbench;
 use crate::app::theme::{object_kind_color, ObjectKindToken};
 use crate::app::tokens;
+
+pub(super) fn row_height_for(density: SidebarDensity) -> f32 {
+    match density {
+        SidebarDensity::Normal => ROW_HEIGHT,
+        SidebarDensity::Compact => 22.,
+    }
+}
+
+pub(super) fn sub_row_height_for(density: SidebarDensity) -> f32 {
+    match density {
+        SidebarDensity::Normal => COLUMN_ROW_HEIGHT,
+        SidebarDensity::Compact => 20.,
+    }
+}
 
 pub(super) struct SchemaRowState<'a> {
     pub(super) name: &'a str,
     pub(super) table_count: usize,
     pub(super) is_open: bool,
     pub(super) is_cursor: bool,
+    pub(super) density: SidebarDensity,
 }
 
 pub(super) struct TableRowState<'a> {
@@ -35,6 +52,7 @@ pub(super) struct TableRowState<'a> {
     pub(super) is_selected: bool,
     pub(super) is_expanded: bool,
     pub(super) highlight_spans: Option<&'a [(usize, usize)]>,
+    pub(super) preferences: &'a SidebarPreferences,
 }
 
 pub(super) struct ColumnRowState<'a> {
@@ -44,6 +62,7 @@ pub(super) struct ColumnRowState<'a> {
     pub(super) is_fk: bool,
     pub(super) is_cursor: bool,
     pub(super) highlight_spans: Option<&'a [(usize, usize)]>,
+    pub(super) density: SidebarDensity,
 }
 
 pub(super) fn render_sidebar_schema_row(state: SchemaRowState<'_>, cx: &mut Context<QueryWorkbench>) -> AnyElement {
@@ -55,7 +74,7 @@ pub(super) fn render_sidebar_schema_row(state: SchemaRowState<'_>, cx: &mut Cont
         .flex()
         .items_center()
         .gap_1()
-        .h(px(ROW_HEIGHT))
+        .h(px(row_height_for(state.density)))
         .w_full()
         .px_1p5()
         .rounded(tokens::radius_sm())
@@ -114,7 +133,7 @@ pub(super) fn render_sidebar_table_entry(state: TableRowState<'_>, cx: &mut Cont
         .flex()
         .items_center()
         .gap_1()
-        .h(px(ROW_HEIGHT))
+        .h(px(row_height_for(state.preferences.density)))
         .w_full()
         .px_1p5()
         .rounded(tokens::radius_sm())
@@ -132,12 +151,16 @@ pub(super) fn render_sidebar_table_entry(state: TableRowState<'_>, cx: &mut Cont
                 .text_color(object_kind_color(ObjectKindToken::Table, cx.theme())),
         )
         .child(div().flex_1().min_w(px(0.)).child(render_highlighted_text(
-            &table.name,
-            state.highlight_spans,
+            display_table_name(&table.name, &state.preferences.hidden_table_prefixes),
+            if state.preferences.hidden_table_prefixes.is_empty() {
+                state.highlight_spans
+            } else {
+                None
+            },
             colors.primary.opacity(0.22),
             colors.foreground,
         )))
-        .child(render_table_count_meta(table, cx))
+        .children(render_table_count_meta(table, state.preferences.info_mode, cx))
         .when(state.is_selected, |row| {
             row.child(render_table_preview_button(&key, preview_schema, preview_name, cx))
         });
@@ -145,23 +168,38 @@ pub(super) fn render_sidebar_table_entry(state: TableRowState<'_>, cx: &mut Cont
     with_sidebar_menu(header, SidebarMenuTarget::Table, menu_item, cx.weak_entity())
 }
 
-fn render_table_count_meta(table: &UiTableSummary, cx: &Context<QueryWorkbench>) -> AnyElement {
+fn render_table_count_meta(
+    table: &UiTableSummary,
+    mode: SidebarObjectInfoMode,
+    cx: &Context<QueryWorkbench>,
+) -> Option<AnyElement> {
     let muted = cx.theme().colors.muted_foreground;
-    if let Some(count) = table.row_count {
-        div()
-            .flex_shrink_0()
-            .text_size(tokens::text_badge())
-            .font_family(cx.theme().mono_font_family.clone())
-            .text_color(muted)
-            .child(format!("{count} rows"))
-            .into_any_element()
-    } else {
-        div()
-            .flex_shrink_0()
-            .text_size(tokens::text_badge())
-            .text_color(muted)
-            .child(format!("{} cols", table.columns.len()))
-            .into_any_element()
+    match mode {
+        SidebarObjectInfoMode::Hidden => None,
+        SidebarObjectInfoMode::ColumnCount => Some(
+            div()
+                .flex_shrink_0()
+                .text_size(tokens::text_badge())
+                .text_color(muted)
+                .child(format!("{} cols", table.columns.len()))
+                .into_any_element(),
+        ),
+        SidebarObjectInfoMode::RowCount => Some(if let Some(count) = table.row_count {
+            div()
+                .flex_shrink_0()
+                .text_size(tokens::text_badge())
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_color(muted)
+                .child(format!("{count} rows"))
+                .into_any_element()
+        } else {
+            div()
+                .flex_shrink_0()
+                .text_size(tokens::text_badge())
+                .text_color(muted)
+                .child(format!("{} cols", table.columns.len()))
+                .into_any_element()
+        }),
     }
 }
 
@@ -208,6 +246,7 @@ pub(super) fn render_sidebar_column_row(state: ColumnRowState<'_>, cx: &mut Cont
     let row = sub_row_shell(
         format!("sidebar-col-{}-{}", state.table_key, column.name),
         state.is_cursor,
+        state.density,
         cx,
     )
     .on_click(cx.listener(move |this, _, window, cx| {
@@ -299,11 +338,62 @@ fn render_column_right(column: &UiSchemaColumn, is_pk: bool, cx: &Context<QueryW
         .into_any_element()
 }
 
+pub(super) fn render_sidebar_index_row(
+    table_key: &str,
+    index_pos: usize,
+    index: &UiSchemaIndex,
+    (is_cursor, density): (bool, SidebarDensity),
+    cx: &mut Context<QueryWorkbench>,
+) -> AnyElement {
+    let cursor = SidebarCursor::Index {
+        table_id: table_key.to_owned(),
+        index_pos,
+    };
+    let menu_item = SidebarMenuItem {
+        schema: index.schema.clone(),
+        name: index.table_name.clone(),
+        column: Some(index.name.clone()),
+        definition: None,
+    };
+    let badge = if index.primary {
+        "PK"
+    } else if index.unique {
+        "UNIQ"
+    } else {
+        "IDX"
+    };
+    let label = if index.columns.is_empty() {
+        index.name.clone()
+    } else {
+        format!("{} ({})", index.name, index.columns.join(", "))
+    };
+    let row = sub_row_shell(format!("sidebar-idx-{table_key}-{index_pos}"), is_cursor, density, cx)
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.place_sidebar_cursor(cursor.clone(), window, cx);
+        }))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .min_w(px(0.))
+                .flex_1()
+                .child(
+                    Icon::new(LucideIcon::KeyRound)
+                        .xsmall()
+                        .text_color(cx.theme().muted_foreground),
+                )
+                .child(div().truncate().text_color(cx.theme().muted_foreground).child(label)),
+        )
+        .child(Tag::secondary().outline().xsmall().child(badge));
+    with_sidebar_menu(row, SidebarMenuTarget::Index, menu_item, cx.weak_entity())
+}
+
 pub(super) fn render_sidebar_fk_row(
     table_key: &str,
     fk_index: usize,
     fk: &UiSchemaForeignKey,
-    is_cursor: bool,
+    (is_cursor, density): (bool, SidebarDensity),
     cx: &mut Context<QueryWorkbench>,
 ) -> AnyElement {
     let target_id = format!("{}.{}", fk.to_schema, fk.to_table);
@@ -318,7 +408,7 @@ pub(super) fn render_sidebar_fk_row(
         definition: None,
     };
     let summary = format!("{} → {}", fk.from_columns.join(", "), fk.to_table);
-    let row = sub_row_shell(format!("sidebar-fk-{table_key}-{fk_index}"), is_cursor, cx)
+    let row = sub_row_shell(format!("sidebar-fk-{table_key}-{fk_index}"), is_cursor, density, cx)
         .on_click(cx.listener(move |this, _, window, cx| {
             this.place_sidebar_cursor(cursor.clone(), window, cx);
             this.locate_table_by_id(&target_id, window, cx);
@@ -345,7 +435,7 @@ pub(super) fn render_sidebar_trigger_row(
     table_key: &str,
     trigger_index: usize,
     trigger: &UiTriggerSummary,
-    is_cursor: bool,
+    (is_cursor, density): (bool, SidebarDensity),
     cx: &mut Context<QueryWorkbench>,
 ) -> AnyElement {
     let cursor = SidebarCursor::Trigger {
@@ -364,48 +454,58 @@ pub(super) fn render_sidebar_trigger_row(
     } else {
         cx.theme().muted_foreground.opacity(0.6)
     };
-    let row = sub_row_shell(format!("sidebar-trigger-{table_key}-{trigger_index}"), is_cursor, cx)
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.place_sidebar_cursor(cursor.clone(), window, cx);
-            if definition.trim().is_empty() {
-                this.active_tab_mut().error = Some("The database returned no definition.".to_owned());
-            } else {
-                this.open_sql(&definition, window, cx);
-            }
-            cx.notify();
-        }))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .min_w(px(0.))
-                .flex_1()
-                .child(Icon::new(LucideIcon::Zap).xsmall().text_color(trigger_color))
-                .child(
-                    div()
-                        .truncate()
-                        .text_color(if trigger.enabled {
-                            cx.theme().foreground
-                        } else {
-                            cx.theme().muted_foreground
-                        })
-                        .child(trigger.name.clone()),
-                ),
-        )
-        .when(!trigger.enabled, |row| {
-            row.child(Tag::secondary().outline().xsmall().child("OFF"))
-        });
+    let row = sub_row_shell(
+        format!("sidebar-trigger-{table_key}-{trigger_index}"),
+        is_cursor,
+        density,
+        cx,
+    )
+    .on_click(cx.listener(move |this, _, window, cx| {
+        this.place_sidebar_cursor(cursor.clone(), window, cx);
+        if definition.trim().is_empty() {
+            this.active_tab_mut().error = Some("The database returned no definition.".to_owned());
+        } else {
+            this.open_sql(&definition, window, cx);
+        }
+        cx.notify();
+    }))
+    .child(
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .min_w(px(0.))
+            .flex_1()
+            .child(Icon::new(LucideIcon::Zap).xsmall().text_color(trigger_color))
+            .child(
+                div()
+                    .truncate()
+                    .text_color(if trigger.enabled {
+                        cx.theme().foreground
+                    } else {
+                        cx.theme().muted_foreground
+                    })
+                    .child(trigger.name.clone()),
+            ),
+    )
+    .when(!trigger.enabled, |row| {
+        row.child(Tag::secondary().outline().xsmall().child("OFF"))
+    });
     with_sidebar_menu(row, SidebarMenuTarget::Object, menu_item, cx.weak_entity())
 }
 
-fn sub_row_shell(id: String, is_cursor: bool, cx: &Context<QueryWorkbench>) -> gpui_kit::Stateful<gpui_kit::Div> {
+fn sub_row_shell(
+    id: String,
+    is_cursor: bool,
+    density: SidebarDensity,
+    cx: &Context<QueryWorkbench>,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
     div()
         .id(id)
         .flex()
         .items_center()
         .justify_between()
-        .h(px(COLUMN_ROW_HEIGHT))
+        .h(px(sub_row_height_for(density)))
         .w_full()
         .pl_6()
         .pr_2()

@@ -4,7 +4,8 @@ use std::collections::HashSet;
 
 use db_pro_core::application::result_export::qualified_sql_name;
 use db_pro_core::application::table_sql_templates::{
-    format_table_structure_markdown, format_table_structure_tsv, generate_table_sql, TableSqlTemplateKind,
+    format_table_structure_markdown, format_table_structure_tsv, generate_drop_index_sql,
+    generate_table_maintenance_sql, generate_table_sql, TableMaintenanceKind, TableSqlTemplateKind,
     TableStructureColumnRef,
 };
 use db_pro_protocol::UiTableSummary;
@@ -196,6 +197,10 @@ impl QueryWorkbench {
                 let table_id = format!("{}.{}", item.schema, item.name);
                 self.toggle_sidebar_pin(&table_id, cx);
             }
+            SidebarMenuAction::MoveToGroup => {
+                let table_id = format!("{}.{}", item.schema, item.name);
+                self.open_vgroup_dialog(vec![table_id], window, cx);
+            }
             SidebarMenuAction::ReloadSchema => {
                 let bridge = self.bridge.clone();
                 let connection = self.connection.clone();
@@ -206,6 +211,27 @@ impl QueryWorkbench {
                     &item.schema,
                     &item.name,
                 )));
+            }
+            SidebarMenuAction::MaintVacuum => {
+                self.open_maintenance_sql(item, TableMaintenanceKind::Vacuum, window, cx);
+            }
+            SidebarMenuAction::MaintVacuumAnalyze => {
+                self.open_maintenance_sql(item, TableMaintenanceKind::VacuumAnalyze, window, cx);
+            }
+            SidebarMenuAction::MaintVacuumFull => {
+                self.open_maintenance_sql(item, TableMaintenanceKind::VacuumFull, window, cx);
+            }
+            SidebarMenuAction::MaintAnalyze => {
+                self.open_maintenance_sql(item, TableMaintenanceKind::Analyze, window, cx);
+            }
+            SidebarMenuAction::MaintCheck => {
+                self.open_maintenance_sql(item, TableMaintenanceKind::Check, window, cx);
+            }
+            SidebarMenuAction::MaintOptimize => {
+                self.open_maintenance_sql(item, TableMaintenanceKind::Optimize, window, cx);
+            }
+            SidebarMenuAction::MaintAutoIncrement => {
+                self.open_maintenance_sql(item, TableMaintenanceKind::SetAutoIncrement, window, cx);
             }
             SidebarMenuAction::RenameTable => {
                 self.open_generated_table_sql(item, TableSqlTemplateKind::Rename, window, cx);
@@ -218,6 +244,12 @@ impl QueryWorkbench {
             }
             SidebarMenuAction::DropTable => {
                 self.open_generated_table_sql(item, TableSqlTemplateKind::Drop, window, cx);
+            }
+            SidebarMenuAction::DropIndex => {
+                if let Some(index_name) = &item.column {
+                    let sql = generate_drop_index_sql(&driver, &item.schema, &item.name, index_name);
+                    self.open_sql(&sql, window, cx);
+                }
             }
         }
         cx.notify();
@@ -271,6 +303,11 @@ impl QueryWorkbench {
                 }
                 true
             }
+            SidebarMenuAction::MoveToGroup => {
+                let ids: Vec<String> = targets.iter().map(|(s, n)| format!("{s}.{n}")).collect();
+                self.open_vgroup_dialog(ids, window, cx);
+                true
+            }
             SidebarMenuAction::AskAgent => {
                 cx.emit(WorkbenchEvent::AskAgent(batch_ask_agent_prompt(targets)));
                 true
@@ -288,6 +325,20 @@ impl QueryWorkbench {
                 true
             }
             _ => false,
+        }
+    }
+
+    fn open_maintenance_sql(
+        &mut self,
+        item: &SidebarMenuItem,
+        kind: TableMaintenanceKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let driver = self.connection.driver.clone();
+        match generate_table_maintenance_sql(&driver, &item.schema, &item.name, kind) {
+            Ok(sql) => self.open_sql(&sql, window, cx),
+            Err(reason) => self.push_toast(FeedbackLevel::Warning, "Unsupported operation", reason),
         }
     }
 

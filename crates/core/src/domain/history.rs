@@ -76,6 +76,68 @@ impl SidebarTableNameFilter {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SidebarVirtualGroup {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub parent_id: Option<String>,
+    #[serde(default)]
+    pub tables: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SidebarVirtualGroupConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub groups: Vec<SidebarVirtualGroup>,
+}
+
+impl SidebarVirtualGroupConfig {
+    pub fn is_empty(&self) -> bool {
+        !self.enabled && self.groups.is_empty()
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SidebarObjectInfoMode {
+    #[default]
+    RowCount,
+    ColumnCount,
+    Hidden,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SidebarDoubleClickAction {
+    #[default]
+    ToggleExpand,
+    ViewData,
+    PeekStructure,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SidebarDensity {
+    #[default]
+    Normal,
+    Compact,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SidebarPreferences {
+    #[serde(default)]
+    pub info_mode: SidebarObjectInfoMode,
+    #[serde(default)]
+    pub double_click_action: SidebarDoubleClickAction,
+    #[serde(default)]
+    pub density: SidebarDensity,
+    #[serde(default)]
+    pub hidden_table_prefixes: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     pub theme: String,
@@ -100,6 +162,10 @@ pub struct Settings {
     pub pinned_tables: BTreeMap<String, Vec<String>>,
     #[serde(default)]
     pub sidebar_table_filters: BTreeMap<String, SidebarTableNameFilter>,
+    #[serde(default)]
+    pub sidebar_virtual_groups: BTreeMap<String, SidebarVirtualGroupConfig>,
+    #[serde(default)]
+    pub sidebar_preferences: SidebarPreferences,
 }
 
 fn default_true() -> bool {
@@ -134,6 +200,8 @@ impl Default for Settings {
             keybindings: BTreeMap::new(),
             pinned_tables: BTreeMap::new(),
             sidebar_table_filters: BTreeMap::new(),
+            sidebar_virtual_groups: BTreeMap::new(),
+            sidebar_preferences: SidebarPreferences::default(),
         }
     }
 }

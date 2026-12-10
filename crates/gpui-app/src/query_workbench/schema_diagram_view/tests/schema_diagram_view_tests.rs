@@ -68,6 +68,7 @@ fn sample_schema_summary() -> UiSchemaSummary {
         tables: vec!["users".to_owned(), "orders".to_owned(), "categories".to_owned()],
         columns: vec![],
         table_details: vec![users, orders, self_ref],
+        indexes: vec![],
         views: vec![],
         triggers: vec![],
         functions: vec![],

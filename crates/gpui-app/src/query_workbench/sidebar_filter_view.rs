@@ -1,6 +1,6 @@
 //! Sidebar search bar, mode toggle, and persistent Include/Exclude filter modal view.
 
-use db_pro_core::domain::history::SidebarTableNameFilter;
+use db_pro_core::domain::history::{SidebarDensity, SidebarObjectInfoMode, SidebarTableNameFilter};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
@@ -22,6 +22,7 @@ use crate::app::tokens;
 pub(super) struct PersistentFilterDialogState {
     pub(super) include_input: Entity<InputState>,
     pub(super) exclude_input: Entity<InputState>,
+    pub(super) prefixes_input: Entity<InputState>,
 }
 
 impl QueryWorkbench {
@@ -170,6 +171,7 @@ impl QueryWorkbench {
     pub(super) fn open_table_filter_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let include_val = self.sidebar.persistent_filter.include.join(", ");
         let exclude_val = self.sidebar.persistent_filter.exclude.join(", ");
+        let prefixes_val = self.sidebar.preferences.hidden_table_prefixes.join(", ");
         let include_input = cx.new(|cx| {
             let mut state = InputState::new(window, cx).placeholder("e.g. ord*, cust*");
             state.set_value(include_val, window, cx);
@@ -180,9 +182,15 @@ impl QueryWorkbench {
             state.set_value(exclude_val, window, cx);
             state
         });
+        let prefixes_input = cx.new(|cx| {
+            let mut state = InputState::new(window, cx).placeholder("e.g. tbl_, app_");
+            state.set_value(prefixes_val, window, cx);
+            state
+        });
         self.sidebar.filter_dialog = Some(PersistentFilterDialogState {
             include_input,
             exclude_input,
+            prefixes_input,
         });
         cx.notify();
     }
@@ -204,7 +212,7 @@ impl QueryWorkbench {
 
     pub(super) fn render_table_filter_dialog_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let dialog = self.sidebar.filter_dialog.as_ref()?;
-        let card = self.render_filter_dialog_card(&dialog.include_input, &dialog.exclude_input, cx);
+        let card = self.render_filter_dialog_card(dialog, cx);
         Some(
             div()
                 .id("sidebar-table-filter-backdrop")
@@ -229,12 +237,16 @@ impl QueryWorkbench {
         )
     }
 
-    fn render_filter_dialog_card(
-        &self,
-        include_input: &Entity<InputState>,
-        exclude_input: &Entity<InputState>,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn render_filter_dialog_card(&self, dialog: &PersistentFilterDialogState, cx: &mut Context<Self>) -> AnyElement {
+        let density_label = match self.sidebar.preferences.density {
+            SidebarDensity::Normal => "Density: Normal",
+            SidebarDensity::Compact => "Density: Compact",
+        };
+        let info_label = match self.sidebar.preferences.info_mode {
+            SidebarObjectInfoMode::RowCount => "Meta: Row Count",
+            SidebarObjectInfoMode::ColumnCount => "Meta: Col Count",
+            SidebarObjectInfoMode::Hidden => "Meta: Hidden",
+        };
         div()
             .id("sidebar-table-filter-dialog")
             .w(px(440.))
@@ -256,9 +268,35 @@ impl QueryWorkbench {
                     .text_color(cx.theme().muted_foreground)
                     .child("Comma-separated wildcard patterns (* or % for any text, ? or _ for one char)."),
             )
-            .child(render_filter_field("Include patterns", include_input))
-            .child(render_filter_field("Exclude patterns", exclude_input))
-            .child(self.render_filter_dialog_actions(include_input.clone(), exclude_input.clone(), cx))
+            .child(render_filter_field("Include patterns", &dialog.include_input))
+            .child(render_filter_field("Exclude patterns", &dialog.exclude_input))
+            .child(render_filter_field("Hide table prefixes", &dialog.prefixes_input))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .child(
+                        Button::new("sidebar-opt-density")
+                            .secondary()
+                            .xsmall()
+                            .label(density_label)
+                            .on_click(cx.listener(|this, _, _, cx| this.cycle_sidebar_density(cx))),
+                    )
+                    .child(
+                        Button::new("sidebar-opt-info")
+                            .secondary()
+                            .xsmall()
+                            .label(info_label)
+                            .on_click(cx.listener(|this, _, _, cx| this.cycle_sidebar_info_mode(cx))),
+                    ),
+            )
+            .child(self.render_filter_dialog_actions(
+                dialog.include_input.clone(),
+                dialog.exclude_input.clone(),
+                dialog.prefixes_input.clone(),
+                cx,
+            ))
             .into_any_element()
     }
 
@@ -287,6 +325,7 @@ impl QueryWorkbench {
         &self,
         include_input: Entity<InputState>,
         exclude_input: Entity<InputState>,
+        prefixes_input: Entity<InputState>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         div()
@@ -300,6 +339,7 @@ impl QueryWorkbench {
                     .xsmall()
                     .label("Clear All")
                     .on_click(cx.listener(|this, _, _, cx| {
+                        this.update_sidebar_preferences(|p| p.hidden_table_prefixes.clear(), cx);
                         this.apply_persistent_table_filter(SidebarTableNameFilter::default(), cx);
                     })),
             )
@@ -321,6 +361,8 @@ impl QueryWorkbench {
                             .xsmall()
                             .label("Apply")
                             .on_click(cx.listener(move |this, _, _, cx| {
+                                let prefixes = parse_filter_patterns(&prefixes_input.read(cx).value());
+                                this.update_sidebar_preferences(|p| p.hidden_table_prefixes = prefixes, cx);
                                 let filter = SidebarTableNameFilter {
                                     include: parse_filter_patterns(&include_input.read(cx).value()),
                                     exclude: parse_filter_patterns(&exclude_input.read(cx).value()),

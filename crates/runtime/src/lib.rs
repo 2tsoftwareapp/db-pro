@@ -14,7 +14,7 @@ pub use agent_executor::{AgentToolExecutor, AgentToolRunner};
 pub use agent_orchestrator::{AgentRunOrchestrator, AgentWorkflowEvent};
 pub use api::{
     AuditApi, BackupApi, ColumnSummary, ConnectionApi, ConnectionSummary, DataDiffApi, DbErrorDto, ExportApi,
-    ForeignKeySummary, FunctionSummary, MonitoringApi, PostgresApi, QueryApi, QueryFolderSummary, RlsApi,
+    ForeignKeySummary, FunctionSummary, IndexSummary, MonitoringApi, PostgresApi, QueryApi, QueryFolderSummary, RlsApi,
     RoutineParameterSummary, SavedQuerySummary, SchemaApi, SchemaSummary, TableDataApi, TableMutationFailure,
     TableSummary, TriggerSummary, UserApi, ViewSummary,
 };

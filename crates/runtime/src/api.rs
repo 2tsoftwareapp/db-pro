@@ -54,9 +54,20 @@ pub struct SchemaSummary {
     pub tables: Vec<String>,
     pub columns: Vec<String>,
     pub table_details: Vec<TableSummary>,
+    pub indexes: Vec<IndexSummary>,
     pub views: Vec<ViewSummary>,
     pub triggers: Vec<TriggerSummary>,
     pub functions: Vec<FunctionSummary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexSummary {
+    pub schema: String,
+    pub table_name: String,
+    pub name: String,
+    pub columns: Vec<String>,
+    pub unique: bool,
+    pub primary: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -551,6 +562,18 @@ fn summarize_introspection(result: IntrospectResult) -> SchemaSummary {
         tables: result.tables.into_iter().map(|table| table.name).collect(),
         columns: result.columns.into_iter().map(|column| column.name).collect(),
         table_details,
+        indexes: result
+            .indexes
+            .into_iter()
+            .map(|index| IndexSummary {
+                schema: index.schema,
+                table_name: index.table_name,
+                name: index.name,
+                columns: index.columns,
+                unique: index.unique,
+                primary: index.primary,
+            })
+            .collect(),
         views: result.views.into_iter().map(summarize_view).collect(),
         triggers: result.triggers.into_iter().map(summarize_trigger).collect(),
         functions: result.functions.into_iter().map(summarize_function).collect(),

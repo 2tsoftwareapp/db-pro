@@ -8,9 +8,20 @@ pub struct UiSchemaSummary {
     pub tables: Vec<String>,
     pub columns: Vec<String>,
     pub table_details: Vec<UiTableSummary>,
+    pub indexes: Vec<UiSchemaIndex>,
     pub views: Vec<UiViewSummary>,
     pub triggers: Vec<UiTriggerSummary>,
     pub functions: Vec<UiFunctionSummary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiSchemaIndex {
+    pub schema: String,
+    pub table_name: String,
+    pub name: String,
+    pub columns: Vec<String>,
+    pub unique: bool,
+    pub primary: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

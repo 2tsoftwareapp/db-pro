@@ -60,7 +60,8 @@ pub use sql_policy::placeholder_remains;
 pub use table_copy::{copy_tables, CopyFormat, TableCopyConnector, TableCopyOutput, TableCopyRequest};
 pub use table_data_service::{TableDataMutation, TableDataService};
 pub use table_sql_templates::{
-    format_table_structure_markdown, format_table_structure_tsv, generate_table_sql, table_mutation_capabilities,
+    format_table_structure_markdown, format_table_structure_tsv, generate_drop_index_sql,
+    generate_table_maintenance_sql, generate_table_sql, table_mutation_capabilities, TableMaintenanceKind,
     TableMutationCapabilities, TableSqlTemplateKind, TableStructureColumnRef,
 };
 pub use transfer_service::{CountingTarget, SyntheticSource, TransferService, TransferSource, TransferTarget};

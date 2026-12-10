@@ -167,3 +167,32 @@ fn structure_formatters_emit_clean_tsv_and_markdown() {
     assert!(md.contains("| id | `INTEGER` | NO | PK |"));
     assert!(md.contains("| customer_id | `INTEGER` | NO | FK |"));
 }
+
+#[test]
+fn maintenance_and_drop_index_are_capability_gated_and_quoted() {
+    assert_eq!(
+        generate_table_maintenance_sql("postgres", "public", "orders", TableMaintenanceKind::VacuumAnalyze).unwrap(),
+        "VACUUM ANALYZE \"public\".\"orders\";"
+    );
+    assert_eq!(
+        generate_table_maintenance_sql("sqlite", "main", "orders", TableMaintenanceKind::Vacuum).unwrap(),
+        "VACUUM;"
+    );
+    assert!(generate_table_maintenance_sql("sqlite", "main", "orders", TableMaintenanceKind::Optimize).is_err());
+    assert_eq!(
+        generate_table_maintenance_sql("mysql", "shop", "orders", TableMaintenanceKind::Optimize).unwrap(),
+        "OPTIMIZE TABLE `shop`.`orders`;"
+    );
+    assert_eq!(
+        generate_table_maintenance_sql("mysql", "shop", "orders", TableMaintenanceKind::SetAutoIncrement).unwrap(),
+        "ALTER TABLE `shop`.`orders` AUTO_INCREMENT = 1;"
+    );
+    assert_eq!(
+        generate_drop_index_sql("postgres", "public", "orders", "idx_orders_status"),
+        "DROP INDEX \"public\".\"idx_orders_status\";"
+    );
+    assert_eq!(
+        generate_drop_index_sql("mysql", "shop", "orders", "idx_orders_status"),
+        "DROP INDEX `idx_orders_status` ON `shop`.`orders`;"
+    );
+}

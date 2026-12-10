@@ -56,6 +56,7 @@ mod sidebar_peek;
 mod sidebar_pins;
 mod sidebar_rows;
 mod sidebar_selection;
+mod sidebar_vgroups;
 mod sidebar_view;
 mod snippet_session;
 mod tab_state;
@@ -95,6 +96,13 @@ pub(crate) enum WorkbenchEvent {
         connection_id: String,
         filter: db_pro_core::domain::history::SidebarTableNameFilter,
     },
+    /// Persist sidebar virtual groups for a connection.
+    SaveVirtualGroups {
+        connection_id: String,
+        config: db_pro_core::domain::history::SidebarVirtualGroupConfig,
+    },
+    /// Persist global sidebar display preferences (density, info mode, hidden prefixes).
+    SaveSidebarPreferences(db_pro_core::domain::history::SidebarPreferences),
 }
 
 impl EventEmitter<WorkbenchEvent> for QueryWorkbench {}

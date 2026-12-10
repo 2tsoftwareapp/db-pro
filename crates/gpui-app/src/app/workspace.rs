@@ -76,6 +76,12 @@ impl MigrationShell {
             WorkbenchEvent::SaveTableFilters { connection_id, filter } => {
                 shell.save_table_filters(connection_id.clone(), filter.clone(), cx);
             }
+            WorkbenchEvent::SaveVirtualGroups { connection_id, config } => {
+                shell.save_virtual_groups(connection_id.clone(), config.clone(), cx);
+            }
+            WorkbenchEvent::SaveSidebarPreferences(prefs) => {
+                shell.save_sidebar_preferences(prefs.clone(), cx);
+            }
         })
         .detach();
         if let Some(event) = &self.agent_provider {

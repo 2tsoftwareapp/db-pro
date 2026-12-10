@@ -277,6 +277,14 @@ fn expanded_table_emits_foreign_keys_and_triggers_and_keyboard_climbs_back() {
         to_table: "customers".into(),
         to_columns: vec!["id".into()],
     });
+    let indexes = [db_pro_protocol::UiSchemaIndex {
+        schema: "public".into(),
+        table_name: "orders".into(),
+        name: "idx_orders_customer".into(),
+        columns: vec!["customer_id".into()],
+        unique: false,
+        primary: false,
+    }];
     let triggers = [db_pro_protocol::UiTriggerSummary {
         schema: "public".into(),
         name: "trg_orders_audit".into(),
@@ -292,17 +300,28 @@ fn expanded_table_emits_foreign_keys_and_triggers_and_keyboard_climbs_back() {
         "",
         super::super::sidebar_filter::SidebarSearchMode::Contains,
     );
-    let rows = build_rows_filtered(
-        &tables,
-        &triggers,
-        &expanded,
-        &matcher,
-        &db_pro_core::domain::history::SidebarTableNameFilter::default(),
-    );
-    assert_eq!(rows.len(), 5);
-    assert!(matches!(rows[3], SidebarRow::ForeignKey { fk_index: 0, .. }));
-    assert!(matches!(rows[4], SidebarRow::Trigger { trigger_index: 0, .. }));
+    let persistent = db_pro_core::domain::history::SidebarTableNameFilter::default();
+    let rows = build_rows_filtered(&SidebarRowQuery {
+        tables: &tables,
+        indexes: &indexes,
+        triggers: &triggers,
+        expanded_ids: &expanded,
+        matcher: &matcher,
+        persistent: &persistent,
+    });
+    assert_eq!(rows.len(), 6);
+    assert!(matches!(rows[3], SidebarRow::Index { index_pos: 0, .. }));
+    assert!(matches!(rows[4], SidebarRow::ForeignKey { fk_index: 0, .. }));
+    assert!(matches!(rows[5], SidebarRow::Trigger { trigger_index: 0, .. }));
 
+    let idx_cursor = SidebarCursor::Index {
+        table_id: "public.orders".into(),
+        index_pos: 0,
+    };
+    assert_eq!(
+        sidebar_key_effect(&rows, &expanded, Some(&idx_cursor), SidebarKey::Left),
+        SidebarKeyEffect::Move(SidebarCursor::Table("public.orders".into()), 0)
+    );
     let fk_cursor = SidebarCursor::ForeignKey {
         table_id: "public.orders".into(),
         fk_index: 0,
@@ -319,6 +338,34 @@ fn expanded_table_emits_foreign_keys_and_triggers_and_keyboard_climbs_back() {
         sidebar_key_effect(&rows, &expanded, Some(&trg_cursor), SidebarKey::Left),
         SidebarKeyEffect::Move(SidebarCursor::Table("public.orders".into()), 0)
     );
+}
+
+#[test]
+fn large_schema_five_thousand_tables_builds_and_filters_fast() {
+    let tables: Vec<UiTableSummary> = (0..5_000)
+        .map(|i| in_schema(&format!("schema_{}", i % 10), &format!("tbl_record_{i:04}")))
+        .collect();
+    let expanded = HashSet::new();
+    let matcher = super::super::sidebar_filter::SidebarQueryMatcher::compile(
+        "record_499",
+        super::super::sidebar_filter::SidebarSearchMode::Contains,
+    );
+    let persistent = db_pro_core::domain::history::SidebarTableNameFilter::default();
+    let started = std::time::Instant::now();
+    let rows = build_rows_filtered(&SidebarRowQuery {
+        tables: &tables,
+        indexes: &[],
+        triggers: &[],
+        expanded_ids: &expanded,
+        matcher: &matcher,
+        persistent: &persistent,
+    });
+    let grouped = group_by_schema(rows, &tables, &HashSet::new(), true);
+    let elapsed = started.elapsed();
+    assert!(grouped
+        .iter()
+        .any(|r| matches!(r, SidebarRow::Table { id, .. } if id.ends_with("tbl_record_4999"))));
+    assert!(elapsed.as_millis() < 500, "5k table filter took {elapsed:?}");
 }
 
 #[test]

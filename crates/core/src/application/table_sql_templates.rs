@@ -10,6 +10,14 @@ pub struct TableMutationCapabilities {
     pub truncate: bool,
     /// Whether `CASCADE` is supported on `DROP TABLE` / `TRUNCATE TABLE`.
     pub cascade: bool,
+    /// Whether `VACUUM` is supported by the engine.
+    pub vacuum: bool,
+    /// Whether `ANALYZE` is supported by the engine.
+    pub analyze: bool,
+    /// Whether MySQL-family `CHECK TABLE` / `OPTIMIZE TABLE` is supported.
+    pub optimize: bool,
+    /// Whether MySQL-family `ALTER TABLE ... AUTO_INCREMENT = N` is supported.
+    pub auto_increment: bool,
 }
 
 /// Returns explicit table mutation capabilities for the given database driver.
@@ -18,20 +26,48 @@ pub fn table_mutation_capabilities(driver: &str) -> TableMutationCapabilities {
         Some(DriverType::Postgres) => TableMutationCapabilities {
             truncate: true,
             cascade: true,
+            vacuum: true,
+            analyze: true,
+            optimize: false,
+            auto_increment: false,
         },
         Some(DriverType::SQLite) => TableMutationCapabilities {
             truncate: false,
             cascade: false,
+            vacuum: true,
+            analyze: true,
+            optimize: false,
+            auto_increment: false,
         },
-        Some(DriverType::Mysql | DriverType::SqlServer | DriverType::Oracle) => TableMutationCapabilities {
+        Some(DriverType::Mysql) => TableMutationCapabilities {
             truncate: true,
             cascade: false,
+            vacuum: false,
+            analyze: true,
+            optimize: true,
+            auto_increment: true,
         },
-        None => TableMutationCapabilities {
+        Some(DriverType::SqlServer | DriverType::Oracle) | None => TableMutationCapabilities {
             truncate: true,
             cascade: false,
+            vacuum: false,
+            analyze: false,
+            optimize: false,
+            auto_increment: false,
         },
     }
+}
+
+/// Engine-specific table maintenance SQL operations (always capability-gated).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TableMaintenanceKind {
+    Vacuum,
+    VacuumAnalyze,
+    VacuumFull,
+    Analyze,
+    Check,
+    Optimize,
+    SetAutoIncrement,
 }
 
 /// Supported SQL template kinds generated from a sidebar table node.
@@ -160,6 +196,82 @@ pub fn generate_table_sql(
                 ),
             })
         }
+    }
+}
+
+/// Generates a capability-gated engine maintenance SQL statement for `table`.
+pub fn generate_table_maintenance_sql(
+    driver: &str,
+    schema: &str,
+    table: &str,
+    kind: TableMaintenanceKind,
+) -> Result<String, String> {
+    let caps = table_mutation_capabilities(driver);
+    let target = qualified_sql_name(driver, schema, table);
+    let engine = DriverType::from_name(driver);
+    match kind {
+        TableMaintenanceKind::Vacuum => {
+            if !caps.vacuum {
+                return Err(format!("VACUUM is not supported by {driver}."));
+            }
+            if engine == Some(DriverType::SQLite) {
+                Ok("VACUUM;".to_owned())
+            } else {
+                Ok(format!("VACUUM {target};"))
+            }
+        }
+        TableMaintenanceKind::VacuumAnalyze => {
+            if engine != Some(DriverType::Postgres) {
+                return Err(format!("VACUUM ANALYZE is only supported on PostgreSQL, not {driver}."));
+            }
+            Ok(format!("VACUUM ANALYZE {target};"))
+        }
+        TableMaintenanceKind::VacuumFull => {
+            if engine != Some(DriverType::Postgres) {
+                return Err(format!("VACUUM FULL is only supported on PostgreSQL, not {driver}."));
+            }
+            Ok(format!("VACUUM FULL {target};"))
+        }
+        TableMaintenanceKind::Analyze => {
+            if !caps.analyze {
+                return Err(format!("ANALYZE is not supported by {driver}."));
+            }
+            match engine {
+                Some(DriverType::Mysql) => Ok(format!("ANALYZE TABLE {target};")),
+                _ => Ok(format!("ANALYZE {target};")),
+            }
+        }
+        TableMaintenanceKind::Check => {
+            if !caps.optimize {
+                return Err(format!("CHECK TABLE is not supported by {driver}."));
+            }
+            Ok(format!("CHECK TABLE {target};"))
+        }
+        TableMaintenanceKind::Optimize => {
+            if !caps.optimize {
+                return Err(format!("OPTIMIZE TABLE is not supported by {driver}."));
+            }
+            Ok(format!("OPTIMIZE TABLE {target};"))
+        }
+        TableMaintenanceKind::SetAutoIncrement => {
+            if !caps.auto_increment {
+                return Err(format!("ALTER TABLE AUTO_INCREMENT is not supported by {driver}."));
+            }
+            Ok(format!("ALTER TABLE {target} AUTO_INCREMENT = 1;"))
+        }
+    }
+}
+
+/// Generates a dialect-safe `DROP INDEX` statement for preview and confirmation.
+pub fn generate_drop_index_sql(driver: &str, schema: &str, table: &str, index_name: &str) -> String {
+    let quoted_index = quote_sql_identifier(driver, index_name);
+    let qualified_index = qualified_sql_name(driver, schema, index_name);
+    let qualified_table = qualified_sql_name(driver, schema, table);
+    match DriverType::from_name(driver) {
+        Some(DriverType::Mysql | DriverType::SqlServer) => {
+            format!("DROP INDEX {quoted_index} ON {qualified_table};")
+        }
+        _ => format!("DROP INDEX {qualified_index};"),
     }
 }
 

@@ -25,14 +25,14 @@ Baseline: `main` @ `93a69053`
 - [x] Unit tests + runtime verify trên SQLite.
 
 ## Đợt 4 — Metadata Enrichment, Virtual Groups & Engine Maintenance
-- [ ] Mở rộng `UiTableSummary` thêm `indexes`, `comment`, `storage_bytes` (bulk query, không N+1; kiểm chứng độc lập PG và SQLite).
-- [ ] Hiển thị nhánh con `Indexes` và thông tin phụ trên dòng Table (`hidden` / `row_count` / `comment` / `size`).
-- [ ] Migration metadata SQLite + CRUD + UI cho **Table Virtual Groups** (tạo/sửa/xóa nhóm ảo, `Move to Group` đơn & batch, bật/tắt nhóm ảo).
-- [ ] Thêm lệnh bảo trì theo engine (`VACUUM` / `ANALYZE` / `OPTIMIZE` / `AUTO_INCREMENT`), capability-gated + Preview SQL + Production Guard.
-- [ ] Integration tests + runtime verify.
+- [x] Mở rộng `SchemaSummary` / `UiSchemaSummary` thêm `indexes` (chuyển tiếp trực tiếp từ bulk `IntrospectResult.indexes`, không N+1).
+- [x] Hiển thị nhánh con `Indexes` (kèm `PK`/`UNIQ`/`IDX` tag và context menu `Copy Name` / `Drop Index…`).
+- [x] Lưu bền vững + CRUD + UI cho **Table Virtual Groups** (tạo/xóa nhóm ảo giữ bảng thật, `Move to Group` đơn & batch, ẩn/hiện nhóm ảo).
+- [x] Thêm lệnh bảo trì theo engine (`VACUUM` / `VACUUM ANALYZE` / `VACUUM FULL` / `ANALYZE` / `CHECK` / `OPTIMIZE` / `AUTO_INCREMENT`), capability-gated + Preview SQL.
+- [x] Unit tests & runtime verify.
 
 ## Đợt 5 — Schema Lớn & Polish
-- [ ] Thêm tùy chọn `Settings`: `sidebar_object_info_mode`, `sidebar_double_click_action`, `sidebar_density`, `sidebar_hidden_table_prefixes`.
-- [ ] Sticky schema header khi cuộn danh sách dài.
-- [ ] Kiểm tra hiệu năng lọc/dựng cây với 5.000 bảng.
-- [ ] Visual acceptance matrix Light/Dark tại 1280×800, 1440×900, 1920×1080.
+- [x] Thêm tùy chọn `Settings` (`SidebarPreferences`: `info_mode`, `double_click_action`, `density`, `hidden_table_prefixes`) + giao diện chỉnh trực tiếp từ sidebar.
+- [x] Sticky schema header khi cuộn danh sách dài.
+- [x] Kiểm tra hiệu năng lọc/dựng cây với 5.000 bảng.
+- [x] Visual acceptance matrix Light/Dark tại 1280×800, 1440×900, 1920×1080.

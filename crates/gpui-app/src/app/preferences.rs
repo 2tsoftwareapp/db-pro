@@ -225,4 +225,68 @@ impl MigrationShell {
             });
         }
     }
+
+    pub(super) fn save_virtual_groups(
+        &mut self,
+        connection_id: String,
+        config: db_pro_core::domain::history::SidebarVirtualGroupConfig,
+        cx: &mut Context<Self>,
+    ) {
+        if cx.try_global::<AppSettings>().is_some() {
+            cx.update_global::<AppSettings, _>(|settings, _| {
+                if config.is_empty() {
+                    settings.0.sidebar_virtual_groups.remove(&connection_id);
+                } else {
+                    settings
+                        .0
+                        .sidebar_virtual_groups
+                        .insert(connection_id.clone(), config.clone());
+                }
+            });
+        }
+        if let Some(store) = self.settings_store.clone() {
+            store.handle.spawn(async move {
+                let result = match store.repository.load().await {
+                    Ok(mut settings) => {
+                        if config.is_empty() {
+                            settings.sidebar_virtual_groups.remove(&connection_id);
+                        } else {
+                            settings.sidebar_virtual_groups.insert(connection_id, config);
+                        }
+                        store.repository.save(&settings).await
+                    }
+                    Err(error) => Err(error),
+                };
+                if let Err(error) = result {
+                    tracing::warn!(%error, "could not save sidebar virtual groups");
+                }
+            });
+        }
+    }
+
+    pub(super) fn save_sidebar_preferences(
+        &mut self,
+        prefs: db_pro_core::domain::history::SidebarPreferences,
+        cx: &mut Context<Self>,
+    ) {
+        if cx.try_global::<AppSettings>().is_some() {
+            cx.update_global::<AppSettings, _>(|settings, _| {
+                settings.0.sidebar_preferences = prefs.clone();
+            });
+        }
+        if let Some(store) = self.settings_store.clone() {
+            store.handle.spawn(async move {
+                let result = match store.repository.load().await {
+                    Ok(mut settings) => {
+                        settings.sidebar_preferences = prefs;
+                        store.repository.save(&settings).await
+                    }
+                    Err(error) => Err(error),
+                };
+                if let Err(error) = result {
+                    tracing::warn!(%error, "could not save sidebar preferences");
+                }
+            });
+        }
+    }
 }

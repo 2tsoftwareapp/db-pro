@@ -603,9 +603,21 @@ fn map_schema_summary(schema: db_pro_runtime::SchemaSummary) -> UiSchemaSummary 
         tables: schema.tables,
         columns: schema.columns,
         table_details: schema.table_details.into_iter().map(map_table_summary).collect(),
+        indexes: schema.indexes.into_iter().map(map_schema_index).collect(),
         views: schema.views.into_iter().map(map_view_summary).collect(),
         triggers: schema.triggers.into_iter().map(map_trigger_summary).collect(),
         functions: schema.functions.into_iter().map(map_function_summary).collect(),
+    }
+}
+
+fn map_schema_index(index: db_pro_runtime::IndexSummary) -> UiSchemaIndex {
+    UiSchemaIndex {
+        schema: index.schema,
+        table_name: index.table_name,
+        name: index.name,
+        columns: index.columns,
+        unique: index.unique,
+        primary: index.primary,
     }
 }
 
