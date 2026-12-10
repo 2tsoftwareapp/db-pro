@@ -774,3 +774,42 @@ async fn update_disconnect_failure_rolls_back_persisted_connection() {
     assert_eq!(save_count.load(std::sync::atomic::Ordering::SeqCst), 2);
     assert_eq!(registry.get(&id), Some(ConnectionHandle(1)));
 }
+
+#[tokio::test]
+async fn create_and_test_trim_surrounding_password_whitespace() {
+    let mut repo = MockConnectionRepository::new();
+    repo.expect_save().returning(|_| Ok(()));
+    let mut secrets = MockSecretStore::new();
+    secrets
+        .expect_store_secret()
+        .withf(|_, value| value == "Pass#2026")
+        .returning(|_, _| Ok(()));
+    let mut connector = MockDbConnector::new();
+    connector
+        .expect_test_connection()
+        .withf(|_, password| password == "Pass#2026")
+        .returning(|_, _| Ok(()));
+
+    let svc = build_service(connector, repo, secrets);
+    svc.create(test_config(), " Pass#2026\n").await.unwrap();
+    svc.test_connectivity(&test_config(), "Pass#2026 ").await.unwrap();
+}
+
+#[tokio::test]
+async fn connect_trims_whitespace_saved_before_the_rule() {
+    let conn = Connection::new(test_config()).with_secret_ref("key".into());
+    let mut repo = MockConnectionRepository::new();
+    repo.expect_get().returning(move |_| Ok(Some(conn.clone())));
+    let mut secrets = MockSecretStore::new();
+    secrets
+        .expect_retrieve_secret()
+        .returning(|_| Ok(Some("Pass#2026 ".into())));
+    let mut connector = MockDbConnector::new();
+    connector
+        .expect_connect()
+        .withf(|_, password| password == "Pass#2026")
+        .returning(|_, _| Ok(ConnectionHandle(1)));
+
+    let svc = build_service(connector, repo, secrets);
+    assert_eq!(svc.connect(&ConnectionId::new()).await.unwrap(), ConnectionHandle(1));
+}

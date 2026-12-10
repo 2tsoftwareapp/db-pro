@@ -1,7 +1,7 @@
 use crate::domain::connection::{Connection, ConnectionConfig, ConnectionId};
 use crate::domain::error::DbError;
 
-use super::{validate_config, ConnectionService};
+use super::{normalize_password, validate_config, ConnectionService};
 
 pub(super) async fn execute(
     service: &ConnectionService,
@@ -9,6 +9,7 @@ pub(super) async fn execute(
     config: ConnectionConfig,
     password: Option<&str>,
 ) -> Result<(), DbError> {
+    let password = password.map(normalize_password);
     let request = UpdateRequest { id, config, password };
     let mut update = PreparedUpdate::load(service, request).await?;
 

@@ -76,6 +76,7 @@ impl ConnectionService {
     // cc-scan:allow COMPLEXITY,LONG_FUNCTION — classifier/dispatch ladder — one case per branch
     pub async fn create(&self, config: ConnectionConfig, password: &str) -> Result<Connection, DbError> {
         validate_config(&config)?;
+        let password = normalize_password(password);
 
         if Self::requires_database_secret(&config) && password.is_empty() {
             return Err(DbError::AuthFailed(
@@ -261,7 +262,7 @@ impl ConnectionService {
 
         let mut config = connection.config.clone();
         self.hydrate_ssh_password(id, &mut config).await?;
-        let handle = self.connector.connect(&config, &password).await?;
+        let handle = self.connector.connect(&config, normalize_password(&password)).await?;
 
         match self.registry.register_or_get(*id, handle) {
             RegisterResult::Inserted => Ok(handle),
@@ -333,7 +334,9 @@ impl ConnectionService {
 
     pub async fn test_connectivity(&self, config: &ConnectionConfig, password: &str) -> Result<(), DbError> {
         validate_config(config)?;
-        self.connector.test_connection(config, password).await
+        self.connector
+            .test_connection(config, normalize_password(password))
+            .await
     }
 
     pub async fn test_connectivity_with_secret(
@@ -345,6 +348,7 @@ impl ConnectionService {
         let mut config = config.clone();
         validate_config(&config)?;
         self.hydrate_ssh_password(id, &mut config).await?;
+        let password = normalize_password(password);
         let resolved = if !Self::requires_database_secret(&config) {
             String::new()
         } else if password.is_empty() {
@@ -361,8 +365,17 @@ impl ConnectionService {
         } else {
             password.to_string()
         };
-        self.connector.test_connection(&config, &resolved).await
+        self.connector
+            .test_connection(&config, normalize_password(&resolved))
+            .await
     }
+}
+
+/// Pasted passwords often carry a stray space or newline that the server then rejects
+/// (Oracle answers ORA-01017), so surrounding whitespace is never part of a database password.
+/// Secrets saved before this rule are trimmed when they are read back.
+pub(super) fn normalize_password(password: &str) -> &str {
+    password.trim()
 }
 
 fn validate_config(config: &ConnectionConfig) -> Result<(), DbError> {
