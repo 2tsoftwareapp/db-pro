@@ -47,8 +47,11 @@ mod schema_diagram_view;
 mod schema_overview_view;
 mod schema_relations_view;
 mod schema_view;
+mod sidebar_menu;
 mod sidebar_model;
 mod sidebar_objects;
+mod sidebar_peek;
+mod sidebar_pins;
 mod sidebar_view;
 mod snippet_session;
 mod tab_state;
@@ -81,6 +84,8 @@ struct PendingQuery {
 pub(crate) enum WorkbenchEvent {
     /// Open the Agent section with this prompt.
     AskAgent(String),
+    /// Persist pinned sidebar tables for a connection.
+    SavePinnedTables { connection_id: String, tables: Vec<String> },
 }
 
 impl EventEmitter<WorkbenchEvent> for QueryWorkbench {}
@@ -183,6 +188,7 @@ impl QueryWorkbench {
             }
         });
 
+        let sidebar = sidebar_view::SchemaSidebar::new(&connection.id, cx);
         let mut workbench = Self {
             bridge,
             connection,
@@ -219,7 +225,7 @@ impl QueryWorkbench {
             query_history_expanded: false,
             table_preview: None,
             show_schema_overview: false,
-            sidebar: sidebar_view::SchemaSidebar::new(cx),
+            sidebar,
             sidebar_collapsed: false,
             sidebar_width: DEFAULT_SIDEBAR_WIDTH,
             sidebar_resizable,

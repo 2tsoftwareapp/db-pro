@@ -441,6 +441,7 @@ impl Render for QueryWorkbench {
         let content = self.render_active_surface(window, cx);
         let workspace = self.render_workspace_panes(content, cx);
         let inspector = self.render_value_inspector_overlay(cx);
+        let peek_structure = self.render_peek_structure_overlay(cx);
 
         div()
             .relative()
@@ -449,6 +450,7 @@ impl Render for QueryWorkbench {
             .w_full()
             .child(workspace)
             .children(inspector)
+            .children(peek_structure)
     }
 }
 

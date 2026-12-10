@@ -70,6 +70,9 @@ impl MigrationShell {
                 agent_for_events.update(cx, |panel, cx| panel.queue_prompt(prompt.clone(), cx));
                 shell.show_section(WorkspaceSection::Agent, cx);
             }
+            WorkbenchEvent::SavePinnedTables { connection_id, tables } => {
+                shell.save_pinned_tables(connection_id.clone(), tables.clone(), cx);
+            }
         })
         .detach();
         if let Some(event) = &self.agent_provider {

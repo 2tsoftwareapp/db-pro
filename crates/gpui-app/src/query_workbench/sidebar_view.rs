@@ -10,7 +10,6 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants},
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     input::{Input, InputEvent, InputState},
-    menu::{ContextMenuExt as _, PopupMenuItem},
     scroll::{Scrollbar, ScrollbarMode},
     skeleton::Skeleton,
     tag::Tag,
@@ -19,20 +18,20 @@ use gpui_kit::component::{
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, size, AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, FocusHandle,
-    InteractiveElement as _, IntoElement as _, KeyDownEvent, ParentElement as _, ScrollStrategy,
-    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window,
+    div, px, size, AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement as _, KeyDownEvent, ParentElement as _, ScrollStrategy, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window,
 };
 
+use super::sidebar_menu::{with_sidebar_menu, SidebarMenuItem};
 use super::sidebar_model::{
-    ask_agent_table_prompt, build_rows, column_badges, drop_table_sql, group_by_schema, object_icon, select_rows_sql,
-    sidebar_key_effect, sidebar_menu_entries, ColumnBadge, SidebarCursor, SidebarKey, SidebarKeyEffect,
-    SidebarMenuAction, SidebarMenuEntry, SidebarMenuTarget, SidebarRow,
+    build_rows, column_badges, group_by_schema, object_icon, sidebar_key_effect, ColumnBadge, SidebarCursor,
+    SidebarKey, SidebarKeyEffect, SidebarMenuTarget, SidebarRow,
 };
 use super::sidebar_objects::ObjectKind;
-use super::{QueryWorkbench, WorkbenchEvent};
+use super::QueryWorkbench;
+use crate::app::preferences::AppSettings;
 use crate::app::theme::{driver_accent_color, driver_short_tag, object_kind_color, ObjectKindToken};
-use db_pro_core::application::result_export::qualified_sql_name;
 
 const ROW_HEIGHT: f32 = 26.;
 const COLUMN_ROW_HEIGHT: f32 = 24.;
@@ -41,7 +40,7 @@ pub(super) const SCROLLBAR_GUTTER: f32 = 10.;
 
 pub(super) struct SchemaSidebar {
     pub(super) kind: ObjectKind,
-    filter: Option<(Entity<InputState>, Subscription)>,
+    pub(super) filter: Option<(Entity<InputState>, Subscription)>,
     pub(super) expanded_tables: HashSet<String>,
     pub(super) table_scroll: VirtualListScrollHandle,
     pub(super) object_scroll: VirtualListScrollHandle,
@@ -50,11 +49,21 @@ pub(super) struct SchemaSidebar {
     tree_focus: FocusHandle,
     /// Open schema groups; `None` until the user toggles one, so the default follows the schema
     /// selector.
-    expanded_schemas: Option<HashSet<String>>,
+    pub(super) expanded_schemas: Option<HashSet<String>>,
+    /// Pinned table ids (`schema.table`) for this connection.
+    pub(super) pinned_tables: Vec<String>,
+    pub(super) pinned_collapsed: bool,
+    /// Active read-only "Peek Structure" modal target (`schema`, `table`).
+    pub(super) peek_table: Option<(String, String)>,
 }
 
 impl SchemaSidebar {
-    pub(super) fn new(cx: &mut App) -> Self {
+    pub(super) fn new(connection_id: &str, cx: &mut App) -> Self {
+        let pinned_tables = cx
+            .try_global::<AppSettings>()
+            .and_then(|settings| settings.0.pinned_tables.get(connection_id))
+            .cloned()
+            .unwrap_or_default();
         Self {
             kind: ObjectKind::default(),
             filter: None,
@@ -64,17 +73,11 @@ impl SchemaSidebar {
             cursor: None,
             tree_focus: cx.focus_handle(),
             expanded_schemas: None,
+            pinned_tables,
+            pinned_collapsed: false,
+            peek_table: None,
         }
     }
-}
-
-/// The explorer row a context menu acts on.
-#[derive(Clone)]
-pub(super) struct SidebarMenuItem {
-    pub(super) schema: String,
-    pub(super) name: String,
-    pub(super) column: Option<String>,
-    pub(super) definition: Option<String>,
 }
 
 impl QueryWorkbench {
@@ -106,6 +109,7 @@ impl QueryWorkbench {
         }
         sidebar = if self.sidebar.kind == ObjectKind::Tables {
             sidebar
+                .children(self.render_pinned_tables(cx))
                 .child(self.render_table_list(cx))
                 .child(self.render_table_columns(cx))
         } else {
@@ -147,6 +151,17 @@ impl QueryWorkbench {
                         let name = self.connection.name.clone();
                         move |_, cx| cx.new(|_| Tooltip::new(name.clone())).into()
                     }),
+            )
+            .child(
+                Button::new("locate-active-table")
+                    .ghost()
+                    .xsmall()
+                    .icon(LucideIcon::Compass)
+                    .tooltip("Locate active table")
+                    .disabled(loading)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.locate_active_table_in_sidebar(window, cx);
+                    })),
             )
             .child(
                 Button::new("reload-schema")
@@ -351,7 +366,7 @@ impl QueryWorkbench {
         cx.notify();
     }
 
-    fn sidebar_rows(&self, summary: &UiSchemaSummary, cx: &Context<Self>) -> Vec<SidebarRow> {
+    pub(super) fn sidebar_rows(&self, summary: &UiSchemaSummary, cx: &Context<Self>) -> Vec<SidebarRow> {
         let query = self.sidebar_filter_text(cx);
         let rows = build_rows(&summary.table_details, &self.sidebar.expanded_tables, &query);
         let expanded_schemas = self.sidebar_expanded_schemas(summary, cx);
@@ -365,7 +380,7 @@ impl QueryWorkbench {
 
     /// Until the user toggles a group, only the selected (or first) schema is open, so a
     /// connection that can see many schemas does not list every table at once.
-    fn sidebar_expanded_schemas(&self, summary: &UiSchemaSummary, cx: &Context<Self>) -> HashSet<String> {
+    pub(super) fn sidebar_expanded_schemas(&self, summary: &UiSchemaSummary, cx: &Context<Self>) -> HashSet<String> {
         if let Some(expanded) = &self.sidebar.expanded_schemas {
             return expanded.clone();
         }
@@ -387,7 +402,7 @@ impl QueryWorkbench {
     }
 
     /// Clicking a tree row moves the keyboard cursor there and gives the tree focus.
-    fn place_sidebar_cursor(&mut self, cursor: SidebarCursor, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn place_sidebar_cursor(&mut self, cursor: SidebarCursor, window: &mut Window, cx: &mut Context<Self>) {
         self.sidebar.cursor = Some(cursor);
         self.sidebar.tree_focus.focus(window, cx);
     }
@@ -464,58 +479,6 @@ impl QueryWorkbench {
         cx.notify();
     }
 
-    pub(super) fn run_sidebar_menu_action(
-        &mut self,
-        action: SidebarMenuAction,
-        item: &SidebarMenuItem,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let driver = self.connection.driver.clone();
-        match action {
-            SidebarMenuAction::ViewData => {
-                self.open_table_preview(item.schema.clone(), item.name.clone(), window, cx);
-            }
-            SidebarMenuAction::SelectRows => {
-                self.open_sql(&select_rows_sql(&driver, &item.schema, &item.name), window, cx);
-            }
-            SidebarMenuAction::ErDiagram => self.open_schema_diagram(item.schema.clone(), item.name.clone()),
-            SidebarMenuAction::ShowDdl => self.load_table_ddl(item.schema.clone(), item.name.clone()),
-            SidebarMenuAction::InsertName => {
-                if let Some(column) = &item.column {
-                    self.insert_sidebar_column(column, window, cx);
-                }
-            }
-            SidebarMenuAction::OpenDefinition => match item.definition.as_deref().map(str::trim) {
-                Some(definition) if !definition.is_empty() => self.open_sql(definition, window, cx),
-                _ => self.active_tab_mut().error = Some("The database returned no definition.".to_owned()),
-            },
-            SidebarMenuAction::CopyName => {
-                let name = item.column.clone().unwrap_or_else(|| item.name.clone());
-                cx.write_to_clipboard(ClipboardItem::new_string(name));
-            }
-            SidebarMenuAction::CopyFullName => {
-                let name = qualified_sql_name(&driver, &item.schema, &item.name);
-                cx.write_to_clipboard(ClipboardItem::new_string(name));
-            }
-            SidebarMenuAction::ReloadSchema => {
-                let bridge = self.bridge.clone();
-                let connection = self.connection.clone();
-                self.active_tab_mut().query_schema.reload(&bridge, &connection);
-            }
-            SidebarMenuAction::AskAgent => {
-                cx.emit(WorkbenchEvent::AskAgent(ask_agent_table_prompt(
-                    &item.schema,
-                    &item.name,
-                )));
-            }
-            SidebarMenuAction::DropTable => {
-                self.open_sql(&drop_table_sql(&driver, &item.schema, &item.name), window, cx);
-            }
-        }
-        cx.notify();
-    }
-
     fn toggle_sidebar_table_expanded(&mut self, key: &str, cx: &mut Context<Self>) {
         if !self.sidebar.expanded_tables.remove(key) {
             self.sidebar.expanded_tables.insert(key.to_owned());
@@ -523,7 +486,7 @@ impl QueryWorkbench {
         cx.notify();
     }
 
-    fn insert_sidebar_column(&mut self, column_name: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn insert_sidebar_column(&mut self, column_name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let escaped = column_name.replace('$', "\\$");
         self.insert_snippet_template(&escaped, window, cx);
     }
@@ -586,7 +549,6 @@ fn render_sidebar_table_entry(
     is_expanded: bool,
     cx: &mut Context<QueryWorkbench>,
 ) -> AnyElement {
-    let toggle_key = key.clone();
     let select_key = key.clone();
     let menu_item = SidebarMenuItem {
         schema: table.schema.clone(),
@@ -619,20 +581,9 @@ fn render_sidebar_table_entry(
         .on_click(cx.listener(move |this, _, window, cx| {
             this.place_sidebar_cursor(SidebarCursor::Table(select_key.clone()), window, cx);
             this.select_sidebar_table(&select_key, window, cx);
+            this.toggle_sidebar_table_expanded(&select_key, cx);
         }))
-        .child(
-            div()
-                .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(
-                    Button::new(format!("toggle-table-cols-{key}"))
-                        .ghost()
-                        .xsmall()
-                        .icon(chevron)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.toggle_sidebar_table_expanded(&toggle_key, cx);
-                        })),
-                ),
-        )
+        .child(Icon::new(chevron).xsmall().text_color(colors.muted_foreground))
         .child(
             Icon::new(object_icon(ObjectKind::Tables))
                 .xsmall()
@@ -783,37 +734,6 @@ fn render_sidebar_column_row(
                 }),
         );
     with_sidebar_menu(row, SidebarMenuTarget::Column, menu_item, cx.weak_entity())
-}
-
-/// Attach the explorer context menu for `target`; entries come from `sidebar_menu_entries`.
-pub(super) fn with_sidebar_menu(
-    row: gpui_kit::Stateful<gpui_kit::Div>,
-    target: SidebarMenuTarget,
-    item: SidebarMenuItem,
-    workbench: WeakEntity<QueryWorkbench>,
-) -> AnyElement {
-    row.context_menu(move |mut menu, _, _| {
-        for entry in sidebar_menu_entries(target) {
-            match entry {
-                SidebarMenuEntry::Separator => menu = menu.separator(),
-                SidebarMenuEntry::Item { action, label, icon } => {
-                    let item = item.clone();
-                    let workbench = workbench.clone();
-                    let mut entry = PopupMenuItem::new(label).icon(icon);
-                    if action.is_danger() {
-                        entry = entry.danger();
-                    }
-                    menu = menu.item(entry.on_click(move |_, window, cx| {
-                        let _ = workbench.update(cx, |this, cx| {
-                            this.run_sidebar_menu_action(action, &item, window, cx);
-                        });
-                    }));
-                }
-            }
-        }
-        menu
-    })
-    .into_any_element()
 }
 
 /// A virtual list with a visible vertical scrollbar, so long schemas show where you are.

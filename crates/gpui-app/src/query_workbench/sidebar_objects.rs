@@ -13,8 +13,9 @@ use gpui_kit::{
 };
 use std::rc::Rc;
 
+use super::sidebar_menu::{with_sidebar_menu, SidebarMenuItem};
 use super::sidebar_model::{object_icon, SidebarMenuTarget};
-use super::sidebar_view::{render_scrolling_list, with_sidebar_menu, SidebarMenuItem, SCROLLBAR_GUTTER};
+use super::sidebar_view::{render_scrolling_list, SCROLLBAR_GUTTER};
 use super::QueryWorkbench;
 use crate::app::theme::{object_kind_color, ObjectKindToken};
 

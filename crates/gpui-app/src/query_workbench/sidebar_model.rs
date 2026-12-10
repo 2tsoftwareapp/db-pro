@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use db_pro_core::application::result_export::qualified_sql_name;
+use db_pro_core::application::table_sql_templates::table_mutation_capabilities;
 use db_pro_core::domain::connection::DriverType;
 use db_pro_protocol::{UiSchemaColumn, UiTableSummary};
 use gpui_kit::assets::IconName;
@@ -153,53 +154,115 @@ pub(super) enum SidebarMenuTarget {
 pub(super) enum SidebarMenuAction {
     ViewData,
     SelectRows,
+    NewQuery,
+    PeekStructure,
     ErDiagram,
     ShowDdl,
+    GenerateSelect,
+    GenerateInsert,
+    GenerateUpdate,
+    GenerateDelete,
     InsertName,
     OpenDefinition,
     CopyName,
     CopyFullName,
+    CopyStructureTsv,
+    CopyStructureMarkdown,
+    TogglePin,
     ReloadSchema,
     AskAgent,
+    RenameTable,
+    EmptyTable,
+    TruncateTable,
     DropTable,
 }
 
 impl SidebarMenuAction {
     /// Destructive entries sit last and use the danger style.
     pub(super) fn is_danger(self) -> bool {
-        self == Self::DropTable
+        matches!(self, Self::EmptyTable | Self::TruncateTable | Self::DropTable)
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct SidebarMenuContext<'a> {
+    pub(super) driver: &'a str,
+    pub(super) readonly: bool,
+    pub(super) pinned: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum SidebarMenuEntry {
     Item {
         action: SidebarMenuAction,
         label: &'static str,
         icon: IconName,
     },
+    Submenu {
+        label: &'static str,
+        icon: IconName,
+        items: Vec<SidebarMenuEntry>,
+    },
     Separator,
 }
 
-/// Menu for one explorer row: work actions, then copy, then schema maintenance.
-pub(super) fn sidebar_menu_entries(target: SidebarMenuTarget) -> Vec<SidebarMenuEntry> {
+/// Menu for one explorer row: primary work actions, submenus for SQL/Copy, organize/tools,
+/// then capability-gated danger actions (omitted for read-only connections).
+pub(super) fn sidebar_menu_entries(target: SidebarMenuTarget, ctx: SidebarMenuContext<'_>) -> Vec<SidebarMenuEntry> {
     use SidebarMenuAction as A;
     let item = |action, label, icon| SidebarMenuEntry::Item { action, label, icon };
     match target {
-        SidebarMenuTarget::Table => vec![
-            item(A::ViewData, "View Data", IconName::Eye),
-            item(A::SelectRows, "Select Rows", IconName::Play),
-            item(A::ErDiagram, "ER Diagram", IconName::Network),
-            item(A::ShowDdl, "Show DDL", IconName::FileCode),
-            item(A::AskAgent, "Ask Agent", IconName::Sparkles),
-            SidebarMenuEntry::Separator,
-            item(A::CopyName, "Copy Name", IconName::Copy),
-            item(A::CopyFullName, "Copy Full Name", IconName::Copy),
-            SidebarMenuEntry::Separator,
-            item(A::ReloadSchema, "Reload Schema", IconName::RefreshCw),
-            SidebarMenuEntry::Separator,
-            item(A::DropTable, "Drop Table…", IconName::Delete),
-        ],
+        SidebarMenuTarget::Table => {
+            let mut entries = vec![
+                item(A::ViewData, "View Data", IconName::Eye),
+                item(A::SelectRows, "Select Rows", IconName::Play),
+                item(A::NewQuery, "New Query", IconName::Plus),
+                item(A::PeekStructure, "Peek Structure", IconName::Columns3),
+                item(A::ShowDdl, "Show DDL", IconName::FileCode),
+                item(A::ErDiagram, "ER Diagram", IconName::Network),
+                SidebarMenuEntry::Separator,
+                SidebarMenuEntry::Submenu {
+                    label: "Generate SQL",
+                    icon: IconName::Code,
+                    items: vec![
+                        item(A::GenerateSelect, "SELECT …", IconName::Code),
+                        item(A::GenerateInsert, "INSERT …", IconName::Code),
+                        item(A::GenerateUpdate, "UPDATE …", IconName::Code),
+                        item(A::GenerateDelete, "DELETE …", IconName::Code),
+                    ],
+                },
+                SidebarMenuEntry::Submenu {
+                    label: "Copy",
+                    icon: IconName::Copy,
+                    items: vec![
+                        item(A::CopyName, "Copy Name", IconName::Copy),
+                        item(A::CopyFullName, "Copy Qualified Name", IconName::Copy),
+                        SidebarMenuEntry::Separator,
+                        item(A::CopyStructureTsv, "Copy Structure (TSV)", IconName::Copy),
+                        item(A::CopyStructureMarkdown, "Copy Structure (Markdown)", IconName::Copy),
+                    ],
+                },
+                SidebarMenuEntry::Separator,
+                item(
+                    A::TogglePin,
+                    if ctx.pinned { "Unpin Table" } else { "Pin Table" },
+                    IconName::Pin,
+                ),
+                item(A::AskAgent, "Ask Agent", IconName::Sparkles),
+                item(A::ReloadSchema, "Reload Schema", IconName::RefreshCw),
+            ];
+            if !ctx.readonly {
+                let caps = table_mutation_capabilities(ctx.driver);
+                entries.push(SidebarMenuEntry::Separator);
+                entries.push(item(A::RenameTable, "Rename Table…", IconName::FileCode));
+                entries.push(item(A::EmptyTable, "Empty Table…", IconName::Delete));
+                if caps.truncate {
+                    entries.push(item(A::TruncateTable, "Truncate Table…", IconName::Delete));
+                }
+                entries.push(item(A::DropTable, "Drop Table…", IconName::Delete));
+            }
+            entries
+        }
         SidebarMenuTarget::Column => vec![
             item(A::InsertName, "Insert Name", IconName::TextCursorInput),
             item(A::CopyName, "Copy Name", IconName::Copy),
@@ -212,12 +275,80 @@ pub(super) fn sidebar_menu_entries(target: SidebarMenuTarget) -> Vec<SidebarMenu
     }
 }
 
-/// `SELECT *` of the first 100 rows, with identifiers quoted and the row limit written the
-/// way the driver accepts it.
-/// `DROP TABLE` for review in a new tab; it runs only through the editor's destructive-query
-/// confirmation and the connection's safety policy.
-pub(super) fn drop_table_sql(driver: &str, schema: &str, table: &str) -> String {
-    format!("DROP TABLE {};", qualified_sql_name(driver, schema, table))
+/// Toggles `table_id` (`schema.table`) in `pins`. Returns `true` if now pinned.
+pub(super) fn toggle_pinned_table(pins: &mut Vec<String>, table_id: &str) -> bool {
+    if let Some(pos) = pins.iter().position(|id| id == table_id) {
+        pins.remove(pos);
+        false
+    } else {
+        pins.push(table_id.to_owned());
+        true
+    }
+}
+
+/// Resolves a table id (`schema.table`) referenced at `cursor_offset` in `sql`, falling back
+/// to the first known table name mentioned in `sql`.
+pub(super) fn locate_table_in_sql(sql: &str, cursor_offset: usize, tables: &[UiTableSummary]) -> Option<String> {
+    if tables.is_empty() || sql.trim().is_empty() {
+        return None;
+    }
+    let clamped = cursor_offset.min(sql.len());
+    let mut start = clamped;
+    while start > 0 {
+        let prev = sql[..start].chars().next_back()?;
+        if is_ident_or_dot(prev) {
+            start -= prev.len_utf8();
+        } else {
+            break;
+        }
+    }
+    let mut end = clamped;
+    while end < sql.len() {
+        let next = sql[end..].chars().next()?;
+        if is_ident_or_dot(next) {
+            end += next.len_utf8();
+        } else {
+            break;
+        }
+    }
+    let token = trim_identifier_quotes(&sql[start..end]);
+    if let Some(id) = match_table_token(token, tables) {
+        return Some(id);
+    }
+    for raw in sql.split(|ch: char| !is_ident_or_dot(ch)) {
+        let candidate = trim_identifier_quotes(raw);
+        if let Some(id) = match_table_token(candidate, tables) {
+            return Some(id);
+        }
+    }
+    None
+}
+
+fn is_ident_or_dot(ch: char) -> bool {
+    ch.is_alphanumeric() || matches!(ch, '_' | '.' | '"' | '`' | '[' | ']')
+}
+
+fn trim_identifier_quotes(raw: &str) -> &str {
+    raw.trim_matches(|ch: char| matches!(ch, '"' | '`' | '[' | ']' | '.'))
+}
+
+fn match_table_token(token: &str, tables: &[UiTableSummary]) -> Option<String> {
+    if token.is_empty() {
+        return None;
+    }
+    let lower = token.to_ascii_lowercase();
+    if let Some((schema, name)) = lower.split_once('.') {
+        let schema = trim_identifier_quotes(schema);
+        let name = trim_identifier_quotes(name);
+        return tables
+            .iter()
+            .find(|t| t.schema.eq_ignore_ascii_case(schema) && t.name.eq_ignore_ascii_case(name))
+            .map(|t| format!("{}.{}", t.schema, t.name));
+    }
+    tables
+        .iter()
+        .find(|t| t.name.eq_ignore_ascii_case(&lower))
+        .map(|t| format!("{}.{}", t.schema, t.name))
 }
 
 pub(super) fn ask_agent_table_prompt(schema: &str, table: &str) -> String {

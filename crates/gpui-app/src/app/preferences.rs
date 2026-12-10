@@ -157,4 +157,34 @@ impl MigrationShell {
         }
         cx.notify();
     }
+
+    pub(super) fn save_pinned_tables(&mut self, connection_id: String, tables: Vec<String>, cx: &mut Context<Self>) {
+        if cx.try_global::<AppSettings>().is_some() {
+            cx.update_global::<AppSettings, _>(|settings, _| {
+                if tables.is_empty() {
+                    settings.0.pinned_tables.remove(&connection_id);
+                } else {
+                    settings.0.pinned_tables.insert(connection_id.clone(), tables.clone());
+                }
+            });
+        }
+        if let Some(store) = self.settings_store.clone() {
+            store.handle.spawn(async move {
+                let result = match store.repository.load().await {
+                    Ok(mut settings) => {
+                        if tables.is_empty() {
+                            settings.pinned_tables.remove(&connection_id);
+                        } else {
+                            settings.pinned_tables.insert(connection_id, tables);
+                        }
+                        store.repository.save(&settings).await
+                    }
+                    Err(error) => Err(error),
+                };
+                if let Err(error) = result {
+                    tracing::warn!(%error, "could not save pinned sidebar tables");
+                }
+            });
+        }
+    }
 }

@@ -96,35 +96,46 @@ fn filter_matches_columns_case_insensitively_and_keeps_parent() {
 
 #[test]
 fn menu_labels_are_short_and_targets_have_their_own_actions() {
+    let pg_ctx = SidebarMenuContext {
+        driver: "postgres",
+        readonly: false,
+        pinned: false,
+    };
     for target in [
         SidebarMenuTarget::Table,
         SidebarMenuTarget::Column,
         SidebarMenuTarget::Object,
     ] {
-        let entries = sidebar_menu_entries(target);
+        let entries = sidebar_menu_entries(target, pg_ctx);
         assert!(!matches!(entries.first(), Some(SidebarMenuEntry::Separator)));
         assert!(!matches!(entries.last(), Some(SidebarMenuEntry::Separator)));
         for entry in &entries {
-            if let SidebarMenuEntry::Item { label, .. } = entry {
-                assert!(label.chars().count() <= 14, "{label}");
+            match entry {
+                SidebarMenuEntry::Item { label, .. } | SidebarMenuEntry::Submenu { label, .. } => {
+                    assert!(label.chars().count() <= 18, "{label}");
+                }
+                SidebarMenuEntry::Separator => {}
             }
         }
     }
-    let actions = |target| {
-        sidebar_menu_entries(target)
+    let top_actions = |target| {
+        sidebar_menu_entries(target, pg_ctx)
             .into_iter()
             .filter_map(|entry| match entry {
                 SidebarMenuEntry::Item { action, .. } => Some(action),
-                SidebarMenuEntry::Separator => None,
+                SidebarMenuEntry::Submenu { .. } | SidebarMenuEntry::Separator => None,
             })
             .collect::<Vec<_>>()
     };
-    assert_eq!(actions(SidebarMenuTarget::Table)[0], SidebarMenuAction::ViewData);
+    assert_eq!(top_actions(SidebarMenuTarget::Table)[0], SidebarMenuAction::ViewData);
     assert_eq!(
-        actions(SidebarMenuTarget::Column),
+        top_actions(SidebarMenuTarget::Column),
         vec![SidebarMenuAction::InsertName, SidebarMenuAction::CopyName]
     );
-    assert_eq!(actions(SidebarMenuTarget::Object)[0], SidebarMenuAction::OpenDefinition);
+    assert_eq!(
+        top_actions(SidebarMenuTarget::Object)[0],
+        SidebarMenuAction::OpenDefinition
+    );
 }
 
 #[test]
@@ -139,23 +150,110 @@ fn select_rows_sql_uses_each_driver_row_limit_and_quotes_names() {
 }
 
 #[test]
-fn drop_table_is_the_only_danger_entry_and_sits_last() {
-    let entries = sidebar_menu_entries(SidebarMenuTarget::Table);
-    let Some(SidebarMenuEntry::Item { action, .. }) = entries.last() else {
-        panic!("table menu must end with an item");
-    };
-    assert_eq!(*action, SidebarMenuAction::DropTable);
-    let dangers = entries
+fn danger_actions_respect_driver_capabilities_and_readonly_connections() {
+    let pg = sidebar_menu_entries(
+        SidebarMenuTarget::Table,
+        SidebarMenuContext {
+            driver: "postgres",
+            readonly: false,
+            pinned: false,
+        },
+    );
+    assert!(matches!(
+        pg.last(),
+        Some(SidebarMenuEntry::Item {
+            action: SidebarMenuAction::DropTable,
+            ..
+        })
+    ));
+    let pg_dangers: Vec<_> = pg
         .iter()
-        .filter(|entry| matches!(entry, SidebarMenuEntry::Item { action, .. } if action.is_danger()))
-        .count();
-    assert_eq!(dangers, 1);
+        .filter_map(|entry| match entry {
+            SidebarMenuEntry::Item { action, .. } if action.is_danger() => Some(*action),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        pg_dangers,
+        vec![
+            SidebarMenuAction::EmptyTable,
+            SidebarMenuAction::TruncateTable,
+            SidebarMenuAction::DropTable,
+        ]
+    );
+
+    let sqlite = sidebar_menu_entries(
+        SidebarMenuTarget::Table,
+        SidebarMenuContext {
+            driver: "sqlite",
+            readonly: false,
+            pinned: true,
+        },
+    );
+    assert!(!sqlite.iter().any(|entry| matches!(
+        entry,
+        SidebarMenuEntry::Item {
+            action: SidebarMenuAction::TruncateTable,
+            ..
+        }
+    )));
+    assert!(sqlite.iter().any(|entry| matches!(
+        entry,
+        SidebarMenuEntry::Item {
+            action: SidebarMenuAction::TogglePin,
+            label: "Unpin Table",
+            ..
+        }
+    )));
+
+    let readonly = sidebar_menu_entries(
+        SidebarMenuTarget::Table,
+        SidebarMenuContext {
+            driver: "postgres",
+            readonly: true,
+            pinned: false,
+        },
+    );
+    assert!(!readonly.iter().any(|entry| matches!(
+        entry,
+        SidebarMenuEntry::Item { action, .. }
+            if action.is_danger() || *action == SidebarMenuAction::RenameTable
+    )));
+}
+
+#[test]
+fn pin_toggle_and_locate_table_in_sql_work() {
+    let mut pins = Vec::new();
+    assert!(toggle_pinned_table(&mut pins, "main.orders"));
+    assert_eq!(pins, vec!["main.orders"]);
+    assert!(!toggle_pinned_table(&mut pins, "main.orders"));
+    assert!(pins.is_empty());
+
+    let tables = [table("customers", &["id"]), table("orders", &["id", "customer_id"])];
+    let sql = "SELECT * FROM public.orders o JOIN customers c ON o.customer_id = c.id";
+    // Cursor on "customers"
+    let cust_pos = sql.find("customers").unwrap() + 3;
+    assert_eq!(
+        locate_table_in_sql(sql, cust_pos, &tables),
+        Some("public.customers".into())
+    );
+    // Cursor on "SELECT" falls back to first referenced table ("public.orders")
+    assert_eq!(locate_table_in_sql(sql, 2, &tables), Some("public.orders".into()));
+    assert_eq!(locate_table_in_sql("", 0, &tables), None);
 }
 
 #[test]
 fn drop_and_agent_text_quote_or_name_the_table() {
     assert_eq!(
-        drop_table_sql("oracle", "PAAS_DEV", "T\"X"),
+        db_pro_core::application::table_sql_templates::generate_table_sql(
+            "oracle",
+            "PAAS_DEV",
+            "T\"X",
+            &[],
+            &[],
+            db_pro_core::application::table_sql_templates::TableSqlTemplateKind::Drop,
+        )
+        .unwrap(),
         "DROP TABLE \"PAAS_DEV\".\"T\"\"X\";"
     );
     assert!(ask_agent_table_prompt("main", "orders").contains("main.orders"));

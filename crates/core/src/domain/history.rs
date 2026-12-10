@@ -82,6 +82,8 @@ pub struct Settings {
     pub reduce_motion: bool,
     #[serde(default)]
     pub keybindings: BTreeMap<String, String>,
+    #[serde(default)]
+    pub pinned_tables: BTreeMap<String, Vec<String>>,
 }
 
 fn default_true() -> bool {
@@ -114,6 +116,7 @@ impl Default for Settings {
             tab_width: default_tab_width(),
             reduce_motion: false,
             keybindings: BTreeMap::new(),
+            pinned_tables: BTreeMap::new(),
         }
     }
 }
