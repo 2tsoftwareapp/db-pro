@@ -32,6 +32,7 @@ mod snippets;
 mod startup;
 mod status_bar;
 pub(crate) mod theme;
+pub(crate) mod tokens;
 mod workspace;
 mod workspace_lifecycle;
 mod workspace_section;
@@ -609,7 +610,7 @@ impl MigrationShell {
                     .gap_2()
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(tokens::text_caption())
                             .text_color(cx.theme().muted_foreground)
                             .child(Label::new("DB Pro").text_color(cx.theme().muted_foreground)),
                     )

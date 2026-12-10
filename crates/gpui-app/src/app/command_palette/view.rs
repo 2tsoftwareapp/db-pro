@@ -1,5 +1,6 @@
 //! Quick Open & Command Palette overlay rendering.
 
+use crate::app::tokens;
 use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
     command::{Command, CommandItem},
@@ -203,12 +204,12 @@ fn render_palette_footer(is_commands: bool, cx: &App) -> AnyElement {
         .border_t_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().sidebar)
-        .text_size(px(11.))
+        .text_size(tokens::text_badge())
         .text_color(cx.theme().muted_foreground)
         .child(Label::new(tr("gpui.palette_footer_hint")).text_color(cx.theme().muted_foreground))
         .child(
             div()
-                .text_size(px(11.))
+                .text_size(tokens::text_badge())
                 .font_medium()
                 .text_color(cx.theme().foreground)
                 .child(Label::new(primary_action)),
@@ -251,11 +252,16 @@ fn palette_entry_to_item(entry: &PaletteEntry, cx: &App) -> CommandItem {
                         .flex()
                         .flex_col()
                         .min_w(px(0.))
-                        .child(div().text_size(px(13.)).truncate().child(Label::new(title.clone())))
+                        .child(
+                            div()
+                                .text_size(tokens::text_ui())
+                                .truncate()
+                                .child(Label::new(title.clone())),
+                        )
                         .when(!subtitle.is_empty(), |col| {
                             col.child(
                                 div()
-                                    .text_size(px(11.))
+                                    .text_size(tokens::text_badge())
                                     .text_color(cx.theme().muted_foreground)
                                     .truncate()
                                     .child(Label::new(subtitle.clone()).text_color(cx.theme().muted_foreground)),

@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use db_pro_core::domain::sql_syntax::SqlLintSeverity;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
@@ -377,7 +378,7 @@ fn render_lint_popover(issues: &[SqlLintIssue], cx: &gpui_kit::App) -> AnyElemen
                     .flex_col()
                     .gap_0p5()
                     .p_1p5()
-                    .rounded(px(4.))
+                    .rounded(tokens::radius_xs())
                     .bg(cx.theme().secondary)
                     .child(
                         div()
@@ -385,20 +386,25 @@ fn render_lint_popover(issues: &[SqlLintIssue], cx: &gpui_kit::App) -> AnyElemen
                             .items_center()
                             .justify_between()
                             .gap_2()
-                            .child(div().text_size(px(12.)).text_color(color).child(issue.code.clone()))
                             .child(
                                 div()
-                                    .text_size(px(11.))
+                                    .text_size(tokens::text_caption())
+                                    .text_color(color)
+                                    .child(issue.code.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(tokens::text_badge())
                                     .font_family(cx.theme().mono_font_family.clone())
                                     .text_color(cx.theme().muted_foreground)
                                     .child(format!("Ln {}, Col {}", issue.line, issue.column)),
                             ),
                     )
-                    .child(div().text_size(px(12.)).child(issue.message.clone()))
+                    .child(div().text_size(tokens::text_caption()).child(issue.message.clone()))
                     .when_some(issue.fix.as_ref(), |box_el, fix| {
                         box_el.child(
                             div()
-                                .text_size(px(11.))
+                                .text_size(tokens::text_badge())
                                 .text_color(cx.theme().muted_foreground)
                                 .child(format!("Tip: {fix}")),
                         )

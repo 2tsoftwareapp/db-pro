@@ -1,5 +1,6 @@
 //! Value Inspector modal dialog rendering (`Raw`, `Pretty JSON`, `JSON Tree`, `Hex`, `Base64`).
 
+use crate::app::tokens;
 use std::rc::Rc;
 
 use gpui_kit::component::{
@@ -88,7 +89,7 @@ fn render_inspector_header(state: &ValueInspectorState, on_event: ValueInspector
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(div().text_size(px(14.)).font_semibold().child(format!(
+                .child(div().text_size(tokens::text_body()).font_semibold().child(format!(
                     "Value inspector · {} (row {})",
                     state.column_name,
                     state.row_index + 1
@@ -187,7 +188,7 @@ fn render_inspector_body(state: &ValueInspectorState, cx: &App) -> AnyElement {
         .bg(cx.theme().background)
         .p_2()
         .overflow_y_scrollbar()
-        .text_size(px(13.))
+        .text_size(tokens::text_ui())
         .font_family(cx.theme().mono_font_family.clone())
         .child(text)
         .into_any_element()
@@ -208,7 +209,7 @@ fn render_json_tree_body(raw_text: &str, cx: &App) -> AnyElement {
         .gap_1()
         .children(lines.into_iter().map(|line| {
             div()
-                .text_size(px(12.))
+                .text_size(tokens::text_caption())
                 .font_family(cx.theme().mono_font_family.clone())
                 .text_color(cx.theme().foreground)
                 .child(line)

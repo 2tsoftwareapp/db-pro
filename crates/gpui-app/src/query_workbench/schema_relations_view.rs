@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use db_pro_protocol::UiTableSummary;
 use gpui_kit::component::{label::Label, scroll::ScrollableElement as _, ActiveTheme as _};
 use gpui_kit::{div, px, Context, IntoElement, ParentElement as _, Styled as _};
@@ -18,15 +19,18 @@ pub(super) fn render_table_relations(table: &UiTableSummary, cx: &mut Context<Qu
                 format!("{}.{}", foreign_key.to_schema, foreign_key.to_table)
             };
             rows.child(
-                div().text_size(px(12.)).text_color(cx.theme().muted_foreground).child(
-                    Label::new(format!(
-                        "{} → {} ({})",
-                        foreign_key.from_columns.join(", "),
-                        target,
-                        foreign_key.to_columns.join(", ")
-                    ))
-                    .text_color(cx.theme().muted_foreground),
-                ),
+                div()
+                    .text_size(tokens::text_caption())
+                    .text_color(cx.theme().muted_foreground)
+                    .child(
+                        Label::new(format!(
+                            "{} → {} ({})",
+                            foreign_key.from_columns.join(", "),
+                            target,
+                            foreign_key.to_columns.join(", ")
+                        ))
+                        .text_color(cx.theme().muted_foreground),
+                    ),
             )
         },
     );

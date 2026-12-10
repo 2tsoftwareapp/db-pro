@@ -5,6 +5,7 @@ members = [
     "crates/infrastructure",
     "crates/runtime",
     "crates/protocol",
+    "crates/design-tokens",
     "crates/ui-adapter",
     "crates/ui",
     "crates/app",

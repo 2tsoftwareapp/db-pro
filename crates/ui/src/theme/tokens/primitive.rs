@@ -9,72 +9,12 @@
 
 use egui::{FontFamily, FontId};
 
-// ── 1. Spacing scale (4px base grid) ─────────────────────────────────────────
+// ── 1–6. Shared scales live in `db-pro-design-tokens` ───────────────────────
+//
+// Spacing, radius, type, icon, stroke, elevation and motion values are shared with the GPUI app;
+// only the egui `FontId` helpers stay here.
 
-pub const SPACE_XXS: f32 = 2.0;
-pub const SPACE_XS: f32 = 4.0;
-pub const SPACE_SM: f32 = 8.0;
-pub const SPACE_MD: f32 = 12.0;
-pub const SPACE_LG: f32 = 16.0;
-pub const SPACE_XL: f32 = 20.0;
-pub const SPACE_2XL: f32 = 24.0;
-pub const SPACE_3XL: f32 = 32.0;
-pub const SPACE_4XL: f32 = 40.0;
-pub const SPACE_5XL: f32 = 48.0;
-pub const SPACE_6XL: f32 = 64.0;
-
-// Semantic spacing roles mapped onto the scale.
-pub const ICON_TEXT_GAP: f32 = 8.0;
-pub const LABEL_HELPER_GAP: f32 = 4.0;
-/// One step above inline control gaps so stacked fields stay looser than a button row.
-pub const FORM_FIELD_GAP: f32 = SPACE_LG;
-pub const CONTROL_GROUP_GAP: f32 = 12.0;
-pub const SECTION_GAP_SM: f32 = 24.0;
-pub const SECTION_GAP_MD: f32 = 32.0;
-pub const SECTION_GAP_LG: f32 = 48.0;
-pub const CARD_INNER_PAD: f32 = 12.0;
-/// Shared inset on both sides of the sidebar↔workspace splitter.
-/// Matches sidebar `pad_left` (`SPACE_SM`) so navigator and body stay aligned.
-pub const SHELL_SPLIT_INSET: f32 = SPACE_SM;
-
-// ── 2. Corner radius scale ───────────────────────────────────────────────────
-
-pub const RADIUS_XS: f32 = 4.0;
-pub const RADIUS_SM: f32 = 6.0;
-pub const RADIUS_MD: f32 = 8.0;
-pub const RADIUS_LG: f32 = 12.0;
-pub const RADIUS_XL: f32 = 16.0;
-pub const RADIUS_2XL: f32 = 24.0;
-pub const RADIUS_FULL: f32 = 999.0;
-
-// Radius roles. Buttons use 6, fields and cards use 8, dialogs use 12.
-// Component contracts consume these roles; they are not renderer-specific.
-pub const RADIUS_BUTTON: f32 = RADIUS_SM; // 6.0
-pub const RADIUS_ICON_BUTTON: f32 = RADIUS_SM; // 6.0
-pub const RADIUS_INPUT: f32 = RADIUS_MD; // 8.0
-pub const RADIUS_DROPDOWN: f32 = RADIUS_MD; // 8.0
-pub const RADIUS_POPOVER: f32 = RADIUS_MD; // 8.0
-pub const RADIUS_CARD: f32 = RADIUS_MD; // 8.0
-pub const RADIUS_DIALOG: f32 = RADIUS_LG; // 12.0
-pub const RADIUS_COMPOSER: f32 = RADIUS_XL; // 16.0
-pub const RADIUS_BADGE: f32 = RADIUS_FULL; // 999.0
-pub const RADIUS_BADGE_PILL: f32 = RADIUS_FULL; // 999.0
-pub const RADIUS_TOAST: f32 = RADIUS_MD; // 8.0
-pub const RADIUS_CODE_BLOCK: f32 = RADIUS_MD; // 8.0
-
-// ── 3. Typography scale & font helpers ───────────────────────────────────────
-
-pub const FONT_SIZE_DISPLAY: f32 = 32.0;
-pub const FONT_SIZE_SECTION_TITLE: f32 = 18.0;
-pub const FONT_SIZE_SUBHEADING: f32 = 16.0;
-pub const FONT_SIZE_BODY: f32 = 15.0;
-pub const FONT_SIZE_BODY_SM: f32 = 14.0;
-pub const FONT_SIZE_UI_LABEL: f32 = 13.0;
-pub const FONT_SIZE_CAPTION: f32 = 12.0;
-pub const FONT_SIZE_MONO_UI: f32 = 13.0;
-pub const FONT_SIZE_MONO_SM: f32 = 11.5;
-pub const FONT_SIZE_BADGE: f32 = 11.0;
-pub const FONT_SIZE_KBD: f32 = 11.0;
+pub use db_pro_design_tokens::*;
 
 pub fn font_display() -> FontId {
     FontId::new(FONT_SIZE_DISPLAY, FontFamily::Name("ui_medium".into()))
@@ -115,36 +55,6 @@ pub fn font_mono_sm() -> FontId {
 pub fn font_icon(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("lucide".into()))
 }
-
-// ── 4. Icon glyph sizes (hit-box sizes are owned by each component contract) ─
-
-pub const ICON_XS: f32 = 12.0;
-pub const ICON_SM: f32 = 14.0;
-pub const ICON_DEFAULT: f32 = 16.0;
-pub const ICON_TOOLBAR: f32 = 18.0;
-pub const ICON_LG: f32 = 20.0;
-pub const ICON_XL: f32 = 24.0;
-
-// ── 5. Stroke & elevation scales ─────────────────────────────────────────────
-
-pub const STROKE_THIN: f32 = 1.0;
-pub const STROKE_FOCUS: f32 = 1.5;
-pub const STROKE_THICK: f32 = 2.0;
-
-// Elevation values are shared by windows, menus, popovers, and dialogs.
-pub const SHADOW_OFFSET_Y: f32 = 8.0;
-pub const SHADOW_BLUR: f32 = 24.0;
-pub const SHADOW_ALPHA_LIGHT: u8 = 20;
-pub const SHADOW_ALPHA_DARK: u8 = 40;
-pub const WINDOW_SHADOW_ALPHA: u8 = 28;
-
-// ── 6. Motion durations ──────────────────────────────────────────────────────
-
-pub const DURATION_PRESS_SECS: f32 = 0.080;
-pub const DURATION_HOVER_SECS: f32 = 0.140;
-pub const DURATION_OVERLAY_SECS: f32 = 0.180;
-pub const DURATION_TAB_TRANSITION_SECS: f32 = 0.200;
-pub const DURATION_TOAST_DEFAULT_SECS: f32 = 5.0;
 
 // ── 7. Raw light/dark palettes ───────────────────────────────────────────────
 //

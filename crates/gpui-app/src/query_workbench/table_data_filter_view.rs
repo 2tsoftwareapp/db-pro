@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
@@ -35,7 +36,7 @@ pub(super) fn render_table_data_filter(
                 .flex()
                 .items_center()
                 .gap_1()
-                .text_xs()
+                .text_size(tokens::text_badge())
                 .text_color(cx.theme().muted_foreground)
                 .child(Icon::new(LucideIcon::ListFilter).xsmall())
                 .child(Label::new("Filter table").text_color(cx.theme().muted_foreground)),
@@ -113,11 +114,11 @@ pub(super) fn render_table_data_filter(
                 .pl_2()
                 .pr_1()
                 .py_0p5()
-                .rounded(px(6.))
+                .rounded(tokens::radius_sm())
                 .bg(cx.theme().secondary)
                 .border_1()
                 .border_color(cx.theme().border)
-                .child(div().text_xs().child(Label::new(text)))
+                .child(div().text_size(tokens::text_badge()).child(Label::new(text)))
                 .child(
                     Button::new(("remove-table-filter", idx))
                         .ghost()

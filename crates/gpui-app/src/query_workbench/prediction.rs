@@ -1,5 +1,6 @@
 //! AI SQL suggestion: requested only by an explicit click, previewed before it is inserted.
 
+use crate::app::tokens;
 use db_pro_protocol::{AiSqlContext, RequestId, UiCommand, UiEvent, UiSchemaSummary};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
@@ -7,7 +8,7 @@ use gpui_kit::component::{
     label::Label,
     ActiveTheme as _, Disableable as _, Sizable as _,
 };
-use gpui_kit::{div, px, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, Window};
+use gpui_kit::{div, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, Window};
 
 use super::QueryWorkbench;
 
@@ -263,7 +264,7 @@ impl QueryWorkbench {
         let muted = cx.theme().muted_foreground;
         panel = panel.child(
             div()
-                .text_size(px(12.))
+                .text_size(tokens::text_caption())
                 .text_color(muted)
                 .child(Label::new(EGRESS_NOTE).text_color(muted)),
         );

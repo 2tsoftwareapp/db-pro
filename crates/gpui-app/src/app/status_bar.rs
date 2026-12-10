@@ -1,5 +1,6 @@
 //! Bottom IDE StatusBar fed via a clean `StatusBarSnapshot`.
 
+use crate::app::tokens;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
@@ -77,7 +78,7 @@ impl MigrationShell {
         StatusBar::new()
             .h(px(26.))
             .px_3()
-            .text_size(px(11.))
+            .text_size(tokens::text_badge())
             .left(self.render_status_left(snapshot, cx))
             .child(self.render_status_center(snapshot, cx))
             .right(self.render_status_right(snapshot, cx))
@@ -143,7 +144,7 @@ impl MigrationShell {
             .flex()
             .items_center()
             .gap_2()
-            .child(div().size(px(7.)).rounded(px(4.)).bg(status_dot))
+            .child(div().size(px(7.)).rounded(tokens::radius_xs()).bg(status_dot))
             .child(self.render_connection_trigger(&snapshot.connection_name, cx))
             .child(render_status_pill(
                 driver_short_tag(&snapshot.driver),
@@ -258,9 +259,9 @@ fn render_status_pill(label: &str, text_color: gpui_kit::Hsla, bg: gpui_kit::Hsl
     div()
         .px_1p5()
         .py_0p5()
-        .rounded(px(4.))
+        .rounded(tokens::radius_xs())
         .bg(bg)
-        .text_size(px(10.))
+        .text_size(tokens::text_badge())
         .text_color(text_color)
         .child(label.to_owned())
         .into_any_element()

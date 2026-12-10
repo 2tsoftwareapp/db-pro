@@ -1,5 +1,6 @@
 //! Result statements, summary bar, quick row filter, cell/record inspector, charts, and grid.
 
+use crate::app::tokens;
 use std::rc::Rc;
 
 use super::cell_inspector_view::{
@@ -275,7 +276,7 @@ impl QueryWorkbench {
             .gap_2()
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(tokens::text_caption())
                     .text_color(cx.theme().muted_foreground)
                     .child(Label::new(summary_text).text_color(cx.theme().muted_foreground)),
             )
@@ -477,7 +478,7 @@ fn render_empty_results(cx: &App) -> AnyElement {
         .gap_2()
         .child(
             div()
-                .text_size(px(12.))
+                .text_size(tokens::text_caption())
                 .text_color(cx.theme().muted_foreground)
                 .child(Label::new("Results").text_color(cx.theme().muted_foreground)),
         )
@@ -662,16 +663,22 @@ impl TableDelegate for QueryResultTable {
 }
 
 pub(super) fn render_typed_grid_cell(cell: &UiCell, cx: &App) -> AnyElement {
-    let base = div().w_full().h_full().px_2().flex().items_center().text_size(px(12.));
+    let base = div()
+        .w_full()
+        .h_full()
+        .px_2()
+        .flex()
+        .items_center()
+        .text_size(tokens::text_caption());
     match cell {
         UiCell::Null => base
             .child(
                 div()
                     .px_1p5()
                     .py_0p5()
-                    .rounded(px(4.))
+                    .rounded(tokens::radius_xs())
                     .bg(cx.theme().secondary)
-                    .text_size(px(11.))
+                    .text_size(tokens::text_badge())
                     .italic()
                     .text_color(cx.theme().muted_foreground)
                     .child("NULL"),

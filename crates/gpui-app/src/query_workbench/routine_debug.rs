@@ -1,5 +1,6 @@
 //! Catalog-only check of whether PL/pgSQL debugging is possible on this server.
 
+use crate::app::tokens;
 use db_pro_core::domain::routine_debug::{RoutineDebugProbe, RoutineDebugState};
 use db_pro_protocol::{RequestId, UiCommand, UiEvent};
 use gpui_kit::component::{
@@ -7,7 +8,7 @@ use gpui_kit::component::{
     label::Label,
     ActiveTheme as _, Disableable as _,
 };
-use gpui_kit::{div, px, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _};
+use gpui_kit::{div, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _};
 
 use super::QueryWorkbench;
 
@@ -106,7 +107,7 @@ impl QueryWorkbench {
         let danger = cx.theme().danger;
         let note = |text: String| {
             div()
-                .text_size(px(12.))
+                .text_size(tokens::text_caption())
                 .text_color(muted)
                 .child(Label::new(text).text_color(muted))
         };

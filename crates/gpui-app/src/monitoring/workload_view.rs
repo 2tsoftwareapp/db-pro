@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use std::collections::HashMap;
 
 use db_pro_core::domain::monitoring::{StatStatement, StatStatementSort, StatStatementsSnapshot};
@@ -204,7 +205,7 @@ fn render_statement(statement: &StatStatement, delta: Option<f64>, cx: &Context<
             div()
                 .truncate()
                 .font_family("monospace")
-                .text_size(px(12.))
+                .text_size(tokens::text_caption())
                 .child(Label::new(compact_query(&statement.query))),
         )
         .into_any_element()

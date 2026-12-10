@@ -1,5 +1,6 @@
 //! Searchable Keybindings editor with conflict badges, inline shortcut editing, and reset actions.
 
+use crate::app::tokens;
 use db_pro_core::domain::history::Settings;
 use gpui_kit::component::group_box::{GroupBox, GroupBoxVariants as _};
 use gpui_kit::component::input::Input;
@@ -55,7 +56,7 @@ impl SettingsPanel {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_size(px(12.))
+                    .text_size(tokens::text_caption())
                     .text_color(cx.theme().muted_foreground)
                     .child(Label::new(tr("gpui.keybindings_empty")).text_color(cx.theme().muted_foreground)),
             );
@@ -97,7 +98,7 @@ impl SettingsPanel {
                     .rounded(cx.theme().radius)
                     .border_1()
                     .border_color(cx.theme().warning)
-                    .text_size(px(12.))
+                    .text_size(tokens::text_caption())
                     .text_color(cx.theme().warning)
                     .child(Label::new(warning_text).text_color(cx.theme().warning)),
             );
@@ -138,7 +139,7 @@ impl SettingsPanel {
             .child(
                 div().flex().flex_col().gap_0p5().child(Label::new(cmd.title)).child(
                     div()
-                        .text_size(px(11.))
+                        .text_size(tokens::text_badge())
                         .text_color(cx.theme().muted_foreground)
                         .child(Label::new(cmd.id).text_color(cx.theme().muted_foreground)),
                 ),
@@ -172,7 +173,7 @@ impl SettingsPanel {
                     .py_0p5()
                     .rounded(cx.theme().radius)
                     .bg(cx.theme().secondary)
-                    .text_size(px(11.))
+                    .text_size(tokens::text_badge())
                     .text_color(cx.theme().warning)
                     .child(Label::new(label).text_color(cx.theme().warning)),
             );

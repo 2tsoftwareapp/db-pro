@@ -1,5 +1,6 @@
 //! Page-sample column profiling for Table Data Preview (`Profile` tab).
 
+use crate::app::tokens;
 use std::collections::BTreeSet;
 
 use bigdecimal::BigDecimal;
@@ -316,7 +317,13 @@ fn format_numeric_summary(profile: &ColumnProfile) -> String {
 }
 
 fn render_profile_cell(profile: &ColumnProfile, col_ix: usize, cx: &App) -> AnyElement {
-    let base = div().w_full().h_full().px_2().flex().items_center().text_size(px(12.));
+    let base = div()
+        .w_full()
+        .h_full()
+        .px_2()
+        .flex()
+        .items_center()
+        .text_size(tokens::text_caption());
     match col_ix {
         0 => base
             .font_semibold()
@@ -359,19 +366,19 @@ fn render_completeness_cell(profile: &ColumnProfile, cx: &App) -> AnyElement {
             div()
                 .w(px(bar_width))
                 .h(px(6.))
-                .rounded(px(3.))
+                .rounded(tokens::radius_xs())
                 .bg(cx.theme().secondary)
                 .child(
                     div()
                         .w(px(bar_width * fill_pct))
                         .h(px(6.))
-                        .rounded(px(3.))
+                        .rounded(tokens::radius_xs())
                         .bg(cx.theme().primary),
                 ),
         )
         .child(
             div()
-                .text_size(px(12.))
+                .text_size(tokens::text_caption())
                 .font_family(cx.theme().mono_font_family.clone())
                 .text_color(cx.theme().foreground)
                 .child(format!("{} ({:.0}%)", profile.non_null_count, fill_pct * 100.0)),
@@ -466,10 +473,15 @@ fn render_profile_header(result: &UiQueryResult, cx: &App) -> AnyElement {
                 .flex()
                 .flex_col()
                 .gap_0p5()
-                .child(div().text_size(px(14.)).font_semibold().child("Column profile"))
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(tokens::text_body())
+                        .font_semibold()
+                        .child("Column profile"),
+                )
+                .child(
+                    div()
+                        .text_size(tokens::text_caption())
                         .text_color(cx.theme().muted_foreground)
                         .child(format!(
                             "{} loaded rows · {} columns",
@@ -513,13 +525,13 @@ fn summary_card(label: &'static str, value: String, cx: &App) -> AnyElement {
         .gap_0p5()
         .child(
             div()
-                .text_size(px(11.))
+                .text_size(tokens::text_badge())
                 .text_color(cx.theme().muted_foreground)
                 .child(label),
         )
         .child(
             div()
-                .text_size(px(14.))
+                .text_size(tokens::text_body())
                 .font_semibold()
                 .font_family(cx.theme().mono_font_family.clone())
                 .child(value),

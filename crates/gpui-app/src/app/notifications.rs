@@ -1,5 +1,6 @@
 //! Centralized toast notifications and bounded 50-entry feedback log.
 
+use crate::app::tokens;
 use std::collections::VecDeque;
 
 use chrono::Local;
@@ -261,7 +262,7 @@ fn render_feedback_popover(
             .flex()
             .items_center()
             .justify_center()
-            .text_size(px(12.))
+            .text_size(tokens::text_caption())
             .text_color(cx.theme().muted_foreground)
             .child(Label::new(tr("gpui.notifications_empty")).text_color(cx.theme().muted_foreground))
             .into_any_element()
@@ -309,7 +310,7 @@ fn render_popover_header(count: usize, errors_only: bool, shell: WeakEntity<Migr
                 .gap_2()
                 .child(
                     div()
-                        .text_size(px(13.))
+                        .text_size(tokens::text_ui())
                         .child(Label::new(tr("gpui.notifications_title"))),
                 )
                 .when(count > 0, |this| this.child(render_count_badge(count, cx)))
@@ -334,9 +335,9 @@ fn render_count_badge(count: usize, cx: &App) -> AnyElement {
     div()
         .px_1p5()
         .py_0p5()
-        .rounded(px(4.))
+        .rounded(tokens::radius_xs())
         .bg(cx.theme().secondary)
-        .text_size(px(11.))
+        .text_size(tokens::text_badge())
         .text_color(cx.theme().muted_foreground)
         .child(format!("{count}"))
         .into_any_element()
@@ -383,7 +384,7 @@ fn render_feedback_entry(entry: &FeedbackEntry, cx: &App) -> AnyElement {
         .items_start()
         .gap_2()
         .p_2()
-        .rounded(px(6.))
+        .rounded(tokens::radius_sm())
         .when(entry.unread, |this| this.bg(cx.theme().list_active))
         .child(
             div()
@@ -401,7 +402,7 @@ fn render_feedback_entry(entry: &FeedbackEntry, cx: &App) -> AnyElement {
                 .when(!entry.detail.is_empty(), |this| {
                     this.child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(tokens::text_caption())
                             .text_color(cx.theme().muted_foreground)
                             .child(entry.detail.clone()),
                     )
@@ -421,7 +422,11 @@ fn render_entry_header(entry: &FeedbackEntry, cx: &App) -> AnyElement {
         .items_center()
         .justify_between()
         .gap_2()
-        .child(div().text_size(px(12.)).child(Label::new(entry.title.clone())))
+        .child(
+            div()
+                .text_size(tokens::text_caption())
+                .child(Label::new(entry.title.clone())),
+        )
         .child(
             div()
                 .flex()
@@ -429,7 +434,7 @@ fn render_entry_header(entry: &FeedbackEntry, cx: &App) -> AnyElement {
                 .gap_1()
                 .child(
                     div()
-                        .text_size(px(11.))
+                        .text_size(tokens::text_badge())
                         .text_color(cx.theme().muted_foreground)
                         .child(entry.timestamp.clone()),
                 )

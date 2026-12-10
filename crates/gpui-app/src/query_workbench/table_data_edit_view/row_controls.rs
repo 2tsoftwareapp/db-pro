@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use std::collections::BTreeSet;
 
 use db_pro_protocol::{UiCell, UiTableForeignKey};
@@ -91,7 +92,12 @@ fn render_editing_cell(
         .flex_wrap()
         .items_center()
         .gap_2()
-        .child(div().text_xs().font_semibold().child(Label::new(label)))
+        .child(
+            div()
+                .text_size(tokens::text_badge())
+                .font_semibold()
+                .child(Label::new(label)),
+        )
         .child(div().w(px(240.)).child(Input::new(editor).small()));
 
     if let Some(picker) = preview.edit.date_picker() {
@@ -143,7 +149,7 @@ fn render_editing_cell(
         .flex_col()
         .gap_1p5()
         .p_2()
-        .rounded(px(8.))
+        .rounded(tokens::radius_md())
         .bg(cx.theme().secondary)
         .border_1()
         .border_color(cx.theme().border)
@@ -223,7 +229,7 @@ fn render_editor_helpers(
                     .flex()
                     .items_center()
                     .gap_1()
-                    .text_xs()
+                    .text_size(tokens::text_badge())
                     .text_color(cx.theme().muted_foreground)
                     .child(Icon::new(LucideIcon::Link2).xsmall())
                     .child(Label::new(fk_label).text_color(cx.theme().muted_foreground)),
@@ -242,7 +248,7 @@ fn render_editor_helpers(
     if !suggestions.is_empty() {
         row = row.child(
             div()
-                .text_xs()
+                .text_size(tokens::text_badge())
                 .text_color(cx.theme().muted_foreground)
                 .child(Label::new("Suggestions:").text_color(cx.theme().muted_foreground)),
         );
@@ -383,18 +389,21 @@ fn render_selected_actions(
                 })),
         )
         .child(
-            div().text_xs().text_color(cx.theme().muted_foreground).child(
-                Label::new(if read_only {
-                    "This connection is read-only."
-                } else if !metadata_ready {
-                    "Loading table structure…"
-                } else if !table_has_key {
-                    "Row edits need a primary key."
-                } else {
-                    "Double-click any cell to edit, or inspect the selected row."
-                })
-                .text_color(cx.theme().muted_foreground),
-            ),
+            div()
+                .text_size(tokens::text_badge())
+                .text_color(cx.theme().muted_foreground)
+                .child(
+                    Label::new(if read_only {
+                        "This connection is read-only."
+                    } else if !metadata_ready {
+                        "Loading table structure…"
+                    } else if !table_has_key {
+                        "Row edits need a primary key."
+                    } else {
+                        "Double-click any cell to edit, or inspect the selected row."
+                    })
+                    .text_color(cx.theme().muted_foreground),
+                ),
         )
 }
 

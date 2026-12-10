@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     label::Label,
@@ -82,7 +83,7 @@ fn render_overview_header(
                 .child(Label::new("Schema overview"))
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(tokens::text_caption())
                         .text_color(cx.theme().muted_foreground)
                         .child(Label::new(table_summary).text_color(cx.theme().muted_foreground)),
                 ),

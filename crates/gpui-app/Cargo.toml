@@ -10,6 +10,7 @@ name = "db-pro-gpui"
 path = "src/main.rs"
 
 [dependencies]
+db-pro-design-tokens = { path = "../design-tokens" }
 db-pro-protocol = { path = "../protocol" }
 db-pro-core = { path = "../core" }
 db-pro-runtime = { path = "../runtime" }

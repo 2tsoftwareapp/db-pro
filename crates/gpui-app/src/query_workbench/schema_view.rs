@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
@@ -90,10 +91,13 @@ impl QueryWorkbench {
                         .gap_2()
                         .child(Label::new(column.name.clone()))
                         .child(
-                            div().text_size(px(12.)).text_color(cx.theme().muted_foreground).child(
-                                Label::new(format!("{} · {}", column.data_type, constraint))
-                                    .text_color(cx.theme().muted_foreground),
-                            ),
+                            div()
+                                .text_size(tokens::text_caption())
+                                .text_color(cx.theme().muted_foreground)
+                                .child(
+                                    Label::new(format!("{} · {}", column.data_type, constraint))
+                                        .text_color(cx.theme().muted_foreground),
+                                ),
                         ),
                 )
             },
@@ -104,7 +108,7 @@ impl QueryWorkbench {
             .flex()
             .flex_col()
             .gap_1()
-            .text_size(px(13.))
+            .text_size(tokens::text_ui())
             .child(self.render_table_header(schema_name, table_name, cx))
             .child(columns)
             .child(render_table_relations(table, cx))
@@ -133,7 +137,7 @@ impl QueryWorkbench {
 
 fn schema_status(message: &str, color: gpui_kit::gpui::Hsla) -> impl IntoElement {
     div()
-        .text_size(px(12.))
+        .text_size(tokens::text_caption())
         .text_color(color)
         .child(Label::new(message.to_owned()).text_color(color))
 }

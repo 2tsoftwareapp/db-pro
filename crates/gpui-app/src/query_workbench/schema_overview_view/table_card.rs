@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     label::Label,
@@ -43,7 +44,7 @@ impl QueryWorkbench {
                     .child(Label::new(format!("{schema}.{table_name}")))
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(tokens::text_caption())
                             .text_color(cx.theme().muted_foreground)
                             .child(Label::new(metadata).text_color(cx.theme().muted_foreground)),
                     ),

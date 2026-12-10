@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use std::path::Path;
 
 use gpui_kit::assets::IconName as LucideIcon;
@@ -109,13 +110,13 @@ impl FilesPanel {
                     .min_w(px(0.))
                     .child(
                         div()
-                            .text_size(px(16.))
+                            .text_size(tokens::text_panel_title())
                             .font_semibold()
                             .child(Label::new("Workspace files")),
                     )
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(tokens::text_caption())
                             .truncate()
                             .child(Label::new(subtitle).text_color(cx.theme().muted_foreground)),
                     ),
@@ -223,7 +224,7 @@ impl FilesPanel {
         if let Some(notice) = &self.notice {
             feedback = feedback.child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(tokens::text_caption())
                     .child(Label::new(notice.clone()).text_color(cx.theme().muted_foreground)),
             );
         }
@@ -240,7 +241,7 @@ impl FilesPanel {
         }
         if workspace.limited {
             group = group.child(
-                div().text_size(px(12.)).child(
+                div().text_size(tokens::text_caption()).child(
                     Label::new("Workspace listing is limited to 2,000 entries and 8 levels.")
                         .text_color(cx.theme().muted_foreground),
                 ),
@@ -506,7 +507,7 @@ impl FilesPanel {
             .border_color(cx.theme().table_row_border)
             .child(lead)
             .child(
-                div().font_family("monospace").text_size(px(12.)).child(
+                div().font_family("monospace").text_size(tokens::text_caption()).child(
                     Label::new(hit.preview.clone())
                         .id(("workspace-search-preview", index))
                         .text_color(cx.theme().muted_foreground),

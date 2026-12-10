@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -180,7 +181,7 @@ pub(super) fn render_minimap(
         .bottom(px(12.))
         .flex()
         .flex_col()
-        .rounded(px(8.))
+        .rounded(tokens::radius_md())
         .overflow_hidden()
         .border_1()
         .border_color(cx.theme().border)
@@ -200,7 +201,7 @@ fn render_minimap_header(zoom: f32, cx: &Context<QueryWorkbench>) -> impl IntoEl
         .border_b_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().table_head.alpha(0.7))
-        .text_size(px(10.5))
+        .text_size(tokens::text_badge())
         .text_color(cx.theme().muted_foreground)
         .child(Label::new("Minimap").text_color(cx.theme().muted_foreground))
         .child(Label::new(format!("{:.0}%", zoom * 100.)).text_color(cx.theme().muted_foreground))

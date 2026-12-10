@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use db_pro_core::domain::audit::{AuditEvent, AuditPage, AuditSourceKind};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
@@ -300,7 +301,7 @@ fn render_audit_row_header(
 
 fn muted(text: String, cx: &Context<ServerAdminPanel>) -> AnyElement {
     div()
-        .text_size(px(12.))
+        .text_size(tokens::text_caption())
         .text_color(cx.theme().muted_foreground)
         .child(Label::new(text).text_color(cx.theme().muted_foreground))
         .into_any_element()

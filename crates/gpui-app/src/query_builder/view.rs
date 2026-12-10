@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     alert::Alert,
@@ -53,7 +54,7 @@ impl QueryBuilderPanel {
         let subtitle = format!("{} · {}", self.connection.name, self.connection.driver);
         let mut title_row = div().flex().items_center().gap_2().child(
             div()
-                .text_size(px(16.))
+                .text_size(tokens::text_panel_title())
                 .font_semibold()
                 .child(Label::new("Visual query builder")),
         );
@@ -68,7 +69,7 @@ impl QueryBuilderPanel {
             .child(title_row)
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(tokens::text_caption())
                     .text_color(cx.theme().muted_foreground)
                     .child(Label::new(subtitle).text_color(cx.theme().muted_foreground)),
             )
@@ -144,7 +145,7 @@ impl QueryBuilderPanel {
         if let Some(notice) = &self.notice {
             feedback = feedback.child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(tokens::text_caption())
                     .child(Label::new(notice.clone()).text_color(cx.theme().muted_foreground)),
             );
         }
@@ -302,7 +303,7 @@ impl QueryBuilderPanel {
         let editing_disabled = self.pending_change.is_some();
         let selected = catalog::selected_choice(&self.catalog, &self.schema_selector, cx);
         let mut group = GroupBox::new().outline().title("INNER JOIN").child(
-            div().text_size(px(12.)).child(
+            div().text_size(tokens::text_caption()).child(
                 Label::new("Choose the join table above, then enter both alias.column references.")
                     .text_color(cx.theme().muted_foreground),
             ),

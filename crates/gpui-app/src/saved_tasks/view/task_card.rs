@@ -1,5 +1,6 @@
 //! Saved task cards, action bar, inline confirmation, and empty states.
 
+use crate::app::tokens;
 use chrono::{DateTime, Utc};
 use db_pro_core::domain::saved_task::{SavedTask, SavedTaskKind, SavedTaskPayload, SavedTaskRun, SavedTaskRunStatus};
 use db_pro_protocol::UiConnectionSummary;
@@ -61,7 +62,7 @@ impl TasksPanel {
             .gap_2()
             .w_full()
             .p_3()
-            .rounded(px(8.))
+            .rounded(tokens::radius_md())
             .border_1()
             .border_color(cx.theme().border)
             .bg(cx.theme().colors.list)
@@ -100,7 +101,11 @@ impl TasksPanel {
                     .items_center()
                     .gap_2()
                     .min_w(px(0.))
-                    .child(div().text_size(px(14.)).child(Label::new(task.name.clone())))
+                    .child(
+                        div()
+                            .text_size(tokens::text_body())
+                            .child(Label::new(task.name.clone())),
+                    )
                     .children(badges),
             )
             .child(actions)
@@ -194,12 +199,16 @@ impl TasksPanel {
         let muted = cx.theme().muted_foreground;
         let mut col = div().flex().flex_col().gap_1().min_w(px(0.));
         if !task.description.trim().is_empty() {
-            col = col.child(div().text_size(px(12.)).child(Label::new(task.description.clone())));
+            col = col.child(
+                div()
+                    .text_size(tokens::text_caption())
+                    .child(Label::new(task.description.clone())),
+            );
         }
         col = col.child(
             div()
                 .truncate()
-                .text_size(px(12.))
+                .text_size(tokens::text_caption())
                 .child(Label::new(payload_summary(&task.payload)).text_color(muted)),
         );
         if let Some(run) = &task.last_run {
@@ -208,7 +217,7 @@ impl TasksPanel {
         if let Some(reason) = blocker {
             col = col.child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(tokens::text_caption())
                     .child(Label::new(reason.to_owned()).text_color(cx.theme().warning)),
             );
         }
@@ -368,7 +377,7 @@ impl TasksPanel {
             .id(("task-template", idx))
             .w(px(300.))
             .p_3()
-            .rounded(px(8.))
+            .rounded(tokens::radius_md())
             .border_1()
             .border_color(cx.theme().border)
             .bg(cx.theme().colors.list)
@@ -385,7 +394,7 @@ impl TasksPanel {
                     .child(
                         div()
                             .p_1p5()
-                            .rounded(px(6.))
+                            .rounded(tokens::radius_sm())
                             .bg(cx.theme().secondary)
                             .child(Icon::new(icon).small().text_color(cx.theme().primary)),
                     )
@@ -395,10 +404,15 @@ impl TasksPanel {
                             .flex_col()
                             .gap_0p5()
                             .min_w(px(0.))
-                            .child(div().text_sm().font_semibold().child(Label::new(title)))
                             .child(
                                 div()
-                                    .text_xs()
+                                    .text_size(tokens::text_caption())
+                                    .font_semibold()
+                                    .child(Label::new(title)),
+                            )
+                            .child(
+                                div()
+                                    .text_size(tokens::text_badge())
                                     .text_color(cx.theme().muted_foreground)
                                     .child(Label::new(subtitle).text_color(cx.theme().muted_foreground)),
                             ),
@@ -481,7 +495,7 @@ fn render_last_run_line(run: &SavedTaskRun, cx: &Context<TasksPanel>) -> AnyElem
         run.message
     );
     div()
-        .text_size(px(12.))
+        .text_size(tokens::text_caption())
         .child(Label::new(line).text_color(color))
         .into_any_element()
 }

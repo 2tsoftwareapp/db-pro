@@ -1,5 +1,6 @@
 //! Inline write confirmation card: exact target, exact SQL, explicit confirm.
 
+use crate::app::tokens;
 use gpui_kit::component::{
     alert::Alert,
     button::{Button, ButtonVariants},
@@ -37,7 +38,7 @@ impl DataToolsPanel {
                     .child(Tag::warning().outline().xsmall().child(pending.kind_label))
                     .child(
                         div()
-                            .text_size(px(14.))
+                            .text_size(tokens::text_body())
                             .font_semibold()
                             .child(Label::new("Review before running")),
                     ),
@@ -88,7 +89,7 @@ fn write_sql_preview(sql: &str, cx: &Context<DataToolsPanel>) -> AnyElement {
         .border_color(cx.theme().border)
         .overflow_y_scrollbar()
         .font_family("monospace")
-        .text_size(px(12.))
+        .text_size(tokens::text_caption())
         .child(Label::new(sql.to_owned()).text_color(cx.theme().foreground))
         .into_any_element()
 }

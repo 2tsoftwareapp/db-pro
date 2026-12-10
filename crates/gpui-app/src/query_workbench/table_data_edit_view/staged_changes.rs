@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     label::Label,
@@ -37,7 +38,7 @@ pub(super) fn render(
         .gap_2()
         .px_2p5()
         .py_1p5()
-        .rounded(px(6.))
+        .rounded(tokens::radius_sm())
         .bg(cx.theme().secondary)
         .border_1()
         .border_color(if staged_delete_count > 0 {
@@ -55,7 +56,7 @@ pub(super) fn render(
                 } else {
                     cx.theme().warning
                 }))
-                .child(div().text_xs().font_semibold().child(
+                .child(div().text_size(tokens::text_badge()).font_semibold().child(
                     Label::new(format!("Pending: {}", summary.join(" · "))).text_color(if staged_delete_count > 0 {
                         cx.theme().danger
                     } else {
@@ -126,7 +127,7 @@ fn render_diff_panel(
         .flex_col()
         .gap_1()
         .p_2()
-        .rounded(px(6.))
+        .rounded(tokens::radius_sm())
         .bg(cx.theme().background)
         .border_1()
         .border_color(cx.theme().border);
@@ -138,7 +139,7 @@ fn render_diff_panel(
                 .flex_wrap()
                 .items_center()
                 .gap_2()
-                .text_xs()
+                .text_size(tokens::text_badge())
                 .child(
                     div()
                         .text_color(cx.theme().muted_foreground)
@@ -148,7 +149,7 @@ fn render_diff_panel(
                 .child(
                     div()
                         .px_1p5()
-                        .rounded(px(4.))
+                        .rounded(tokens::radius_xs())
                         .bg(cx.theme().danger.alpha(0.12))
                         .child(Label::new(entry.before.clone()).text_color(cx.theme().danger)),
                 )
@@ -156,21 +157,27 @@ fn render_diff_panel(
                 .child(
                     div()
                         .px_1p5()
-                        .rounded(px(4.))
+                        .rounded(tokens::radius_xs())
                         .bg(cx.theme().success.alpha(0.14))
                         .child(Label::new(entry.after.clone()).text_color(cx.theme().success)),
                 ),
         );
     }
     if diffs.len() > 12 {
-        panel = panel.child(div().text_xs().text_color(cx.theme().muted_foreground).child(
-            Label::new(format!("… and {} more cell edits", diffs.len() - 12)).text_color(cx.theme().muted_foreground),
-        ));
+        panel = panel.child(
+            div()
+                .text_size(tokens::text_badge())
+                .text_color(cx.theme().muted_foreground)
+                .child(
+                    Label::new(format!("… and {} more cell edits", diffs.len() - 12))
+                        .text_color(cx.theme().muted_foreground),
+                ),
+        );
     }
     if inserts > 0 {
         panel = panel.child(
             div()
-                .text_xs()
+                .text_size(tokens::text_badge())
                 .text_color(cx.theme().success)
                 .child(Label::new(format!("+ {inserts} new row(s) staged for INSERT")).text_color(cx.theme().success)),
         );
@@ -178,7 +185,7 @@ fn render_diff_panel(
     if deletes > 0 {
         panel = panel.child(
             div()
-                .text_xs()
+                .text_size(tokens::text_badge())
                 .text_color(cx.theme().danger)
                 .child(Label::new(format!("- {deletes} row(s) staged for DELETE")).text_color(cx.theme().danger)),
         );

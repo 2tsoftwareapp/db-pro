@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     alert::Alert,
@@ -90,7 +91,12 @@ impl SecurityPanel {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(div().text_size(px(16.)).font_semibold().child(Label::new("Security")))
+                    .child(
+                        div()
+                            .text_size(tokens::text_panel_title())
+                            .font_semibold()
+                            .child(Label::new("Security")),
+                    )
                     .child(
                         Tag::secondary()
                             .outline()
@@ -220,7 +226,7 @@ pub(super) fn section(title: String) -> GroupBox {
 
 pub(super) fn muted(text: String, cx: &Context<SecurityPanel>) -> AnyElement {
     div()
-        .text_size(px(12.))
+        .text_size(tokens::text_caption())
         .text_color(cx.theme().muted_foreground)
         .child(Label::new(text).text_color(cx.theme().muted_foreground))
         .into_any_element()

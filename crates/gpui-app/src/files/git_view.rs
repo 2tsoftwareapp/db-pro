@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     alert::Alert,
@@ -132,7 +133,7 @@ impl FilesPanel {
                     .border_color(cx.theme().border)
                     .overflow_y_scrollbar()
                     .font_family("monospace")
-                    .text_size(px(12.))
+                    .text_size(tokens::text_caption())
                     .child(Label::new(body)),
             )
             .into_any_element()

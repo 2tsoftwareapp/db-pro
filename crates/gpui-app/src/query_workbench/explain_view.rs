@@ -1,5 +1,6 @@
 //! Explain plan tree presentation helpers and GPUI renderer over `db_pro_core::domain::explain_plan`.
 
+use crate::app::tokens;
 use std::rc::Rc;
 
 use db_pro_core::domain::explain_plan::{
@@ -295,14 +296,14 @@ fn render_plan_totals(plan: &QueryPlan, cx: &App) -> AnyElement {
     if let Some(planning) = plan.planning_time_ms {
         row = row.child(
             Label::new(format!("Planning: {planning:.2}ms"))
-                .text_size(px(12.))
+                .text_size(tokens::text_caption())
                 .font_family(cx.theme().mono_font_family.clone())
                 .text_color(cx.theme().muted_foreground),
         );
     }
     row.child(
         Label::new(total_label)
-            .text_size(px(12.))
+            .text_size(tokens::text_caption())
             .font_family(cx.theme().mono_font_family.clone())
             .text_color(cx.theme().foreground),
     )
@@ -389,7 +390,7 @@ fn render_raw_plan(raw: &str, cx: &App) -> AnyElement {
         .flex_1()
         .min_h(px(0.))
         .overflow_y_scrollbar()
-        .text_size(px(12.))
+        .text_size(tokens::text_caption())
         .font_family(cx.theme().mono_font_family.clone())
         .children(lines)
         .into_any_element()
@@ -499,7 +500,7 @@ fn render_node_label(
         .child(
             Label::new(node.node_type.clone())
                 .id(("explain-node-type", row_index))
-                .text_size(px(12.))
+                .text_size(tokens::text_caption())
                 .text_color(cx.theme().foreground),
         );
 
@@ -507,7 +508,7 @@ fn render_node_label(
         left = left.child(
             Label::new(format!("on {rel}"))
                 .id(("explain-node-rel", row_index))
-                .text_size(px(12.))
+                .text_size(tokens::text_caption())
                 .text_color(cx.theme().muted_foreground),
         );
     }
@@ -515,7 +516,7 @@ fn render_node_label(
         left = left.child(
             Label::new(format!("using {idx}"))
                 .id(("explain-node-idx", row_index))
-                .text_size(px(12.))
+                .text_size(tokens::text_caption())
                 .font_family(cx.theme().mono_font_family.clone())
                 .text_color(cx.theme().primary),
         );
@@ -542,7 +543,7 @@ fn render_node_stats(metrics: &ExplainNodeMetrics, row_index: usize, cx: &App) -
         .child(
             Label::new(metrics.stat_text.clone())
                 .id(("explain-node-stat", row_index))
-                .text_size(px(12.))
+                .text_size(tokens::text_caption())
                 .font_family(cx.theme().mono_font_family.clone())
                 .text_color(cx.theme().muted_foreground),
         )
@@ -554,7 +555,7 @@ fn render_flame_bar(flame: FlameBarMetrics, cx: &App) -> AnyElement {
     div()
         .w(px(EXPLAIN_BAR_WIDTH))
         .h(px(EXPLAIN_BAR_HEIGHT))
-        .rounded(px(2.))
+        .rounded(tokens::radius_xs())
         .bg(cx.theme().secondary)
         .overflow_hidden()
         .when(should_render_flame_bar(flame.percentage), |bar| {
@@ -562,7 +563,7 @@ fn render_flame_bar(flame: FlameBarMetrics, cx: &App) -> AnyElement {
                 div()
                     .w(px(fill_width))
                     .h(px(EXPLAIN_BAR_HEIGHT))
-                    .rounded(px(2.))
+                    .rounded(tokens::radius_xs())
                     .bg(flame.color(cx.theme())),
             )
         })
@@ -585,7 +586,7 @@ fn render_finding_row(finding: &PlanFinding, depth: usize, finding_index: usize,
         .child(
             Label::new(finding.message.clone())
                 .id(("explain-finding", finding_index))
-                .text_size(px(12.))
+                .text_size(tokens::text_caption())
                 .text_color(color),
         )
         .into_any_element()
@@ -597,7 +598,7 @@ fn render_truncation_row(depth: usize, cx: &App) -> AnyElement {
         .pl(px(indent))
         .child(
             Label::new(PLAN_TRUNCATION_MESSAGE)
-                .text_size(px(12.))
+                .text_size(tokens::text_caption())
                 .text_color(cx.theme().muted_foreground),
         )
         .into_any_element()

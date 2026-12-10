@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use db_pro_core::domain::object_mutation::ObjectAction;
 use db_pro_core::domain::rls::{RlsPolicy, TableRlsState};
 use db_pro_protocol::UiCommand;
@@ -216,7 +217,7 @@ impl SecurityPanel {
             .border_color(cx.theme().table_row_border)
             .child(
                 div()
-                    .text_size(px(13.))
+                    .text_size(tokens::text_ui())
                     .font_semibold()
                     .child(Label::new("Policy editor")),
             )
@@ -331,7 +332,7 @@ fn rls_sql_box(sql: &str, cx: &Context<SecurityPanel>) -> AnyElement {
         .border_color(cx.theme().border)
         .overflow_y_scrollbar()
         .font_family("monospace")
-        .text_size(px(12.))
+        .text_size(tokens::text_caption())
         .child(Label::new(sql.to_owned()).text_color(cx.theme().foreground))
         .into_any_element()
 }

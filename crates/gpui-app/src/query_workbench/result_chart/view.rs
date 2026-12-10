@@ -1,5 +1,6 @@
 //! Result chart panel UI: toolbar, selectors, summary, and chart renderers.
 
+use crate::app::tokens;
 use db_pro_core::domain::chart_engine::{
     ChartAggregation, ChartConfig, ChartEngine, ChartKind, ChartPoint, ChartProjection,
 };
@@ -174,7 +175,7 @@ fn labeled_select(
         .gap_1()
         .child(
             div()
-                .text_size(px(12.))
+                .text_size(tokens::text_caption())
                 .text_color(cx.theme().muted_foreground)
                 .child(label),
         )
@@ -300,10 +301,15 @@ fn render_chart_summary(
         .flex_wrap()
         .items_center()
         .gap_2()
-        .child(div().text_sm().font_semibold().child(Label::new(title)))
         .child(
             div()
-                .text_xs()
+                .text_size(tokens::text_caption())
+                .font_semibold()
+                .child(Label::new(title)),
+        )
+        .child(
+            div()
+                .text_size(tokens::text_badge())
                 .text_color(cx.theme().muted_foreground)
                 .child(Label::new(subtitle).text_color(cx.theme().muted_foreground)),
         );
@@ -356,19 +362,19 @@ fn render_metric_pill(label: &'static str, value: String, cx: &App) -> AnyElemen
         .gap_1()
         .px_2()
         .py_0p5()
-        .rounded(px(6.))
+        .rounded(tokens::radius_sm())
         .bg(cx.theme().secondary)
         .border_1()
         .border_color(cx.theme().border)
         .child(
             div()
-                .text_size(px(11.))
+                .text_size(tokens::text_badge())
                 .text_color(cx.theme().muted_foreground)
                 .child(Label::new(label).text_color(cx.theme().muted_foreground)),
         )
         .child(
             div()
-                .text_size(px(11.))
+                .text_size(tokens::text_badge())
                 .font_semibold()
                 .text_color(cx.theme().foreground)
                 .child(Label::new(value)),

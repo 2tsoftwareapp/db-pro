@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
@@ -38,7 +39,7 @@ impl MigrationShell {
                     cx.notify();
                 }));
             Tab::new()
-                .prefix(div().size(px(7.)).rounded(px(4.)).bg(dot_color))
+                .prefix(div().size(px(7.)).rounded(tokens::radius_xs()).bg(dot_color))
                 .label(workspace.connection.name.clone())
                 .suffix(close_btn)
         });
@@ -89,7 +90,7 @@ impl MigrationShell {
             .py_1p5()
             .border_b_1()
             .border_color(color)
-            .text_size(px(12.))
+            .text_size(tokens::text_caption())
             .text_color(color)
             .child(Label::new(message.to_owned()).text_color(color))
             .into_any_element()

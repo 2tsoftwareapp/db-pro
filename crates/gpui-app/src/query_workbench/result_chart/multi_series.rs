@@ -1,5 +1,6 @@
 //! Multi-series line/area plot, series pivoting, and legend layout.
 
+use crate::app::tokens;
 use std::collections::HashMap;
 
 use db_pro_core::domain::chart_engine::{ChartPoint, ChartProjection};
@@ -308,7 +309,7 @@ pub(super) fn wrap_with_series_legend(legend_items: Vec<(String, usize)>, plot: 
                     .child(div().size_2().rounded_full().bg(color))
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(tokens::text_caption())
                             .text_color(cx.theme().muted_foreground)
                             .child(name),
                     ),

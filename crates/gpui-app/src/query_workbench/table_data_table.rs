@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use std::collections::HashSet;
 
 use db_pro_protocol::{UiCell, UiQueryResult, UiTableDataSort, UiTableInfo};
@@ -178,7 +179,7 @@ impl TableDelegate for TableDataRows {
                 .items_center()
                 .gap_1()
                 .px_1()
-                .rounded(px(3.))
+                .rounded(tokens::radius_xs())
                 .bg(cx.theme().warning.alpha(0.16))
                 .child(
                     div()

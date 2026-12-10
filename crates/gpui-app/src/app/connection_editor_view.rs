@@ -1,6 +1,7 @@
 //! Connection Editor: centered 720px max-width sections, 2-column grids,
 //! inline test status chip, and sticky bottom action bar.
 
+use crate::app::tokens;
 use db_pro_protocol::{UiCommand, UiDriver, UiSslMode};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
@@ -109,12 +110,19 @@ impl MigrationShell {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(div().text_size(px(22.)).child(Label::new(title.to_owned())))
                     .child(
-                        div().text_size(px(13.)).text_color(cx.theme().muted_foreground).child(
-                            Label::new("Connection settings are stored securely by the DB Pro runtime.")
-                                .text_color(cx.theme().muted_foreground),
-                        ),
+                        div()
+                            .text_size(tokens::text_page_title())
+                            .child(Label::new(title.to_owned())),
+                    )
+                    .child(
+                        div()
+                            .text_size(tokens::text_ui())
+                            .text_color(cx.theme().muted_foreground)
+                            .child(
+                                Label::new("Connection settings are stored securely by the DB Pro runtime.")
+                                    .text_color(cx.theme().muted_foreground),
+                            ),
                     ),
             )
             .child(self.render_inline_test_chip(editor, cx))
@@ -245,7 +253,12 @@ impl MigrationShell {
             .when(with_divider, |el| {
                 el.pt_4().border_t_1().border_color(cx.theme().border)
             })
-            .child(div().text_sm().font_semibold().child(Label::new(title.to_owned())))
+            .child(
+                div()
+                    .text_size(tokens::text_caption())
+                    .font_semibold()
+                    .child(Label::new(title.to_owned())),
+            )
             .child(content)
             .into_any_element()
     }
@@ -256,13 +269,13 @@ impl MigrationShell {
             .flex_col()
             .gap_2()
             .p_3()
-            .rounded(px(8.))
+            .rounded(tokens::radius_md())
             .bg(cx.theme().secondary)
             .border_1()
             .border_color(cx.theme().border)
             .child(
                 div()
-                    .text_xs()
+                    .text_size(tokens::text_badge())
                     .font_semibold()
                     .text_color(cx.theme().muted_foreground)
                     .child(Label::new("Quick import from URL").text_color(cx.theme().muted_foreground)),
@@ -291,7 +304,7 @@ impl MigrationShell {
         if let Some(err) = &editor.uri_error {
             content = content.child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(tokens::text_caption())
                     .text_color(cx.theme().danger)
                     .child(Label::new(err.clone()).text_color(cx.theme().danger)),
             );
@@ -306,9 +319,15 @@ impl MigrationShell {
         } else {
             inner = inner
                 .child(self.render_labeled_row("TLS mode", self.render_ssl_picker(editor, cx), cx))
-                .child(div().text_xs().text_color(cx.theme().muted_foreground).child(
-                    Label::new("Require is recommended for remote servers.").text_color(cx.theme().muted_foreground),
-                ))
+                .child(
+                    div()
+                        .text_size(tokens::text_badge())
+                        .text_color(cx.theme().muted_foreground)
+                        .child(
+                            Label::new("Require is recommended for remote servers.")
+                                .text_color(cx.theme().muted_foreground),
+                        ),
+                )
                 .when(
                     matches!(editor.template.driver, UiDriver::Postgres | UiDriver::Mysql),
                     |g| g.child(self.render_labeled_row("Authentication", self.render_auth_options(editor, cx), cx)),
@@ -348,7 +367,7 @@ impl MigrationShell {
             .gap_1p5()
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(tokens::text_caption())
                     .text_color(cx.theme().muted_foreground)
                     .child(Label::new(title.to_owned()).text_color(cx.theme().muted_foreground)),
             )
@@ -518,7 +537,7 @@ impl MigrationShell {
                     .rounded(cx.theme().radius)
                     .border_1()
                     .border_color(cx.theme().danger)
-                    .text_size(px(13.))
+                    .text_size(tokens::text_ui())
                     .text_color(cx.theme().danger)
                     .child(Label::new(error).text_color(cx.theme().danger)),
             );
@@ -535,7 +554,7 @@ impl MigrationShell {
                     .rounded(cx.theme().radius)
                     .border_1()
                     .border_color(cx.theme().success)
-                    .text_size(px(13.))
+                    .text_size(tokens::text_ui())
                     .text_color(cx.theme().success)
                     .child(
                         Label::new("Connection test succeeded for the current form values.")
@@ -715,7 +734,7 @@ fn render_status_chip(
         .bg(cx.theme().secondary)
         .border_1()
         .border_color(cx.theme().border)
-        .text_size(px(12.))
+        .text_size(tokens::text_caption())
         .text_color(color)
         .child(icon)
         .child(label.to_owned())

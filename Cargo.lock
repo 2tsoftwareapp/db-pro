@@ -1826,12 +1826,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "db-pro-design-tokens"
+version = "0.1.0"
+
+[[package]]
 name = "db-pro-gpui"
 version = "0.1.0"
 dependencies = [
  "bigdecimal",
  "chrono",
  "db-pro-core",
+ "db-pro-design-tokens",
  "db-pro-protocol",
  "db-pro-runtime",
  "db-pro-ui-adapter",
@@ -1939,6 +1944,7 @@ dependencies = [
  "bigdecimal",
  "chrono",
  "db-pro-core",
+ "db-pro-design-tokens",
  "db-pro-protocol",
  "egui",
  "egui_kittest",

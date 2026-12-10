@@ -1,6 +1,7 @@
+use crate::app::tokens;
 use db_pro_core::domain::monitoring::MonitoringSnapshot;
 use gpui_kit::component::{label::Label, ActiveTheme as _};
-use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
+use gpui_kit::{div, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
 
 use super::MonitoringPanel;
 
@@ -93,12 +94,12 @@ pub(super) fn section(title: String) -> gpui_kit::Div {
         .flex()
         .flex_col()
         .gap_1()
-        .child(div().text_size(px(14.)).child(Label::new(title)))
+        .child(div().text_size(tokens::text_body()).child(Label::new(title)))
 }
 
 pub(super) fn muted(text: String, cx: &Context<MonitoringPanel>) -> AnyElement {
     div()
-        .text_size(px(12.))
+        .text_size(tokens::text_caption())
         .text_color(cx.theme().muted_foreground)
         .child(Label::new(text).text_color(cx.theme().muted_foreground))
         .into_any_element()

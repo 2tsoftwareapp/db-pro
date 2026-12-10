@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     alert::Alert,
@@ -97,7 +98,7 @@ impl DbObjectsPanel {
                     .gap_2()
                     .child(
                         div()
-                            .text_size(px(16.))
+                            .text_size(tokens::text_panel_title())
                             .font_semibold()
                             .child(Label::new("Database objects")),
                     )
@@ -182,7 +183,7 @@ impl DbObjectsPanel {
                     .border_1()
                     .border_color(cx.theme().border)
                     .font_family("monospace")
-                    .text_size(px(12.))
+                    .text_size(tokens::text_caption())
                     .child(Label::new(pending.sql().to_owned())),
             )
             .child(
@@ -270,7 +271,7 @@ pub(super) fn section(title: String) -> GroupBox {
 
 pub(super) fn muted(text: String, cx: &Context<DbObjectsPanel>) -> AnyElement {
     div()
-        .text_size(px(12.))
+        .text_size(tokens::text_caption())
         .text_color(cx.theme().muted_foreground)
         .child(Label::new(text).text_color(cx.theme().muted_foreground))
         .into_any_element()

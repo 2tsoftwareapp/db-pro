@@ -1,5 +1,6 @@
 //! Vertical 48px IDE Activity Rail for switching workspace perspectives.
 
+use crate::app::tokens;
 use gpui_kit::component::{
     button::{Button, ButtonCustomVariant, ButtonVariants as _},
     kbd::Kbd,
@@ -127,7 +128,7 @@ impl MigrationShell {
                     .left_0()
                     .w(px(3.))
                     .h(px(24.))
-                    .rounded(px(1.))
+                    .rounded(tokens::radius_xs())
                     .bg(indicator_color),
             )
             .child(

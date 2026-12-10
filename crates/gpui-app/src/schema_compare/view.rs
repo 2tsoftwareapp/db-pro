@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use db_pro_core::application::MigrationPlanner;
 use db_pro_core::domain::migration::{MigrationPlan, MigrationRisk};
 use gpui_kit::assets::IconName as LucideIcon;
@@ -74,7 +75,7 @@ impl SchemaComparePanel {
             .gap_2()
             .child(
                 div()
-                    .text_size(px(16.))
+                    .text_size(tokens::text_panel_title())
                     .font_semibold()
                     .child(Label::new("Schema compare")),
             )
@@ -101,7 +102,7 @@ impl SchemaComparePanel {
                     .gap_0p5()
                     .min_w(px(0.))
                     .child(title_row)
-                    .child(div().text_size(px(12.)).child(sub)),
+                    .child(div().text_size(tokens::text_caption()).child(sub)),
             )
             .into_any_element()
     }
@@ -263,7 +264,7 @@ impl SchemaComparePanel {
                 .border_color(cx.theme().border)
                 .child(
                     div()
-                        .text_size(px(14.))
+                        .text_size(tokens::text_body())
                         .font_semibold()
                         .child(Label::new("Migration plan")),
                 )
@@ -465,7 +466,7 @@ fn render_diff_group(
         )
         .children(items.iter().enumerate().map(|(row, item)| {
             div()
-                .text_size(px(12.))
+                .text_size(tokens::text_caption())
                 .font_family("monospace")
                 .child(Label::new(item.clone()).id(format!("schema-compare-group-{index}-row-{row}")))
         }))
@@ -491,7 +492,7 @@ fn append_migration_operations(mut body: Div, plan: &MigrationPlan, cx: &Context
             .child(
                 div()
                     .font_family("monospace")
-                    .text_size(px(12.))
+                    .text_size(tokens::text_caption())
                     .child(Label::new(format!("{} · {}", op.id, op.sql)).id(("schema-migration-operation", index))),
             )
     }));
@@ -508,7 +509,7 @@ pub(super) fn section(title: &'static str) -> Div {
         .min_w(px(0.))
         .child(
             div()
-                .text_size(px(14.))
+                .text_size(tokens::text_body())
                 .font_semibold()
                 .child(Label::new(title).id(title)),
         )
@@ -531,7 +532,7 @@ pub(super) fn sql_preview(id: &'static str, sql: String, cx: &App) -> Div {
             Label::new(sql)
                 .id(id)
                 .font_family("monospace")
-                .text_size(px(12.))
+                .text_size(tokens::text_caption())
                 .text_color(cx.theme().foreground),
         )
 }

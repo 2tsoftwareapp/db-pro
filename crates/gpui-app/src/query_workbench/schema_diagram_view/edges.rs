@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use std::collections::HashMap;
 
 use gpui_kit::component::{label::Label, ActiveTheme as _};
@@ -122,7 +123,7 @@ pub(super) fn render_edge_labels(
                 .top(px(top))
                 .px(px(6. * zoom))
                 .py(px(1.5 * zoom))
-                .rounded(px(999.))
+                .rounded(tokens::radius_full())
                 .border_1()
                 .border_color(border_color)
                 .bg(pill_bg)

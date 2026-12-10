@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use db_pro_protocol::{UiCheckConstraint, UiTableColumn, UiTableForeignKey, UiTableIndex, UiTableInfo};
 use gpui_kit::component::{label::Label, scroll::ScrollableElement as _, ActiveTheme as _};
 use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
@@ -66,7 +67,7 @@ fn detail_group(title: &str, entries: Vec<String>, cx: &Context<QueryWorkbench>)
         .child(Label::new(title.to_owned()))
         .children(rows.into_iter().map(|row| {
             div()
-                .text_size(px(12.))
+                .text_size(tokens::text_caption())
                 .text_color(cx.theme().muted_foreground)
                 .child(Label::new(row).text_color(cx.theme().muted_foreground))
         }))

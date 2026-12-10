@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use std::cell::Cell;
 
 use db_pro_protocol::UiCommand;
@@ -172,7 +173,7 @@ impl QueryWorkbench {
                     .child(Label::new(format!("ER diagram · {schema}.{table}")))
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(tokens::text_caption())
                             .text_color(cx.theme().muted_foreground)
                             .child(Label::new(helper).text_color(cx.theme().muted_foreground)),
                     ),
@@ -393,7 +394,7 @@ impl QueryWorkbench {
             .relative()
             .flex_1()
             .min_h(px(0.))
-            .rounded(px(8.))
+            .rounded(tokens::radius_md())
             .border_1()
             .border_color(cx.theme().border)
             .bg(cx.theme().background)

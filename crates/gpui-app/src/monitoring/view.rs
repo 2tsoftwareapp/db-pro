@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use db_pro_core::domain::monitoring::MonitorSession;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
@@ -111,7 +112,12 @@ impl MonitoringPanel {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(div().text_size(px(16.)).font_semibold().child(Label::new("Monitoring")))
+                    .child(
+                        div()
+                            .text_size(tokens::text_panel_title())
+                            .font_semibold()
+                            .child(Label::new("Monitoring")),
+                    )
                     .child(
                         Tag::secondary()
                             .outline()

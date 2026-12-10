@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use db_pro_core::domain::user::{Privilege, PrivilegeObjectKind, RoleAttributes};
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
@@ -267,7 +268,7 @@ impl SecurityPanel {
             .border_color(cx.theme().table_row_border)
             .child(
                 div()
-                    .text_size(px(13.))
+                    .text_size(tokens::text_ui())
                     .font_semibold()
                     .child(Label::new("Grant privilege")),
             )

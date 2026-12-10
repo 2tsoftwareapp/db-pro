@@ -1,5 +1,6 @@
 //! CSV import and query export sections.
 
+use crate::app::tokens;
 use gpui_kit::component::{
     alert::Alert,
     button::{Button, ButtonVariants},
@@ -110,7 +111,7 @@ impl DataToolsPanel {
                 .rounded(cx.theme().radius)
                 .bg(cx.theme().secondary)
                 .font_family("monospace")
-                .text_size(px(12.))
+                .text_size(tokens::text_caption())
                 .child(muted(summary, cx));
             for (index, row) in preview.rows.iter().take(6).enumerate() {
                 box_el = box_el.child(muted(format!("#{index}: {}", row.join(" | ")), cx));
@@ -247,7 +248,7 @@ impl DataToolsPanel {
                     .border_color(cx.theme().border)
                     .overflow_y_scrollbar()
                     .font_family("monospace")
-                    .text_size(px(12.))
+                    .text_size(tokens::text_caption())
                     .child(Label::new(preview_head(&self.export_text)).text_color(cx.theme().foreground)),
             );
         } else if self.export_error.is_none() {

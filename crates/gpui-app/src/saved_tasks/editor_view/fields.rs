@@ -1,5 +1,6 @@
 //! Saved task editor form layout and field renderers.
 
+use crate::app::tokens;
 use db_pro_core::domain::saved_task::{MissedRunPolicy, SavedTaskKind};
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
@@ -36,7 +37,7 @@ impl TaskEditor {
                     .items_center()
                     .justify_between()
                     .gap_2()
-                    .child(div().text_size(px(14.)).child(Label::new(title)))
+                    .child(div().text_size(tokens::text_body()).child(Label::new(title)))
                     .when_tag(is_orphaned),
             )
             .child(self.render_kind_tabs(cx))
@@ -339,7 +340,7 @@ fn field_col(
         .w(width)
         .child(
             div()
-                .text_size(px(12.))
+                .text_size(tokens::text_caption())
                 .child(Label::new(label).text_color(cx.theme().muted_foreground)),
         )
         .child(control)

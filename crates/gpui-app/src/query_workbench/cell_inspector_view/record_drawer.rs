@@ -1,5 +1,6 @@
 //! Single-row Record Inspector drawer (`Field | Type | Value`).
 
+use crate::app::tokens;
 use std::rc::Rc;
 
 use db_pro_protocol::{UiCell, UiColumn};
@@ -34,7 +35,7 @@ pub(crate) fn render_record_inspector_drawer(
         .border_color(cx.theme().border)
         .child(
             div()
-                .text_size(px(13.))
+                .text_size(tokens::text_ui())
                 .font_semibold()
                 .child(format!("Record · row {}", input.row_index + 1)),
         )
@@ -55,7 +56,7 @@ pub(crate) fn render_record_inspector_drawer(
         .bg(cx.theme().table_head)
         .border_b_1()
         .border_color(cx.theme().table_row_border)
-        .text_size(px(11.))
+        .text_size(tokens::text_badge())
         .text_color(cx.theme().table_head_foreground)
         .child(div().w(px(140.)).child("Field"))
         .child(div().w(px(90.)).child("Type"))
@@ -129,7 +130,7 @@ fn render_record_field_row(field: RecordFieldRow<'_>, on_event: RecordInspectorC
             div()
                 .w(px(140.))
                 .truncate()
-                .text_size(px(12.))
+                .text_size(tokens::text_caption())
                 .font_semibold()
                 .cursor_pointer()
                 .on_mouse_down(gpui_kit::MouseButton::Left, move |_, window, cx| {
@@ -153,7 +154,7 @@ fn render_record_field_row(field: RecordFieldRow<'_>, on_event: RecordInspectorC
                 .flex_1()
                 .min_w(px(0.))
                 .truncate()
-                .text_size(px(12.))
+                .text_size(tokens::text_caption())
                 .font_family(cx.theme().mono_font_family.clone())
                 .text_color(if is_null {
                     cx.theme().muted_foreground

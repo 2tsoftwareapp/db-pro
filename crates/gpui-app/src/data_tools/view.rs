@@ -1,5 +1,6 @@
 //! Panel root, header, feedback and the synthetic seed section.
 
+use crate::app::tokens;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     alert::Alert,
@@ -77,7 +78,12 @@ impl DataToolsPanel {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(div().text_size(px(16.)).font_semibold().child(Label::new("Data tools")))
+                    .child(
+                        div()
+                            .text_size(tokens::text_panel_title())
+                            .font_semibold()
+                            .child(Label::new("Data tools")),
+                    )
                     .child(
                         Tag::secondary()
                             .outline()
@@ -264,7 +270,7 @@ impl DataToolsPanel {
                 .rounded(cx.theme().radius)
                 .bg(cx.theme().secondary)
                 .font_family("monospace")
-                .text_size(px(12.))
+                .text_size(tokens::text_caption())
                 .child(muted(preview.message.clone(), cx))
                 .child(muted(preview.columns.join(" | "), cx));
             for (index, row) in preview.rows.iter().take(8).enumerate() {
@@ -301,7 +307,7 @@ impl DataToolsPanel {
                     .border_color(cx.theme().border)
                     .overflow_y_scrollbar()
                     .font_family("monospace")
-                    .text_size(px(12.))
+                    .text_size(tokens::text_caption())
                     .child(Label::new(self.insert_sql.clone()).text_color(cx.theme().foreground)),
             )
             .into_any_element()
@@ -390,7 +396,7 @@ pub(super) fn section(title: &str) -> GroupBox {
 
 pub(super) fn muted(text: String, cx: &Context<DataToolsPanel>) -> AnyElement {
     div()
-        .text_size(px(12.))
+        .text_size(tokens::text_caption())
         .text_color(cx.theme().muted_foreground)
         .child(Label::new(text).text_color(cx.theme().muted_foreground))
         .into_any_element()

@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use db_pro_core::domain::agent::AgentToolOutput;
 use db_pro_core::domain::agent_workflow::AgentConfirmationKind;
 use gpui_kit::component::{
@@ -184,7 +185,7 @@ fn confirmation_header(pending: &AgentPendingConfirmation, destructive: bool) ->
         .child(badge)
         .child(
             div()
-                .text_size(px(14.))
+                .text_size(tokens::text_body())
                 .font_semibold()
                 .child(Label::new(confirmation_title(pending.kind))),
         )
@@ -258,14 +259,14 @@ fn append_patch_summary(
             .child(
                 div()
                     .font_family("monospace")
-                    .text_size(px(12.))
+                    .text_size(tokens::text_caption())
                     .child(Label::new(replaced.to_owned()).text_color(cx.theme().danger)),
             )
             .child(muted("With".to_owned(), cx))
             .child(
                 div()
                     .font_family("monospace")
-                    .text_size(px(12.))
+                    .text_size(tokens::text_caption())
                     .child(Label::new(proposed.clone()).text_color(cx.theme().success)),
             );
     }
@@ -283,7 +284,7 @@ fn code_preview(text: &str, max_height: gpui_kit::Pixels, cx: &Context<AgentPane
         .border_color(cx.theme().border)
         .overflow_y_scrollbar()
         .font_family("monospace")
-        .text_size(px(12.))
+        .text_size(tokens::text_caption())
         .child(Label::new(text.to_owned()).text_color(cx.theme().foreground))
         .into_any_element()
 }

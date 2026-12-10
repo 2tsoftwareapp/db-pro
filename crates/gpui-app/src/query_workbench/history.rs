@@ -1,4 +1,5 @@
 use super::QueryWorkbench;
+use crate::app::tokens;
 use db_pro_protocol::{UiCommand, UiEvent, UiQueryHistoryEntry, UiQueryHistoryStatus};
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
@@ -158,10 +159,10 @@ impl QueryWorkbench {
                     .flex_col()
                     .min_w(px(0.))
                     .flex_1()
-                    .child(div().text_size(px(12.)).child(Label::new(preview)))
+                    .child(div().text_size(tokens::text_caption()).child(Label::new(preview)))
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(tokens::text_badge())
                             .text_color(cx.theme().muted_foreground)
                             .child(Label::new(history_detail(&entry)).text_color(cx.theme().muted_foreground)),
                     ),

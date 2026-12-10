@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     alert::Alert,
@@ -54,7 +55,7 @@ impl ServerAdminPanel {
                             .gap_2()
                             .child(
                                 div()
-                                    .text_size(px(16.))
+                                    .text_size(tokens::text_panel_title())
                                     .font_semibold()
                                     .child(Label::new("Server administration")),
                             )
@@ -66,7 +67,7 @@ impl ServerAdminPanel {
                             ),
                     )
                     .child(
-                        div().text_size(px(12.)).child(
+                        div().text_size(tokens::text_caption()).child(
                             Label::new(format!("{} · session settings & CSV audit log", self.connection.name))
                                 .text_color(cx.theme().muted_foreground),
                         ),
@@ -80,7 +81,7 @@ impl ServerAdminPanel {
             return div().into_any_element();
         };
         div()
-            .text_size(px(12.))
+            .text_size(tokens::text_caption())
             .child(Label::new(notice.clone()).text_color(cx.theme().muted_foreground))
             .into_any_element()
     }

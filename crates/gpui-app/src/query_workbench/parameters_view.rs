@@ -1,4 +1,5 @@
 use super::QueryWorkbench;
+use crate::app::tokens;
 use gpui_kit::component::{input::Input, label::Label, scroll::ScrollableElement as _, ActiveTheme as _};
 use gpui_kit::{div, px, Context, IntoElement, ParentElement as _, Styled as _, Window};
 
@@ -45,7 +46,7 @@ impl QueryWorkbench {
                     .child(Label::new("Parameters"))
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(tokens::text_caption())
                             .text_color(cx.theme().muted_foreground)
                             .child(Label::new("Values are bound as text.").text_color(cx.theme().muted_foreground)),
                     ),

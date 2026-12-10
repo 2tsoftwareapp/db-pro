@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use db_pro_core::domain::pg_settings::{PgSetting, PgSettingsSnapshot};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
@@ -222,7 +223,7 @@ fn render_setting_editor(
                         div()
                             .truncate()
                             .font_family("monospace")
-                            .text_size(px(12.))
+                            .text_size(tokens::text_caption())
                             .child(Label::new(preview.sql)),
                     )
                     .child(muted(preview.note, cx));
@@ -331,7 +332,7 @@ fn spinner_row(text: &str, cx: &Context<ServerAdminPanel>) -> AnyElement {
 
 fn muted(text: String, cx: &Context<ServerAdminPanel>) -> AnyElement {
     div()
-        .text_size(px(12.))
+        .text_size(tokens::text_caption())
         .text_color(cx.theme().muted_foreground)
         .child(Label::new(text).text_color(cx.theme().muted_foreground))
         .into_any_element()

@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use db_pro_core::domain::history::Settings;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::group_box::{GroupBox, GroupBoxVariants as _};
@@ -63,7 +64,11 @@ impl SettingsPanel {
             .pb_2()
             .border_b_1()
             .border_color(cx.theme().border)
-            .child(div().text_size(px(18.)).child(Label::new(tr("app.settings"))))
+            .child(
+                div()
+                    .text_size(tokens::text_panel_title())
+                    .child(Label::new(tr("app.settings"))),
+            )
             .into_any_element()
     }
 
@@ -213,7 +218,7 @@ impl SettingsPanel {
                     .py_1()
                     .rounded(cx.theme().radius)
                     .bg(cx.theme().secondary)
-                    .text_size(px(11.))
+                    .text_size(tokens::text_badge())
                     .text_color(cx.theme().muted_foreground)
                     .child(Icon::new(LucideIcon::Lock).xsmall())
                     .child("Policy enforced"),
@@ -251,7 +256,11 @@ impl SettingsPanel {
                     .flex_col()
                     .gap_0p5()
                     .min_w(px(0.))
-                    .child(div().text_size(px(13.)).child(Label::new("Startup connection")))
+                    .child(
+                        div()
+                            .text_size(tokens::text_ui())
+                            .child(Label::new("Startup connection")),
+                    )
                     .child(muted(target, cx)),
             )
             .child(
@@ -521,7 +530,7 @@ fn labeled_field(label: String, field: AnyElement) -> gpui_kit::Div {
 
 fn muted(text: String, cx: &Context<SettingsPanel>) -> AnyElement {
     div()
-        .text_size(px(12.))
+        .text_size(tokens::text_caption())
         .text_color(cx.theme().muted_foreground)
         .child(Label::new(text).text_color(cx.theme().muted_foreground))
         .into_any_element()

@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     alert::Alert,
@@ -243,7 +244,7 @@ impl QueryWorkbench {
                     .flex()
                     .items_center()
                     .gap_3()
-                    .child(div().text_size(px(14.)).font_semibold().child(title))
+                    .child(div().text_size(tokens::text_body()).font_semibold().child(title))
                     .child(mode_tabs),
             )
             .child(self.render_preview_header_actions(preview, cx))
@@ -394,7 +395,7 @@ fn preview_status(
                 .gap_2()
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(tokens::text_caption())
                         .text_color(color)
                         .child(Label::new(label).text_color(color)),
                 )

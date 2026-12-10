@@ -462,4 +462,14 @@ if [[ -n "$widget_layer_leaks" ]]; then
   exit 1
 fi
 
+# GPUI type sizes and radii come from `app/tokens.rs` (shared scale with egui). Sizes derived
+# from a runtime value (diagram zoom, editor font preference) are the only exceptions.
+gpui_hardcoded_sizes=$(rg -n 'text_size\(px\([0-9.]+\)\)|rounded\(px\([0-9.]+\)\)|\.text_(xs|sm|base|lg)\(\)' \
+  "$repo_root/crates/gpui-app/src" --glob '*.rs' --glob '!**/tests/**' | rg -v 'ui-rules:' || true)
+if [[ -n "$gpui_hardcoded_sizes" ]]; then
+  echo "UI architecture check failed: use crate::app::tokens for GPUI text sizes and radii." >&2
+  echo "$gpui_hardcoded_sizes" >&2
+  exit 1
+fi
+
 echo "UI architecture boundary: PASS"

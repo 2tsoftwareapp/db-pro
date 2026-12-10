@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use db_pro_protocol::{UiConnectionDraft, UiDriver, UiSslMode};
 use gpui_kit::component::{
     input::{Input, Textarea},
@@ -76,9 +77,15 @@ pub(super) fn render_path_field(
                 .child(browse_button),
         )
         .when(field.key == FieldKey::Database, |view| {
-            view.child(div().text_size(px(12.)).text_color(muted_foreground).child(
-                Label::new("Choose an existing file or enter a path to create one.").text_color(muted_foreground),
-            ))
+            view.child(
+                div()
+                    .text_size(tokens::text_caption())
+                    .text_color(muted_foreground)
+                    .child(
+                        Label::new("Choose an existing file or enter a path to create one.")
+                            .text_color(muted_foreground),
+                    ),
+            )
         })
         .into_any_element()
 }

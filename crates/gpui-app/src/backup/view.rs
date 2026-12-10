@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     alert::Alert,
@@ -48,7 +49,7 @@ impl BackupPanel {
             .gap_2()
             .child(
                 div()
-                    .text_size(px(16.))
+                    .text_size(tokens::text_panel_title())
                     .font_semibold()
                     .child(Label::new("Backup and restore")),
             )
@@ -288,14 +289,14 @@ fn path_box(path: &str, empty: &str, cx: &Context<BackupPanel>) -> AnyElement {
         .bg(cx.theme().secondary)
         .truncate()
         .font_family("monospace")
-        .text_size(px(12.))
+        .text_size(tokens::text_caption())
         .child(Label::new(path.to_owned()))
         .into_any_element()
 }
 
 fn muted(text: String, cx: &Context<BackupPanel>) -> AnyElement {
     div()
-        .text_size(px(12.))
+        .text_size(tokens::text_caption())
         .text_color(cx.theme().muted_foreground)
         .child(Label::new(text).text_color(cx.theme().muted_foreground))
         .into_any_element()

@@ -1,5 +1,6 @@
 //! Views, routines and triggers in the schema explorer. Opening one shows its definition.
 
+use crate::app::tokens;
 use db_pro_protocol::UiSchemaSummary;
 use gpui_kit::component::{
     button::{Button, ButtonCustomVariant, ButtonVariants as _},
@@ -212,8 +213,8 @@ impl QueryWorkbench {
                         .h(px(ROW_HEIGHT))
                         .w_full()
                         .px_2()
-                        .rounded(px(6.))
-                        .text_size(px(12.))
+                        .rounded(tokens::radius_sm())
+                        .text_size(tokens::text_caption())
                         .cursor_pointer()
                         .hover(|row| row.bg(colors.secondary_hover))
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -235,7 +236,7 @@ impl QueryWorkbench {
                             div()
                                 .max_w(px(90.))
                                 .truncate()
-                                .text_size(px(10.))
+                                .text_size(tokens::text_badge())
                                 .text_color(cx.theme().muted_foreground)
                                 .child(meta),
                         );

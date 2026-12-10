@@ -1,5 +1,6 @@
 //! Left-hand schema explorer: filter, virtualized expandable table list and selected table details.
 
+use crate::app::tokens;
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -138,7 +139,7 @@ impl QueryWorkbench {
                     .flex_1()
                     .min_w(px(0.))
                     .truncate()
-                    .text_size(px(12.))
+                    .text_size(tokens::text_caption())
                     .font_semibold()
                     .id("sidebar-connection-name")
                     .child(self.connection.name.clone())
@@ -546,8 +547,8 @@ fn render_sidebar_schema_row(
         .h(px(ROW_HEIGHT))
         .w_full()
         .px_1p5()
-        .rounded(px(6.))
-        .text_size(px(11.))
+        .rounded(tokens::radius_sm())
+        .text_size(tokens::text_badge())
         .font_semibold()
         .text_color(colors.muted_foreground)
         .cursor_pointer()
@@ -569,7 +570,12 @@ fn render_sidebar_schema_row(
         )
         .child(Icon::new(LucideIcon::Database).xsmall())
         .child(div().flex_1().min_w(px(0.)).truncate().child(name.to_owned()))
-        .child(div().flex_shrink_0().text_size(px(10.5)).child(table_count.to_string()))
+        .child(
+            div()
+                .flex_shrink_0()
+                .text_size(tokens::text_badge())
+                .child(table_count.to_string()),
+        )
         .into_any_element()
 }
 
@@ -605,8 +611,8 @@ fn render_sidebar_table_entry(
         .h(px(ROW_HEIGHT))
         .w_full()
         .px_1p5()
-        .rounded(px(6.))
-        .text_size(px(12.))
+        .rounded(tokens::radius_sm())
+        .text_size(tokens::text_caption())
         .cursor_pointer()
         .when(is_selected, |row| row.bg(colors.list_active))
         .hover(|row| row.bg(colors.secondary_hover))
@@ -637,7 +643,7 @@ fn render_sidebar_table_entry(
             row.child(
                 div()
                     .flex_shrink_0()
-                    .text_size(px(11.))
+                    .text_size(tokens::text_badge())
                     .font_family(cx.theme().mono_font_family.clone())
                     .text_color(colors.muted_foreground)
                     .child(format!("{count} rows")),
@@ -647,7 +653,7 @@ fn render_sidebar_table_entry(
             row.child(
                 div()
                     .flex_shrink_0()
-                    .text_size(px(11.))
+                    .text_size(tokens::text_badge())
                     .text_color(colors.muted_foreground)
                     .child(format!("{} cols", table.columns.len())),
             )
@@ -709,8 +715,8 @@ fn render_sidebar_column_row(
         .w_full()
         .pl_8()
         .pr_1p5()
-        .rounded(px(4.))
-        .text_size(px(11.))
+        .rounded(tokens::radius_xs())
+        .text_size(tokens::text_badge())
         .cursor_pointer()
         .when(is_cursor, |row| row.bg(cx.theme().colors.list_active))
         .hover(|row| row.bg(cx.theme().colors.secondary_hover))

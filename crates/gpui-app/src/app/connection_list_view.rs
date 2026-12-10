@@ -1,5 +1,6 @@
 //! Connections Hub: search/filter, driver & environment chips, and crisp connection cards.
 
+use crate::app::tokens;
 use db_pro_protocol::UiConnectionSummary;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
@@ -130,7 +131,14 @@ impl MigrationShell {
                 cx.theme().border
             })
             .bg(cx.theme().colors.list)
-            .child(div().w(px(3.)).h(px(36.)).rounded(px(2.)).flex_shrink_0().bg(accent))
+            .child(
+                div()
+                    .w(px(3.))
+                    .h(px(36.))
+                    .rounded(tokens::radius_xs())
+                    .flex_shrink_0()
+                    .bg(accent),
+            )
             .child(self.render_connection_details(connection, is_open, is_startup, cx))
             .child(self.render_connection_actions(connection, is_open, is_startup, cx))
             .context_menu(move |mut menu, _, _| {
@@ -232,7 +240,11 @@ impl MigrationShell {
             .flex_wrap()
             .items_center()
             .gap_2()
-            .child(div().text_size(px(15.)).child(Label::new(connection.name.clone())))
+            .child(
+                div()
+                    .text_size(tokens::text_body())
+                    .child(Label::new(connection.name.clone())),
+            )
             .when(connection.favorite, |this| {
                 this.child(Icon::new(LucideIcon::Star).size(px(13.)).text_color(cx.theme().warning))
             })
@@ -277,7 +289,7 @@ impl MigrationShell {
             .child(
                 div().flex().flex_col().gap_1().min_w(px(0.)).child(title_row).child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(tokens::text_caption())
                         .text_color(cx.theme().muted_foreground)
                         .truncate()
                         .child(Label::new(subtitle).text_color(cx.theme().muted_foreground)),
@@ -456,9 +468,15 @@ impl MigrationShell {
                     .when_some(self.connection_filter.search.as_ref(), |this, (input, _)| {
                         this.child(div().flex_1().max_w(px(360.)).child(Input::new(input)))
                     })
-                    .child(div().text_size(px(12.)).text_color(cx.theme().muted_foreground).child(
-                        Label::new(self.displayed_connection_status(status)).text_color(cx.theme().muted_foreground),
-                    )),
+                    .child(
+                        div()
+                            .text_size(tokens::text_caption())
+                            .text_color(cx.theme().muted_foreground)
+                            .child(
+                                Label::new(self.displayed_connection_status(status))
+                                    .text_color(cx.theme().muted_foreground),
+                            ),
+                    ),
             )
             .child(self.render_filter_chips(cx))
             .into_any_element()
@@ -546,10 +564,14 @@ impl MigrationShell {
             .flex()
             .flex_col()
             .gap_1()
-            .child(div().text_size(px(22.)).child(Label::new(tr("gpui.connections_title"))))
             .child(
                 div()
-                    .text_size(px(13.))
+                    .text_size(tokens::text_page_title())
+                    .child(Label::new(tr("gpui.connections_title"))),
+            )
+            .child(
+                div()
+                    .text_size(tokens::text_ui())
                     .text_color(cx.theme().muted_foreground)
                     .child(Label::new(tr("gpui.connections_subtitle")).text_color(cx.theme().muted_foreground)),
             );
@@ -642,7 +664,7 @@ fn render_driver_badge(driver: &str, color: gpui_kit::Hsla, cx: &Context<Migrati
         .flex()
         .items_center()
         .justify_center()
-        .text_size(px(11.))
+        .text_size(tokens::text_badge())
         .text_color(color)
         .child(driver_short_tag(driver))
         .into_any_element()
@@ -652,9 +674,9 @@ fn render_pill(label: &str, text_color: gpui_kit::Hsla, bg: gpui_kit::Hsla) -> A
     div()
         .px_2()
         .py_0p5()
-        .rounded(px(4.))
+        .rounded(tokens::radius_xs())
         .bg(bg)
-        .text_size(px(11.))
+        .text_size(tokens::text_badge())
         .text_color(text_color)
         .child(label.to_owned())
         .into_any_element()
@@ -667,7 +689,7 @@ fn render_banner_error(error: &str, cx: &Context<MigrationShell>) -> AnyElement 
         .rounded(cx.theme().radius)
         .border_1()
         .border_color(cx.theme().danger)
-        .text_size(px(13.))
+        .text_size(tokens::text_ui())
         .text_color(cx.theme().danger)
         .child(Label::new(error.to_owned()).text_color(cx.theme().danger))
         .into_any_element()

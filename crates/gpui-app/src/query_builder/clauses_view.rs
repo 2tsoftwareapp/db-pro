@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     group_box::{GroupBox, GroupBoxVariants as _},
@@ -162,7 +163,7 @@ impl QueryBuilderPanel {
                         cx.notify();
                     })),
             )
-            .child(div().text_size(px(12.)).child(
+            .child(div().text_size(tokens::text_caption()).child(
                 Label::new("Generated only; this panel never runs SQL.").text_color(cx.theme().muted_foreground),
             ))
             .into_any_element()
@@ -179,7 +180,7 @@ impl QueryBuilderPanel {
             .border_color(cx.theme().border)
             .overflow_y_scrollbar()
             .font_family("monospace")
-            .text_size(px(12.))
+            .text_size(tokens::text_caption())
             .child(if self.sql_preview.is_empty() {
                 Label::new("Add a FROM source to build a SELECT query.").text_color(cx.theme().muted_foreground)
             } else {

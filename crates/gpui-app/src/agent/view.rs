@@ -1,3 +1,4 @@
+use crate::app::tokens;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     alert::Alert,
@@ -169,7 +170,12 @@ impl AgentPanel {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(div().text_size(px(16.)).font_semibold().child(Label::new("Agent")))
+                    .child(
+                        div()
+                            .text_size(tokens::text_panel_title())
+                            .font_semibold()
+                            .child(Label::new("Agent")),
+                    )
                     .child(badge),
             )
             .child(muted(subtitle, cx))
@@ -388,7 +394,7 @@ fn render_message_card(message: &AgentThreadMessage, cx: &Context<AgentPanel>) -
         .child(div().flex().items_center().child(badge))
         .child(
             div()
-                .text_size(px(13.))
+                .text_size(tokens::text_ui())
                 .text_color(cx.theme().foreground)
                 .child(Label::new(message.content.clone()).text_color(cx.theme().foreground)),
         )
@@ -416,7 +422,7 @@ fn render_streaming_card(text: &str, cx: &Context<AgentPanel>) -> AnyElement {
         )
         .child(
             div()
-                .text_size(px(13.))
+                .text_size(tokens::text_ui())
                 .text_color(cx.theme().foreground)
                 .child(Label::new(text.to_owned()).text_color(cx.theme().foreground)),
         )
@@ -425,7 +431,7 @@ fn render_streaming_card(text: &str, cx: &Context<AgentPanel>) -> AnyElement {
 
 pub(super) fn muted(text: String, cx: &Context<AgentPanel>) -> AnyElement {
     div()
-        .text_size(px(12.))
+        .text_size(tokens::text_caption())
         .text_color(cx.theme().muted_foreground)
         .child(Label::new(text).text_color(cx.theme().muted_foreground))
         .into_any_element()

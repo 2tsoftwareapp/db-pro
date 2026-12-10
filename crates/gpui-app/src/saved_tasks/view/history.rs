@@ -1,5 +1,6 @@
 //! Saved tasks header, scope bar, and run history list rendering.
 
+use crate::app::tokens;
 use std::collections::HashMap;
 
 use db_pro_core::domain::saved_task::{SavedTaskRun, SavedTaskRunStatus, SavedTaskRunTrigger};
@@ -30,9 +31,13 @@ impl TasksPanel {
                     .flex()
                     .flex_col()
                     .gap_0p5()
-                    .child(div().text_size(px(16.)).child(Label::new("Saved tasks")))
                     .child(
-                        div().text_size(px(12.)).child(
+                        div()
+                            .text_size(tokens::text_panel_title())
+                            .child(Label::new("Saved tasks")),
+                    )
+                    .child(
+                        div().text_size(tokens::text_caption()).child(
                             Label::new(
                                 "Schedules run automatically while DB Pro is open. Secrets stay on connections.",
                             )
@@ -137,7 +142,7 @@ impl TasksPanel {
             .flex()
             .items_center()
             .gap_2()
-            .child(div().text_size(px(14.)).child(Label::new("Run history")));
+            .child(div().text_size(tokens::text_body()).child(Label::new("Run history")));
         if let Some(task_id) = self.history_task_filter {
             let task_name = names.get(&task_id).map_or("Task", String::as_str);
             left = left
@@ -226,7 +231,7 @@ fn render_run_row(run: &SavedTaskRun, task_name: &str, cx: &Context<TasksPanel>)
         .gap_2()
         .px_3()
         .py_2()
-        .rounded(px(6.))
+        .rounded(tokens::radius_sm())
         .border_1()
         .border_color(cx.theme().border)
         .child(
@@ -250,7 +255,7 @@ fn render_run_row(run: &SavedTaskRun, task_name: &str, cx: &Context<TasksPanel>)
                 .flex()
                 .items_center()
                 .gap_2()
-                .text_size(px(12.))
+                .text_size(tokens::text_caption())
                 .child(Label::new(format!("{ts} · {} ms", run.duration_ms)).text_color(cx.theme().muted_foreground)),
         )
         .into_any_element()
