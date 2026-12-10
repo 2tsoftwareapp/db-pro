@@ -62,6 +62,20 @@ pub struct Workspace {
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SidebarTableNameFilter {
+    #[serde(default)]
+    pub include: Vec<String>,
+    #[serde(default)]
+    pub exclude: Vec<String>,
+}
+
+impl SidebarTableNameFilter {
+    pub fn is_empty(&self) -> bool {
+        self.include.is_empty() && self.exclude.is_empty()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     pub theme: String,
@@ -84,6 +98,8 @@ pub struct Settings {
     pub keybindings: BTreeMap<String, String>,
     #[serde(default)]
     pub pinned_tables: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    pub sidebar_table_filters: BTreeMap<String, SidebarTableNameFilter>,
 }
 
 fn default_true() -> bool {
@@ -117,6 +133,7 @@ impl Default for Settings {
             reduce_motion: false,
             keybindings: BTreeMap::new(),
             pinned_tables: BTreeMap::new(),
+            sidebar_table_filters: BTreeMap::new(),
         }
     }
 }

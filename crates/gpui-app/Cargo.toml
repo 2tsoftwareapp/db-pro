@@ -19,6 +19,7 @@ tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 gpui-kit = "0.12.0"
+regex = "1"
 bigdecimal.workspace = true
 chrono.workspace = true
 ron.workspace = true

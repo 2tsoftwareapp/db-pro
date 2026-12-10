@@ -62,7 +62,24 @@ impl QueryWorkbench {
             .len()
             > 1;
         let collapsed = self.sidebar.pinned_collapsed;
-        let header = div()
+        let mut section = div()
+            .flex()
+            .flex_col()
+            .gap_0p5()
+            .pb_1()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(self.render_pinned_header(collapsed, available.len(), cx));
+        if !collapsed {
+            for (key, schema, name) in available {
+                section = section.child(self.render_pinned_row(key, schema, name, multi_schema, cx));
+            }
+        }
+        Some(section.into_any_element())
+    }
+
+    fn render_pinned_header(&self, collapsed: bool, count: usize, cx: &mut Context<Self>) -> AnyElement {
+        div()
             .id("sidebar-pinned-header")
             .flex()
             .items_center()
@@ -95,61 +112,57 @@ impl QueryWorkbench {
                     .child(Icon::new(LucideIcon::Pin).xsmall())
                     .child("Pinned"),
             )
-            .child(available.len().to_string());
+            .child(count.to_string())
+            .into_any_element()
+    }
 
-        let mut section = div()
+    fn render_pinned_row(
+        &self,
+        key: String,
+        schema: String,
+        name: String,
+        multi_schema: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let open_schema = schema.clone();
+        let open_name = name.clone();
+        let unpin_key = key.clone();
+        let display = if multi_schema && !schema.is_empty() {
+            format!("{schema}.{name}")
+        } else {
+            name
+        };
+        div()
+            .id(format!("sidebar-pinned-{key}"))
             .flex()
-            .flex_col()
-            .gap_0p5()
-            .pb_1()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .child(header);
-        if !collapsed {
-            for (key, schema, name) in available {
-                let open_schema = schema.clone();
-                let open_name = name.clone();
-                let unpin_key = key.clone();
-                let display = if multi_schema && !schema.is_empty() {
-                    format!("{schema}.{name}")
-                } else {
-                    name
-                };
-                section = section.child(
-                    div()
-                        .id(format!("sidebar-pinned-{key}"))
-                        .flex()
-                        .items_center()
-                        .h(px(PIN_ROW_HEIGHT))
-                        .px_1p5()
-                        .gap_1()
-                        .rounded(tokens::radius_sm())
-                        .text_size(tokens::text_caption())
-                        .cursor_pointer()
-                        .hover(|row| row.bg(cx.theme().secondary_hover))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_table_preview(open_schema.clone(), open_name.clone(), window, cx);
-                        }))
-                        .child(
-                            Icon::new(LucideIcon::Table)
-                                .xsmall()
-                                .text_color(object_kind_color(ObjectKindToken::Table, cx.theme())),
-                        )
-                        .child(div().flex_1().min_w(px(0.)).truncate().child(display))
-                        .child(
-                            Button::new(format!("sidebar-unpin-{key}"))
-                                .ghost()
-                                .xsmall()
-                                .icon(LucideIcon::X)
-                                .tooltip("Unpin table")
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.toggle_sidebar_pin(&unpin_key, cx);
-                                })),
-                        ),
-                );
-            }
-        }
-        Some(section.into_any_element())
+            .items_center()
+            .h(px(PIN_ROW_HEIGHT))
+            .px_1p5()
+            .gap_1()
+            .rounded(tokens::radius_sm())
+            .text_size(tokens::text_caption())
+            .cursor_pointer()
+            .hover(|row| row.bg(cx.theme().secondary_hover))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_table_preview(open_schema.clone(), open_name.clone(), window, cx);
+            }))
+            .child(
+                Icon::new(LucideIcon::Table)
+                    .xsmall()
+                    .text_color(object_kind_color(ObjectKindToken::Table, cx.theme())),
+            )
+            .child(div().flex_1().min_w(px(0.)).truncate().child(display))
+            .child(
+                Button::new(format!("sidebar-unpin-{key}"))
+                    .ghost()
+                    .xsmall()
+                    .icon(LucideIcon::X)
+                    .tooltip("Unpin table")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.toggle_sidebar_pin(&unpin_key, cx);
+                    })),
+            )
+            .into_any_element()
     }
 
     /// Locates the active Table Preview (or table under the SQL editor caret) in the sidebar tree,
@@ -168,6 +181,15 @@ impl QueryWorkbench {
             cx.notify();
             return;
         };
+        self.locate_table_by_id(&table_id, window, cx);
+    }
+
+    /// Expands the schema containing `table_id`, clears the filter if hidden, selects it, and
+    /// scrolls it into view.
+    pub(super) fn locate_table_by_id(&mut self, table_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(summary) = self.active_tab().query_schema.summary.clone() else {
+            return;
+        };
         let schema_name = table_id.split('.').next().unwrap_or("").to_owned();
         self.sidebar.kind = ObjectKind::Tables;
         let mut expanded = self.sidebar_expanded_schemas(&summary, cx);
@@ -175,14 +197,14 @@ impl QueryWorkbench {
             expanded.insert(schema_name);
         }
         self.sidebar.expanded_schemas = Some(expanded);
-        self.clear_sidebar_filter_if_hidden(&summary, &table_id, window, cx);
+        self.clear_sidebar_filter_if_hidden(&summary, table_id, window, cx);
         let rows = self.sidebar_rows(&summary, cx);
         if let Some(index) = rows
             .iter()
-            .position(|row| matches!(row, SidebarRow::Table { id, .. } if id == &table_id))
+            .position(|row| matches!(row, SidebarRow::Table { id, .. } if id == table_id))
         {
-            self.place_sidebar_cursor(SidebarCursor::Table(table_id.clone()), window, cx);
-            self.select_sidebar_table(&table_id, window, cx);
+            self.place_sidebar_cursor(SidebarCursor::Table(table_id.to_owned()), window, cx);
+            self.select_sidebar_table(table_id, window, cx);
             self.sidebar.table_scroll.scroll_to_item(index, ScrollStrategy::Center);
         }
         cx.notify();

@@ -47,11 +47,15 @@ mod schema_diagram_view;
 mod schema_overview_view;
 mod schema_relations_view;
 mod schema_view;
+mod sidebar_filter;
+mod sidebar_filter_view;
 mod sidebar_menu;
 mod sidebar_model;
 mod sidebar_objects;
 mod sidebar_peek;
 mod sidebar_pins;
+mod sidebar_rows;
+mod sidebar_selection;
 mod sidebar_view;
 mod snippet_session;
 mod tab_state;
@@ -86,6 +90,11 @@ pub(crate) enum WorkbenchEvent {
     AskAgent(String),
     /// Persist pinned sidebar tables for a connection.
     SavePinnedTables { connection_id: String, tables: Vec<String> },
+    /// Persist sidebar include/exclude table name filters for a connection.
+    SaveTableFilters {
+        connection_id: String,
+        filter: db_pro_core::domain::history::SidebarTableNameFilter,
+    },
 }
 
 impl EventEmitter<WorkbenchEvent> for QueryWorkbench {}

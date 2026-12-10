@@ -73,6 +73,9 @@ impl MigrationShell {
             WorkbenchEvent::SavePinnedTables { connection_id, tables } => {
                 shell.save_pinned_tables(connection_id.clone(), tables.clone(), cx);
             }
+            WorkbenchEvent::SaveTableFilters { connection_id, filter } => {
+                shell.save_table_filters(connection_id.clone(), filter.clone(), cx);
+            }
         })
         .detach();
         if let Some(event) = &self.agent_provider {

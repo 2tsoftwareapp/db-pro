@@ -29,6 +29,7 @@ fn deserializing_legacy_settings_json_produces_safe_defaults() {
     assert!(!settings.reduce_motion);
     assert!(settings.keybindings.is_empty());
     assert!(settings.pinned_tables.is_empty());
+    assert!(settings.sidebar_table_filters.is_empty());
 }
 
 #[test]
@@ -46,6 +47,13 @@ fn settings_round_trips_extended_fields() {
     settings
         .pinned_tables
         .insert("conn-1".into(), vec!["public.orders".into()]);
+    settings.sidebar_table_filters.insert(
+        "conn-1".into(),
+        SidebarTableNameFilter {
+            include: vec!["ord*".into()],
+            exclude: vec!["*_bak".into()],
+        },
+    );
 
     let encoded = serde_json::to_string(&settings).expect("serialize settings");
     let decoded: Settings = serde_json::from_str(&encoded).expect("deserialize settings");

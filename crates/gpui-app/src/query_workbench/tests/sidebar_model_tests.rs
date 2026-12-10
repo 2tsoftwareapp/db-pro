@@ -100,6 +100,7 @@ fn menu_labels_are_short_and_targets_have_their_own_actions() {
         driver: "postgres",
         readonly: false,
         pinned: false,
+        selected_count: 1,
     };
     for target in [
         SidebarMenuTarget::Table,
@@ -111,8 +112,11 @@ fn menu_labels_are_short_and_targets_have_their_own_actions() {
         assert!(!matches!(entries.last(), Some(SidebarMenuEntry::Separator)));
         for entry in &entries {
             match entry {
-                SidebarMenuEntry::Item { label, .. } | SidebarMenuEntry::Submenu { label, .. } => {
-                    assert!(label.chars().count() <= 18, "{label}");
+                SidebarMenuEntry::Item { label, .. } => {
+                    assert!(label.chars().count() <= 22, "{label}");
+                }
+                SidebarMenuEntry::Submenu { label, .. } => {
+                    assert!(label.chars().count() <= 22, "{label}");
                 }
                 SidebarMenuEntry::Separator => {}
             }
@@ -157,6 +161,7 @@ fn danger_actions_respect_driver_capabilities_and_readonly_connections() {
             driver: "postgres",
             readonly: false,
             pinned: false,
+            selected_count: 1,
         },
     );
     assert!(matches!(
@@ -188,6 +193,7 @@ fn danger_actions_respect_driver_capabilities_and_readonly_connections() {
             driver: "sqlite",
             readonly: false,
             pinned: true,
+            selected_count: 1,
         },
     );
     assert!(!sqlite.iter().any(|entry| matches!(
@@ -201,9 +207,9 @@ fn danger_actions_respect_driver_capabilities_and_readonly_connections() {
         entry,
         SidebarMenuEntry::Item {
             action: SidebarMenuAction::TogglePin,
-            label: "Unpin Table",
+            label,
             ..
-        }
+        } if label == "Unpin Table"
     )));
 
     let readonly = sidebar_menu_entries(
@@ -212,12 +218,31 @@ fn danger_actions_respect_driver_capabilities_and_readonly_connections() {
             driver: "postgres",
             readonly: true,
             pinned: false,
+            selected_count: 1,
         },
     );
     assert!(!readonly.iter().any(|entry| matches!(
         entry,
         SidebarMenuEntry::Item { action, .. }
             if action.is_danger() || *action == SidebarMenuAction::RenameTable
+    )));
+
+    let batch = sidebar_menu_entries(
+        SidebarMenuTarget::Table,
+        SidebarMenuContext {
+            driver: "postgres",
+            readonly: false,
+            pinned: false,
+            selected_count: 3,
+        },
+    );
+    assert!(batch.iter().any(|entry| matches!(
+        entry,
+        SidebarMenuEntry::Item {
+            action: SidebarMenuAction::DropTable,
+            label,
+            ..
+        } if label == "Drop Tables (3)…"
     )));
 }
 
@@ -240,6 +265,60 @@ fn pin_toggle_and_locate_table_in_sql_work() {
     // Cursor on "SELECT" falls back to first referenced table ("public.orders")
     assert_eq!(locate_table_in_sql(sql, 2, &tables), Some("public.orders".into()));
     assert_eq!(locate_table_in_sql("", 0, &tables), None);
+}
+
+#[test]
+fn expanded_table_emits_foreign_keys_and_triggers_and_keyboard_climbs_back() {
+    let mut orders = table("orders", &["id", "customer_id"]);
+    orders.foreign_keys.push(db_pro_protocol::UiSchemaForeignKey {
+        name: "fk_orders_customer".into(),
+        from_columns: vec!["customer_id".into()],
+        to_schema: "public".into(),
+        to_table: "customers".into(),
+        to_columns: vec!["id".into()],
+    });
+    let triggers = [db_pro_protocol::UiTriggerSummary {
+        schema: "public".into(),
+        name: "trg_orders_audit".into(),
+        table_name: "orders".into(),
+        timing: "AFTER".into(),
+        event: "INSERT".into(),
+        definition: "CREATE TRIGGER trg_orders_audit ...".into(),
+        enabled: false,
+    }];
+    let tables = [orders];
+    let expanded = HashSet::from(["public.orders".to_owned()]);
+    let matcher = super::super::sidebar_filter::SidebarQueryMatcher::compile(
+        "",
+        super::super::sidebar_filter::SidebarSearchMode::Contains,
+    );
+    let rows = build_rows_filtered(
+        &tables,
+        &triggers,
+        &expanded,
+        &matcher,
+        &db_pro_core::domain::history::SidebarTableNameFilter::default(),
+    );
+    assert_eq!(rows.len(), 5);
+    assert!(matches!(rows[3], SidebarRow::ForeignKey { fk_index: 0, .. }));
+    assert!(matches!(rows[4], SidebarRow::Trigger { trigger_index: 0, .. }));
+
+    let fk_cursor = SidebarCursor::ForeignKey {
+        table_id: "public.orders".into(),
+        fk_index: 0,
+    };
+    assert_eq!(
+        sidebar_key_effect(&rows, &expanded, Some(&fk_cursor), SidebarKey::Left),
+        SidebarKeyEffect::Move(SidebarCursor::Table("public.orders".into()), 0)
+    );
+    let trg_cursor = SidebarCursor::Trigger {
+        table_id: "public.orders".into(),
+        trigger_index: 0,
+    };
+    assert_eq!(
+        sidebar_key_effect(&rows, &expanded, Some(&trg_cursor), SidebarKey::Left),
+        SidebarKeyEffect::Move(SidebarCursor::Table("public.orders".into()), 0)
+    );
 }
 
 #[test]

@@ -197,56 +197,61 @@ impl QueryWorkbench {
         let kind = self.sidebar.kind;
         let rows = v_virtual_list(cx.entity(), "sidebar-objects", sizes, move |_, range, _, cx| {
             range
-                .map(|row| {
-                    let (name, definition, meta) = objects[row].clone();
-                    let menu_item = SidebarMenuItem {
-                        schema: String::new(),
-                        name: name.clone(),
-                        column: None,
-                        definition: Some(definition.clone()),
-                    };
-                    let colors = cx.theme().colors;
-                    let token = kind.token();
-                    let row = div()
-                        .id(format!("sidebar-object-{name}"))
-                        .flex()
-                        .items_center()
-                        .h(px(ROW_HEIGHT))
-                        .w_full()
-                        .px_2()
-                        .rounded(tokens::radius_sm())
-                        .text_size(tokens::text_caption())
-                        .cursor_pointer()
-                        .hover(|row| row.bg(colors.secondary_hover))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            if definition.trim().is_empty() {
-                                this.active_tab_mut().error = Some("The database returned no definition.".to_owned());
-                                cx.notify();
-                            } else {
-                                this.open_sql(&definition, window, cx);
-                            }
-                        }))
-                        .gap_1p5()
-                        .child(
-                            Icon::new(object_icon(kind))
-                                .xsmall()
-                                .text_color(object_kind_color(token, cx.theme())),
-                        )
-                        .child(div().flex_1().min_w(px(0.)).truncate().child(name))
-                        .child(
-                            div()
-                                .max_w(px(90.))
-                                .truncate()
-                                .text_size(tokens::text_badge())
-                                .text_color(cx.theme().muted_foreground)
-                                .child(meta),
-                        );
-                    with_sidebar_menu(row, SidebarMenuTarget::Object, menu_item, cx.weak_entity())
-                })
+                .map(|row| render_sidebar_object_row(kind, &objects[row], cx))
                 .collect::<Vec<_>>()
         })
         .pr(px(SCROLLBAR_GUTTER))
         .track_scroll(&self.sidebar.object_scroll);
         render_scrolling_list(rows.into_any_element(), &self.sidebar.object_scroll)
     }
+}
+
+fn render_sidebar_object_row(
+    kind: ObjectKind,
+    (name, definition, meta): &(String, String, String),
+    cx: &mut Context<QueryWorkbench>,
+) -> AnyElement {
+    let menu_item = SidebarMenuItem {
+        schema: String::new(),
+        name: name.clone(),
+        column: None,
+        definition: Some(definition.clone()),
+    };
+    let definition = definition.clone();
+    let colors = cx.theme().colors;
+    let row = div()
+        .id(format!("sidebar-object-{name}"))
+        .flex()
+        .items_center()
+        .h(px(ROW_HEIGHT))
+        .w_full()
+        .px_2()
+        .rounded(tokens::radius_sm())
+        .text_size(tokens::text_caption())
+        .cursor_pointer()
+        .hover(|row| row.bg(colors.secondary_hover))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            if definition.trim().is_empty() {
+                this.active_tab_mut().error = Some("The database returned no definition.".to_owned());
+                cx.notify();
+            } else {
+                this.open_sql(&definition, window, cx);
+            }
+        }))
+        .gap_1p5()
+        .child(
+            Icon::new(object_icon(kind))
+                .xsmall()
+                .text_color(object_kind_color(kind.token(), cx.theme())),
+        )
+        .child(div().flex_1().min_w(px(0.)).truncate().child(name.clone()))
+        .child(
+            div()
+                .max_w(px(90.))
+                .truncate()
+                .text_size(tokens::text_badge())
+                .text_color(cx.theme().muted_foreground)
+                .child(meta.clone()),
+        );
+    with_sidebar_menu(row, SidebarMenuTarget::Object, menu_item, cx.weak_entity())
 }

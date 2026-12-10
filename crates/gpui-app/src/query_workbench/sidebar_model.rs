@@ -1,13 +1,18 @@
 //! Pure row projection for the schema explorer.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use db_pro_core::application::result_export::qualified_sql_name;
 use db_pro_core::application::table_sql_templates::table_mutation_capabilities;
 use db_pro_core::domain::connection::DriverType;
-use db_pro_protocol::{UiSchemaColumn, UiTableSummary};
+use db_pro_core::domain::history::SidebarTableNameFilter;
+use db_pro_protocol::{UiSchemaColumn, UiTableSummary, UiTriggerSummary};
 use gpui_kit::assets::IconName;
 
+#[cfg(test)]
+use super::sidebar_filter::SidebarSearchMode;
+use super::sidebar_filter::{passes_persistent_table_filter, SidebarQueryMatcher};
 use super::sidebar_objects::ObjectKind;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,6 +37,16 @@ pub(super) enum SidebarRow {
         table_id: String,
         table_index: usize,
         column_index: usize,
+    },
+    ForeignKey {
+        table_id: String,
+        table_index: usize,
+        fk_index: usize,
+    },
+    Trigger {
+        table_id: String,
+        table_index: usize,
+        trigger_index: usize,
     },
 }
 
@@ -58,12 +73,27 @@ pub(super) fn column_badges(column: &UiSchemaColumn, is_fk: bool) -> Vec<ColumnB
     badges
 }
 
+#[cfg(test)]
 pub(super) fn build_rows(tables: &[UiTableSummary], expanded_ids: &HashSet<String>, filter: &str) -> Vec<SidebarRow> {
-    let query = filter.trim().to_lowercase();
+    let matcher = SidebarQueryMatcher::compile(filter, SidebarSearchMode::Contains);
+    build_rows_filtered(tables, &[], expanded_ids, &matcher, &SidebarTableNameFilter::default())
+}
+
+pub(super) fn build_rows_filtered(
+    tables: &[UiTableSummary],
+    triggers: &[UiTriggerSummary],
+    expanded_ids: &HashSet<String>,
+    matcher: &SidebarQueryMatcher,
+    persistent: &SidebarTableNameFilter,
+) -> Vec<SidebarRow> {
     let mut rows = Vec::new();
+    let filtering = !matcher.is_empty();
     for (index, table) in tables.iter().enumerate() {
+        if !passes_persistent_table_filter(persistent, &table.schema, &table.name) {
+            continue;
+        }
         let id = format!("{}.{}", table.schema, table.name);
-        let parent_matches = id.to_lowercase().contains(&query);
+        let parent_matches = matcher.matches_table(&table.schema, &table.name);
         let matching_columns = if parent_matches {
             Vec::new()
         } else {
@@ -71,7 +101,7 @@ pub(super) fn build_rows(tables: &[UiTableSummary], expanded_ids: &HashSet<Strin
                 .columns
                 .iter()
                 .enumerate()
-                .filter(|(_, column)| column.name.to_lowercase().contains(&query))
+                .filter(|(_, column)| matcher.matches_column(&column.name))
                 .map(|(column_index, _)| column_index)
                 .collect::<Vec<_>>()
         };
@@ -79,8 +109,9 @@ pub(super) fn build_rows(tables: &[UiTableSummary], expanded_ids: &HashSet<Strin
             continue;
         }
         rows.push(SidebarRow::Table { id: id.clone(), index });
-        if expanded_ids.contains(&id) || (!query.is_empty() && !parent_matches) {
-            let columns: Vec<_> = if query.is_empty() || parent_matches {
+        let is_expanded = expanded_ids.contains(&id);
+        if is_expanded || (filtering && !parent_matches) {
+            let columns: Vec<_> = if !filtering || parent_matches {
                 (0..table.columns.len()).collect()
             } else {
                 matching_columns
@@ -90,6 +121,24 @@ pub(super) fn build_rows(tables: &[UiTableSummary], expanded_ids: &HashSet<Strin
                 table_index: index,
                 column_index,
             }));
+            if is_expanded {
+                rows.extend((0..table.foreign_keys.len()).map(|fk_index| SidebarRow::ForeignKey {
+                    table_id: id.clone(),
+                    table_index: index,
+                    fk_index,
+                }));
+                rows.extend(
+                    triggers
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, tr)| tr.schema == table.schema && tr.table_name == table.name)
+                        .map(|(trigger_index, _)| SidebarRow::Trigger {
+                            table_id: id.clone(),
+                            table_index: index,
+                            trigger_index,
+                        }),
+                );
+            }
         }
     }
     rows
@@ -107,7 +156,9 @@ pub(super) fn group_by_schema(
     for row in rows {
         let table_index = match &row {
             SidebarRow::Table { index, .. } => *index,
-            SidebarRow::Column { table_index, .. } => *table_index,
+            SidebarRow::Column { table_index, .. }
+            | SidebarRow::ForeignKey { table_index, .. }
+            | SidebarRow::Trigger { table_index, .. } => *table_index,
             SidebarRow::Schema { .. } => continue,
         };
         let schema = &tables[table_index].schema;
@@ -147,6 +198,7 @@ pub(super) fn group_by_schema(
 pub(super) enum SidebarMenuTarget {
     Table,
     Column,
+    ForeignKey,
     Object,
 }
 
@@ -163,6 +215,7 @@ pub(super) enum SidebarMenuAction {
     GenerateUpdate,
     GenerateDelete,
     InsertName,
+    JumpToTable,
     OpenDefinition,
     CopyName,
     CopyFullName,
@@ -189,13 +242,14 @@ pub(super) struct SidebarMenuContext<'a> {
     pub(super) driver: &'a str,
     pub(super) readonly: bool,
     pub(super) pinned: bool,
+    pub(super) selected_count: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum SidebarMenuEntry {
     Item {
         action: SidebarMenuAction,
-        label: &'static str,
+        label: Cow<'static, str>,
         icon: IconName,
     },
     Submenu {
@@ -206,73 +260,131 @@ pub(super) enum SidebarMenuEntry {
     Separator,
 }
 
+fn static_item(action: SidebarMenuAction, label: &'static str, icon: IconName) -> SidebarMenuEntry {
+    SidebarMenuEntry::Item {
+        action,
+        label: Cow::Borrowed(label),
+        icon,
+    }
+}
+
+fn batch_item(action: SidebarMenuAction, label: String, icon: IconName) -> SidebarMenuEntry {
+    SidebarMenuEntry::Item {
+        action,
+        label: Cow::Owned(label),
+        icon,
+    }
+}
+
 /// Menu for one explorer row: primary work actions, submenus for SQL/Copy, organize/tools,
 /// then capability-gated danger actions (omitted for read-only connections).
 pub(super) fn sidebar_menu_entries(target: SidebarMenuTarget, ctx: SidebarMenuContext<'_>) -> Vec<SidebarMenuEntry> {
     use SidebarMenuAction as A;
-    let item = |action, label, icon| SidebarMenuEntry::Item { action, label, icon };
     match target {
-        SidebarMenuTarget::Table => {
-            let mut entries = vec![
-                item(A::ViewData, "View Data", IconName::Eye),
-                item(A::SelectRows, "Select Rows", IconName::Play),
-                item(A::NewQuery, "New Query", IconName::Plus),
-                item(A::PeekStructure, "Peek Structure", IconName::Columns3),
-                item(A::ShowDdl, "Show DDL", IconName::FileCode),
-                item(A::ErDiagram, "ER Diagram", IconName::Network),
-                SidebarMenuEntry::Separator,
-                SidebarMenuEntry::Submenu {
-                    label: "Generate SQL",
-                    icon: IconName::Code,
-                    items: vec![
-                        item(A::GenerateSelect, "SELECT …", IconName::Code),
-                        item(A::GenerateInsert, "INSERT …", IconName::Code),
-                        item(A::GenerateUpdate, "UPDATE …", IconName::Code),
-                        item(A::GenerateDelete, "DELETE …", IconName::Code),
-                    ],
-                },
-                SidebarMenuEntry::Submenu {
-                    label: "Copy",
-                    icon: IconName::Copy,
-                    items: vec![
-                        item(A::CopyName, "Copy Name", IconName::Copy),
-                        item(A::CopyFullName, "Copy Qualified Name", IconName::Copy),
-                        SidebarMenuEntry::Separator,
-                        item(A::CopyStructureTsv, "Copy Structure (TSV)", IconName::Copy),
-                        item(A::CopyStructureMarkdown, "Copy Structure (Markdown)", IconName::Copy),
-                    ],
-                },
-                SidebarMenuEntry::Separator,
-                item(
-                    A::TogglePin,
-                    if ctx.pinned { "Unpin Table" } else { "Pin Table" },
-                    IconName::Pin,
-                ),
-                item(A::AskAgent, "Ask Agent", IconName::Sparkles),
-                item(A::ReloadSchema, "Reload Schema", IconName::RefreshCw),
-            ];
-            if !ctx.readonly {
-                let caps = table_mutation_capabilities(ctx.driver);
-                entries.push(SidebarMenuEntry::Separator);
-                entries.push(item(A::RenameTable, "Rename Table…", IconName::FileCode));
-                entries.push(item(A::EmptyTable, "Empty Table…", IconName::Delete));
-                if caps.truncate {
-                    entries.push(item(A::TruncateTable, "Truncate Table…", IconName::Delete));
-                }
-                entries.push(item(A::DropTable, "Drop Table…", IconName::Delete));
-            }
-            entries
-        }
+        SidebarMenuTarget::Table if ctx.selected_count > 1 => batch_table_menu_entries(ctx),
+        SidebarMenuTarget::Table => single_table_menu_entries(ctx),
         SidebarMenuTarget::Column => vec![
-            item(A::InsertName, "Insert Name", IconName::TextCursorInput),
-            item(A::CopyName, "Copy Name", IconName::Copy),
+            static_item(A::InsertName, "Insert Name", IconName::TextCursorInput),
+            static_item(A::CopyName, "Copy Name", IconName::Copy),
+        ],
+        SidebarMenuTarget::ForeignKey => vec![
+            static_item(A::JumpToTable, "Jump to Table", IconName::Compass),
+            SidebarMenuEntry::Separator,
+            static_item(A::CopyName, "Copy Name", IconName::Copy),
         ],
         SidebarMenuTarget::Object => vec![
-            item(A::OpenDefinition, "Definition", IconName::FileCode),
+            static_item(A::OpenDefinition, "Definition", IconName::FileCode),
             SidebarMenuEntry::Separator,
-            item(A::CopyName, "Copy Name", IconName::Copy),
+            static_item(A::CopyName, "Copy Name", IconName::Copy),
         ],
     }
+}
+
+fn single_table_menu_entries(ctx: SidebarMenuContext<'_>) -> Vec<SidebarMenuEntry> {
+    use SidebarMenuAction as A;
+    let mut entries = vec![
+        static_item(A::ViewData, "View Data", IconName::Eye),
+        static_item(A::SelectRows, "Select Rows", IconName::Play),
+        static_item(A::NewQuery, "New Query", IconName::Plus),
+        static_item(A::PeekStructure, "Peek Structure", IconName::Columns3),
+        static_item(A::ShowDdl, "Show DDL", IconName::FileCode),
+        static_item(A::ErDiagram, "ER Diagram", IconName::Network),
+        SidebarMenuEntry::Separator,
+        SidebarMenuEntry::Submenu {
+            label: "Generate SQL",
+            icon: IconName::Code,
+            items: vec![
+                static_item(A::GenerateSelect, "SELECT …", IconName::Code),
+                static_item(A::GenerateInsert, "INSERT …", IconName::Code),
+                static_item(A::GenerateUpdate, "UPDATE …", IconName::Code),
+                static_item(A::GenerateDelete, "DELETE …", IconName::Code),
+            ],
+        },
+        SidebarMenuEntry::Submenu {
+            label: "Copy",
+            icon: IconName::Copy,
+            items: vec![
+                static_item(A::CopyName, "Copy Name", IconName::Copy),
+                static_item(A::CopyFullName, "Copy Qualified Name", IconName::Copy),
+                SidebarMenuEntry::Separator,
+                static_item(A::CopyStructureTsv, "Copy Structure (TSV)", IconName::Copy),
+                static_item(A::CopyStructureMarkdown, "Copy Structure (Markdown)", IconName::Copy),
+            ],
+        },
+        SidebarMenuEntry::Separator,
+        static_item(
+            A::TogglePin,
+            if ctx.pinned { "Unpin Table" } else { "Pin Table" },
+            IconName::Pin,
+        ),
+        static_item(A::AskAgent, "Ask Agent", IconName::Sparkles),
+        static_item(A::ReloadSchema, "Reload Schema", IconName::RefreshCw),
+    ];
+    if !ctx.readonly {
+        let caps = table_mutation_capabilities(ctx.driver);
+        entries.push(SidebarMenuEntry::Separator);
+        entries.push(static_item(A::RenameTable, "Rename Table…", IconName::FileCode));
+        entries.push(static_item(A::EmptyTable, "Empty Table…", IconName::Delete));
+        if caps.truncate {
+            entries.push(static_item(A::TruncateTable, "Truncate Table…", IconName::Delete));
+        }
+        entries.push(static_item(A::DropTable, "Drop Table…", IconName::Delete));
+    }
+    entries
+}
+
+fn batch_table_menu_entries(ctx: SidebarMenuContext<'_>) -> Vec<SidebarMenuEntry> {
+    use SidebarMenuAction as A;
+    let n = ctx.selected_count;
+    let mut entries = vec![
+        batch_item(A::CopyName, format!("Copy Names ({n})"), IconName::Copy),
+        batch_item(A::CopyFullName, format!("Copy Qualified ({n})"), IconName::Copy),
+        SidebarMenuEntry::Separator,
+        batch_item(A::TogglePin, format!("Pin Selected ({n})"), IconName::Pin),
+        batch_item(A::AskAgent, format!("Ask Agent ({n})"), IconName::Sparkles),
+    ];
+    if !ctx.readonly {
+        let caps = table_mutation_capabilities(ctx.driver);
+        entries.push(SidebarMenuEntry::Separator);
+        entries.push(batch_item(
+            A::EmptyTable,
+            format!("Empty Tables ({n})…"),
+            IconName::Delete,
+        ));
+        if caps.truncate {
+            entries.push(batch_item(
+                A::TruncateTable,
+                format!("Truncate Tables ({n})…"),
+                IconName::Delete,
+            ));
+        }
+        entries.push(batch_item(
+            A::DropTable,
+            format!("Drop Tables ({n})…"),
+            IconName::Delete,
+        ));
+    }
+    entries
 }
 
 /// Toggles `table_id` (`schema.table`) in `pins`. Returns `true` if now pinned.
@@ -379,6 +491,8 @@ pub(super) enum SidebarCursor {
     Schema(String),
     Table(String),
     Column { table_id: String, column_index: usize },
+    ForeignKey { table_id: String, fk_index: usize },
+    Trigger { table_id: String, trigger_index: usize },
 }
 
 impl SidebarCursor {
@@ -391,6 +505,18 @@ impl SidebarCursor {
             } => Self::Column {
                 table_id: table_id.clone(),
                 column_index: *column_index,
+            },
+            SidebarRow::ForeignKey { table_id, fk_index, .. } => Self::ForeignKey {
+                table_id: table_id.clone(),
+                fk_index: *fk_index,
+            },
+            SidebarRow::Trigger {
+                table_id,
+                trigger_index,
+                ..
+            } => Self::Trigger {
+                table_id: table_id.clone(),
+                trigger_index: *trigger_index,
             },
         }
     }
@@ -458,7 +584,11 @@ pub(super) fn sidebar_key_effect(
         },
         (SidebarKey::Enter, SidebarRow::Schema { name, .. }) => SidebarKeyEffect::ToggleSchema(name.clone()),
         (SidebarKey::Right, SidebarRow::Table { id, .. }) => match rows.get(position + 1) {
-            Some(SidebarRow::Column { table_id, .. }) if table_id == id => move_to(position + 1),
+            Some(
+                SidebarRow::Column { table_id, .. }
+                | SidebarRow::ForeignKey { table_id, .. }
+                | SidebarRow::Trigger { table_id, .. },
+            ) if table_id == id => move_to(position + 1),
             _ if !expanded.contains(id) => SidebarKeyEffect::Expand(id.clone()),
             _ => SidebarKeyEffect::None,
         },
@@ -469,7 +599,12 @@ pub(super) fn sidebar_key_effect(
             .iter()
             .rposition(|row| matches!(row, SidebarRow::Schema { .. }))
             .map_or(SidebarKeyEffect::None, move_to),
-        (SidebarKey::Left, SidebarRow::Column { table_id, .. }) => rows
+        (
+            SidebarKey::Left,
+            SidebarRow::Column { table_id, .. }
+            | SidebarRow::ForeignKey { table_id, .. }
+            | SidebarRow::Trigger { table_id, .. },
+        ) => rows
             .iter()
             .position(|row| matches!(row, SidebarRow::Table { id, .. } if id == table_id))
             .map_or(SidebarKeyEffect::None, move_to),

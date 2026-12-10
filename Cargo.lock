@@ -1842,6 +1842,7 @@ dependencies = [
  "db-pro-ui-adapter",
  "gpui-kit",
  "lsp-types",
+ "regex",
  "rfd",
  "ron",
  "rust-i18n",

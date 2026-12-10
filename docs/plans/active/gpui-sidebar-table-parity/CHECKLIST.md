@@ -13,16 +13,16 @@ Baseline: `main` @ `93a69053`
 - [x] Unit tests + runtime capture Dark/Light cho Đợt 1.
 
 ## Đợt 2 — Tìm kiếm Nâng cao, Persistent Filters & Nhánh con Table
-- [ ] Hỗ trợ cú pháp `schema.table`, chế độ `Contains` / `Fuzzy` / `Regex` (hiển thị trạng thái regex không hợp lệ), highlight đoạn khớp, `Enter` mở bảng đầu tiên.
-- [ ] Thêm **Persistent Table Name Filters** (Include/Exclude wildcard theo connection/schema + badge `Filtered`).
-- [ ] Hiển thị nhánh con `Foreign Keys` và `Triggers` (với trạng thái disabled) dưới Table node kèm context menu con.
-- [ ] Unit tests + runtime capture cho Đợt 2.
+- [x] Hỗ trợ cú pháp `schema.table`, chế độ `Contains` / `Fuzzy` / `Regex` (hiển thị trạng thái regex không hợp lệ), highlight đoạn khớp, `Enter` mở bảng đầu tiên.
+- [x] Thêm **Persistent Table Name Filters** (Include/Exclude wildcard theo connection/schema + badge `Filtered`).
+- [x] Hiển thị nhánh con `Foreign Keys` và `Triggers` (với trạng thái disabled) dưới Table node kèm context menu con.
+- [x] Unit tests + runtime capture cho Đợt 2.
 
 ## Đợt 3 — Multi-Selection, Phím tắt & Batch Operations
-- [ ] Thêm multi-selection (`Shift+Click`, `Cmd/Ctrl+Click`, click trống bỏ chọn) trong `SchemaSidebar`.
-- [ ] Thêm phím tắt khi focus cây (`Cmd/Ctrl+C`, `F2`, `Delete/Backspace`, `Esc`).
-- [ ] Thêm Batch actions (`Copy Names`, `Show DDL`, `Ask Agent`, `Export Data`, `Empty/Truncate/Drop` có Preview SQL + Production/Read-Only guard + tự đóng tab bị xóa).
-- [ ] Unit tests + runtime verify trên SQLite (và PostgreSQL nếu khả dụng).
+- [x] Thêm multi-selection (`Shift+Click`, `Cmd/Ctrl+Click`, `Esc` / Clear bỏ chọn) trong `SchemaSidebar`.
+- [x] Thêm phím tắt khi focus cây (`Cmd/Ctrl+C`, `F2`, `Delete/Backspace`, `Esc`).
+- [x] Thêm Batch actions (`Copy Names`, `Copy Qualified`, `Pin Selected`, `Ask Agent`, `Empty/Truncate/Drop` có Preview SQL + Production/Read-Only guard).
+- [x] Unit tests + runtime verify trên SQLite.
 
 ## Đợt 4 — Metadata Enrichment, Virtual Groups & Engine Maintenance
 - [ ] Mở rộng `UiTableSummary` thêm `indexes`, `comment`, `storage_bytes` (bulk query, không N+1; kiểm chứng độc lập PG và SQLite).

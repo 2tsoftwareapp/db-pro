@@ -18,6 +18,7 @@ use super::sidebar_model::{
     ask_agent_table_prompt, select_rows_sql, sidebar_menu_entries, SidebarMenuAction, SidebarMenuContext,
     SidebarMenuEntry, SidebarMenuTarget,
 };
+use super::sidebar_selection::{batch_ask_agent_prompt, batch_table_sql, format_batch_table_names, split_table_id};
 use super::{QueryWorkbench, WorkbenchEvent};
 use crate::app::notifications::FeedbackLevel;
 
@@ -30,6 +31,11 @@ pub(super) struct SidebarMenuItem {
     pub(super) definition: Option<String>,
 }
 
+struct MenuBuildTarget<'a> {
+    item: &'a SidebarMenuItem,
+    workbench: &'a WeakEntity<QueryWorkbench>,
+}
+
 /// Attach the explorer context menu for `target`; entries come from `sidebar_menu_entries`.
 pub(super) fn with_sidebar_menu(
     row: gpui_kit::Stateful<gpui_kit::Div>,
@@ -38,27 +44,41 @@ pub(super) fn with_sidebar_menu(
     workbench: WeakEntity<QueryWorkbench>,
 ) -> AnyElement {
     row.context_menu(move |menu, window, cx| {
-        let (driver, readonly, pinned) = workbench
+        let (driver, readonly, pinned, selected_count) = workbench
             .upgrade()
             .map(|wb| {
                 let wb = wb.read(cx);
                 let table_id = format!("{}.{}", item.schema, item.name);
+                let selected_count = if target == SidebarMenuTarget::Table
+                    && wb.sidebar.selection.is_multi()
+                    && wb.sidebar.selection.contains(&table_id)
+                {
+                    wb.sidebar.selection.len()
+                } else {
+                    1
+                };
                 (
                     wb.connection.driver.clone(),
                     wb.connection.readonly,
                     wb.is_sidebar_table_pinned(&table_id),
+                    selected_count,
                 )
             })
-            .unwrap_or_else(|| ("postgres".to_owned(), false, false));
+            .unwrap_or_else(|| ("postgres".to_owned(), false, false, 1));
         let entries = sidebar_menu_entries(
             target,
             SidebarMenuContext {
                 driver: &driver,
                 readonly,
                 pinned,
+                selected_count,
             },
         );
-        populate_menu(menu, entries, &item, &workbench, window, cx)
+        let ctx = MenuBuildTarget {
+            item: &item,
+            workbench: &workbench,
+        };
+        populate_menu(menu, entries, &ctx, (window, cx))
     })
     .into_any_element()
 }
@@ -66,17 +86,15 @@ pub(super) fn with_sidebar_menu(
 fn populate_menu(
     mut menu: PopupMenu,
     entries: Vec<SidebarMenuEntry>,
-    item: &SidebarMenuItem,
-    workbench: &WeakEntity<QueryWorkbench>,
-    window: &mut Window,
-    cx: &mut Context<PopupMenu>,
+    target: &MenuBuildTarget<'_>,
+    (window, cx): (&mut Window, &mut Context<PopupMenu>),
 ) -> PopupMenu {
     for entry in entries {
         match entry {
             SidebarMenuEntry::Separator => menu = menu.separator(),
             SidebarMenuEntry::Item { action, label, icon } => {
-                let item = item.clone();
-                let workbench = workbench.clone();
+                let item = target.item.clone();
+                let workbench = target.workbench.clone();
                 let mut entry = PopupMenuItem::new(label).icon(icon);
                 if action.is_danger() {
                     entry = entry.danger();
@@ -88,10 +106,14 @@ fn populate_menu(
                 }));
             }
             SidebarMenuEntry::Submenu { label, icon, items } => {
-                let item = item.clone();
-                let workbench = workbench.clone();
+                let item = target.item.clone();
+                let workbench = target.workbench.clone();
                 menu = menu.submenu_with_icon(Some(Icon::new(icon)), label, window, cx, move |sub, window, cx| {
-                    populate_menu(sub, items.clone(), &item, &workbench, window, cx)
+                    let nested = MenuBuildTarget {
+                        item: &item,
+                        workbench: &workbench,
+                    };
+                    populate_menu(sub, items.clone(), &nested, (window, cx))
                 });
             }
         }
@@ -108,6 +130,14 @@ impl QueryWorkbench {
         cx: &mut Context<Self>,
     ) {
         let driver = self.connection.driver.clone();
+        if item.column.is_none() && item.definition.is_none() {
+            let table_id = format!("{}.{}", item.schema, item.name);
+            let targets = self.effective_sidebar_targets(&table_id, cx);
+            if targets.len() > 1 && self.run_batch_sidebar_action(action, &targets, window, cx) {
+                cx.notify();
+                return;
+            }
+        }
         match action {
             SidebarMenuAction::ViewData => {
                 self.open_table_preview(item.schema.clone(), item.name.clone(), window, cx);
@@ -139,6 +169,10 @@ impl QueryWorkbench {
                 if let Some(column) = &item.column {
                     self.insert_sidebar_column(column, window, cx);
                 }
+            }
+            SidebarMenuAction::JumpToTable => {
+                let target = format!("{}.{}", item.schema, item.name);
+                self.locate_table_by_id(&target, window, cx);
             }
             SidebarMenuAction::OpenDefinition => match item.definition.as_deref().map(str::trim) {
                 Some(definition) if !definition.is_empty() => self.open_sql(definition, window, cx),
@@ -187,6 +221,88 @@ impl QueryWorkbench {
             }
         }
         cx.notify();
+    }
+
+    fn effective_sidebar_targets(&self, fallback_id: &str, cx: &Context<Self>) -> Vec<(String, String)> {
+        let visible = self.visible_sidebar_table_ids(cx);
+        self.sidebar
+            .selection
+            .ordered_targets(&visible, fallback_id)
+            .into_iter()
+            .map(|id| split_table_id(&id))
+            .collect()
+    }
+
+    fn run_batch_sidebar_action(
+        &mut self,
+        action: SidebarMenuAction,
+        targets: &[(String, String)],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let driver = self.connection.driver.clone();
+        match action {
+            SidebarMenuAction::CopyName => {
+                let text = format_batch_table_names(&driver, targets, false);
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                self.push_toast(
+                    FeedbackLevel::Info,
+                    "Copied names",
+                    format!("Copied {} table names.", targets.len()),
+                );
+                true
+            }
+            SidebarMenuAction::CopyFullName => {
+                let text = format_batch_table_names(&driver, targets, true);
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                self.push_toast(
+                    FeedbackLevel::Info,
+                    "Copied qualified names",
+                    format!("Copied {} qualified table names.", targets.len()),
+                );
+                true
+            }
+            SidebarMenuAction::TogglePin => {
+                for (schema, name) in targets {
+                    let id = format!("{schema}.{name}");
+                    if !self.is_sidebar_table_pinned(&id) {
+                        self.toggle_sidebar_pin(&id, cx);
+                    }
+                }
+                true
+            }
+            SidebarMenuAction::AskAgent => {
+                cx.emit(WorkbenchEvent::AskAgent(batch_ask_agent_prompt(targets)));
+                true
+            }
+            SidebarMenuAction::EmptyTable => {
+                self.open_batch_table_sql(targets, TableSqlTemplateKind::Empty, window, cx);
+                true
+            }
+            SidebarMenuAction::TruncateTable => {
+                self.open_batch_table_sql(targets, TableSqlTemplateKind::Truncate, window, cx);
+                true
+            }
+            SidebarMenuAction::DropTable => {
+                self.open_batch_table_sql(targets, TableSqlTemplateKind::Drop, window, cx);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn open_batch_table_sql(
+        &mut self,
+        targets: &[(String, String)],
+        kind: TableSqlTemplateKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let driver = self.connection.driver.clone();
+        match batch_table_sql(&driver, targets, kind) {
+            Ok(sql) => self.open_sql(&sql, window, cx),
+            Err(reason) => self.push_toast(FeedbackLevel::Warning, "Unsupported operation", reason),
+        }
     }
 
     pub(super) fn find_schema_table(&self, schema: &str, name: &str) -> Option<UiTableSummary> {

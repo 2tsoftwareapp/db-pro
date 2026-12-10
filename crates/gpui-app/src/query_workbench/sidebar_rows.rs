@@ -1,0 +1,418 @@
+//! Individual row renderers for the schema explorer table tree (schema, table, column, FK, trigger).
+
+use db_pro_protocol::{UiSchemaColumn, UiSchemaForeignKey, UiTableSummary, UiTriggerSummary};
+use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::component::{
+    button::{Button, ButtonVariants as _},
+    tag::Tag,
+    ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
+};
+use gpui_kit::gpui::prelude::FluentBuilder as _;
+use gpui_kit::{
+    div, px, AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _,
+};
+
+use super::sidebar_filter::render_highlighted_text;
+use super::sidebar_menu::{with_sidebar_menu, SidebarMenuItem};
+use super::sidebar_model::{column_badges, object_icon, ColumnBadge, SidebarCursor, SidebarMenuTarget};
+use super::sidebar_objects::ObjectKind;
+use super::sidebar_view::{COLUMN_ROW_HEIGHT, ROW_HEIGHT};
+use super::QueryWorkbench;
+use crate::app::theme::{object_kind_color, ObjectKindToken};
+use crate::app::tokens;
+
+pub(super) struct SchemaRowState<'a> {
+    pub(super) name: &'a str,
+    pub(super) table_count: usize,
+    pub(super) is_open: bool,
+    pub(super) is_cursor: bool,
+}
+
+pub(super) struct TableRowState<'a> {
+    pub(super) table: &'a UiTableSummary,
+    pub(super) key: String,
+    pub(super) is_selected: bool,
+    pub(super) is_expanded: bool,
+    pub(super) highlight_spans: Option<&'a [(usize, usize)]>,
+}
+
+pub(super) struct ColumnRowState<'a> {
+    pub(super) table_key: &'a str,
+    pub(super) index: usize,
+    pub(super) column: &'a UiSchemaColumn,
+    pub(super) is_fk: bool,
+    pub(super) is_cursor: bool,
+    pub(super) highlight_spans: Option<&'a [(usize, usize)]>,
+}
+
+pub(super) fn render_sidebar_schema_row(state: SchemaRowState<'_>, cx: &mut Context<QueryWorkbench>) -> AnyElement {
+    let colors = cx.theme().colors;
+    let toggle_name = state.name.to_owned();
+    let cursor = SidebarCursor::Schema(state.name.to_owned());
+    div()
+        .id(format!("sidebar-schema-{}", state.name))
+        .flex()
+        .items_center()
+        .gap_1()
+        .h(px(ROW_HEIGHT))
+        .w_full()
+        .px_1p5()
+        .rounded(tokens::radius_sm())
+        .text_size(tokens::text_badge())
+        .font_semibold()
+        .text_color(colors.muted_foreground)
+        .cursor_pointer()
+        .when(state.is_cursor, |row| row.bg(colors.list_active))
+        .hover(|row| row.bg(colors.secondary_hover))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.place_sidebar_cursor(cursor.clone(), window, cx);
+            if let Some(summary) = this.active_tab().query_schema.summary.clone() {
+                this.toggle_sidebar_schema(&toggle_name, &summary, cx);
+            }
+        }))
+        .child(
+            Icon::new(if state.is_open {
+                LucideIcon::ChevronDown
+            } else {
+                LucideIcon::ChevronRight
+            })
+            .xsmall(),
+        )
+        .child(Icon::new(LucideIcon::Database).xsmall())
+        .child(div().flex_1().min_w(px(0.)).truncate().child(state.name.to_owned()))
+        .child(
+            div()
+                .flex_shrink_0()
+                .text_size(tokens::text_badge())
+                .child(state.table_count.to_string()),
+        )
+        .into_any_element()
+}
+
+pub(super) fn render_sidebar_table_entry(state: TableRowState<'_>, cx: &mut Context<QueryWorkbench>) -> AnyElement {
+    let table = state.table;
+    let key = state.key;
+    let select_key = key.clone();
+    let menu_item = SidebarMenuItem {
+        schema: table.schema.clone(),
+        name: table.name.clone(),
+        column: None,
+        definition: None,
+    };
+    let preview_schema = table.schema.clone();
+    let preview_name = table.name.clone();
+    let colors = cx.theme().colors;
+    let chevron = if state.is_expanded {
+        LucideIcon::ChevronDown
+    } else {
+        LucideIcon::ChevronRight
+    };
+
+    let header = div()
+        .id(format!("sidebar-table-{key}"))
+        .flex()
+        .items_center()
+        .gap_1()
+        .h(px(ROW_HEIGHT))
+        .w_full()
+        .px_1p5()
+        .rounded(tokens::radius_sm())
+        .text_size(tokens::text_caption())
+        .cursor_pointer()
+        .when(state.is_selected, |row| row.bg(colors.list_active))
+        .hover(|row| row.bg(colors.secondary_hover))
+        .on_click(cx.listener(move |this, event: &gpui_kit::ClickEvent, window, cx| {
+            this.click_sidebar_table(&select_key, event.modifiers(), window, cx);
+        }))
+        .child(Icon::new(chevron).xsmall().text_color(colors.muted_foreground))
+        .child(
+            Icon::new(object_icon(ObjectKind::Tables))
+                .xsmall()
+                .text_color(object_kind_color(ObjectKindToken::Table, cx.theme())),
+        )
+        .child(div().flex_1().min_w(px(0.)).child(render_highlighted_text(
+            &table.name,
+            state.highlight_spans,
+            colors.primary.opacity(0.22),
+            colors.foreground,
+        )))
+        .child(render_table_count_meta(table, cx))
+        .when(state.is_selected, |row| {
+            row.child(render_table_preview_button(&key, preview_schema, preview_name, cx))
+        });
+
+    with_sidebar_menu(header, SidebarMenuTarget::Table, menu_item, cx.weak_entity())
+}
+
+fn render_table_count_meta(table: &UiTableSummary, cx: &Context<QueryWorkbench>) -> AnyElement {
+    let muted = cx.theme().colors.muted_foreground;
+    if let Some(count) = table.row_count {
+        div()
+            .flex_shrink_0()
+            .text_size(tokens::text_badge())
+            .font_family(cx.theme().mono_font_family.clone())
+            .text_color(muted)
+            .child(format!("{count} rows"))
+            .into_any_element()
+    } else {
+        div()
+            .flex_shrink_0()
+            .text_size(tokens::text_badge())
+            .text_color(muted)
+            .child(format!("{} cols", table.columns.len()))
+            .into_any_element()
+    }
+}
+
+fn render_table_preview_button(
+    key: &str,
+    schema: String,
+    name: String,
+    cx: &mut Context<QueryWorkbench>,
+) -> AnyElement {
+    div()
+        .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(
+            Button::new(format!("sidebar-preview-{key}"))
+                .ghost()
+                .xsmall()
+                .icon(LucideIcon::Eye)
+                .tooltip("View rows")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_table_preview(schema.clone(), name.clone(), window, cx);
+                    cx.notify();
+                })),
+        )
+        .into_any_element()
+}
+
+pub(super) fn render_sidebar_column_row(state: ColumnRowState<'_>, cx: &mut Context<QueryWorkbench>) -> AnyElement {
+    let column = state.column;
+    let col_name = column.name.clone();
+    let cursor = SidebarCursor::Column {
+        table_id: state.table_key.to_owned(),
+        column_index: state.index,
+    };
+    let badges = column_badges(column, state.is_fk);
+    let has_relation_icon = badges
+        .iter()
+        .any(|badge| matches!(badge, ColumnBadge::Pk | ColumnBadge::Fk));
+    let is_pk = badges.contains(&ColumnBadge::Pk);
+    let menu_item = SidebarMenuItem {
+        schema: String::new(),
+        name: col_name.clone(),
+        column: Some(col_name.clone()),
+        definition: None,
+    };
+    let row = sub_row_shell(
+        format!("sidebar-col-{}-{}", state.table_key, column.name),
+        state.is_cursor,
+        cx,
+    )
+    .on_click(cx.listener(move |this, _, window, cx| {
+        this.place_sidebar_cursor(cursor.clone(), window, cx);
+        this.insert_sidebar_column(&col_name, window, cx);
+    }))
+    .child(render_column_left(
+        &badges,
+        has_relation_icon,
+        column,
+        state.highlight_spans,
+        cx,
+    ))
+    .child(render_column_right(column, is_pk, cx));
+    with_sidebar_menu(row, SidebarMenuTarget::Column, menu_item, cx.weak_entity())
+}
+
+fn render_column_left(
+    badges: &[ColumnBadge],
+    has_relation_icon: bool,
+    column: &UiSchemaColumn,
+    highlight_spans: Option<&[(usize, usize)]>,
+    cx: &Context<QueryWorkbench>,
+) -> AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .gap_1()
+        .min_w(px(0.))
+        .flex_1()
+        .when(!has_relation_icon, |row| {
+            row.child(
+                Icon::new(LucideIcon::Columns3)
+                    .xsmall()
+                    .text_color(cx.theme().muted_foreground),
+            )
+        })
+        .children(badges.iter().filter_map(|badge| {
+            match badge {
+                ColumnBadge::Pk => Some(
+                    Icon::new(LucideIcon::KeyRound)
+                        .xsmall()
+                        .text_color(object_kind_color(ObjectKindToken::PrimaryKey, cx.theme()))
+                        .into_any_element(),
+                ),
+                ColumnBadge::Fk => Some(
+                    Icon::new(LucideIcon::Link2)
+                        .xsmall()
+                        .text_color(object_kind_color(ObjectKindToken::ForeignKey, cx.theme()))
+                        .into_any_element(),
+                ),
+                ColumnBadge::Nullable => None,
+            }
+        }))
+        .child(
+            div()
+                .min_w(px(0.))
+                .flex_1()
+                .text_color(if column.nullable {
+                    cx.theme().muted_foreground
+                } else {
+                    cx.theme().foreground
+                })
+                .child(render_highlighted_text(
+                    &column.name,
+                    highlight_spans,
+                    cx.theme().primary.opacity(0.22),
+                    cx.theme().foreground,
+                )),
+        )
+        .into_any_element()
+}
+
+fn render_column_right(column: &UiSchemaColumn, is_pk: bool, cx: &Context<QueryWorkbench>) -> AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .flex_shrink_0()
+        .gap_1()
+        .child(
+            div()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_color(cx.theme().muted_foreground)
+                .child(column.data_type.clone()),
+        )
+        .when(column.nullable && !is_pk, |row| {
+            row.child(Tag::secondary().outline().xsmall().child("NULL"))
+        })
+        .into_any_element()
+}
+
+pub(super) fn render_sidebar_fk_row(
+    table_key: &str,
+    fk_index: usize,
+    fk: &UiSchemaForeignKey,
+    is_cursor: bool,
+    cx: &mut Context<QueryWorkbench>,
+) -> AnyElement {
+    let target_id = format!("{}.{}", fk.to_schema, fk.to_table);
+    let cursor = SidebarCursor::ForeignKey {
+        table_id: table_key.to_owned(),
+        fk_index,
+    };
+    let menu_item = SidebarMenuItem {
+        schema: fk.to_schema.clone(),
+        name: fk.to_table.clone(),
+        column: Some(fk.name.clone()),
+        definition: None,
+    };
+    let summary = format!("{} → {}", fk.from_columns.join(", "), fk.to_table);
+    let row = sub_row_shell(format!("sidebar-fk-{table_key}-{fk_index}"), is_cursor, cx)
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.place_sidebar_cursor(cursor.clone(), window, cx);
+            this.locate_table_by_id(&target_id, window, cx);
+        }))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .min_w(px(0.))
+                .flex_1()
+                .child(
+                    Icon::new(LucideIcon::Link2)
+                        .xsmall()
+                        .text_color(object_kind_color(ObjectKindToken::ForeignKey, cx.theme())),
+                )
+                .child(div().truncate().text_color(cx.theme().muted_foreground).child(summary)),
+        )
+        .child(Tag::success().outline().xsmall().child("FK"));
+    with_sidebar_menu(row, SidebarMenuTarget::ForeignKey, menu_item, cx.weak_entity())
+}
+
+pub(super) fn render_sidebar_trigger_row(
+    table_key: &str,
+    trigger_index: usize,
+    trigger: &UiTriggerSummary,
+    is_cursor: bool,
+    cx: &mut Context<QueryWorkbench>,
+) -> AnyElement {
+    let cursor = SidebarCursor::Trigger {
+        table_id: table_key.to_owned(),
+        trigger_index,
+    };
+    let definition = trigger.definition.clone();
+    let menu_item = SidebarMenuItem {
+        schema: trigger.schema.clone(),
+        name: trigger.name.clone(),
+        column: None,
+        definition: Some(definition.clone()),
+    };
+    let trigger_color = if trigger.enabled {
+        object_kind_color(ObjectKindToken::Trigger, cx.theme())
+    } else {
+        cx.theme().muted_foreground.opacity(0.6)
+    };
+    let row = sub_row_shell(format!("sidebar-trigger-{table_key}-{trigger_index}"), is_cursor, cx)
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.place_sidebar_cursor(cursor.clone(), window, cx);
+            if definition.trim().is_empty() {
+                this.active_tab_mut().error = Some("The database returned no definition.".to_owned());
+            } else {
+                this.open_sql(&definition, window, cx);
+            }
+            cx.notify();
+        }))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .min_w(px(0.))
+                .flex_1()
+                .child(Icon::new(LucideIcon::Zap).xsmall().text_color(trigger_color))
+                .child(
+                    div()
+                        .truncate()
+                        .text_color(if trigger.enabled {
+                            cx.theme().foreground
+                        } else {
+                            cx.theme().muted_foreground
+                        })
+                        .child(trigger.name.clone()),
+                ),
+        )
+        .when(!trigger.enabled, |row| {
+            row.child(Tag::secondary().outline().xsmall().child("OFF"))
+        });
+    with_sidebar_menu(row, SidebarMenuTarget::Object, menu_item, cx.weak_entity())
+}
+
+fn sub_row_shell(id: String, is_cursor: bool, cx: &Context<QueryWorkbench>) -> gpui_kit::Stateful<gpui_kit::Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_between()
+        .h(px(COLUMN_ROW_HEIGHT))
+        .w_full()
+        .pl_6()
+        .pr_2()
+        .gap_1p5()
+        .rounded(tokens::radius_sm())
+        .text_size(tokens::text_badge())
+        .cursor_pointer()
+        .when(is_cursor, |row| row.bg(cx.theme().colors.list_active))
+        .hover(|row| row.bg(cx.theme().colors.secondary_hover))
+}

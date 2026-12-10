@@ -1,15 +1,15 @@
 //! Left-hand schema explorer: filter, virtualized expandable table list and selected table details.
 
-use crate::app::tokens;
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use db_pro_protocol::{UiSchemaColumn, UiSchemaSummary, UiTableSummary};
+use db_pro_core::domain::history::SidebarTableNameFilter;
+use db_pro_protocol::UiSchemaSummary;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
-    input::{Input, InputEvent, InputState},
+    input::{InputEvent, InputState},
     scroll::{Scrollbar, ScrollbarMode},
     skeleton::Skeleton,
     tag::Tag,
@@ -18,23 +18,32 @@ use gpui_kit::component::{
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, size, AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement as _, KeyDownEvent, ParentElement as _, ScrollStrategy, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window,
+    div, px, size, AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, FocusHandle,
+    InteractiveElement as _, IntoElement as _, KeyDownEvent, Modifiers, ParentElement as _, ScrollStrategy,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window,
 };
 
-use super::sidebar_menu::{with_sidebar_menu, SidebarMenuItem};
+use db_pro_core::application::table_sql_templates::TableSqlTemplateKind;
+
+use super::sidebar_filter::{SidebarQueryMatcher, SidebarSearchMode};
+use super::sidebar_filter_view::PersistentFilterDialogState;
 use super::sidebar_model::{
-    build_rows, column_badges, group_by_schema, object_icon, sidebar_key_effect, ColumnBadge, SidebarCursor,
-    SidebarKey, SidebarKeyEffect, SidebarMenuTarget, SidebarRow,
+    build_rows_filtered, group_by_schema, sidebar_key_effect, SidebarCursor, SidebarKey, SidebarKeyEffect, SidebarRow,
 };
 use super::sidebar_objects::ObjectKind;
+use super::sidebar_rows::{
+    render_sidebar_column_row, render_sidebar_fk_row, render_sidebar_schema_row, render_sidebar_table_entry,
+    render_sidebar_trigger_row, ColumnRowState, SchemaRowState, TableRowState,
+};
+use super::sidebar_selection::{format_batch_table_names, split_table_id, SidebarSelection};
 use super::QueryWorkbench;
+use crate::app::notifications::FeedbackLevel;
 use crate::app::preferences::AppSettings;
-use crate::app::theme::{driver_accent_color, driver_short_tag, object_kind_color, ObjectKindToken};
+use crate::app::theme::{driver_accent_color, driver_short_tag};
+use crate::app::tokens;
 
-const ROW_HEIGHT: f32 = 26.;
-const COLUMN_ROW_HEIGHT: f32 = 24.;
+pub(super) const ROW_HEIGHT: f32 = 26.;
+pub(super) const COLUMN_ROW_HEIGHT: f32 = 24.;
 /// Right padding inside explorer lists so row text stays clear of the scrollbar track.
 pub(super) const SCROLLBAR_GUTTER: f32 = 10.;
 
@@ -46,7 +55,7 @@ pub(super) struct SchemaSidebar {
     pub(super) object_scroll: VirtualListScrollHandle,
     /// Keyboard cursor in the table tree; table rows also drive the table selector.
     cursor: Option<SidebarCursor>,
-    tree_focus: FocusHandle,
+    pub(super) tree_focus: FocusHandle,
     /// Open schema groups; `None` until the user toggles one, so the default follows the schema
     /// selector.
     pub(super) expanded_schemas: Option<HashSet<String>>,
@@ -55,14 +64,31 @@ pub(super) struct SchemaSidebar {
     pub(super) pinned_collapsed: bool,
     /// Active read-only "Peek Structure" modal target (`schema`, `table`).
     pub(super) peek_table: Option<(String, String)>,
+    /// Active search matching mode (`Contains` / `Fuzzy` / `Regex`).
+    pub(super) search_mode: SidebarSearchMode,
+    /// Persistent Include/Exclude wildcard table filters for this connection.
+    pub(super) persistent_filter: SidebarTableNameFilter,
+    /// Active modal state for editing persistent table name filters.
+    pub(super) filter_dialog: Option<PersistentFilterDialogState>,
+    /// Multi-selection state for batch table actions (`Shift+Click` / `Cmd+Click`).
+    pub(super) selection: SidebarSelection,
 }
 
 impl SchemaSidebar {
     pub(super) fn new(connection_id: &str, cx: &mut App) -> Self {
-        let pinned_tables = cx
+        let (pinned_tables, persistent_filter) = cx
             .try_global::<AppSettings>()
-            .and_then(|settings| settings.0.pinned_tables.get(connection_id))
-            .cloned()
+            .map(|settings| {
+                (
+                    settings.0.pinned_tables.get(connection_id).cloned().unwrap_or_default(),
+                    settings
+                        .0
+                        .sidebar_table_filters
+                        .get(connection_id)
+                        .cloned()
+                        .unwrap_or_default(),
+                )
+            })
             .unwrap_or_default();
         Self {
             kind: ObjectKind::default(),
@@ -76,8 +102,23 @@ impl SchemaSidebar {
             pinned_tables,
             pinned_collapsed: false,
             peek_table: None,
+            search_mode: SidebarSearchMode::default(),
+            persistent_filter,
+            filter_dialog: None,
+            selection: SidebarSelection::default(),
         }
     }
+}
+
+struct TableListRenderContext {
+    summary: Rc<UiSchemaSummary>,
+    rows: Vec<SidebarRow>,
+    selected: Option<String>,
+    selection: SidebarSelection,
+    expanded: HashSet<String>,
+    cursor: Option<SidebarCursor>,
+    matcher: Rc<SidebarQueryMatcher>,
+    grouped: bool,
 }
 
 impl QueryWorkbench {
@@ -103,17 +144,16 @@ impl QueryWorkbench {
             .gap_2()
             .pr_2()
             .child(self.render_sidebar_header(cx))
-            .child(self.render_object_kinds(cx));
-        if let Some((filter, _)) = &self.sidebar.filter {
-            sidebar = sidebar.child(Input::new(filter).xsmall());
-        }
+            .child(self.render_object_kinds(cx))
+            .child(self.render_sidebar_filter_bar(cx));
         sidebar = if self.sidebar.kind == ObjectKind::Tables {
             sidebar
                 .children(self.render_pinned_tables(cx))
+                .children(self.render_selection_strip(cx))
                 .child(self.render_table_list(cx))
                 .child(self.render_table_columns(cx))
         } else {
-            let sidebar = sidebar.child(self.render_object_list(&self.sidebar_filter_text(cx), cx));
+            let sidebar = sidebar.child(self.render_object_list(&self.sidebar_filter_text(cx).to_lowercase(), cx));
             if self.sidebar.kind == ObjectKind::Functions {
                 sidebar.child(self.render_routine_debug(cx))
             } else {
@@ -189,11 +229,11 @@ impl QueryWorkbench {
             .into_any_element()
     }
 
-    fn sidebar_filter_text(&self, cx: &Context<Self>) -> String {
+    pub(super) fn sidebar_filter_text(&self, cx: &Context<Self>) -> String {
         self.sidebar
             .filter
             .as_ref()
-            .map(|(filter, _)| filter.read(cx).value().trim().to_lowercase())
+            .map(|(filter, _)| filter.read(cx).value().trim().to_owned())
             .unwrap_or_default()
     }
 
@@ -206,122 +246,205 @@ impl QueryWorkbench {
         };
         let rows = self.sidebar_rows(&summary, cx);
         if rows.is_empty() {
-            let message = if summary.table_details.is_empty() {
-                "No tables found"
-            } else {
-                "No matching tables"
-            };
-            return Empty::new()
-                .header(
-                    EmptyHeader::new()
-                        .media(
-                            EmptyMedia::new()
-                                .with_variant(EmptyMediaVariant::Icon)
-                                .child(Icon::new(LucideIcon::Table)),
-                        )
-                        .title(EmptyTitle::new().child(message))
-                        .description(EmptyDescription::new().child("Try another filter or reload the schema.")),
-                )
-                .into_any_element();
+            return render_empty_table_list(summary.table_details.is_empty());
         }
-        let selected = self
-            .active_tab()
-            .query_schema
-            .selected_table(cx)
-            .map(|table| format!("{}.{}", table.schema, table.name));
-        let expanded = self.sidebar.expanded_tables.clone();
-        let cursor = self.sidebar.cursor.clone();
-        let grouped = matches!(rows.first(), Some(SidebarRow::Schema { .. }));
-        let indent = move |row: AnyElement| {
-            if grouped {
-                div().pl_3().child(row).into_any_element()
-            } else {
-                row
-            }
-        };
-        let sizes = Rc::new(
-            rows.iter()
-                .map(|row| {
-                    let height = match row {
-                        SidebarRow::Schema { .. } | SidebarRow::Table { .. } => ROW_HEIGHT,
-                        SidebarRow::Column { .. } => COLUMN_ROW_HEIGHT,
-                    };
-                    size(px(0.), px(height))
-                })
-                .collect::<Vec<_>>(),
-        );
-        // GPUI Kit Tree does not virtualize rows, so keep the virtual list for large schemas.
+        let sizes = Rc::new(rows.iter().map(row_size).collect::<Vec<_>>());
+        let list_ctx = Rc::new(TableListRenderContext {
+            summary,
+            grouped: matches!(rows.first(), Some(SidebarRow::Schema { .. })),
+            rows,
+            selected: self
+                .active_tab()
+                .query_schema
+                .selected_table(cx)
+                .map(|table| format!("{}.{}", table.schema, table.name)),
+            selection: self.sidebar.selection.clone(),
+            expanded: self.sidebar.expanded_tables.clone(),
+            cursor: self.sidebar.cursor.clone(),
+            matcher: Rc::new(SidebarQueryMatcher::compile(
+                &self.sidebar_filter_text(cx),
+                self.sidebar.search_mode,
+            )),
+        });
         let list = v_virtual_list(cx.entity(), "sidebar-tables", sizes, move |_, range, _, cx| {
             range
-                .map(|row| match &rows[row] {
-                    SidebarRow::Schema { name, table_count } => {
-                        let is_open = matches!(rows.get(row + 1), Some(SidebarRow::Table { .. }));
-                        let is_cursor = cursor.as_ref() == Some(&SidebarCursor::Schema(name.clone()));
-                        render_sidebar_schema_row(name, *table_count, is_open, is_cursor, cx)
-                    }
-                    SidebarRow::Table { id, index } => {
-                        let table = &summary.table_details[*index];
-                        let is_selected = selected.as_deref() == Some(id.as_str());
-                        let is_expanded = expanded.contains(id);
-                        indent(render_sidebar_table_entry(
-                            table,
-                            id.clone(),
-                            is_selected,
-                            is_expanded,
-                            cx,
-                        ))
-                    }
-                    SidebarRow::Column {
-                        table_id,
-                        table_index,
-                        column_index,
-                    } => {
-                        let table = &summary.table_details[*table_index];
-                        let column = &table.columns[*column_index];
-                        let is_fk = table
-                            .foreign_keys
-                            .iter()
-                            .any(|fk| fk.from_columns.contains(&column.name));
-                        let is_cursor = cursor
-                            == Some(SidebarCursor::Column {
-                                table_id: table_id.clone(),
-                                column_index: *column_index,
-                            });
-                        indent(render_sidebar_column_row(
-                            table_id,
-                            *column_index,
-                            column,
-                            is_fk,
-                            is_cursor,
-                            cx,
-                        ))
-                    }
-                })
+                .map(|idx| render_virtual_table_row(&list_ctx, idx, cx))
                 .collect::<Vec<_>>()
         })
         .pr(px(SCROLLBAR_GUTTER))
         .track_scroll(&self.sidebar.table_scroll);
+        self.wrap_focusable_tree(list.into_any_element(), cx)
+    }
+
+    fn wrap_focusable_tree(&self, list: AnyElement, cx: &mut Context<Self>) -> AnyElement {
         div()
             .id("sidebar-tree")
             .track_focus(&self.sidebar.tree_focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.modifiers.modified() {
-                    return;
-                }
-                if let Some(key) = SidebarKey::from_keystroke(&event.keystroke.key) {
-                    this.on_sidebar_key(key, window, cx);
-                    cx.stop_propagation();
-                }
+                this.handle_sidebar_tree_key(event, window, cx);
             }))
             .flex()
             .flex_col()
             .flex_1()
             .min_h(px(0.))
-            .child(render_scrolling_list(
-                list.into_any_element(),
-                &self.sidebar.table_scroll,
-            ))
+            .child(render_scrolling_list(list, &self.sidebar.table_scroll))
             .into_any_element()
+    }
+
+    fn render_selection_strip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.sidebar.selection.is_multi() {
+            return None;
+        }
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .px_1p5()
+                .py_0p5()
+                .rounded(tokens::radius_xs())
+                .bg(cx.theme().secondary)
+                .text_size(tokens::text_badge())
+                .child(format!("{} tables selected", self.sidebar.selection.len()))
+                .child(
+                    Button::new("sidebar-selection-clear")
+                        .ghost()
+                        .xsmall()
+                        .label("Clear")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.sidebar.selection.clear();
+                            cx.notify();
+                        })),
+                )
+                .into_any_element(),
+        )
+    }
+
+    pub(super) fn visible_sidebar_table_ids(&self, cx: &Context<Self>) -> Vec<String> {
+        let Some(summary) = self.active_tab().query_schema.summary.as_deref() else {
+            return Vec::new();
+        };
+        self.sidebar_rows(summary, cx)
+            .into_iter()
+            .filter_map(|row| match row {
+                SidebarRow::Table { id, .. } => Some(id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    pub(super) fn click_sidebar_table(
+        &mut self,
+        table_id: &str,
+        modifiers: Modifiers,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let toggle_mod = if cfg!(target_os = "macos") {
+            modifiers.platform
+        } else {
+            modifiers.control
+        };
+        self.place_sidebar_cursor(SidebarCursor::Table(table_id.to_owned()), window, cx);
+        if modifiers.shift {
+            let visible = self.visible_sidebar_table_ids(cx);
+            self.sidebar.selection.select_range(&visible, table_id);
+            cx.notify();
+            return;
+        }
+        if toggle_mod {
+            self.sidebar.selection.toggle(table_id);
+            cx.notify();
+            return;
+        }
+        self.sidebar.selection.select_single(table_id);
+        self.select_sidebar_table(table_id, window, cx);
+        self.toggle_sidebar_table_expanded(table_id, cx);
+    }
+
+    fn handle_sidebar_tree_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let mods = &event.keystroke.modifiers;
+        let primary_mod = if cfg!(target_os = "macos") {
+            mods.platform && !mods.control
+        } else {
+            mods.control && !mods.platform
+        };
+        if primary_mod && !mods.alt && event.keystroke.key.eq_ignore_ascii_case("c") {
+            if self.copy_selected_sidebar_tables(mods.shift, cx) {
+                cx.stop_propagation();
+            }
+            return;
+        }
+        if mods.modified() {
+            return;
+        }
+        match event.keystroke.key.as_str() {
+            "escape" if self.sidebar.selection.len() > 0 => {
+                self.sidebar.selection.clear();
+                cx.stop_propagation();
+                cx.notify();
+            }
+            "f2" if !self.connection.readonly => {
+                if self.trigger_selected_sidebar_sql(TableSqlTemplateKind::Rename, true, window, cx) {
+                    cx.stop_propagation();
+                }
+            }
+            "delete" | "backspace" if !self.connection.readonly => {
+                if self.trigger_selected_sidebar_sql(TableSqlTemplateKind::Drop, false, window, cx) {
+                    cx.stop_propagation();
+                }
+            }
+            key => {
+                if let Some(nav) = SidebarKey::from_keystroke(key) {
+                    self.on_sidebar_key(nav, window, cx);
+                    cx.stop_propagation();
+                }
+            }
+        }
+    }
+
+    fn selected_table_targets(&self, cx: &Context<Self>) -> Vec<(String, String)> {
+        let visible = self.visible_sidebar_table_ids(cx);
+        let selected = self.sidebar.selection.selected_in_order(&visible);
+        if !selected.is_empty() {
+            return selected.iter().map(|id| split_table_id(id)).collect();
+        }
+        if let Some(SidebarCursor::Table(id)) = &self.sidebar.cursor {
+            return vec![split_table_id(id)];
+        }
+        Vec::new()
+    }
+
+    fn copy_selected_sidebar_tables(&mut self, qualified: bool, cx: &mut Context<Self>) -> bool {
+        let targets = self.selected_table_targets(cx);
+        if targets.is_empty() {
+            return false;
+        }
+        let text = format_batch_table_names(&self.connection.driver, &targets, qualified);
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        self.push_toast(
+            FeedbackLevel::Info,
+            "Copied",
+            format!("Copied {} table name(s).", targets.len()),
+        );
+        cx.notify();
+        true
+    }
+
+    fn trigger_selected_sidebar_sql(
+        &mut self,
+        kind: TableSqlTemplateKind,
+        single_only: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let targets = self.selected_table_targets(cx);
+        if targets.is_empty() || (single_only && targets.len() != 1) {
+            return false;
+        }
+        self.open_batch_table_sql(&targets, kind, window, cx);
+        cx.notify();
+        true
     }
 
     fn on_sidebar_key(&mut self, key: SidebarKey, window: &mut Window, cx: &mut Context<Self>) {
@@ -341,7 +464,21 @@ impl QueryWorkbench {
                 self.toggle_sidebar_table_expanded(&id, cx);
             }
             SidebarKeyEffect::ToggleSchema(name) => self.toggle_sidebar_schema(&name, &summary, cx),
-            SidebarKeyEffect::Activate(SidebarCursor::Table(id)) => {
+            SidebarKeyEffect::Activate(cursor) => self.activate_sidebar_cursor(cursor, &summary, window, cx),
+            SidebarKeyEffect::None => return,
+        }
+        cx.notify();
+    }
+
+    fn activate_sidebar_cursor(
+        &mut self,
+        cursor: SidebarCursor,
+        summary: &UiSchemaSummary,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match cursor {
+            SidebarCursor::Table(id) => {
                 if let Some(table) = summary
                     .table_details
                     .iter()
@@ -350,7 +487,7 @@ impl QueryWorkbench {
                     self.open_table_preview(table.schema.clone(), table.name.clone(), window, cx);
                 }
             }
-            SidebarKeyEffect::Activate(SidebarCursor::Column { table_id, column_index }) => {
+            SidebarCursor::Column { table_id, column_index } => {
                 let column = summary
                     .table_details
                     .iter()
@@ -361,20 +498,46 @@ impl QueryWorkbench {
                     self.insert_sidebar_column(&column, window, cx);
                 }
             }
-            SidebarKeyEffect::Activate(SidebarCursor::Schema(_)) | SidebarKeyEffect::None => {}
+            SidebarCursor::ForeignKey { table_id, fk_index } => {
+                let target = summary
+                    .table_details
+                    .iter()
+                    .find(|table| format!("{}.{}", table.schema, table.name) == table_id)
+                    .and_then(|table| table.foreign_keys.get(fk_index))
+                    .map(|fk| format!("{}.{}", fk.to_schema, fk.to_table));
+                if let Some(target) = target {
+                    self.locate_table_by_id(&target, window, cx);
+                }
+            }
+            SidebarCursor::Trigger { trigger_index, .. } => {
+                if let Some(trigger) = summary.triggers.get(trigger_index) {
+                    if trigger.definition.trim().is_empty() {
+                        self.active_tab_mut().error = Some("The database returned no definition.".to_owned());
+                    } else {
+                        self.open_sql(&trigger.definition, window, cx);
+                    }
+                }
+            }
+            SidebarCursor::Schema(_) => {}
         }
-        cx.notify();
     }
 
     pub(super) fn sidebar_rows(&self, summary: &UiSchemaSummary, cx: &Context<Self>) -> Vec<SidebarRow> {
         let query = self.sidebar_filter_text(cx);
-        let rows = build_rows(&summary.table_details, &self.sidebar.expanded_tables, &query);
+        let matcher = SidebarQueryMatcher::compile(&query, self.sidebar.search_mode);
+        let rows = build_rows_filtered(
+            &summary.table_details,
+            &summary.triggers,
+            &self.sidebar.expanded_tables,
+            &matcher,
+            &self.sidebar.persistent_filter,
+        );
         let expanded_schemas = self.sidebar_expanded_schemas(summary, cx);
         group_by_schema(
             rows,
             &summary.table_details,
             &expanded_schemas,
-            !query.trim().is_empty(),
+            !query.trim().is_empty() || !self.sidebar.persistent_filter.is_empty(),
         )
     }
 
@@ -392,7 +555,7 @@ impl QueryWorkbench {
             .collect()
     }
 
-    fn toggle_sidebar_schema(&mut self, name: &str, summary: &UiSchemaSummary, cx: &mut Context<Self>) {
+    pub(super) fn toggle_sidebar_schema(&mut self, name: &str, summary: &UiSchemaSummary, cx: &mut Context<Self>) {
         let mut expanded = self.sidebar_expanded_schemas(summary, cx);
         if !expanded.remove(name) {
             expanded.insert(name.to_owned());
@@ -479,7 +642,7 @@ impl QueryWorkbench {
         cx.notify();
     }
 
-    fn toggle_sidebar_table_expanded(&mut self, key: &str, cx: &mut Context<Self>) {
+    pub(super) fn toggle_sidebar_table_expanded(&mut self, key: &str, cx: &mut Context<Self>) {
         if !self.sidebar.expanded_tables.remove(key) {
             self.sidebar.expanded_tables.insert(key.to_owned());
         }
@@ -492,248 +655,129 @@ impl QueryWorkbench {
     }
 }
 
-fn render_sidebar_schema_row(
-    name: &str,
-    table_count: usize,
-    is_open: bool,
-    is_cursor: bool,
-    cx: &mut Context<QueryWorkbench>,
-) -> AnyElement {
-    let colors = cx.theme().colors;
-    let toggle_name = name.to_owned();
-    let cursor = SidebarCursor::Schema(name.to_owned());
-    div()
-        .id(format!("sidebar-schema-{name}"))
-        .flex()
-        .items_center()
-        .gap_1()
-        .h(px(ROW_HEIGHT))
-        .w_full()
-        .px_1p5()
-        .rounded(tokens::radius_sm())
-        .text_size(tokens::text_badge())
-        .font_semibold()
-        .text_color(colors.muted_foreground)
-        .cursor_pointer()
-        .when(is_cursor, |row| row.bg(colors.list_active))
-        .hover(|row| row.bg(colors.secondary_hover))
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.place_sidebar_cursor(cursor.clone(), window, cx);
-            if let Some(summary) = this.active_tab().query_schema.summary.clone() {
-                this.toggle_sidebar_schema(&toggle_name, &summary, cx);
-            }
-        }))
-        .child(
-            Icon::new(if is_open {
-                LucideIcon::ChevronDown
-            } else {
-                LucideIcon::ChevronRight
-            })
-            .xsmall(),
-        )
-        .child(Icon::new(LucideIcon::Database).xsmall())
-        .child(div().flex_1().min_w(px(0.)).truncate().child(name.to_owned()))
-        .child(
-            div()
-                .flex_shrink_0()
-                .text_size(tokens::text_badge())
-                .child(table_count.to_string()),
+fn row_size(row: &SidebarRow) -> gpui_kit::Size<gpui_kit::Pixels> {
+    let height = match row {
+        SidebarRow::Schema { .. } | SidebarRow::Table { .. } => ROW_HEIGHT,
+        SidebarRow::Column { .. } | SidebarRow::ForeignKey { .. } | SidebarRow::Trigger { .. } => COLUMN_ROW_HEIGHT,
+    };
+    size(px(0.), px(height))
+}
+
+fn render_empty_table_list(no_tables: bool) -> AnyElement {
+    let message = if no_tables {
+        "No tables found"
+    } else {
+        "No matching tables"
+    };
+    Empty::new()
+        .header(
+            EmptyHeader::new()
+                .media(
+                    EmptyMedia::new()
+                        .with_variant(EmptyMediaVariant::Icon)
+                        .child(Icon::new(LucideIcon::Table)),
+                )
+                .title(EmptyTitle::new().child(message))
+                .description(EmptyDescription::new().child("Try another filter or reload the schema.")),
         )
         .into_any_element()
 }
 
-fn render_sidebar_table_entry(
-    table: &UiTableSummary,
-    key: String,
-    is_selected: bool,
-    is_expanded: bool,
+fn render_virtual_table_row(
+    list: &TableListRenderContext,
+    row_index: usize,
     cx: &mut Context<QueryWorkbench>,
 ) -> AnyElement {
-    let select_key = key.clone();
-    let menu_item = SidebarMenuItem {
-        schema: table.schema.clone(),
-        name: table.name.clone(),
-        column: None,
-        definition: None,
+    let indent = |row: AnyElement| {
+        if list.grouped {
+            div().pl_3().child(row).into_any_element()
+        } else {
+            row
+        }
     };
-    let preview_schema = table.schema.clone();
-    let preview_name = table.name.clone();
-    let colors = cx.theme().colors;
-    let chevron = if is_expanded {
-        LucideIcon::ChevronDown
-    } else {
-        LucideIcon::ChevronRight
-    };
-
-    let header = div()
-        .id(format!("sidebar-table-{key}"))
-        .flex()
-        .items_center()
-        .gap_1()
-        .h(px(ROW_HEIGHT))
-        .w_full()
-        .px_1p5()
-        .rounded(tokens::radius_sm())
-        .text_size(tokens::text_caption())
-        .cursor_pointer()
-        .when(is_selected, |row| row.bg(colors.list_active))
-        .hover(|row| row.bg(colors.secondary_hover))
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.place_sidebar_cursor(SidebarCursor::Table(select_key.clone()), window, cx);
-            this.select_sidebar_table(&select_key, window, cx);
-            this.toggle_sidebar_table_expanded(&select_key, cx);
-        }))
-        .child(Icon::new(chevron).xsmall().text_color(colors.muted_foreground))
-        .child(
-            Icon::new(object_icon(ObjectKind::Tables))
-                .xsmall()
-                .text_color(object_kind_color(ObjectKindToken::Table, cx.theme())),
-        )
-        .child(div().flex_1().min_w(px(0.)).truncate().child(table.name.clone()))
-        .when_some(table.row_count, |row, count| {
-            row.child(
-                div()
-                    .flex_shrink_0()
-                    .text_size(tokens::text_badge())
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .text_color(colors.muted_foreground)
-                    .child(format!("{count} rows")),
-            )
-        })
-        .when(table.row_count.is_none(), |row| {
-            row.child(
-                div()
-                    .flex_shrink_0()
-                    .text_size(tokens::text_badge())
-                    .text_color(colors.muted_foreground)
-                    .child(format!("{} cols", table.columns.len())),
-            )
-        })
-        .when(is_selected, |row| {
-            row.child(
-                div()
-                    .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        Button::new(format!("sidebar-preview-{key}"))
-                            .ghost()
-                            .xsmall()
-                            .icon(LucideIcon::Eye)
-                            .tooltip("View rows")
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.open_table_preview(preview_schema.clone(), preview_name.clone(), window, cx);
-                                cx.notify();
-                            })),
-                    ),
-            )
-        });
-
-    with_sidebar_menu(header, SidebarMenuTarget::Table, menu_item, cx.weak_entity())
-}
-
-fn render_sidebar_column_row(
-    table_key: &str,
-    index: usize,
-    column: &UiSchemaColumn,
-    is_fk: bool,
-    is_cursor: bool,
-    cx: &mut Context<QueryWorkbench>,
-) -> AnyElement {
-    let col_name = column.name.clone();
-    let cursor = SidebarCursor::Column {
-        table_id: table_key.to_owned(),
-        column_index: index,
-    };
-    let badges = column_badges(column, is_fk);
-    let has_relation_icon = badges
-        .iter()
-        .any(|badge| matches!(badge, ColumnBadge::Pk | ColumnBadge::Fk));
-    // Some drivers report a primary key column as nullable; a NULL tag on a key reads as a bug.
-    let is_pk = badges.contains(&ColumnBadge::Pk);
-    let (schema, table) = table_key.split_once('.').unwrap_or(("", table_key));
-    let menu_item = SidebarMenuItem {
-        schema: schema.to_owned(),
-        name: table.to_owned(),
-        column: Some(column.name.clone()),
-        definition: None,
-    };
-    let row = div()
-        .id(format!("sidebar-col-{table_key}-{index}"))
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap_1p5()
-        .h(px(COLUMN_ROW_HEIGHT))
-        .w_full()
-        .pl_8()
-        .pr_1p5()
-        .rounded(tokens::radius_xs())
-        .text_size(tokens::text_badge())
-        .cursor_pointer()
-        .when(is_cursor, |row| row.bg(cx.theme().colors.list_active))
-        .hover(|row| row.bg(cx.theme().colors.secondary_hover))
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.place_sidebar_cursor(cursor.clone(), window, cx);
-            this.insert_sidebar_column(&col_name, window, cx);
-        }))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .min_w(px(0.))
-                .flex_1()
-                .when(!has_relation_icon, |row| {
-                    row.child(
-                        Icon::new(LucideIcon::Columns3)
-                            .xsmall()
-                            .text_color(cx.theme().muted_foreground),
-                    )
-                })
-                .children(badges.into_iter().filter_map(|badge| {
-                    match badge {
-                        ColumnBadge::Pk => Some(
-                            Icon::new(LucideIcon::KeyRound)
-                                .xsmall()
-                                .text_color(object_kind_color(ObjectKindToken::PrimaryKey, cx.theme()))
-                                .into_any_element(),
-                        ),
-                        ColumnBadge::Fk => Some(
-                            Icon::new(LucideIcon::Link2)
-                                .xsmall()
-                                .text_color(object_kind_color(ObjectKindToken::ForeignKey, cx.theme()))
-                                .into_any_element(),
-                        ),
-                        ColumnBadge::Nullable => None,
-                    }
-                }))
-                .child(
-                    div()
-                        .truncate()
-                        .text_color(if column.nullable {
-                            cx.theme().muted_foreground
-                        } else {
-                            cx.theme().foreground
-                        })
-                        .child(column.name.clone()),
-                ),
-        )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .flex_shrink_0()
-                .gap_1()
-                .child(
-                    div()
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .text_color(cx.theme().muted_foreground)
-                        .child(column.data_type.clone()),
-                )
-                .when(column.nullable && !is_pk, |row| {
-                    row.child(Tag::secondary().outline().xsmall().child("NULL"))
+    match &list.rows[row_index] {
+        SidebarRow::Schema { name, table_count } => render_sidebar_schema_row(
+            SchemaRowState {
+                name,
+                table_count: *table_count,
+                is_open: matches!(list.rows.get(row_index + 1), Some(SidebarRow::Table { .. })),
+                is_cursor: list.cursor.as_ref() == Some(&SidebarCursor::Schema(name.clone())),
+            },
+            cx,
+        ),
+        SidebarRow::Table { id, index } => {
+            let table = &list.summary.table_details[*index];
+            let spans = list.matcher.highlight_spans(&table.name);
+            indent(render_sidebar_table_entry(
+                TableRowState {
+                    table,
+                    key: id.clone(),
+                    is_selected: list.selection.contains(id)
+                        || (!list.selection.is_multi() && list.selected.as_deref() == Some(id.as_str())),
+                    is_expanded: list.expanded.contains(id),
+                    highlight_spans: spans.as_deref(),
+                },
+                cx,
+            ))
+        }
+        SidebarRow::Column {
+            table_id,
+            table_index,
+            column_index,
+        } => {
+            let table = &list.summary.table_details[*table_index];
+            let column = &table.columns[*column_index];
+            let spans = list.matcher.highlight_spans(&column.name);
+            indent(render_sidebar_column_row(
+                ColumnRowState {
+                    table_key: table_id,
+                    index: *column_index,
+                    column,
+                    is_fk: table
+                        .foreign_keys
+                        .iter()
+                        .any(|fk| fk.from_columns.contains(&column.name)),
+                    is_cursor: list.cursor
+                        == Some(SidebarCursor::Column {
+                            table_id: table_id.clone(),
+                            column_index: *column_index,
+                        }),
+                    highlight_spans: spans.as_deref(),
+                },
+                cx,
+            ))
+        }
+        SidebarRow::ForeignKey {
+            table_id,
+            table_index,
+            fk_index,
+        } => indent(render_sidebar_fk_row(
+            table_id,
+            *fk_index,
+            &list.summary.table_details[*table_index].foreign_keys[*fk_index],
+            list.cursor
+                == Some(SidebarCursor::ForeignKey {
+                    table_id: table_id.clone(),
+                    fk_index: *fk_index,
                 }),
-        );
-    with_sidebar_menu(row, SidebarMenuTarget::Column, menu_item, cx.weak_entity())
+            cx,
+        )),
+        SidebarRow::Trigger {
+            table_id,
+            trigger_index,
+            ..
+        } => indent(render_sidebar_trigger_row(
+            table_id,
+            *trigger_index,
+            &list.summary.triggers[*trigger_index],
+            list.cursor
+                == Some(SidebarCursor::Trigger {
+                    table_id: table_id.clone(),
+                    trigger_index: *trigger_index,
+                }),
+            cx,
+        )),
+    }
 }
 
 /// A virtual list with a visible vertical scrollbar, so long schemas show where you are.
