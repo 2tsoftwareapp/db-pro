@@ -198,53 +198,6 @@ fn is_cargo_target_binary() -> bool {
         })
 }
 
-/// The developer-convenience connection seeded on first launch, if any.
-///
-/// Debug builds seed the developer's local PostgreSQL fixture so `cargo run`
-/// starts with a usable connection. Release builds must not: a shipped binary
-/// must never write a developer's private connection metadata into a user's
-/// connection store (goal-3 §16 — never package local connection metadata or
-/// credentials).
-#[cfg(debug_assertions)]
-fn developer_preset_connection() -> Option<db_pro_core::domain::connection::ConnectionConfig> {
-    Some(db_pro_core::domain::connection::ConnectionConfig {
-        name: "Xe Lạc Hồng (PostgreSQL)".to_owned(),
-        host: "127.0.0.1".to_owned(),
-        port: 5433,
-        database: "fullstack_starter".to_owned(),
-        username: "postgres".to_owned(),
-        driver: db_pro_core::domain::connection::DriverType::Postgres,
-        ssl_mode: db_pro_core::domain::connection::SslMode::Disable,
-        ssh_tunnel: None,
-        ssh_profile_id: None,
-        ssl_root_cert_path: None,
-        ssl_client_cert_path: None,
-        ssl_client_key_path: None,
-        query_timeout_ms: 30_000,
-        max_rows: db_pro_core::domain::connection::PRODUCT_MAX_ROWS,
-        color: Some("#6366f1".to_owned()),
-        tags: vec!["docker".to_owned(), "xe-lac-hong".to_owned()],
-        group: None,
-        favorite: false,
-        environment: Default::default(),
-        readonly: false,
-        create_if_missing: false,
-    })
-}
-
-/// Release builds seed nothing — see `developer_preset_connection`.
-#[cfg(not(debug_assertions))]
-fn developer_preset_connection() -> Option<db_pro_core::domain::connection::ConnectionConfig> {
-    None
-}
-
-/// Log text for a failed seeding attempt, kept next to the preset it names so
-/// the developer label does not survive into a release binary.
-#[cfg(debug_assertions)]
-const SEED_FAILURE_MESSAGE: &str = "failed to seed default Xe Lạc Hồng connection";
-#[cfg(not(debug_assertions))]
-const SEED_FAILURE_MESSAGE: &str = "failed to seed the developer default connection";
-
 fn sample_sqlite_connection_config(path: &std::path::Path) -> db_pro_core::domain::connection::ConnectionConfig {
     db_pro_core::domain::connection::ConnectionConfig {
         name: "Sample E-Commerce (SQLite)".to_owned(),
@@ -421,25 +374,10 @@ async fn seed_enterprise_pg_sample_connection(runtime: &DbProRuntime) {
     }
 }
 
-/// Seeds the demo PostgreSQL connection the first time the app runs.
+/// Seeds the sample connections the first time the app runs.
 async fn seed_default_connection(runtime: &DbProRuntime) {
     seed_sqlite_sample_fixture(runtime).await;
     seed_enterprise_pg_sample_connection(runtime).await;
-    let Some(config) = developer_preset_connection() else {
-        return;
-    };
-    let database = config.database.clone();
-    let port = config.port;
-    let existing = runtime.connections().list().await.unwrap_or_default();
-    if existing
-        .iter()
-        .any(|c| c.config.database == database && c.config.port == port)
-    {
-        return;
-    }
-    if let Err(err) = runtime.connections().create(config, "postgres").await {
-        tracing::warn!("{SEED_FAILURE_MESSAGE}: {err}");
-    }
 }
 
 /// Pins the initial window size from `DB_PRO_WINDOW_SIZE` (`1280x800`), instead of

@@ -53,26 +53,6 @@ fn cwd_fallback_is_used_only_when_nothing_else_resolves() {
     assert_eq!(chosen, PathBuf::from(".db-pro-data"));
 }
 
-/// Regression guard for the S-2 release-hygiene finding: the developer
-/// connection preset is seeded by debug builds only. `cargo test --release`
-/// exercises the release half of this assertion.
-#[test]
-fn developer_connection_preset_is_gated_to_debug_builds() {
-    let preset = developer_preset_connection();
-
-    assert_eq!(
-        preset.is_some(),
-        cfg!(debug_assertions),
-        "the developer connection preset must exist in debug builds only"
-    );
-
-    if let Some(config) = preset {
-        assert_eq!(config.name, "Xe Lạc Hồng (PostgreSQL)");
-        assert_eq!(config.database, "fullstack_starter");
-        assert_eq!(config.port, 5433);
-    }
-}
-
 #[test]
 fn sqlite_draft_drops_postgres_only_credentials() {
     let draft = UiConnectionDraft {
