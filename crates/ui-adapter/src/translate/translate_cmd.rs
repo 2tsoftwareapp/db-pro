@@ -748,6 +748,7 @@ fn map_query_exec_command(command: UiCommand) -> Option<RuntimeCommand> {
             connection_id,
             sql,
             params,
+            max_rows,
             schema,
             session_id,
         } => Some(RuntimeCommand::ExecuteQuery {
@@ -755,6 +756,7 @@ fn map_query_exec_command(command: UiCommand) -> Option<RuntimeCommand> {
             connection_id,
             sql,
             params,
+            max_rows,
             schema,
             session_id,
         }),

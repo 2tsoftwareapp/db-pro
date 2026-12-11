@@ -68,7 +68,10 @@ impl QueryWorkbench {
             .map_or(0, |start| start.elapsed().as_millis() as u64);
         if let UiEvent::QueryMultiCompleted { output, .. } = event {
             self.append_messages(index, output, query_origin.as_ref());
-        } else if let UiEvent::QueryCompleted { result, .. } = event {
+        } else if let UiEvent::QueryCompleted {
+            result, messages, ..
+        } = event
+        {
             let has_result_set = !result.columns.is_empty();
             let output = UiQueryExecutionOutput {
                 statements: vec![UiStatementOutput {
@@ -76,7 +79,7 @@ impl QueryWorkbench {
                     result_set: has_result_set.then(|| result.clone()),
                     affected_rows: (!has_result_set).then_some(result.row_count),
                     duration_ms: result.duration_ms,
-                    message: None,
+                    message: (!messages.is_empty()).then(|| messages.join("\n")),
                     error: None,
                 }],
                 total_duration_ms: result.duration_ms,
@@ -107,6 +110,7 @@ impl QueryWorkbench {
                     statement: failure_statement,
                     duration_ms: failure_duration,
                     row_summary: None,
+                    server_messages: Vec::new(),
                     error: Some(error),
                 }],
             );
@@ -114,8 +118,13 @@ impl QueryWorkbench {
         let active_index = self.active_tab_index;
         self.active_tab_index = index;
         let handled = match event {
-            UiEvent::QueryCompleted { request_id, result } => self.on_single_query_completed(*request_id, result),
-            UiEvent::QueryMultiCompleted { request_id, output } => self.on_query_completed(*request_id, output),
+            UiEvent::QueryCompleted {
+                request_id,
+                result,
+                truncated,
+                ..
+            } => self.on_single_query_completed(*request_id, result, *truncated),
+            UiEvent::QueryMultiCompleted { request_id, output } => self.on_query_completed(*request_id, output, false),
             UiEvent::QueryFailedDetailed {
                 code,
                 message,
@@ -197,7 +206,7 @@ impl QueryWorkbench {
         log.drain(..excess);
     }
 
-    fn on_single_query_completed(&mut self, request_id: RequestId, result: &UiQueryResult) -> bool {
+    fn on_single_query_completed(&mut self, request_id: RequestId, result: &UiQueryResult, truncated: bool) -> bool {
         let has_result_set = !result.columns.is_empty();
         let output = UiQueryExecutionOutput {
             statements: vec![UiStatementOutput {
@@ -210,10 +219,10 @@ impl QueryWorkbench {
             }],
             total_duration_ms: result.duration_ms,
         };
-        self.on_query_completed(request_id, &output)
+        self.on_query_completed(request_id, &output, truncated)
     }
 
-    fn on_query_completed(&mut self, request_id: RequestId, output: &UiQueryExecutionOutput) -> bool {
+    fn on_query_completed(&mut self, request_id: RequestId, output: &UiQueryExecutionOutput, truncated: bool) -> bool {
         let tab = self.active_tab_mut();
         tab.running_request = None;
         let has_errors = output.statements.iter().any(|statement| statement.error.is_some());
@@ -222,6 +231,11 @@ impl QueryWorkbench {
         tab.selected_statement = first_result_statement(output).unwrap_or(0);
         tab.result_table = None;
         tab.result_table_key = None;
+        tab.query_result_truncated = truncated;
+        if !truncated {
+            tab.fetchable_query = None;
+            tab.fetch_page_size = None;
+        }
         tab.error = None;
         tab.status = if has_errors {
             format!("Completed with errors in {} ms", output.total_duration_ms)

@@ -221,6 +221,7 @@ fn saved_sample_connection_returns_product_rows_through_the_runtime() {
                     connection_id: connection_id.clone(),
                     sql: "SELECT COUNT(*) FROM products".to_owned(),
                     params: Vec::new(),
+                    max_rows: None,
                     schema: None,
                     session_id: None,
                 })

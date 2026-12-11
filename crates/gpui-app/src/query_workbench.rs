@@ -29,6 +29,7 @@ mod completion;
 mod document;
 mod editor_actions;
 mod execution_events;
+mod fetch;
 mod explain_view;
 pub(crate) mod export;
 mod extras;
@@ -91,6 +92,7 @@ use tab_state::QueryTab;
 
 const DEFAULT_SIDEBAR_WIDTH: f32 = 236.;
 
+#[derive(Clone)]
 struct PendingQuery {
     sql: String,
     origin: QueryOrigin,
@@ -472,6 +474,9 @@ impl QueryWorkbench {
         let statement_sql = driver.map_or_else(Vec::new, |driver| split_statements_for_driver(&query.sql, driver));
         let running_sql = query.sql.clone();
         let is_script = query.origin.is_script;
+        let fetchable = driver.is_some_and(|driver| fetch::is_fetchable(&query.sql, driver, is_script));
+        let max_rows = fetchable.then_some(self.active_tab().query_row_limit).flatten();
+        let fetchable_query = fetchable.then(|| query.clone());
         let transaction = driver_type(&self.connection.driver)
             .map(|driver| {
                 split_statements_for_driver(&query.sql, driver)
@@ -482,7 +487,7 @@ impl QueryWorkbench {
             })
             .unwrap_or_default();
         let session_id = Some(self.active_tab().id.clone());
-        let command = if query.params.is_empty() {
+        let command = if is_script {
             UiCommand::RunQueryMulti {
                 request_id,
                 connection_id: self.connection.id.clone(),
@@ -496,6 +501,7 @@ impl QueryWorkbench {
                 connection_id: self.connection.id.clone(),
                 sql: query.sql,
                 params: query.params,
+                max_rows,
                 schema: query.schema,
                 session_id,
             }
@@ -511,6 +517,10 @@ impl QueryWorkbench {
                 tab.running_started_at = Some(std::time::Instant::now());
                 tab.statement_sql = statement_sql;
                 tab.last_run_was_script = is_script || tab.statement_sql.len() > 1;
+                tab.fetchable_query = fetchable_query;
+                tab.fetch_page_size = fetchable.then_some(max_rows).flatten();
+                tab.query_result_truncated = false;
+                tab.pending_fetch_all = false;
                 tab.pending_transaction = (!transaction.is_empty()).then_some((request_id, transaction));
                 tab.error = None;
                 tab.status = "Running…".to_owned();
@@ -549,6 +559,10 @@ impl QueryWorkbench {
         tab.result_table = None;
         tab.result_table_key = None;
         tab.result_table_sub = None;
+        tab.query_result_truncated = false;
+        tab.fetchable_query = None;
+        tab.fetch_page_size = None;
+        tab.pending_fetch_all = false;
         tab.selected_cell = None;
         if tab.selected_pinned_result.is_none() {
             tab.selected_pinned_result = tab
@@ -761,6 +775,7 @@ impl QueryWorkbench {
                 sql: tab.editor.read(cx).value().to_string(),
                 selected_schema: tab.query_schema.selected(cx),
                 file_path: tab.file_binding.saved_path(),
+                query_row_limit: tab.query_row_limit,
             })
             .collect();
         (self.active_tab_index, tabs)
@@ -786,6 +801,7 @@ impl QueryWorkbench {
         let driver = self.connection.driver.clone();
         self.tabs[0].title = saved_tabs[0].title.clone();
         self.tabs[0].replace_sql(&saved_tabs[0].sql, window, cx);
+        self.tabs[0].set_query_row_limit(saved_tabs[0].query_row_limit, window, cx);
         self.tabs[0].file_binding = sql_file::SqlFileBinding::restore(saved_tabs[0].file_path.as_deref());
         if let Some(path) = &self.tabs[0].file_binding.path {
             self.tabs[0].title = sql_file::sql_file_title(path);
@@ -796,6 +812,7 @@ impl QueryWorkbench {
             let tab = self.active_tab_mut();
             tab.title = saved.title.clone();
             tab.replace_sql(&saved.sql, window, cx);
+            tab.set_query_row_limit(saved.query_row_limit, window, cx);
             tab.file_binding = sql_file::SqlFileBinding::restore(saved.file_path.as_deref());
             if let Some(path) = &tab.file_binding.path {
                 tab.title = sql_file::sql_file_title(path);

@@ -9,6 +9,7 @@ use gpui_kit::{
         popover::Popover,
         resizable::{h_resizable, resizable_panel, v_resizable},
         scroll::ScrollableElement as _,
+        select::Select,
         switch::Switch,
         tag::Tag,
         toolbar::Toolbar,
@@ -109,9 +110,24 @@ impl QueryWorkbench {
     fn render_primary_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
         Toolbar::new("query-primary-actions")
             .content(self.render_run_action(cx))
+            .content(self.render_row_limit_selector(cx))
             .content(self.render_explain_action(cx))
             .content(self.render_format_action(cx))
             .content(self.render_transaction_actions(cx))
+            .into_any_element()
+    }
+
+    fn render_row_limit_selector(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(Label::new("Max rows").text_color(cx.theme().muted_foreground))
+            .child(
+                div()
+                    .w(px(100.))
+                    .child(Select::new(&self.active_tab().row_limit_selector)),
+            )
             .into_any_element()
     }
 
@@ -766,6 +782,7 @@ impl QueryWorkbench {
                             .child(self.render_query_parameters(cx))
                             .child(self.render_inline_error(cx))
                             .child(self.render_destructive_confirmation(cx))
+                            .child(self.render_fetch_all_confirmation(cx))
                             .child(self.render_results(window, cx)),
                     ),
                 ),

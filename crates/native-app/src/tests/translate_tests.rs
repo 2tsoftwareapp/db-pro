@@ -350,6 +350,8 @@ fn query_result_translation_keeps_every_field_and_value_class() {
     let translated = translate_event(RuntimeEvent::QueryCompleted {
         request_id: RuntimeRequestId(21),
         result,
+        truncated: false,
+        messages: Vec::new(),
     })
     .expect("a completed query must reach the UI");
 

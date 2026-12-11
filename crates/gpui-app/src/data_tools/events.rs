@@ -25,7 +25,7 @@ impl DataToolsPanel {
                 self.handle_write_completed(output);
                 true
             }
-            UiEvent::QueryCompleted { request_id, result } if self.export_query_request == Some(*request_id) => {
+            UiEvent::QueryCompleted { request_id, result, .. } if self.export_query_request == Some(*request_id) => {
                 self.handle_export_query_completed(result);
                 true
             }

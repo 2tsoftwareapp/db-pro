@@ -12,7 +12,10 @@ use gpui_kit::{
             RangeDecorationCollection, TabSize,
         },
         resizable::ResizableState,
+        searchable_list::SearchableVec,
+        select::{SelectEvent, SelectState},
         table::TableState,
+        IndexPath,
         ActiveTheme as _,
     },
     gpui::{KeyBinding, Subscription},
@@ -81,6 +84,13 @@ pub(super) struct QueryTab {
     pub(super) pending_manual_query: Option<super::PendingQuery>,
     pub(super) pinned_results: Vec<PinnedResult>,
     pub(super) selected_pinned_result: Option<(RequestId, usize)>,
+    pub(super) row_limit_selector: Entity<SelectState<SearchableVec<String>>>,
+    _row_limit_subscription: Subscription,
+    pub(super) query_row_limit: Option<u64>,
+    pub(super) query_result_truncated: bool,
+    pub(super) fetchable_query: Option<PendingQuery>,
+    pub(super) fetch_page_size: Option<u64>,
+    pub(super) pending_fetch_all: bool,
 }
 
 impl QueryTab {
@@ -93,6 +103,8 @@ impl QueryTab {
     ) -> Self {
         let tab_width = configured_tab_width(cx);
         let editor_resizable = cx.new(|_| ResizableState::default());
+        let (row_limit_selector, row_limit_subscription) =
+            new_row_limit_selector(&id, Some(200), window, cx);
         let dialect = SqlSyntaxDialect::Generic;
         let completion = Rc::new(SqlCompletionProvider::default());
         let editor_completion = completion.clone();
@@ -193,9 +205,28 @@ impl QueryTab {
             pending_manual_query: None,
             pinned_results: Vec::new(),
             selected_pinned_result: None,
+            row_limit_selector,
+            _row_limit_subscription: row_limit_subscription,
+            query_row_limit: Some(200),
+            query_result_truncated: false,
+            fetchable_query: None,
+            fetch_page_size: None,
+            pending_fetch_all: false,
         };
         tab.refresh_lint(cx);
         tab
+    }
+
+    pub(super) fn set_query_row_limit(
+        &mut self,
+        limit: Option<u64>,
+        window: &mut Window,
+        cx: &mut Context<super::QueryWorkbench>,
+    ) {
+        let (selector, subscription) = new_row_limit_selector(&self.id, limit, window, cx);
+        self.row_limit_selector = selector;
+        self._row_limit_subscription = subscription;
+        self.query_row_limit = limit;
     }
 
     pub(super) fn set_driver(&mut self, driver: &str, cx: &mut App) {
@@ -297,6 +328,37 @@ impl QueryTab {
             }
         }
     }
+}
+
+fn new_row_limit_selector(
+    tab_id: &str,
+    limit: Option<u64>,
+    window: &mut Window,
+    cx: &mut Context<super::QueryWorkbench>,
+) -> (Entity<SelectState<SearchableVec<String>>>, Subscription) {
+    let options: Vec<String> = super::fetch::ROW_LIMIT_OPTIONS
+        .iter()
+        .map(|limit| limit.map_or_else(|| "No limit".to_owned(), |value| value.to_string()))
+        .collect();
+    let selected = super::fetch::row_limit_index(limit);
+    let selector = cx.new(|cx| {
+        SelectState::new(
+            SearchableVec::new(options),
+            Some(IndexPath::new(selected)),
+            window,
+            cx,
+        )
+    });
+    let observed_tab_id = tab_id.to_owned();
+    let subscription = cx.subscribe(&selector, move |workbench, state, _: &SelectEvent<SearchableVec<String>>, cx| {
+        let selected = state.read(cx).selected_index(cx).map(|path| path.row).unwrap_or(1);
+        let limit = super::fetch::ROW_LIMIT_OPTIONS.get(selected).copied().flatten();
+        if let Some(tab) = workbench.tabs.iter_mut().find(|tab| tab.id == observed_tab_id) {
+            tab.query_row_limit = limit;
+        }
+        cx.notify();
+    });
+    (selector, subscription)
 }
 
 pub(super) struct PinnedResult {

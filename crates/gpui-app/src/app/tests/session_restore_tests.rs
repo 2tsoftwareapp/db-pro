@@ -16,6 +16,7 @@ fn sample_session() -> WorkspaceSession {
                         sql: "SELECT 1;".to_owned(),
                         selected_schema: Some("public".to_owned()),
                         file_path: None,
+                        query_row_limit: Some(500),
                     },
                     SavedQueryTab {
                         id: "q2".to_owned(),
@@ -23,6 +24,7 @@ fn sample_session() -> WorkspaceSession {
                         sql: "SELECT * FROM users;".to_owned(),
                         selected_schema: Some("app".to_owned()),
                         file_path: None,
+                        query_row_limit: None,
                     },
                 ],
                 sidebar_collapsed: true,

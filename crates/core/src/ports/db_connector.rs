@@ -5,7 +5,7 @@ use async_trait::async_trait;
 
 use crate::domain::connection::{ConnectionConfig, ConnectionHandle};
 use crate::domain::error::DbError;
-use crate::domain::query::{QueryParam, QueryResult};
+use crate::domain::query::{QueryParam, QueryResult, QueryResultPage};
 use crate::domain::schema::IntrospectResult;
 use crate::ports::dialect::SqlDialect;
 
@@ -111,6 +111,26 @@ pub trait DbConnector: Send + Sync {
     async fn test_connection(&self, config: &ConnectionConfig, password: &str) -> Result<(), DbError>;
 
     async fn query(&self, handle: &ConnectionHandle, sql: &str, params: &[QueryParam]) -> Result<QueryResult, DbError>;
+
+    async fn query_page(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        max_rows: Option<u64>,
+    ) -> Result<QueryResultPage, DbError> {
+        let mut result = self.query(handle, sql, params).await?;
+        let truncated = max_rows.is_some_and(|limit| result.rows.len() as u64 > limit);
+        if let Some(limit) = max_rows {
+            result.rows.truncate(limit.min(usize::MAX as u64) as usize);
+            result.row_count = result.rows.len() as u64;
+        }
+        Ok(QueryResultPage {
+            result,
+            truncated,
+            messages: Vec::new(),
+        })
+    }
 
     /// Query execution carrying caller-owned revocation. Connectors with an
     /// internal queue must override this and validate the token where the work

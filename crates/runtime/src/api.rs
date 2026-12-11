@@ -341,6 +341,28 @@ impl QueryApi {
             .map_err(Into::into)
     }
 
+    pub async fn execute_page_with_params(
+        &self,
+        connection_id: &str,
+        sql: &str,
+        params: &[QueryParam],
+        database: Option<&str>,
+        schema: Option<&str>,
+        max_rows: Option<u64>,
+    ) -> Result<db_pro_core::domain::query::QueryResultPage, DbErrorDto> {
+        let connection_id = ConnectionId::parse(connection_id).map_err(|error| DbErrorDto {
+            code: "VALIDATION_ERROR".to_owned(),
+            message: format!("invalid connection id: {error}"),
+            message_id: "error.validation".to_owned(),
+            retryable: false,
+            position: None,
+        })?;
+        self.service
+            .execute_page(&connection_id, sql, params, database, schema, max_rows)
+            .await
+            .map_err(Into::into)
+    }
+
     pub async fn execute_multi(
         &self,
         connection_id: &str,

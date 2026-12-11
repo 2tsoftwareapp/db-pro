@@ -321,6 +321,7 @@ async fn disconnect_closes_sqlite_memory_and_reconnect_opens_a_new_database() {
             connection_id: connection_id.clone(),
             sql: sql.to_owned(),
             params: Vec::new(),
+            max_rows: None,
             schema: None,
             session_id: None,
         }
@@ -498,6 +499,7 @@ async fn execute_query_returns_a_row_from_a_sqlite_file() {
                 connection_id: connection_id.clone(),
                 sql: sql.to_owned(),
                 params: Vec::new(),
+                max_rows: None,
                 schema: None,
                 session_id: None,
             })
@@ -516,6 +518,7 @@ async fn execute_query_returns_a_row_from_a_sqlite_file() {
             connection_id,
             sql: "SELECT name FROM products".to_owned(),
             params: Vec::new(),
+            max_rows: None,
             schema: None,
             session_id: None,
         })

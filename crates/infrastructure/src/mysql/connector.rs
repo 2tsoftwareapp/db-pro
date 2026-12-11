@@ -595,7 +595,8 @@ impl MySqlConnector {
         sql: &str,
         params: &[QueryParam],
         revocation: Option<ExecutionRevocation>,
-    ) -> Result<db_pro_core::domain::query::QueryResult, DbError> {
+        max_rows_override: Option<u64>,
+    ) -> Result<(db_pro_core::domain::query::QueryResult, Vec<String>), DbError> {
         if let Some(revocation) = revocation.as_ref() {
             revocation.validate()?;
         }
@@ -604,7 +605,7 @@ impl MySqlConnector {
             .get(&handle.0)
             .ok_or_else(|| DbError::ConnectionFailed("no MySQL pool for handle".into()))?;
         let timeout = entry.query_timeout;
-        let max_rows = entry.max_rows;
+        let max_rows = max_rows_override.unwrap_or(entry.max_rows);
         let pool = entry.pool.clone();
         let session = entry.open_session.clone();
         drop(pools);
@@ -640,6 +641,7 @@ impl MySqlConnector {
             use futures_util::StreamExt;
             let mut stream = sqlx::query_with(sqlx::AssertSqlSafe(sql.to_owned()), args).fetch(&mut *conn);
             let mut rows = Vec::new();
+            let mut stream_finished = false;
             let result = loop {
                 if rows.len() as u64 >= max_rows {
                     break MySqlQueryMapper::map_rows(rows);
@@ -649,11 +651,27 @@ impl MySqlConnector {
                     Some(Err(error)) => {
                         break Err(DbError::QueryFailed(format!("MySQL query failed: {error}")));
                     }
-                    None => break MySqlQueryMapper::map_rows(rows),
+                    None => {
+                        stream_finished = true;
+                        break MySqlQueryMapper::map_rows(rows);
+                    }
                 }
             };
             drop(stream);
-            result
+            let result = result?;
+            let messages = if stream_finished {
+                match sqlx::query_scalar::<_, u64>("SHOW COUNT(*) WARNINGS")
+                    .fetch_one(&mut *conn)
+                    .await
+                {
+                    Ok(count) if count > 0 => vec![format!("MySQL warning count: {count}")],
+                    Ok(_) => Vec::new(),
+                    Err(error) => vec![format!("MySQL warning count unavailable: {error}")],
+                }
+            } else {
+                Vec::new()
+            };
+            Ok((result, messages))
         };
         let result = tokio::time::timeout(timeout, query_future)
             .await
@@ -969,7 +987,9 @@ impl DbConnector for MySqlConnector {
         sql: &str,
         params: &[QueryParam],
     ) -> Result<db_pro_core::domain::query::QueryResult, DbError> {
-        self.query_inner(handle, sql, params, None).await
+        self.query_inner(handle, sql, params, None, None)
+            .await
+            .map(|(result, _)| result)
     }
 
     async fn query_with_revocation(
@@ -979,7 +999,30 @@ impl DbConnector for MySqlConnector {
         params: &[QueryParam],
         revocation: Option<ExecutionRevocation>,
     ) -> Result<db_pro_core::domain::query::QueryResult, DbError> {
-        self.query_inner(handle, sql, params, revocation).await
+        self.query_inner(handle, sql, params, revocation, None)
+            .await
+            .map(|(result, _)| result)
+    }
+
+    async fn query_page(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        max_rows: Option<u64>,
+    ) -> Result<db_pro_core::domain::query::QueryResultPage, DbError> {
+        let limit = max_rows.filter(|limit| *limit > 0).unwrap_or(u64::MAX);
+        let (mut result, messages) = self
+            .query_inner(handle, sql, params, None, Some(limit.saturating_add(1)))
+            .await?;
+        let truncated = result.rows.len() as u64 > limit;
+        result.rows.truncate(limit.min(usize::MAX as u64) as usize);
+        result.row_count = result.rows.len() as u64;
+        Ok(db_pro_core::domain::query::QueryResultPage {
+            result,
+            truncated,
+            messages,
+        })
     }
 
     async fn execute(&self, handle: &ConnectionHandle, sql: &str, params: &[QueryParam]) -> Result<u64, DbError> {

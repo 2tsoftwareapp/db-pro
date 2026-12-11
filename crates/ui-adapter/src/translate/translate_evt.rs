@@ -256,7 +256,12 @@ pub fn translate_event(event: RuntimeEvent) -> Option<UiEvent> {
             request_id,
             connection_id,
         } => translate_connected(request_id, connection_id),
-        RuntimeEvent::QueryCompleted { request_id, result } => translate_query_completed(request_id, result),
+        RuntimeEvent::QueryCompleted {
+            request_id,
+            result,
+            truncated,
+            messages,
+        } => translate_query_completed(request_id, result, truncated, messages),
         RuntimeEvent::QueryMultiCompleted { request_id, output } => Some(UiEvent::QueryMultiCompleted {
             request_id: ui_request_id(request_id),
             output: map_multi_query_output(output),
@@ -396,10 +401,14 @@ fn translate_connected(request_id: RuntimeRequestId, connection_id: String) -> O
 fn translate_query_completed(
     request_id: RuntimeRequestId,
     result: db_pro_core::domain::query::QueryResult,
+    truncated: bool,
+    messages: Vec<String>,
 ) -> Option<UiEvent> {
     Some(UiEvent::QueryCompleted {
         request_id: ui_request_id(request_id),
         result: map_query_result(result),
+        truncated,
+        messages,
     })
 }
 

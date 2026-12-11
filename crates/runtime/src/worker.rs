@@ -230,6 +230,7 @@ pub enum RuntimeCommand {
         /// Bound parameter values in placeholder order (#225, #252) — already
         /// typed `QueryParam`s; the worker binds them without re-coercion.
         params: Vec<db_pro_core::domain::query::QueryParam>,
+        max_rows: Option<u64>,
         /// Editor schema. Postgres applies it as `search_path` for this query only.
         schema: Option<String>,
         /// Query tab whose open transaction this statement joins.
@@ -681,6 +682,8 @@ pub enum RuntimeEvent {
     QueryCompleted {
         request_id: RuntimeRequestId,
         result: QueryResult,
+        truncated: bool,
+        messages: Vec<String>,
     },
     QueryMultiCompleted {
         request_id: RuntimeRequestId,
@@ -2334,6 +2337,7 @@ pub fn spawn_worker(
                     connection_id,
                     sql,
                     params,
+                    max_rows,
                     schema,
                     session_id,
                 } => {
@@ -2356,12 +2360,13 @@ pub fn spawn_worker(
                         let result = tokio::select! {
                             result = db_pro_core::application::with_query_session(
                                 session_id.as_deref(),
-                                query_api.execute_with_params(
+                                query_api.execute_page_with_params(
                                     &connection_id,
                                     &sql,
                                     &params,
                                     None,
                                     schema.as_deref(),
+                                    max_rows,
                                 ),
                             ) => result,
                             _ = cancel_rx => Err(crate::DbErrorDto {
@@ -2373,7 +2378,12 @@ pub fn spawn_worker(
                             }),
                         };
                         let event = match result {
-                            Ok(result) => RuntimeEvent::QueryCompleted { request_id, result },
+                            Ok(page) => RuntimeEvent::QueryCompleted {
+                                request_id,
+                                result: page.result,
+                                truncated: page.truncated,
+                                messages: page.messages,
+                            },
                             Err(error) if error.code == "QUERY_CANCELLED" => {
                                 RuntimeEvent::QueryCancelled { request_id }
                             }

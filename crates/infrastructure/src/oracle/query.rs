@@ -17,6 +17,26 @@ pub(crate) async fn execute(
     map_result(oracle_result, started)
 }
 
+pub(crate) async fn execute_page(
+    connection: &mut OracleSessionConnection,
+    schema: Option<&str>,
+    sql: &str,
+    params: &[QueryParam],
+    timeout: Duration,
+    max_rows: u64,
+) -> Result<db_pro_core::domain::query::QueryResultPage, DbError> {
+    let started = Instant::now();
+    let mut oracle_result = fetch_rows(connection, schema, sql, params, timeout, max_rows.saturating_add(1)).await?;
+    let truncated = oracle_result.has_more_rows || oracle_result.rows.len() as u64 > max_rows;
+    oracle_result.rows.truncate(max_rows.min(usize::MAX as u64) as usize);
+    let result = map_result(oracle_result, started)?;
+    Ok(db_pro_core::domain::query::QueryResultPage {
+        result,
+        truncated,
+        messages: Vec::new(),
+    })
+}
+
 async fn fetch_rows(
     connection: &mut OracleSessionConnection,
     schema: Option<&str>,

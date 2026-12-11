@@ -32,7 +32,7 @@ fn message_log_records_row_counts_duration_and_query_origin_error_location() {
             result_set: None,
             affected_rows: Some(0),
             duration_ms: 7,
-            message: None,
+            message: Some("NOTICE: row was skipped".into()),
             error: Some(UiQueryError {
                 code: "syntax_error".into(),
                 message: "bad token".into(),
@@ -48,5 +48,6 @@ fn message_log_records_row_counts_duration_and_query_origin_error_location() {
     assert_eq!(messages.len(), 1);
     assert_eq!(messages[0].row_summary.as_deref(), Some("0 affected"));
     assert_eq!(messages[0].duration_ms, 7);
+    assert_eq!(messages[0].server_messages, ["NOTICE: row was skipped"]);
     assert_eq!(messages[0].error.as_deref(), Some("bad token (line 1, column 8)"));
 }

@@ -4770,6 +4770,8 @@ fn dispatch_caps_reads_with_the_toolbar_row_limit() {
                     row_count: 0,
                     duration_ms: 1,
                 },
+                truncated: false,
+                messages: vec![],
             })
             .unwrap();
         app.apply_runtime_events();
@@ -5473,6 +5475,8 @@ fn test_multi_tab_query_result_routing() {
         .send(UiEvent::QueryCompleted {
             request_id: req1,
             result: result1,
+            truncated: false,
+            messages: Vec::new(),
         })
         .unwrap();
 
@@ -5511,6 +5515,8 @@ fn test_multi_tab_query_result_routing() {
         .send(UiEvent::QueryCompleted {
             request_id: req2,
             result: result2,
+            truncated: false,
+            messages: Vec::new(),
         })
         .unwrap();
 
@@ -5618,6 +5624,8 @@ fn query_history_uses_execution_start_time() {
         .send(UiEvent::QueryCompleted {
             request_id,
             result: result(),
+            truncated: false,
+            messages: Vec::new(),
         })
         .unwrap();
     app.apply_runtime_events();

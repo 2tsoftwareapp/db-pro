@@ -261,6 +261,28 @@ impl DbConnector for OracleConnector {
         }
     }
 
+    async fn query_page(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        max_rows: Option<u64>,
+    ) -> Result<db_pro_core::domain::query::QueryResultPage, DbError> {
+        let session = self.connection(handle).await?;
+        let max_rows = max_rows.filter(|limit| *limit > 0).unwrap_or(u64::MAX);
+        let mut connection = session.connection.lock().await;
+        let requested_schema = db_pro_core::application::active_query_schema();
+        super::query::execute_page(
+            &mut connection,
+            requested_schema.as_deref(),
+            sql,
+            params,
+            session.timeout,
+            max_rows,
+        )
+        .await
+    }
+
     async fn execute(&self, _handle: &ConnectionHandle, _sql: &str, _params: &[QueryParam]) -> Result<u64, DbError> {
         Err(DbError::Unsupported(
             "Oracle data mutations are not enabled until transaction semantics are verified".into(),

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::domain::connection::{ConnectionHandle, ConnectionId, DriverType};
 use crate::domain::error::DbError;
 use crate::domain::history::{QueryHistory, QueryHistoryStatus, SavedQuery, SavedQueryFolder};
-use crate::domain::query::{QueryParam, QueryResult};
+use crate::domain::query::{QueryParam, QueryResult, QueryResultPage};
 use crate::domain::run_config::RunConfig;
 use crate::domain::safety::{
     classify_statement_safety_for_driver, validate_against_policy_for_driver, ConnectionSafetyPolicy,
@@ -173,6 +173,26 @@ impl QueryService {
         database: Option<&str>,
         schema: Option<&str>,
     ) -> Result<QueryResult, DbError> {
+        let max_rows = self
+            .connections
+            .get_config(connection_id)
+            .await?
+            .ok_or_else(|| DbError::ConnectionFailed(format!("connection {connection_id} not found")))?
+            .max_rows;
+        self.execute_page(connection_id, sql, params, database, schema, Some(max_rows))
+            .await
+            .map(|page| page.result)
+    }
+
+    pub async fn execute_page(
+        &self,
+        connection_id: &ConnectionId,
+        sql: &str,
+        params: &[QueryParam],
+        database: Option<&str>,
+        schema: Option<&str>,
+        max_rows: Option<u64>,
+    ) -> Result<QueryResultPage, DbError> {
         let driver = self.driver_for(connection_id).await?;
         reject_multi_statement(sql, driver)?;
 
@@ -186,10 +206,17 @@ impl QueryService {
         validate_against_policy_for_driver(sql, &policy, driver).map_err(DbError::QueryFailed)?;
 
         let started = std::time::Instant::now();
-        let outcome = super::query_schema::with_query_schema(schema, self.connector.query(&handle, sql, params)).await;
-        let result = match outcome {
-            Ok(result) => {
-                if let Err(error) = result.validate() {
+        let row_limit = max_rows.filter(|_| {
+            matches!(classify_statement_safety_for_driver(sql, driver), Some(StatementSafety::Read))
+        });
+        let outcome = super::query_schema::with_query_schema(
+            schema,
+            self.connector.query_page(&handle, sql, params, row_limit),
+        )
+        .await;
+        let page = match outcome {
+            Ok(page) => {
+                if let Err(error) = page.result.validate() {
                     // #600: an invalid result set is still a failed run worth keeping.
                     let failed = failed_history_result(started.elapsed());
                     self.record_history(NewQueryHistory {
@@ -204,7 +231,7 @@ impl QueryService {
                     .await;
                     return Err(DbError::QueryFailed(error));
                 }
-                result
+                page
             }
             Err(error) => {
                 let failed = failed_history_result(started.elapsed());
@@ -229,7 +256,7 @@ impl QueryService {
         self.record_history(NewQueryHistory {
             connection_id,
             sql,
-            result: Some(&result),
+            result: Some(&page.result),
             status: QueryHistoryStatus::Success,
             database: database.map(str::to_owned),
             schema: schema.map(str::to_owned),
@@ -237,7 +264,7 @@ impl QueryService {
         })
         .await;
 
-        Ok(result)
+        Ok(page)
     }
 
     /// Cancel the query currently running on a connection.

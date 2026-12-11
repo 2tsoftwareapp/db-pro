@@ -263,6 +263,7 @@ impl DbProApp {
                             connection_id,
                             sql,
                             params: Vec::new(),
+                            max_rows: None,
                             schema: None,
                             session_id: None,
                         });

@@ -286,11 +286,13 @@ impl SqlServerConnector {
         sql: &str,
         params: &[QueryParam],
         revocation: Option<ExecutionRevocation>,
+        max_rows_override: Option<u64>,
     ) -> Result<QueryResult, DbError> {
         if let Some(revocation) = revocation.as_ref() {
             revocation.validate()?;
         }
-        let max_rows = self.max_rows.read().await.get(&handle.0).copied().unwrap_or(500);
+        let configured_max_rows = self.max_rows.read().await.get(&handle.0).copied().unwrap_or(500);
+        let max_rows = max_rows_override.unwrap_or(configured_max_rows);
         let session = self.session(handle).await?;
         self.run_with_deadline(
             handle,
@@ -797,7 +799,7 @@ impl DbConnector for SqlServerConnector {
         Ok(())
     }
     async fn query(&self, handle: &ConnectionHandle, sql: &str, params: &[QueryParam]) -> Result<QueryResult, DbError> {
-        self.query_with_params(handle, sql, params, None).await
+        self.query_with_params(handle, sql, params, None, None).await
     }
 
     async fn query_with_revocation(
@@ -807,7 +809,28 @@ impl DbConnector for SqlServerConnector {
         params: &[QueryParam],
         revocation: Option<ExecutionRevocation>,
     ) -> Result<QueryResult, DbError> {
-        self.query_with_params(handle, sql, params, revocation).await
+        self.query_with_params(handle, sql, params, revocation, None).await
+    }
+
+    async fn query_page(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        max_rows: Option<u64>,
+    ) -> Result<db_pro_core::domain::query::QueryResultPage, DbError> {
+        let limit = max_rows.filter(|limit| *limit > 0).unwrap_or(u64::MAX);
+        let mut result = self
+            .query_with_params(handle, sql, params, None, Some(limit.saturating_add(1)))
+            .await?;
+        let truncated = result.rows.len() as u64 > limit;
+        result.rows.truncate(limit.min(usize::MAX as u64) as usize);
+        result.row_count = result.rows.len() as u64;
+        Ok(db_pro_core::domain::query::QueryResultPage {
+            result,
+            truncated,
+            messages: Vec::new(),
+        })
     }
 
     async fn execute(&self, handle: &ConnectionHandle, sql: &str, params: &[QueryParam]) -> Result<u64, DbError> {

@@ -147,7 +147,7 @@ impl DbProApp {
                 connection_id,
             } => self.on_connected(request_id, connection_id),
             UiEvent::QueryQueued { request_id } => self.on_query_queued(request_id),
-            UiEvent::QueryCompleted { request_id, result } => self.on_query_completed(request_id, result),
+            UiEvent::QueryCompleted { request_id, result, .. } => self.on_query_completed(request_id, result),
             UiEvent::QueryMultiCompleted { request_id, output } => self.on_query_multi_completed(request_id, output),
             UiEvent::QuerySaved { request_id, query } => self.on_query_saved(request_id, query),
             UiEvent::ExplainCompleted { request_id, plan } => self.on_explain_completed(request_id, plan),

@@ -252,6 +252,7 @@ impl DbProApp {
             connection_id: task.connection_id.clone(),
             sql: sql.to_owned(),
             params: Vec::new(),
+            max_rows: None,
             schema: None,
             session_id: None,
         }) {

@@ -10,6 +10,7 @@ pub(super) struct QueryMessage {
     pub(super) statement: String,
     pub(super) duration_ms: u64,
     pub(super) row_summary: Option<String>,
+    pub(super) server_messages: Vec<String>,
     pub(super) error: Option<String>,
 }
 
@@ -121,6 +122,7 @@ fn message_for_statement(
             .as_ref()
             .map(|result| format!("{} rows", result.row_count))
             .or_else(|| statement.affected_rows.map(|rows| format!("{} affected", rows))),
+        server_messages: statement.message.iter().cloned().collect(),
         error,
     }
 }

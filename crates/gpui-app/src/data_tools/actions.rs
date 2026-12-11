@@ -197,6 +197,7 @@ impl DataToolsPanel {
             connection_id: self.connection.id.clone(),
             sql,
             params: Vec::new(),
+            max_rows: None,
             schema: None,
             session_id: None,
         }) {

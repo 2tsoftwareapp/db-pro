@@ -134,6 +134,38 @@ impl DbConnector for SQLiteConnector {
             .await
     }
 
+    async fn query_page(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        max_rows: Option<u64>,
+    ) -> Result<db_pro_core::domain::query::QueryResultPage, DbError> {
+        let limit = max_rows.filter(|limit| *limit > 0).unwrap_or(u64::MAX);
+        let actors = self.actors.read().await;
+        let entry = actors
+            .get(&handle.0)
+            .ok_or_else(|| DbError::ConnectionFailed("handle not found".into()))?;
+        let mut result = entry
+            .handle
+            .execute_with_revocation(
+                sql.into(),
+                params.to_vec(),
+                limit.saturating_add(1),
+                entry.query_timeout_ms,
+                None,
+            )
+            .await?;
+        let truncated = result.rows.len() as u64 > limit;
+        result.rows.truncate(limit.min(usize::MAX as u64) as usize);
+        result.row_count = result.rows.len() as u64;
+        Ok(db_pro_core::domain::query::QueryResultPage {
+            result,
+            truncated,
+            messages: Vec::new(),
+        })
+    }
+
     async fn execute(&self, handle: &ConnectionHandle, sql: &str, params: &[QueryParam]) -> Result<u64, DbError> {
         self.execute_with_revocation(handle, sql, params, None).await
     }

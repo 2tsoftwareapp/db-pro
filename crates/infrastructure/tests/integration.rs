@@ -67,6 +67,20 @@ async fn setup_fixture() -> (SQLiteConnector, db_pro_core::domain::connection::C
     (connector, handle)
 }
 
+#[tokio::test]
+async fn sqlite_query_page_fetches_one_extra_row_to_report_truncation() {
+    let (connector, handle) = setup_fixture().await;
+    let page = connector
+        .query_page(&handle, "SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT 3", &[], Some(2))
+        .await
+        .expect("bounded SQLite query should succeed");
+
+    assert_eq!(page.result.rows.len(), 2);
+    assert_eq!(page.result.row_count, 2);
+    assert!(page.truncated);
+    connector.disconnect(&handle).await.expect("disconnect");
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // Connection tests
 // ═══════════════════════════════════════════════════════════════════════════

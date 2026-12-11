@@ -100,6 +100,8 @@
                     row_count: 1,
                     duration_ms: 1,
                 },
+                truncated: false,
+                messages: Vec::new(),
             })
             .unwrap();
         app.apply_runtime_events();

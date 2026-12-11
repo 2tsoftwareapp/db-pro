@@ -36,8 +36,7 @@ pub(super) fn on_query_completed(context: &mut QueryResultContext<'_>, request_i
         table_data.selected_rows.clear();
         table_data.selection_anchor_row = None;
         table_data.selection_anchor_cell = None;
-        // UAT-4: report the applied cap without claiming the result was
-        // truncated; providers do not probe for an extra row.
+        // UAT-4: report the applied cap without claiming truncation; providers do not probe for an extra row.
         let limit_note = query_row_limit::row_limit_note(table_data_query.last_result_row_limit);
         feedback.set_runtime_message(format!("Query completed · {} rows{limit_note}", result.row_count));
     }

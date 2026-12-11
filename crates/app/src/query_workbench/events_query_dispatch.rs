@@ -706,6 +706,7 @@ fn query_run_command(prepared: &query_execution_actions::PreparedQueryRun) -> Ui
             connection_id: prepared.connection_id.clone(),
             sql: prepared.sql.clone(),
             params: prepared.params.clone(),
+            max_rows: None,
             schema: prepared.schema.clone(),
             session_id: prepared.session_id.clone(),
         }

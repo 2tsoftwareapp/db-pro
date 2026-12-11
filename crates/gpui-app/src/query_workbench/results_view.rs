@@ -291,6 +291,9 @@ impl QueryWorkbench {
                     if let Some(summary) = &message.row_summary {
                         row = row.child(Label::new(summary.clone()).text_color(cx.theme().muted_foreground));
                     }
+                    for notice in &message.server_messages {
+                        row = row.child(Label::new(notice.clone()).text_color(cx.theme().muted_foreground));
+                    }
                     if let Some(error) = &message.error {
                         row = row.child(Label::new(error.clone()).text_color(cx.theme().danger));
                     }
@@ -401,6 +404,34 @@ impl QueryWorkbench {
             });
 
         let mut right = div().flex().items_center().gap_1p5();
+        let can_fetch = statement.result_set.is_some()
+            && self.active_tab().selected_pinned_result.is_none()
+            && self.active_tab().query_result_truncated
+            && self.active_tab().fetchable_query.is_some()
+            && self.active_tab().running_request.is_none();
+        if can_fetch {
+            right = right
+                .child(
+                    Button::new("fetch-next-query-page")
+                        .secondary()
+                        .small()
+                        .label("Fetch next page")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.fetch_next_page();
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    Button::new("fetch-all-query-rows")
+                        .secondary()
+                        .small()
+                        .label("Fetch all")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.request_fetch_all();
+                            cx.notify();
+                        })),
+                );
+        }
         if let Some((request_id, statement_index)) = self.active_tab().selected_pinned_result {
             right = right.child(
                 Button::new("unpin-query-result")
@@ -550,7 +581,12 @@ impl QueryWorkbench {
     }
 
     fn filtered_statement_summary(&self, statement: &UiStatementOutput, cx: &App) -> String {
-        let base = statement_summary(statement);
+        let is_current_truncated_result = self.active_tab().selected_pinned_result.is_none()
+            && self.active_tab().query_result_truncated;
+        let base = statement.result_set.as_ref().map_or_else(
+            || statement_summary(statement),
+            |result| super::fetch::result_summary(result, is_current_truncated_result),
+        );
         let Some(table) = &self.active_tab().result_table else {
             return base;
         };
@@ -561,6 +597,60 @@ impl QueryWorkbench {
             }
         }
         base
+    }
+
+    pub(super) fn render_fetch_all_confirmation(&self, cx: &mut Context<Self>) -> AnyElement {
+        if !self.active_tab().pending_fetch_all {
+            return div().into_any_element();
+        }
+        let row_count = self
+            .active_tab()
+            .output
+            .as_ref()
+            .and_then(|output| output.statements.get(self.active_tab().selected_statement))
+            .and_then(|statement| statement.result_set.as_ref())
+            .map_or(0, |result| result.rows.len());
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .px_3()
+            .py_2()
+            .rounded(cx.theme().radius)
+            .border_1()
+            .border_color(cx.theme().warning)
+            .bg(cx.theme().group_box)
+            .child(Label::new(format!(
+                "Fetch all rows by re-running this read query without a row limit? Current rows: {row_count}."
+            )))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        Button::new("confirm-fetch-all-query-rows")
+                            .primary()
+                            .small()
+                            .label("Fetch all rows")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.confirm_fetch_all();
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("cancel-fetch-all-query-rows")
+                            .secondary()
+                            .small()
+                            .label("Cancel")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.cancel_fetch_all();
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .into_any_element()
     }
 
     fn render_statement_body(

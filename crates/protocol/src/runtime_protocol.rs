@@ -226,6 +226,7 @@ pub enum UiCommand {
         /// editor binds discovered values as `QueryParam::Text`; typed producers
         /// (routine workbench) supply the provider-correct variant directly.
         params: Vec<db_pro_core::domain::query::QueryParam>,
+        max_rows: Option<u64>,
         /// Schema chosen for this editor. Unqualified names resolve there.
         schema: Option<String>,
         /// Query tab. Empty means this run does not join a tab transaction.
@@ -689,6 +690,8 @@ pub enum UiEvent {
     QueryCompleted {
         request_id: RequestId,
         result: UiQueryResult,
+        truncated: bool,
+        messages: Vec<String>,
     },
     QueryMultiCompleted {
         request_id: RequestId,

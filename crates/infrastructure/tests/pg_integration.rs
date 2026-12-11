@@ -104,6 +104,21 @@ async fn setup() -> (PostgresConnector, db_pro_core::domain::connection::Connect
 
 #[tokio::test]
 #[ignore = "requires the disposable PostgreSQL integration fixture"]
+async fn postgres_query_page_fetches_one_extra_row_to_report_truncation() {
+    let (connector, handle) = setup().await;
+    let page = connector
+        .query_page(&handle, "SELECT generate_series(1, 3) AS id", &[], Some(2))
+        .await
+        .expect("bounded PostgreSQL query should succeed");
+
+    assert_eq!(page.result.rows.len(), 2);
+    assert_eq!(page.result.row_count, 2);
+    assert!(page.truncated);
+    connector.disconnect(&handle).await.expect("disconnect");
+}
+
+#[tokio::test]
+#[ignore = "requires the disposable PostgreSQL integration fixture"]
 async fn pg_staged_update_conflicts_after_an_external_same_field_change() {
     let (connector, handle) = setup().await;
     let table = format!("dbpro_edit_{}", uuid::Uuid::new_v4().simple());

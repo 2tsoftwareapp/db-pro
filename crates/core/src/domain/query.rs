@@ -116,6 +116,13 @@ pub struct QueryResult {
     pub duration_ms: u64,
 }
 
+#[derive(Debug, Clone)]
+pub struct QueryResultPage {
+    pub result: QueryResult,
+    pub truncated: bool,
+    pub messages: Vec<String>,
+}
+
 impl QueryResult {
     pub fn empty() -> Self {
         Self {

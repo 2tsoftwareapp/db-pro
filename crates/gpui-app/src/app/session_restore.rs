@@ -24,6 +24,12 @@ pub(crate) struct SavedQueryTab {
     pub(crate) selected_schema: Option<String>,
     #[serde(default)]
     pub(crate) file_path: Option<String>,
+    #[serde(default = "default_query_row_limit")]
+    pub(crate) query_row_limit: Option<u64>,
+}
+
+fn default_query_row_limit() -> Option<u64> {
+    Some(200)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
