@@ -124,17 +124,32 @@ impl QueryWorkbench {
         let content = self.preview_content(preview, cx);
         let edit_controls = render_controls(preview, self.connection.readonly, preview.request_id.is_some(), cx);
 
+        let colors = cx.theme().colors;
         div()
             .flex()
             .flex_col()
             .flex_1()
             .min_h(px(0.))
-            .gap_2()
             .child(header)
-            .child(filter_bar)
-            .child(edit_controls)
-            .child(status)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .px_2()
+                    .py_1p5()
+                    .child(filter_bar)
+                    .child(edit_controls),
+            )
             .child(content)
+            .child(
+                div()
+                    .px_2()
+                    .py_1()
+                    .border_t_1()
+                    .border_color(colors.border)
+                    .child(status),
+            )
             .into_any_element()
     }
 
@@ -223,7 +238,7 @@ impl QueryWorkbench {
             .unwrap_or(0);
         let mode_tabs = TabBar::new("table-preview-mode-tabs")
             .segmented()
-            .xsmall()
+            .small()
             .selected_index(mode_index)
             .children(TablePreviewMode::ALL.into_iter().map(|m| Tab::new().label(m.label())))
             .on_click(cx.listener(|this, index: &usize, _, cx| {
@@ -239,6 +254,10 @@ impl QueryWorkbench {
             .items_center()
             .justify_between()
             .gap_2()
+            .px_2()
+            .min_h(px(36.))
+            .border_b_1()
+            .border_color(cx.theme().border)
             .child(
                 div()
                     .flex()
@@ -277,7 +296,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("reload-table-preview")
                     .secondary()
-                    .xsmall()
+                    .small()
                     .icon(LucideIcon::RefreshCw)
                     .label("Reload")
                     .disabled(busy)
@@ -289,7 +308,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("back-to-query")
                     .secondary()
-                    .xsmall()
+                    .small()
                     .icon(LucideIcon::ArrowLeft)
                     .label("Back to query")
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -341,7 +360,7 @@ fn preview_status(
             .child(
                 Button::new("preview-copy-cell")
                     .ghost()
-                    .xsmall()
+                    .small()
                     .icon(LucideIcon::Copy)
                     .label("Cell")
                     .on_click(cx.listener(|this, _, _, cx| this.copy_selected_preview_cell(cx))),
@@ -349,14 +368,14 @@ fn preview_status(
             .child(
                 Button::new("preview-copy-row")
                     .ghost()
-                    .xsmall()
+                    .small()
                     .label("Row")
                     .on_click(cx.listener(|this, _, _, cx| this.copy_selected_preview_row(cx))),
             )
             .child(
                 Button::new("preview-inspect-cell")
                     .ghost()
-                    .xsmall()
+                    .small()
                     .icon(LucideIcon::Maximize2)
                     .label("Inspect")
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -366,7 +385,7 @@ fn preview_status(
             .child(
                 Button::new("preview-toggle-record")
                     .ghost()
-                    .xsmall()
+                    .small()
                     .icon(LucideIcon::PanelRight)
                     .label("Record")
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -399,14 +418,14 @@ fn preview_status(
                         .text_color(color)
                         .child(Label::new(label).text_color(color)),
                 )
-                .child(div().w(px(190.)).child(Input::new(&preview.quick_filter).xsmall())),
+                .child(div().w(px(190.)).child(Input::new(&preview.quick_filter).small())),
         )
         .child(
             right
                 .child(
                     Button::new("previous-table-page")
                         .secondary()
-                        .xsmall()
+                        .small()
                         .icon(LucideIcon::ChevronLeft)
                         .label("Previous")
                         .disabled(!previous_enabled)
@@ -418,7 +437,7 @@ fn preview_status(
                 .child(
                     Button::new("next-table-page")
                         .secondary()
-                        .xsmall()
+                        .small()
                         .icon(LucideIcon::ChevronRight)
                         .label("Next")
                         .disabled(!next_enabled)

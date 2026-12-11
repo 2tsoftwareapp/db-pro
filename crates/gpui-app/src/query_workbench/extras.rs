@@ -155,7 +155,7 @@ impl QueryWorkbench {
             .is_some_and(|explain| explain.request.is_some());
         Button::new("explain-query")
             .ghost()
-            .xsmall()
+            .small()
             .icon(LucideIcon::ListTree)
             .label(if busy { "Explaining…" } else { "Explain" })
             .disabled(busy || self.active_tab().running_request.is_some())

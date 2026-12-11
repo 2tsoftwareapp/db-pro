@@ -16,7 +16,7 @@ impl QueryWorkbench {
         };
         Button::new("format-query")
             .ghost()
-            .xsmall()
+            .small()
             .icon(LucideIcon::WandSparkles)
             .label("Format")
             .tooltip(tooltip)

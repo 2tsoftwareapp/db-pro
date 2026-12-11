@@ -57,7 +57,7 @@ impl QueryWorkbench {
         if self.active_tab().running_request.is_some() {
             Button::new("cancel-query")
                 .danger()
-                .xsmall()
+                .small()
                 .icon(LucideIcon::Square)
                 .label("Cancel · Esc")
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -67,7 +67,7 @@ impl QueryWorkbench {
         } else {
             Button::new("run-query")
                 .primary()
-                .xsmall()
+                .small()
                 .icon(LucideIcon::Play)
                 .label(format!("Run · {}", super::keyboard::run_shortcut(cx)))
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -105,7 +105,7 @@ impl QueryWorkbench {
             .content(
                 Button::new("run-script")
                     .ghost()
-                    .xsmall()
+                    .small()
                     .icon(LucideIcon::ScrollText)
                     .label("Run Script")
                     .tooltip(script_tooltip)
@@ -121,7 +121,7 @@ impl QueryWorkbench {
             .content(
                 Button::new("toolbar-save-as")
                     .ghost()
-                    .xsmall()
+                    .small()
                     .icon(LucideIcon::Save)
                     .label("Save")
                     .tooltip(save_tooltip)
@@ -164,7 +164,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("toolbar-toggle-saved")
                     .ghost()
-                    .xsmall()
+                    .small()
                     .icon(LucideIcon::Bookmark)
                     .label(saved_label)
                     .selected(self.saved_queries_expanded)
@@ -176,7 +176,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("toolbar-toggle-history")
                     .ghost()
-                    .xsmall()
+                    .small()
                     .icon(LucideIcon::Clock)
                     .label("History")
                     .selected(self.query_history_expanded)
@@ -192,11 +192,11 @@ impl QueryWorkbench {
         let view = cx.entity().downgrade();
         DropdownButton::new("sql-snippets-menu")
             .ghost()
-            .xsmall()
+            .small()
             .button(
                 Button::new("insert-default-snippet")
                     .ghost()
-                    .xsmall()
+                    .small()
                     .icon(LucideIcon::Code)
                     .label("Snippets")
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -249,7 +249,7 @@ impl QueryWorkbench {
             .trigger(
                 Button::new("sql-lint-badge")
                     .ghost()
-                    .xsmall()
+                    .small()
                     .icon(icon)
                     .label(label)
                     .text_color(color),
@@ -277,7 +277,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("close-save-bar")
                     .ghost()
-                    .xsmall()
+                    .small()
                     .icon(LucideIcon::X)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.save_as_open = false;
@@ -315,7 +315,7 @@ impl QueryWorkbench {
                     .child(
                         Button::new("confirm-destructive-query")
                             .danger()
-                            .xsmall()
+                            .small()
                             .label("Run destructive SQL")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.confirm_destructive();
@@ -325,7 +325,7 @@ impl QueryWorkbench {
                     .child(
                         Button::new("cancel-destructive-query")
                             .secondary()
-                            .xsmall()
+                            .small()
                             .label("Cancel")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.active_tab_mut().destructive_confirmation = None;

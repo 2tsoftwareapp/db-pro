@@ -44,7 +44,7 @@ pub(super) fn render_table_data_filter(
         .child(
             div().w(px(145.)).flex_shrink_0().child(
                 Select::new(selector)
-                    .xsmall()
+                    .small()
                     .placeholder("Column")
                     .accessibility_label("Column to filter")
                     .w_full(),
@@ -53,7 +53,7 @@ pub(super) fn render_table_data_filter(
         .child(
             div().w(px(108.)).flex_shrink_0().child(
                 Select::new(filter.operator_selector())
-                    .xsmall()
+                    .small()
                     .placeholder("Operator")
                     .accessibility_label("Filter operator")
                     .w_full(),
@@ -65,7 +65,7 @@ pub(super) fn render_table_data_filter(
             div()
                 .w(px(180.))
                 .flex_shrink_0()
-                .child(Input::new(filter.input()).xsmall()),
+                .child(Input::new(filter.input()).small()),
         );
     }
 
@@ -73,7 +73,7 @@ pub(super) fn render_table_data_filter(
         .child(
             Button::new("apply-table-filter")
                 .primary()
-                .xsmall()
+                .small()
                 .icon(LucideIcon::Plus)
                 .label("Add")
                 .disabled(request_pending || !filter.can_apply(cx))
@@ -85,7 +85,7 @@ pub(super) fn render_table_data_filter(
         .child(
             Button::new("clear-table-filter")
                 .ghost()
-                .xsmall()
+                .small()
                 .label("Clear")
                 .disabled(request_pending || !can_clear)
                 .on_click(cx.listener(|this, _, window, cx| {
@@ -122,7 +122,7 @@ pub(super) fn render_table_data_filter(
                 .child(
                     Button::new(("remove-table-filter", idx))
                         .ghost()
-                        .xsmall()
+                        .small()
                         .icon(LucideIcon::X)
                         .disabled(request_pending)
                         .on_click(cx.listener(move |this, _, _, cx| {

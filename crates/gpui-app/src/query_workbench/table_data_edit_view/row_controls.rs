@@ -182,7 +182,7 @@ fn render_boolean_pills(disabled: bool, cx: &mut Context<QueryWorkbench>) -> Any
         .child(
             Button::new("cell-edit-bool-true")
                 .secondary()
-                .xsmall()
+                .small()
                 .label("true")
                 .disabled(disabled)
                 .on_click(cx.listener(|this, _, window, cx| {
@@ -195,7 +195,7 @@ fn render_boolean_pills(disabled: bool, cx: &mut Context<QueryWorkbench>) -> Any
         .child(
             Button::new("cell-edit-bool-false")
                 .secondary()
-                .xsmall()
+                .small()
                 .label("false")
                 .disabled(disabled)
                 .on_click(cx.listener(|this, _, window, cx| {
@@ -237,7 +237,7 @@ fn render_editor_helpers(
             .child(
                 Button::new("cell-edit-open-fk-table")
                     .ghost()
-                    .xsmall()
+                    .small()
                     .label(format!("Peek {target_table}"))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_table_preview(target_schema.clone(), target_table.clone(), window, cx);
@@ -257,7 +257,7 @@ fn render_editor_helpers(
             row = row.child(
                 Button::new(("cell-suggest", idx))
                     .secondary()
-                    .xsmall()
+                    .small()
                     .label(val.clone())
                     .disabled(disabled)
                     .on_click(cx.listener(move |this, _, window, cx| {

@@ -231,7 +231,7 @@ impl QueryWorkbench {
         for statement_index in visible {
             let selected = self.active_tab().selected_statement == statement_index;
             let btn = Button::new(format!("statement-{statement_index}"))
-                .xsmall()
+                .small()
                 .label(format!("Statement {}", statement_index + 1))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.select_statement(statement_index);
@@ -281,7 +281,7 @@ impl QueryWorkbench {
                     .child(Label::new(summary_text).text_color(cx.theme().muted_foreground)),
             )
             .when(statement.result_set.is_some() && !self.chart.visible, |row| {
-                row.child(div().w(px(190.)).child(Input::new(&self.result_filter).xsmall()))
+                row.child(div().w(px(190.)).child(Input::new(&self.result_filter).small()))
             });
 
         let mut right = div().flex().items_center().gap_1p5();
@@ -299,7 +299,7 @@ impl QueryWorkbench {
                 .child(
                     Button::new("toggle-chart")
                         .ghost()
-                        .xsmall()
+                        .small()
                         .icon(chart_icon)
                         .label(chart_label)
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -329,7 +329,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("result-copy-cell")
                     .ghost()
-                    .xsmall()
+                    .small()
                     .icon(LucideIcon::Copy)
                     .label("Cell")
                     .tooltip("Copy selected cell")
@@ -338,7 +338,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("result-copy-row")
                     .ghost()
-                    .xsmall()
+                    .small()
                     .label("Row")
                     .tooltip("Copy selected row (TSV)")
                     .on_click(cx.listener(|this, _, _, cx| this.copy_selected_result_row(cx))),
@@ -346,7 +346,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("result-inspect-cell")
                     .ghost()
-                    .xsmall()
+                    .small()
                     .icon(LucideIcon::Maximize2)
                     .label("Inspect")
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -356,7 +356,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("result-toggle-record")
                     .ghost()
-                    .xsmall()
+                    .small()
                     .icon(LucideIcon::PanelRight)
                     .label("Record")
                     .on_click(cx.listener(move |this, _, _, cx| {

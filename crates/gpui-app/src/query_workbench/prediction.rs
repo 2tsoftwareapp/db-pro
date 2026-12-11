@@ -245,7 +245,7 @@ impl QueryWorkbench {
         let busy = self.prediction.pending.is_some();
         Button::new("suggest-sql")
             .ghost()
-            .xsmall()
+            .small()
             .icon(LucideIcon::Sparkles)
             .label(if busy { "Suggesting…" } else { "Suggest" })
             .tooltip(EGRESS_NOTE)

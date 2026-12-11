@@ -44,7 +44,7 @@ impl QueryWorkbench {
                         row.child(
                             Button::new("reopen-query-tab")
                                 .ghost()
-                                .xsmall()
+                                .small()
                                 .icon(LucideIcon::RotateCcw)
                                 .tooltip(tooltip)
                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -56,7 +56,7 @@ impl QueryWorkbench {
                     .child(
                         Button::new("new-query-tab")
                             .ghost()
-                            .xsmall()
+                            .small()
                             .icon(LucideIcon::Plus)
                             .tooltip("New query tab")
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -99,7 +99,7 @@ impl QueryWorkbench {
                     .child(
                         Button::new("discard-query-tab")
                             .danger()
-                            .xsmall()
+                            .small()
                             .label("Discard and close")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.confirm_close_query_tab(window, cx);
@@ -109,7 +109,7 @@ impl QueryWorkbench {
                     .child(
                         Button::new("keep-query-tab")
                             .secondary()
-                            .xsmall()
+                            .small()
                             .label("Keep editing")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.cancel_close_query_tab();
@@ -134,7 +134,7 @@ fn build_query_tab_item(index: usize, tab: &QueryTab, allow_close: bool, cx: &mu
                 .child(
                     Button::new(("close-query-tab-inline", index))
                         .ghost()
-                        .xsmall()
+                        .small()
                         .icon(LucideIcon::X)
                         .tooltip("Close tab")
                         .on_click(cx.listener(move |this, _, window, cx| {
