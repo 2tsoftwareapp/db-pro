@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::domain::connection::ConnectionId;
 use crate::domain::error::DbError;
 use crate::domain::query::QueryResult;
-use crate::domain::safety::{validate_against_policy, ConnectionSafetyPolicy};
+use crate::domain::safety::{validate_against_policy_for_driver, ConnectionSafetyPolicy};
 use crate::ports::{ConnectionRepository, DbConnector};
 
 use super::registry::ConnectionRegistry;
@@ -61,7 +61,7 @@ impl ExportService {
         } else {
             ConnectionSafetyPolicy::full_access()
         };
-        validate_against_policy(sql, &policy).map_err(DbError::QueryFailed)?;
+        validate_against_policy_for_driver(sql, &policy, config.driver).map_err(DbError::QueryFailed)?;
 
         let handle = self
             .registry

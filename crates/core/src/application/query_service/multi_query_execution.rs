@@ -4,7 +4,9 @@ use super::{
 };
 use crate::domain::connection::{ConnectionId, DriverType};
 use crate::domain::query::QueryResult;
-use crate::domain::safety::{transaction_control_verb, validate_against_policy, ConnectionSafetyPolicy};
+use crate::domain::safety::{
+    transaction_control_verb_for_driver, validate_against_policy_for_driver, ConnectionSafetyPolicy,
+};
 use crate::ports::{ExecutionRevocation, TransactionFailure, TransactionFailureOutcome, TransactionStatementResult};
 
 pub(super) struct MultiQueryExecution<'a> {
@@ -41,13 +43,13 @@ impl MultiQueryExecution<'_> {
 
     pub(super) fn validate_transactional_batch(&self) -> Option<(usize, MultiQueryError)> {
         for (index, statement) in self.statements.iter().enumerate() {
-            if let Err(message) = validate_against_policy(statement, self.policy) {
+            if let Err(message) = validate_against_policy_for_driver(statement, self.policy, self.driver) {
                 return Some((index, MultiQueryError::message(message)));
             }
         }
 
         self.statements.iter().enumerate().find_map(|(index, statement)| {
-            transaction_control_verb(statement)
+            transaction_control_verb_for_driver(statement, self.driver)
                 .map(|verb| (index, MultiQueryError::message(transaction_control_rejection(verb))))
         })
     }
@@ -127,7 +129,7 @@ impl MultiQueryExecution<'_> {
 
         for (index, statement) in self.statements.iter().enumerate() {
             let statement_started_at = std::time::Instant::now();
-            if let Err(message) = validate_against_policy(statement, self.policy) {
+            if let Err(message) = validate_against_policy_for_driver(statement, self.policy, self.driver) {
                 return self.finish(results, result_kinds, Some((index, MultiQueryError::message(message))));
             }
 

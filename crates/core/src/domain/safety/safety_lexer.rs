@@ -1,9 +1,5 @@
 use crate::domain::connection::DriverType;
 
-pub(super) fn special_token_end(bytes: &[u8], start: usize, backslash_escapes: bool) -> Option<usize> {
-    special_token_end_for_driver(bytes, start, DriverType::Postgres, backslash_escapes)
-}
-
 pub(super) fn special_token_end_for_driver(
     bytes: &[u8],
     start: usize,
@@ -89,18 +85,16 @@ pub(super) fn is_escape_string_start(bytes: &[u8], start: usize, byte: u8) -> bo
         && (start == 0 || !is_identifier_continue(bytes[start - 1]))
 }
 
-pub(super) fn matching_parenthesis_end(sql: &str, backslash_escapes: bool) -> Option<usize> {
+pub(super) fn matching_parenthesis_end(sql: &str, driver: DriverType) -> Option<usize> {
     let bytes = sql.as_bytes();
     let mut depth = 0;
     let mut index = 0;
     while index < bytes.len() {
+        if let Some(end) = special_token_end_for_driver(bytes, index, driver, super::backslash_escapes_for_driver(driver)) {
+            index = end;
+            continue;
+        }
         index = match bytes[index] {
-            b'\'' => skip_quoted(bytes, index, b'\'', backslash_escapes),
-            b'"' => skip_quoted(bytes, index, b'"', backslash_escapes),
-            byte if is_escape_string_start(bytes, index, byte) => skip_quoted(bytes, index + 1, b'\'', true),
-            b'-' if bytes.get(index + 1) == Some(&b'-') => skip_line_comment(bytes, index),
-            b'/' if bytes.get(index + 1) == Some(&b'*') => skip_block_comment(bytes, index),
-            b'$' => skip_dollar_quote(bytes, index).unwrap_or(index + 1),
             b'(' => {
                 depth += 1;
                 index + 1
@@ -245,10 +239,6 @@ pub(super) struct SqlToken {
     pub(super) kind: SqlTokenKind,
     pub(super) start: usize,
     pub(super) end: usize,
-}
-
-pub(super) fn tokenize_sql(sql: &str, backslash_escapes: bool) -> Vec<SqlToken> {
-    tokenize_sql_for_driver(sql, DriverType::Postgres, backslash_escapes)
 }
 
 pub(super) fn tokenize_sql_for_driver(sql: &str, driver: DriverType, backslash_escapes: bool) -> Vec<SqlToken> {

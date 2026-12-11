@@ -1,7 +1,5 @@
 use crate::domain::connection::DriverType;
-use crate::domain::safety::{
-    backslash_escapes_for_driver, effective_statement_keyword, has_top_level_operator, has_top_level_sql_keyword,
-};
+use crate::domain::safety::{effective_statement_keyword, has_top_level_operator, has_top_level_sql_keyword};
 
 pub(super) enum StatementClass {
     Read,
@@ -9,17 +7,16 @@ pub(super) enum StatementClass {
 }
 
 pub(super) fn classify_statement(sql: &str, driver: DriverType) -> StatementClass {
-    let backslash_escapes = backslash_escapes_for_driver(driver);
     match effective_statement_keyword(sql, driver) {
         Some(keyword) if is_read_keyword(&keyword, sql, driver) => StatementClass::Read,
-        Some(keyword) if is_row_producing_mutation(&keyword, sql, backslash_escapes) => StatementClass::Read,
+        Some(keyword) if is_row_producing_mutation(&keyword, sql, driver) => StatementClass::Read,
         _ => StatementClass::Write,
     }
 }
 
-fn is_row_producing_mutation(keyword: &str, sql: &str, backslash_escapes: bool) -> bool {
+fn is_row_producing_mutation(keyword: &str, sql: &str, driver: DriverType) -> bool {
     matches!(keyword, "INSERT" | "UPDATE" | "DELETE" | "MERGE")
-        && has_top_level_sql_keyword(sql, "RETURNING", backslash_escapes)
+        && has_top_level_sql_keyword(sql, "RETURNING", driver)
 }
 
 /// Keywords whose statement returns a result set on every supported driver.

@@ -1285,7 +1285,10 @@ impl SqliteActor {
         // before opening it (#359).
         for stmt_sql in statements {
             for statement in expand_batch_units(stmt_sql) {
-                if let Some(verb) = db_pro_core::domain::safety::transaction_control_verb(&statement) {
+                if let Some(verb) = db_pro_core::domain::safety::transaction_control_verb_for_driver(
+                    &statement,
+                    db_pro_core::domain::connection::DriverType::SQLite,
+                ) {
                     return Err(DbError::Internal(format!(
                         "batch refused: {verb} cannot run inside an atomic batch"
                     )));

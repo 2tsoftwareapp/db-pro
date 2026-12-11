@@ -6,7 +6,8 @@ use crate::domain::history::{QueryHistory, QueryHistoryStatus, SavedQuery, Saved
 use crate::domain::query::{QueryParam, QueryResult};
 use crate::domain::run_config::RunConfig;
 use crate::domain::safety::{
-    classify_statement_safety_for_driver, validate_against_policy, ConnectionSafetyPolicy, StatementSafety,
+    classify_statement_safety_for_driver, validate_against_policy_for_driver, ConnectionSafetyPolicy,
+    StatementSafety,
 };
 use crate::ports::{
     ConnectionRepository, DbConnector, ExecutionRevocation, IntrospectionCache, NewQueryHistory,
@@ -182,7 +183,7 @@ impl QueryService {
 
         // Enforce safety policy (readonly, etc.)
         let policy = self.safety_policy_for(connection_id).await?;
-        validate_against_policy(sql, &policy).map_err(DbError::QueryFailed)?;
+        validate_against_policy_for_driver(sql, &policy, driver).map_err(DbError::QueryFailed)?;
 
         let started = std::time::Instant::now();
         let outcome = super::query_schema::with_query_schema(schema, self.connector.query(&handle, sql, params)).await;
@@ -430,7 +431,7 @@ impl QueryService {
         } else {
             sql.to_owned()
         };
-        validate_against_policy(&policy_sql, &policy).map_err(DbError::QueryFailed)?;
+        validate_against_policy_for_driver(&policy_sql, &policy, driver).map_err(DbError::QueryFailed)?;
 
         super::query_schema::with_query_schema(schema, async {
             if revocation.is_some() {

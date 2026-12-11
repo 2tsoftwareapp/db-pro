@@ -71,6 +71,59 @@ fn classify_delete_without_where_is_destructive() {
     );
 }
 
+fn assert_driver_aware_safety_cases(driver: DriverType, comment: &str, identifier: &str) {
+    for verb in ["DELETE FROM t", "UPDATE t SET x = 1"] {
+        let sql = format!("{comment}\n{verb}");
+        assert_eq!(
+            classify_statement_safety_for_driver(&sql, driver),
+            Some(StatementSafety::Destructive),
+            "{driver:?}: {sql}"
+        );
+    }
+
+    let quoted_identifier = format!("DELETE FROM {identifier}");
+    assert_eq!(
+        classify_statement_safety_for_driver(&quoted_identifier, driver),
+        Some(StatementSafety::Destructive),
+        "{driver:?}: {quoted_identifier}"
+    );
+    assert_eq!(
+        classify_statement_safety_for_driver("DELETE FROM t WHERE 1=1", driver),
+        Some(StatementSafety::Destructive),
+        "{driver:?} tautology"
+    );
+    assert_eq!(
+        classify_statement_safety_for_driver("SELECT 1", driver),
+        Some(StatementSafety::Read),
+        "{driver:?} safe select"
+    );
+}
+
+#[test]
+fn postgres_safety_classifier_uses_postgres_lexing() {
+    assert_driver_aware_safety_cases(DriverType::Postgres, "/* note */", "\"semi; WHERE DELETE\"");
+}
+
+#[test]
+fn sqlite_safety_classifier_uses_sqlite_lexing() {
+    assert_driver_aware_safety_cases(DriverType::SQLite, "-- note", "[semi; WHERE DELETE]");
+}
+
+#[test]
+fn mysql_safety_classifier_uses_mysql_lexing() {
+    assert_driver_aware_safety_cases(DriverType::Mysql, "# note", "`semi; WHERE DELETE`");
+}
+
+#[test]
+fn oracle_safety_classifier_uses_oracle_lexing() {
+    assert_driver_aware_safety_cases(DriverType::Oracle, "-- note", "\"semi; WHERE DELETE\"");
+}
+
+#[test]
+fn sql_server_safety_classifier_uses_sql_server_lexing() {
+    assert_driver_aware_safety_cases(DriverType::SqlServer, "/* note */", "[semi; WHERE DELETE]");
+}
+
 #[test]
 fn delete_identifier_containing_where_is_still_destructive() {
     assert_eq!(

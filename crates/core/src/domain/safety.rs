@@ -1,11 +1,10 @@
 use super::connection::DriverType;
 use safety_cte::classify_cte_safety;
 use safety_lexer::{
-    is_escape_string_start, is_identifier_continue, is_identifier_start, matching_parenthesis_end, scan_identifier,
-    skip_block_comment, skip_dollar_quote, skip_line_comment, skip_quoted, special_token_end, token_is_word,
-    tokenize_sql, SqlToken, SqlTokenKind,
+    comment_end_for_driver, is_identifier_continue, is_identifier_start, matching_parenthesis_end, scan_identifier,
+    special_token_end_for_driver, token_is_word, tokenize_sql_for_driver, SqlToken, SqlTokenKind,
 };
-pub use safety_policy::{validate_against_policy, ConnectionSafetyPolicy};
+pub use safety_policy::{validate_against_policy, validate_against_policy_for_driver, ConnectionSafetyPolicy};
 use safety_split::StatementBodyTerminator;
 use safety_statement_ranges::raw_statement_ranges;
 
@@ -63,7 +62,7 @@ pub fn classify_statement_safety(sql: &str) -> Option<StatementSafety> {
 /// Only MySQL turns on backslash escapes inside `'…'` strings; PostgreSQL's
 /// `standard_conforming_strings` (on by default) does not (#477).
 pub fn classify_statement_safety_for_driver(sql: &str, driver: DriverType) -> Option<StatementSafety> {
-    classify_statement_safety_lexed(sql, backslash_escapes_for_driver(driver))
+    classify_statement_safety_lexed(sql, driver)
 }
 
 /// The verb that decides a statement's *result shape*: the leading keyword, with
@@ -76,13 +75,12 @@ pub fn classify_statement_safety_for_driver(sql: &str, driver: DriverType) -> Op
 /// are ignored: data-modifying CTEs stay a safety question, answered by
 /// `classify_statement_safety_for_driver`.
 pub fn effective_statement_keyword(sql: &str, driver: DriverType) -> Option<String> {
-    let backslash_escapes = backslash_escapes_for_driver(driver);
-    let trimmed = strip_leading_comments(sql.trim_start()).trim_start();
+    let trimmed = strip_leading_comments(sql.trim_start(), driver).trim_start();
     let first = first_sql_word(trimmed)?;
     if !first.eq_ignore_ascii_case("WITH") {
         return Some(first.to_ascii_uppercase());
     }
-    scan_with_statement(trimmed, backslash_escapes).or_else(|| Some(first.to_ascii_uppercase()))
+    scan_with_statement(trimmed, driver).or_else(|| Some(first.to_ascii_uppercase()))
 }
 
 fn first_sql_word(sql: &str) -> Option<&str> {
@@ -95,8 +93,8 @@ fn first_sql_word(sql: &str) -> Option<&str> {
 /// Walked structurally rather than by parenthesis counting: `WITH t(n) AS (…)`
 /// closes its *column list* first, and returning `AS` as the verb is exactly the
 /// defect this replaces. `AS`/`NOT`/`MATERIALIZED` are CTE syntax, never verbs.
-fn scan_with_statement(sql: &str, backslash_escapes: bool) -> Option<String> {
-    let tokens = tokenize_sql(sql, backslash_escapes);
+fn scan_with_statement(sql: &str, driver: DriverType) -> Option<String> {
+    let tokens = tokenize_sql_for_driver(sql, driver, backslash_escapes_for_driver(driver));
     let mut index = tokens.iter().position(|token| token_is_word(sql, *token, "WITH"))? + 1;
     if tokens
         .get(index)
@@ -172,14 +170,14 @@ pub(crate) fn backslash_escapes_for_driver(driver: DriverType) -> bool {
     matches!(driver, DriverType::Mysql)
 }
 
-fn classify_statement_safety_lexed(sql: &str, backslash_escapes: bool) -> Option<StatementSafety> {
+fn classify_statement_safety_lexed(sql: &str, driver: DriverType) -> Option<StatementSafety> {
     let trimmed = sql.trim().trim_end_matches(';').trim();
     if trimmed.is_empty() {
         return None;
     }
 
     // Strip leading comments
-    let trimmed = strip_leading_comments(trimmed);
+    let trimmed = strip_leading_comments(trimmed, driver);
     let upper = trimmed.to_ascii_uppercase();
     let keyword = upper.split_whitespace().next()?;
 
@@ -188,9 +186,9 @@ fn classify_statement_safety_lexed(sql: &str, backslash_escapes: bool) -> Option
         "SELECT" => {
             // SELECT … INTO creates a table (Postgres) or writes a file (MySQL OUTFILE):
             // a top-level INTO is DDL-shaped, not a plain read.
-            if has_top_level_sql_keyword(trimmed, "INTO", backslash_escapes) {
+            if has_top_level_sql_keyword(trimmed, "INTO", driver) {
                 Some(StatementSafety::Ddl)
-            } else if has_row_lock_clause(trimmed, backslash_escapes) {
+            } else if has_row_lock_clause(trimmed, driver) {
                 // `FOR UPDATE` / `FOR NO KEY UPDATE` / `FOR SHARE` / `FOR KEY SHARE`
                 // take row locks and hold them for the transaction: a production
                 // read-only connection must not be able to block writers (#588).
@@ -199,18 +197,18 @@ fn classify_statement_safety_lexed(sql: &str, backslash_escapes: bool) -> Option
                 Some(StatementSafety::Read)
             }
         }
-        "EXPLAIN" => classify_explain_safety(trimmed, backslash_escapes),
-        "WITH" => classify_cte_safety(trimmed, backslash_escapes),
+        "EXPLAIN" => classify_explain_safety(trimmed, driver),
+        "WITH" => classify_cte_safety(trimmed, driver),
         "INSERT" => Some(StatementSafety::Write),
         "UPDATE" => {
-            if statement_lacks_effective_where(trimmed, backslash_escapes) {
+            if statement_lacks_effective_where(trimmed, driver) {
                 Some(StatementSafety::Destructive)
             } else {
                 Some(StatementSafety::Write)
             }
         }
         "DELETE" => {
-            if statement_lacks_effective_where(trimmed, backslash_escapes) {
+            if statement_lacks_effective_where(trimmed, driver) {
                 Some(StatementSafety::Destructive)
             } else {
                 Some(StatementSafety::Write)
@@ -227,7 +225,7 @@ fn classify_statement_safety_lexed(sql: &str, backslash_escapes: bool) -> Option
         // These statements can execute server-side or dynamically prepared
         // mutations that the client-side classifier cannot inspect safely.
         "DO" | "CALL" | "EXECUTE" => Some(StatementSafety::Destructive),
-        "MERGE" => classify_merge_safety(trimmed, backslash_escapes),
+        "MERGE" => classify_merge_safety(trimmed, driver),
         _ => Some(StatementSafety::Write),
     }
 }
@@ -237,8 +235,8 @@ fn classify_statement_safety_lexed(sql: &str, backslash_escapes: bool) -> Option
 ///
 /// `FOR UPDATE` inside a subquery locks that subquery's rows just the same, so
 /// the whole statement is scanned rather than only its top level.
-fn has_row_lock_clause(sql: &str, backslash_escapes: bool) -> bool {
-    let tokens = tokenize_sql(sql, backslash_escapes);
+fn has_row_lock_clause(sql: &str, driver: DriverType) -> bool {
+    let tokens = tokenize_sql_for_driver(sql, driver, backslash_escapes_for_driver(driver));
     tokens.iter().enumerate().any(|(index, token)| {
         token_is_word(sql, *token, "FOR")
             && tokens.get(index + 1).is_some_and(|next| {
@@ -262,10 +260,9 @@ pub fn classify_script_safety(sql: &str) -> Option<StatementSafety> {
 
 /// `classify_script_safety` honouring the driver's string-escape rules (#477).
 pub fn classify_script_safety_for_driver(sql: &str, driver: DriverType) -> Option<StatementSafety> {
-    let backslash_escapes = backslash_escapes_for_driver(driver);
     split_statements_for_driver(sql, driver)
         .into_iter()
-        .filter_map(|statement| classify_statement_safety_lexed(&statement, backslash_escapes))
+        .filter_map(|statement| classify_statement_safety_lexed(&statement, driver))
         .max_by_key(|safety| safety.severity_rank())
 }
 
@@ -281,8 +278,12 @@ pub fn classify_script_safety_for_driver(sql: &str, driver: DriverType) -> Optio
 /// Only the leading keyword is inspected: a `BEGIN` inside `DO $body$ … $body$` belongs to that
 /// statement's own body and is classified by its leading `DO`, and quoted text is not a keyword.
 pub fn transaction_control_verb(sql: &str) -> Option<&'static str> {
+    transaction_control_verb_for_driver(sql, DriverType::Postgres)
+}
+
+pub fn transaction_control_verb_for_driver(sql: &str, driver: DriverType) -> Option<&'static str> {
     let trimmed = sql.trim().trim_end_matches(';').trim();
-    let trimmed = strip_leading_comments(trimmed);
+    let trimmed = strip_leading_comments(trimmed, driver);
     if trimmed.is_empty() {
         return None;
     }
@@ -373,22 +374,20 @@ pub fn split_statement_body_for_driver(statement: &str, driver: DriverType) -> V
 /// expression text (RLS `USING`/`WITH CHECK` bodies) before it is embedded in
 /// a generated statement (#507).
 ///
-/// `backslash_escapes` must match the target driver's string rules
-/// (`backslash_escapes_for_driver`).
-pub fn single_expression_fragment(sql: &str, backslash_escapes: bool) -> bool {
+/// String and identifier rules are selected from the target driver.
+pub fn single_expression_fragment(sql: &str, driver: DriverType) -> bool {
     let bytes = sql.as_bytes();
     let mut depth = 0i64;
     let mut index = 0;
     while index < bytes.len() {
+        if comment_end_for_driver(bytes, index, driver).is_some() {
+            return false;
+        }
+        if let Some(end) = special_token_end_for_driver(bytes, index, driver, backslash_escapes_for_driver(driver)) {
+            index = end;
+            continue;
+        }
         match bytes[index] {
-            b'\'' => index = skip_quoted(bytes, index, b'\'', backslash_escapes),
-            b'"' => index = skip_quoted(bytes, index, b'"', backslash_escapes),
-            byte if is_escape_string_start(bytes, index, byte) => index = skip_quoted(bytes, index + 1, b'\'', true),
-            // Comment introducers are rejected outright: comment text inside a
-            // generated policy statement can swallow the rest of the SQL.
-            b'-' if bytes.get(index + 1) == Some(&b'-') => return false,
-            b'/' if bytes.get(index + 1) == Some(&b'*') => return false,
-            b'$' => index = skip_dollar_quote(bytes, index).unwrap_or(index + 1),
             b';' => return false,
             b'(' => {
                 depth += 1;
@@ -414,8 +413,8 @@ fn push_statement(statements: &mut Vec<String>, current: &str, driver: DriverTyp
     }
 }
 
-fn classify_merge_safety(sql: &str, backslash_escapes: bool) -> Option<StatementSafety> {
-    if contains_sql_keyword(sql, "DELETE", backslash_escapes) {
+fn classify_merge_safety(sql: &str, driver: DriverType) -> Option<StatementSafety> {
+    if contains_sql_keyword(sql, "DELETE", driver) {
         Some(StatementSafety::Destructive)
     } else {
         Some(StatementSafety::Write)
@@ -424,42 +423,42 @@ fn classify_merge_safety(sql: &str, backslash_escapes: bool) -> Option<Statement
 
 /// For EXPLAIN statements: plain EXPLAIN is Read, but EXPLAIN ANALYZE actually
 /// executes the inner statement, so its safety depends on the inner statement.
-fn classify_explain_safety(sql: &str, backslash_escapes: bool) -> Option<StatementSafety> {
-    let mut remainder = strip_leading_comments(consume_keyword(sql, "EXPLAIN")?.1).trim_start();
+fn classify_explain_safety(sql: &str, driver: DriverType) -> Option<StatementSafety> {
+    let mut remainder = strip_leading_comments(consume_keyword(sql, "EXPLAIN", driver)?.1, driver).trim_start();
 
     // PostgreSQL's parenthesized EXPLAIN options are metadata, not the query
     // being explained. Only ANALYZE causes the inner statement to execute.
     if remainder.starts_with('(') {
-        let end = matching_parenthesis_end(remainder, backslash_escapes)?;
+        let end = matching_parenthesis_end(remainder, driver)?;
         let options = &remainder[1..end - 1];
-        if !contains_sql_keyword(options, "ANALYZE", backslash_escapes)
-            && !contains_sql_keyword(options, "ANALYSE", backslash_escapes)
+        if !contains_sql_keyword(options, "ANALYZE", driver)
+            && !contains_sql_keyword(options, "ANALYSE", driver)
         {
             return Some(StatementSafety::Read);
         }
         remainder = remainder[end..].trim_start();
-        return classify_statement_safety_lexed(remainder, backslash_escapes);
+        return classify_statement_safety_lexed(remainder, driver);
     }
 
     // The legacy spelling is EXPLAIN [ANALYZE] [VERBOSE] statement. Match
     // whole keywords in the original SQL so literals/identifiers cannot alter
     // the decision and Unicode case conversion cannot invalidate byte offsets.
     let Some((_, after_analyze)) =
-        consume_keyword(remainder, "ANALYZE").or_else(|| consume_keyword(remainder, "ANALYSE"))
+        consume_keyword(remainder, "ANALYZE", driver).or_else(|| consume_keyword(remainder, "ANALYSE", driver))
     else {
         return Some(StatementSafety::Read);
     };
 
-    let mut inner_sql = strip_leading_comments(after_analyze).trim_start();
-    if let Some((_, after_verbose)) = consume_keyword(inner_sql, "VERBOSE") {
-        inner_sql = strip_leading_comments(after_verbose).trim_start();
+    let mut inner_sql = strip_leading_comments(after_analyze, driver).trim_start();
+    if let Some((_, after_verbose)) = consume_keyword(inner_sql, "VERBOSE", driver) {
+        inner_sql = strip_leading_comments(after_verbose, driver).trim_start();
     }
 
-    classify_statement_safety_lexed(inner_sql, backslash_escapes)
+    classify_statement_safety_lexed(inner_sql, driver)
 }
 
-fn consume_keyword<'a>(sql: &'a str, expected: &str) -> Option<(&'a str, &'a str)> {
-    let value = strip_leading_comments(sql).trim_start();
+fn consume_keyword<'a>(sql: &'a str, expected: &str, driver: DriverType) -> Option<(&'a str, &'a str)> {
+    let value = strip_leading_comments(sql, driver).trim_start();
     let bytes = value.as_bytes();
     let first = *bytes.first()?;
     if !is_identifier_start(first) {
@@ -480,22 +479,22 @@ fn consume_keyword<'a>(sql: &'a str, expected: &str) -> Option<(&'a str, &'a str
 
 /// Check whether a DELETE/UPDATE's top-level WHERE clause is missing or is a
 /// trivially-true predicate (`WHERE TRUE`, `WHERE 1=1`, `WHERE 'a'='a'`).
-fn statement_lacks_effective_where(sql: &str, backslash_escapes: bool) -> bool {
-    let Some(clause) = top_level_where_clause(sql, backslash_escapes) else {
+fn statement_lacks_effective_where(sql: &str, driver: DriverType) -> bool {
+    let Some(clause) = top_level_where_clause(sql, driver) else {
         return true;
     };
-    where_clause_is_tautology(clause, backslash_escapes)
+    where_clause_is_tautology(clause, driver)
 }
 
 /// The text of the depth-0 WHERE clause, up to the next clause keyword
 /// (`RETURNING`, `ORDER BY`, `LIMIT`, …). `None` when no top-level WHERE exists —
 /// a WHERE inside a subquery does not restrict the outer mutation.
-fn top_level_where_clause(sql: &str, backslash_escapes: bool) -> Option<&str> {
+fn top_level_where_clause(sql: &str, driver: DriverType) -> Option<&str> {
     const CLAUSE_ENDERS: [&str; 6] = ["returning", "order", "group", "limit", "offset", "output"];
     let mut depth = 0usize;
     let mut where_start = None;
     let mut clause_end = sql.len();
-    for token in tokenize_sql(sql, backslash_escapes) {
+    for token in tokenize_sql_for_driver(sql, driver, backslash_escapes_for_driver(driver)) {
         match token.kind {
             SqlTokenKind::OpenParen => depth += 1,
             SqlTokenKind::CloseParen => depth = depth.saturating_sub(1),
@@ -517,9 +516,9 @@ fn top_level_where_clause(sql: &str, backslash_escapes: bool) -> Option<&str> {
 /// True when the clause text is a single literal truthy expression:
 /// `TRUE`, a non-zero number, or `LITERAL = LITERAL` with equal literals.
 /// Anything more complex stays effective — false negatives keep writes gated.
-fn where_clause_is_tautology(clause: &str, backslash_escapes: bool) -> bool {
-    let compact = compact_clause(clause, backslash_escapes);
-    let compact = strip_outer_parentheses(compact.as_str(), backslash_escapes);
+fn where_clause_is_tautology(clause: &str, driver: DriverType) -> bool {
+    let compact = compact_clause(clause, driver);
+    let compact = strip_outer_parentheses(compact.as_str(), driver);
     if compact.eq_ignore_ascii_case("true") {
         return true;
     }
@@ -543,33 +542,26 @@ fn is_sql_literal(text: &str) -> bool {
 
 /// Remove whitespace, comments and `;` outside of quoted strings, then collapse
 /// runs of real whitespace to a single space so tokens stay separated.
-fn compact_clause(clause: &str, backslash_escapes: bool) -> String {
+fn compact_clause(clause: &str, driver: DriverType) -> String {
     let bytes = clause.as_bytes();
     let mut out = String::with_capacity(clause.len());
     let mut index = 0;
     let mut pending_space = false;
     while index < bytes.len() {
+        if let Some(end) = special_token_end_for_driver(bytes, index, driver, backslash_escapes_for_driver(driver)) {
+            if comment_end_for_driver(bytes, index, driver).is_some() {
+                index = end;
+                continue;
+            }
+            if pending_space && !out.is_empty() {
+                out.push(' ');
+            }
+            pending_space = false;
+            out.push_str(&clause[index..end]);
+            index = end;
+            continue;
+        }
         match bytes[index] {
-            b'\'' | b'"' => {
-                if pending_space && !out.is_empty() {
-                    out.push(' ');
-                }
-                pending_space = false;
-                let end = skip_quoted(bytes, index, bytes[index], backslash_escapes);
-                out.push_str(&clause[index..end]);
-                index = end;
-            }
-            byte if is_escape_string_start(bytes, index, byte) => {
-                if pending_space && !out.is_empty() {
-                    out.push(' ');
-                }
-                pending_space = false;
-                let end = skip_quoted(bytes, index + 1, b'\'', true);
-                out.push_str(&clause[index..end]);
-                index = end;
-            }
-            b'-' if bytes.get(index + 1) == Some(&b'-') => index = skip_line_comment(bytes, index),
-            b'/' if bytes.get(index + 1) == Some(&b'*') => index = skip_block_comment(bytes, index),
             byte if byte.is_ascii_whitespace() || byte == b';' => {
                 pending_space |= byte.is_ascii_whitespace();
                 index += 1;
@@ -588,12 +580,12 @@ fn compact_clause(clause: &str, backslash_escapes: bool) -> String {
 }
 
 /// Strip balanced outer parentheses: `((1=1))` reduces to `1=1`.
-fn strip_outer_parentheses(text: &str, backslash_escapes: bool) -> &str {
+fn strip_outer_parentheses(text: &str, driver: DriverType) -> &str {
     let mut text = text.trim();
     loop {
         if text.starts_with('(')
             && text.ends_with(')')
-            && matching_parenthesis_end(text, backslash_escapes) == Some(text.len())
+            && matching_parenthesis_end(text, driver) == Some(text.len())
         {
             text = text[1..text.len() - 1].trim();
         } else {
@@ -605,34 +597,33 @@ fn strip_outer_parentheses(text: &str, backslash_escapes: bool) -> &str {
 /// Find a keyword while ignoring quoted strings, quoted identifiers, and SQL
 /// comments. This is intentionally not a full SQL parser; it prevents a
 /// keyword-like substring from changing the destructive-operation decision.
-fn contains_sql_keyword(sql: &str, expected: &str, backslash_escapes: bool) -> bool {
+fn contains_sql_keyword(sql: &str, expected: &str, driver: DriverType) -> bool {
     let bytes = sql.as_bytes();
+    let backslash_escapes = backslash_escapes_for_driver(driver);
     let mut index = 0;
     while index < bytes.len() {
-        index = match bytes[index] {
-            b'\'' => skip_quoted(bytes, index, b'\'', backslash_escapes),
-            b'"' => skip_quoted(bytes, index, b'"', backslash_escapes),
-            byte if is_escape_string_start(bytes, index, byte) => skip_quoted(bytes, index + 1, b'\'', true),
-            b'-' if bytes.get(index + 1) == Some(&b'-') => skip_line_comment(bytes, index),
-            b'/' if bytes.get(index + 1) == Some(&b'*') => skip_block_comment(bytes, index),
-            b'$' => skip_dollar_quote(bytes, index).unwrap_or(index + 1),
-            current if is_identifier_start(current) => {
-                let end = scan_identifier(bytes, index);
-                if bytes[index..end].eq_ignore_ascii_case(expected.as_bytes()) {
-                    return true;
+        index = if let Some(end) = special_token_end_for_driver(bytes, index, driver, backslash_escapes) {
+            end
+        } else {
+            match bytes[index] {
+                current if is_identifier_start(current) => {
+                    let end = scan_identifier(bytes, index);
+                    if bytes[index..end].eq_ignore_ascii_case(expected.as_bytes()) {
+                        return true;
+                    }
+                    end
                 }
-                end
+                _ => index + 1,
             }
-            _ => index + 1,
-        }
+        };
     }
 
     false
 }
 
-pub(crate) fn has_top_level_sql_keyword(sql: &str, expected: &str, backslash_escapes: bool) -> bool {
+pub(crate) fn has_top_level_sql_keyword(sql: &str, expected: &str, driver: DriverType) -> bool {
     let mut depth = 0usize;
-    for token in tokenize_sql(sql, backslash_escapes) {
+    for token in tokenize_sql_for_driver(sql, driver, backslash_escapes_for_driver(driver)) {
         match token.kind {
             SqlTokenKind::OpenParen => depth += 1,
             SqlTokenKind::CloseParen => depth = depth.saturating_sub(1),
@@ -655,7 +646,7 @@ pub(crate) fn has_top_level_operator(sql: &str, character: u8, driver: DriverTyp
     let mut depth = 0usize;
     let mut index = 0;
     while index < bytes.len() {
-        if let Some(end) = special_token_end(bytes, index, backslash_escapes) {
+        if let Some(end) = special_token_end_for_driver(bytes, index, driver, backslash_escapes) {
             index = end;
             continue;
         }
@@ -670,16 +661,16 @@ pub(crate) fn has_top_level_operator(sql: &str, character: u8, driver: DriverTyp
     false
 }
 
-fn strip_leading_comments(sql: &str) -> &str {
+fn strip_leading_comments(sql: &str, driver: DriverType) -> &str {
     let mut s = sql.trim_start();
     loop {
-        if s.starts_with("--") {
-            s = s.find('\n').map(|i| &s[i + 1..]).unwrap_or("").trim_start();
-        } else if s.starts_with("/*") {
-            s = s.find("*/").map(|i| &s[i + 2..]).unwrap_or("").trim_start();
-        } else {
+        if s.is_empty() {
             break;
         }
+        let Some(end) = comment_end_for_driver(s.as_bytes(), 0, driver) else {
+            break;
+        };
+        s = s[end..].trim_start();
     }
     s
 }

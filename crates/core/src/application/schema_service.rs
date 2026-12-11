@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::domain::connection::{ConnectionConfig, ConnectionId, DriverType};
 use crate::domain::error::DbError;
 use crate::domain::routine_debug::{RoutineDebugProbe, DEBUG_CAPABILITY_PROBE_SQL};
-use crate::domain::safety::{validate_against_policy, ConnectionSafetyPolicy};
+use crate::domain::safety::{validate_against_policy_for_driver, ConnectionSafetyPolicy};
 use crate::domain::schema::{IntrospectResult, RelationKind, TableInfo, View};
 use crate::ports::{ConnectionRepository, DbConnector, IntrospectionCache};
 
@@ -278,7 +278,7 @@ impl SchemaService {
                 return Err(DbError::QueryFailed("empty SQL statement".into()));
             }
             for part in &parts {
-                validate_against_policy(part, &policy).map_err(DbError::QueryFailed)?;
+                validate_against_policy_for_driver(part, &policy, driver).map_err(DbError::QueryFailed)?;
             }
             flat.extend(parts);
         }

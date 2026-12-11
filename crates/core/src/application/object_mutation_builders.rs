@@ -1,7 +1,7 @@
 use crate::application::ddl_builder::{self, ColumnAlterDef, ColumnDef};
 use crate::domain::connection::DriverType;
 use crate::domain::object_mutation::*;
-use crate::domain::safety::{backslash_escapes_for_driver, single_expression_fragment};
+use crate::domain::safety::single_expression_fragment;
 use crate::ports::SqlDialect;
 
 pub(super) fn build_statements(
@@ -595,7 +595,7 @@ fn validate_rls_command(command: &str) -> Result<&'static str, MutationError> {
 /// batch executor (#507). RLS policies are PostgreSQL-only, so the fragment is
 /// scanned with PG string rules.
 fn validate_rls_expression(expr: &str, field: &'static str) -> Result<(), MutationError> {
-    if single_expression_fragment(expr, backslash_escapes_for_driver(DriverType::Postgres)) {
+    if single_expression_fragment(expr, DriverType::Postgres) {
         Ok(())
     } else {
         Err(MutationError::Validation {

@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use super::{classify_statement_safety, StatementSafety};
+use super::{classify_statement_safety_for_driver, StatementSafety};
+use crate::domain::connection::DriverType;
 
 /// Safety policy enforced at the backend/application layer for a connection.
 ///
@@ -53,7 +54,15 @@ impl Default for ConnectionSafetyPolicy {
 /// Validate a SQL statement against a safety policy.
 /// Returns `Ok(())` if the statement is allowed, or an error message.
 pub fn validate_against_policy(sql: &str, policy: &ConnectionSafetyPolicy) -> Result<(), String> {
-    let safety = match classify_statement_safety(sql) {
+    validate_against_policy_for_driver(sql, policy, DriverType::Postgres)
+}
+
+pub fn validate_against_policy_for_driver(
+    sql: &str,
+    policy: &ConnectionSafetyPolicy,
+    driver: DriverType,
+) -> Result<(), String> {
+    let safety = match classify_statement_safety_for_driver(sql, driver) {
         Some(safety) => safety,
         None => return Err("empty SQL statement".into()),
     };
