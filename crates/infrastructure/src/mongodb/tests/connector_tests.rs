@@ -42,3 +42,22 @@ fn canonical_value_wrapper_preserves_null_and_missing_distinction() {
     assert_eq!(decode_value(&bytes).unwrap(), Bson::Null);
     assert!(decode_value(&bson::to_vec(&doc! {}).unwrap()).is_err());
 }
+
+#[test]
+fn edited_extended_json_value_retains_bson_type() {
+    let value = parse_value(r#"{"$numberLong":"9007199254740993"}"#).unwrap();
+    assert_eq!(value, Bson::Int64(9_007_199_254_740_993));
+    let encoded = encode_value(&value).unwrap();
+    assert_eq!(decode_value(&encoded).unwrap(), value);
+}
+
+#[tokio::test]
+async fn uri_username_keeps_auth_source_without_embedding_password() {
+    let uri = uri_with_username("mongodb://localhost/app?authSource=admin", Some("a@b")).unwrap();
+    assert_eq!(uri, "mongodb://a%40b@localhost/app?authSource=admin");
+    let options = ClientOptions::parse(&uri).await.unwrap();
+    let credential = options.credential.unwrap();
+    assert_eq!(credential.username.as_deref(), Some("a@b"));
+    assert_eq!(credential.source.as_deref(), Some("admin"));
+    assert!(credential.password.is_none());
+}

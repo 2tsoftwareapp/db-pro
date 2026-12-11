@@ -63,6 +63,7 @@ fn mock_connections_full_access() -> MockConnectionRepository {
             environment: Default::default(),
             readonly: false,
             create_if_missing: false,
+            mongo: None,
         }))
     });
     repo
@@ -93,6 +94,7 @@ fn mock_connections_read_only() -> MockConnectionRepository {
             environment: Default::default(),
             readonly: true,
             create_if_missing: false,
+            mongo: None,
         }))
     });
     repo

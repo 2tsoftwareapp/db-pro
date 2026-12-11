@@ -26,8 +26,9 @@ use crate::connection_editor::{ConnectionEditor, ConnectionEditorTab, FieldKey};
 #[path = "connection_editor_view/path_picker.rs"]
 mod path_picker;
 
-const CORE_KEYS: [FieldKey; 6] = [
+const CORE_KEYS: [FieldKey; 7] = [
     FieldKey::Name,
+    FieldKey::MongoUri,
     FieldKey::Database,
     FieldKey::Host,
     FieldKey::Port,
@@ -168,8 +169,8 @@ impl MigrationShell {
     }
 
     fn render_editor_body(&self, editor: &ConnectionEditor, cx: &mut Context<Self>) -> AnyElement {
-        let is_sqlite = editor.template.driver == UiDriver::Sqlite;
-        let tabs: Vec<(ConnectionEditorTab, &'static str)> = if is_sqlite {
+        let is_file_or_document = matches!(editor.template.driver, UiDriver::Sqlite | UiDriver::MongoDb);
+        let tabs: Vec<(ConnectionEditorTab, &'static str)> = if is_file_or_document {
             vec![
                 (ConnectionEditorTab::General, "General"),
                 (ConnectionEditorTab::Security, "Options"),
@@ -200,8 +201,10 @@ impl MigrationShell {
         let mut content = div().flex().flex_col().gap_5().w_full().flex_1().min_h(px(0.));
         match editor.active_tab {
             ConnectionEditorTab::General => {
+                if editor.template.driver != UiDriver::MongoDb {
+                    content = content.child(self.render_uri_import_group(editor, cx));
+                }
                 content = content
-                    .child(self.render_uri_import_group(editor, cx))
                     .child(self.render_editor_section(
                         "Database engine",
                         false,
@@ -218,7 +221,7 @@ impl MigrationShell {
             ConnectionEditorTab::Security => {
                 content = content.child(self.render_security_group(editor, cx));
             }
-            ConnectionEditorTab::Ssh if !is_sqlite => {
+            ConnectionEditorTab::Ssh if !is_file_or_document => {
                 content = content.child(self.render_ssh_group(editor, cx));
             }
             _ => {
@@ -316,6 +319,10 @@ impl MigrationShell {
         let mut inner = div().flex().flex_col().gap_3();
         if editor.template.driver == UiDriver::Sqlite {
             inner = inner.child(self.render_sqlite_options(editor, cx));
+        } else if editor.template.driver == UiDriver::MongoDb {
+            inner = inner.child(Label::new(
+                "MongoDB TLS options are read from the URI. Username and password are entered in Connection details.",
+            ));
         } else {
             inner = inner
                 .child(self.render_labeled_row("TLS mode", self.render_ssl_picker(editor, cx), cx))
@@ -410,6 +417,7 @@ impl MigrationShell {
             ("mysql", "MySQL", UiDriver::Mysql),
             ("sqlserver", "SQL Server", UiDriver::SqlServer),
             ("oracle", "Oracle", UiDriver::Oracle),
+            ("mongodb", "MongoDB", UiDriver::MongoDb),
         ] {
             let selected = editor.template.driver == driver;
             drivers = drivers.child(

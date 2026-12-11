@@ -26,6 +26,7 @@ async fn setup_sqlite_connector() -> (SQLiteConnector, db_pro_core::domain::conn
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     };
     let handle = connector.connect(&config, "").await.unwrap();
     (connector, handle)

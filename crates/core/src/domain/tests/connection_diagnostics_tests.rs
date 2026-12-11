@@ -25,7 +25,18 @@ fn base_config() -> ConnectionConfig {
         environment: ConnectionEnvironment::Development,
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     }
+}
+
+#[test]
+fn mongodb_defers_transport_probe_to_driver() {
+    let mut config = base_config();
+    config.driver = DriverType::MongoDb;
+    config.host.clear();
+    let report = probe_network_stages(&config);
+    assert!(report.stages.is_empty());
+    assert!(report.failed_stage.is_none());
 }
 
 #[test]

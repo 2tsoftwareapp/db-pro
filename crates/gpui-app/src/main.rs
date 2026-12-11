@@ -8,6 +8,7 @@ mod data_tools;
 mod db_objects;
 mod files;
 mod legacy_diagram_layout;
+mod mongodb_workbench;
 mod monitoring;
 mod query_builder;
 mod query_workbench;

@@ -44,6 +44,8 @@ pub enum DriverType {
     #[serde(rename = "sqlserver")]
     SqlServer,
     Oracle,
+    #[serde(rename = "mongodb")]
+    MongoDb,
 }
 
 impl DriverType {
@@ -54,6 +56,7 @@ impl DriverType {
             "mysql" | "mariadb" => Some(Self::Mysql),
             "sql server" | "sqlserver" | "mssql" => Some(Self::SqlServer),
             "oracle" => Some(Self::Oracle),
+            "mongodb" | "mongo" => Some(Self::MongoDb),
             _ => None,
         }
     }
@@ -73,6 +76,7 @@ impl DriverType {
             Self::Mysql => ("MySQL", "MYSQL"),
             Self::SqlServer => ("SQL Server", "MSSQL"),
             Self::Oracle => ("Oracle", "ORA"),
+            Self::MongoDb => ("MongoDB", "MONGO"),
         }
     }
 }
@@ -200,6 +204,118 @@ pub struct ConnectionConfig {
     /// producing an empty database (#597).
     #[serde(default)]
     pub create_if_missing: bool,
+    /// MongoDB connection details; the URI must not contain credentials.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mongo: Option<MongoConnectionOptions>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct MongoConnectionOptions {
+    pub uri: String,
+}
+
+impl fmt::Debug for MongoConnectionOptions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MongoConnectionOptions")
+            .field("uri", &"<redacted>")
+            .finish()
+    }
+}
+
+impl MongoConnectionOptions {
+    pub fn from_uri_input(uri: &str) -> Result<(Self, Option<String>, Option<String>), ValidationError> {
+        let prefix = if uri.starts_with("mongodb://") {
+            "mongodb://"
+        } else if uri.starts_with("mongodb+srv://") {
+            "mongodb+srv://"
+        } else {
+            return Err(ValidationError {
+                field: "mongo.uri".into(),
+                message: "MongoDB URI must start with mongodb:// or mongodb+srv://".into(),
+            });
+        };
+        let rest = &uri[prefix.len()..];
+        let authority_end = rest.find(['/', '?']).unwrap_or(rest.len());
+        let authority = &rest[..authority_end];
+        let suffix = &rest[authority_end..];
+        let (safe_authority, username, password) = if let Some((userinfo, hosts)) = authority.rsplit_once('@') {
+            if hosts.is_empty() {
+                return Err(ValidationError {
+                    field: "mongo.uri".into(),
+                    message: "MongoDB host is required".into(),
+                });
+            }
+            let (user, pass) = userinfo
+                .split_once(':')
+                .map_or((userinfo, None), |(user, pass)| (user, Some(pass)));
+            let decode = |value: &str| {
+                percent_encoding::percent_decode_str(value)
+                    .decode_utf8()
+                    .map(|value| value.into_owned())
+                    .map_err(|_| ValidationError {
+                        field: "mongo.uri".into(),
+                        message: "MongoDB URI credentials must be valid UTF-8".into(),
+                    })
+            };
+            if user.is_empty() {
+                return Err(ValidationError {
+                    field: "mongo.uri".into(),
+                    message: "MongoDB URI username is empty".into(),
+                });
+            }
+            (hosts, Some(decode(user)?), pass.map(decode).transpose()?)
+        } else {
+            (authority, None, None)
+        };
+        let options = Self {
+            uri: format!("{prefix}{safe_authority}{suffix}"),
+        };
+        options.validate()?;
+        Ok((options, username, password))
+    }
+
+    pub fn validate(&self) -> Result<(), ValidationError> {
+        let prefix = if self.uri.starts_with("mongodb://") {
+            "mongodb://"
+        } else if self.uri.starts_with("mongodb+srv://") {
+            "mongodb+srv://"
+        } else {
+            return Err(ValidationError {
+                field: "mongo.uri".into(),
+                message: "MongoDB URI must start with mongodb:// or mongodb+srv://".into(),
+            });
+        };
+        let authority = self.uri[prefix.len()..].split(['/', '?']).next().unwrap_or_default();
+        if authority.is_empty() || (prefix == "mongodb+srv://" && authority.contains(',')) {
+            return Err(ValidationError {
+                field: "mongo.uri".into(),
+                message: "MongoDB URI requires a host (one host for SRV)".into(),
+            });
+        }
+        if self.contains_secret() {
+            return Err(ValidationError {
+                field: "mongo.uri".into(),
+                message: "MongoDB URI must not contain credentials".into(),
+            });
+        }
+        Ok(())
+    }
+
+    fn contains_secret(&self) -> bool {
+        let rest = self.uri.split_once("://").map_or(self.uri.as_str(), |(_, rest)| rest);
+        let authority = rest.split(['/', '?']).next().unwrap_or_default();
+        if authority.contains('@') {
+            return true;
+        }
+        let query = self.uri.split_once('?').map_or("", |(_, query)| query);
+        query.split('&').any(|part| {
+            let key = part.split_once('=').map_or(part, |(key, _)| key).to_ascii_lowercase();
+            key.contains("password")
+                || key.contains("token")
+                || key.contains("credential")
+                || key == "authmechanismproperties"
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -237,6 +353,9 @@ impl ConnectionConfig {
         if let Some(tunnel) = cfg.ssh_tunnel.as_mut() {
             tunnel.password = None;
         }
+        if cfg.mongo.as_ref().is_some_and(MongoConnectionOptions::contains_secret) {
+            cfg.mongo = None;
+        }
         cfg
     }
 
@@ -269,6 +388,7 @@ impl Default for ConnectionConfig {
             environment: ConnectionEnvironment::Development,
             readonly: false,
             create_if_missing: false,
+            mongo: None,
         }
     }
 }
@@ -335,6 +455,20 @@ impl ConnectionConfig {
 
     /// Host/port/credentials apply to network drivers; SQLite opens a file.
     fn validate_network_fields(&self, errors: &mut Vec<ValidationError>) {
+        if self.driver == DriverType::MongoDb {
+            match &self.mongo {
+                Some(options) => {
+                    if let Err(error) = options.validate() {
+                        errors.push(error);
+                    }
+                }
+                None => errors.push(ValidationError {
+                    field: "mongo.uri".into(),
+                    message: "MongoDB URI is required".into(),
+                }),
+            }
+            return;
+        }
         if matches!(self.driver, DriverType::SQLite) {
             return;
         }
@@ -367,6 +501,7 @@ impl ConnectionConfig {
             DriverType::SQLite => Some("SSH tunnels are supported only for PostgreSQL"),
             DriverType::SqlServer => Some("SQL Server SSH tunneling is not implemented by the provider yet"),
             DriverType::Oracle => Some("Oracle SSH tunneling is not implemented by the provider yet"),
+            DriverType::MongoDb => Some("MongoDB SSH tunneling is not implemented by the provider yet"),
             DriverType::Postgres | DriverType::Mysql => None,
         };
         if let Some(message) = message {

@@ -1,5 +1,9 @@
 #[path = "../agent/agent_actions.rs"]
 mod agent_actions;
+#[path = "../document_workbench_state.rs"]
+mod document_workbench_state;
+#[path = "../document_workbench_view.rs"]
+mod document_workbench_view;
 #[path = "../agent/agent_confirmation.rs"]
 mod agent_confirmation;
 #[path = "../agent/agent_context.rs"]

@@ -155,6 +155,7 @@ fn driver_label(driver: DriverType) -> &'static str {
         DriverType::SQLite => "SQLite",
         DriverType::SqlServer => "SQL Server",
         DriverType::Oracle => "Oracle",
+        DriverType::MongoDb => "MongoDB",
     }
 }
 

@@ -18,6 +18,7 @@ async-trait.workspace = true
 sqlx.workspace = true
 oracle-rs = "0.1.7"
 mongodb = "=3.10.1"
+percent-encoding = "2.3"
 rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs"] }
 tiberius.workspace = true
 tokio-util.workspace = true

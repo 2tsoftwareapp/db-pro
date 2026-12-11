@@ -70,6 +70,7 @@ fn connection_config(database: String) -> ConnectionConfig {
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     }
 }
 

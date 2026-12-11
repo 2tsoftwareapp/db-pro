@@ -9,6 +9,15 @@ use crate::domain::error::DbError;
 pub struct DocumentRecord {
     pub bson: Vec<u8>,
     pub extended_json: String,
+    pub id_bson: Option<Vec<u8>>,
+    pub fields: Vec<DocumentField>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentField {
+    pub name: String,
+    pub bson: Vec<u8>,
+    pub extended_json: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,6 +27,7 @@ pub struct DocumentConnectionConfig {
     pub username: Option<String>,
     pub default_database: Option<String>,
     pub readonly: bool,
+    pub timeout_ms: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,6 +55,7 @@ pub struct FindDocuments {
     pub sort: Option<String>,
     pub projection: Option<String>,
     pub limit: u32,
+    pub skip: u64,
 }
 
 impl FindDocuments {
@@ -62,8 +73,8 @@ pub struct DocumentFieldChange {
     pub field: String,
     /// The value from the displayed document, if the field existed.
     pub expected_bson: Option<Vec<u8>>,
-    /// The replacement value; `None` removes the field.
-    pub replacement_bson: Option<Vec<u8>>,
+    /// Canonical Extended JSON for the replacement; `None` removes the field.
+    pub replacement_extended_json: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,8 +116,36 @@ pub enum DocumentUpdateOutcome {
     Unknown,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DocumentAction {
+    ListDatabases,
+    ListCollections {
+        database: String,
+    },
+    Find(FindDocuments),
+    Aggregate {
+        namespace: DocumentNamespace,
+        pipeline: String,
+        limit: u32,
+    },
+    Update {
+        request: UpdateDocument,
+        confirmed: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DocumentResponse {
+    Databases(Vec<String>),
+    Collections { database: String, names: Vec<String> },
+    Documents(Vec<DocumentRecord>),
+    Updated(DocumentUpdateOutcome),
+}
+
 /// Document providers have their own operations; they do not implement SQL
 /// queries, table introspection, or a placeholder SQL dialect.
+#[cfg_attr(test, mockall::automock)]
+#[allow(clippy::result_large_err)]
 #[async_trait]
 pub trait DocumentConnector: Send + Sync {
     async fn connect(&self, config: &DocumentConnectionConfig, password: &str) -> Result<ConnectionHandle, DbError>;

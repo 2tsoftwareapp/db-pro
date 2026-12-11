@@ -20,7 +20,7 @@ pub struct DatabaseCapabilities {
     pub features: FeatureCapabilities,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct QueryCapabilities {
     /// Supports executing multiple statements in a single call.
     pub multi_statement: bool,
@@ -43,7 +43,7 @@ pub struct QueryCapabilities {
     pub max_rows_limit: Option<u64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SchemaCapabilities {
     /// Supports named schemas (PostgreSQL schemas).
     pub schemas: bool,
@@ -87,7 +87,7 @@ pub struct SchemaCapabilities {
     pub routine_debug: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct DataCapabilities {
     /// Supports INSERT operations.
     pub insert: bool,
@@ -111,7 +111,7 @@ pub struct DataCapabilities {
     pub generated_columns: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FeatureCapabilities {
     /// Supports server-side sessions / user management.
     pub server_sessions: bool,

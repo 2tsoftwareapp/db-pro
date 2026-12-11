@@ -1,5 +1,33 @@
 use super::*;
 
+#[test]
+fn mongodb_uri_userinfo_becomes_separate_secret() {
+    let draft = UiConnectionDraft {
+        name: "Mongo".into(),
+        database: "app".into(),
+        driver: UiDriver::MongoDb,
+        mongo_uri: "mongodb+srv://alice:p%40ss@cluster.example.com/app".into(),
+        ..Default::default()
+    };
+    let (config, password) = draft_to_domain(draft).expect("MongoDB draft");
+    assert_eq!(config.mongo.unwrap().uri, "mongodb+srv://cluster.example.com/app");
+    assert_eq!(config.username, "alice");
+    assert_eq!(password, "p@ss");
+}
+
+#[test]
+fn mongodb_uri_and_field_credential_mismatch_is_rejected() {
+    let draft = UiConnectionDraft {
+        name: "Mongo".into(),
+        database: "app".into(),
+        driver: UiDriver::MongoDb,
+        mongo_uri: "mongodb://alice:first@localhost/app".into(),
+        password: "second".into(),
+        ..Default::default()
+    };
+    assert!(draft_to_domain(draft).is_none());
+}
+
 fn tunneled_draft(driver: UiDriver) -> UiConnectionDraft {
     UiConnectionDraft {
         name: "tunnel regression".into(),

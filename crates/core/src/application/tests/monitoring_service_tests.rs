@@ -29,6 +29,7 @@ fn config(driver: DriverType) -> ConnectionConfig {
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     }
 }
 

@@ -22,9 +22,11 @@ pub use db_connector::{
     TransactionFailurePhase, TransactionStatementResult,
 };
 pub use dialect::SqlDialect;
+#[cfg(test)]
+pub use document_connector::MockDocumentConnector;
 pub use document_connector::{
-    DocumentConnectionConfig, DocumentConnector, DocumentFieldChange, DocumentNamespace, DocumentRecord,
-    DocumentUpdateOutcome, FindDocuments, UpdateDocument,
+    DocumentAction, DocumentConnectionConfig, DocumentConnector, DocumentField, DocumentFieldChange, DocumentNamespace,
+    DocumentRecord, DocumentResponse, DocumentUpdateOutcome, FindDocuments, UpdateDocument,
 };
 pub use introspection_cache::IntrospectionCache;
 pub use monitoring::MonitoringPort;

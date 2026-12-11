@@ -5,7 +5,7 @@ use crate::{UiConnectionDraft, UiConnectionSummary, UiDriver, UiSslMode};
 use db_pro_core::domain::cloud_presets::{
     apply_preset, find_preset, parse_connection_snippet, validate_cloud_endpoint, CloudProvider,
 };
-use db_pro_core::domain::connection::{ConnectionConfig, ConnectionEnvironment, DriverType, SshTunnelConfig, SslMode};
+use db_pro_core::domain::connection::{ConnectionConfig, ConnectionEnvironment, DriverType, MongoConnectionOptions, SshTunnelConfig, SslMode};
 
 /// Convert string representation of driver into [`UiDriver`].
 pub fn ui_driver_from_str(driver: &str) -> UiDriver {
@@ -20,6 +20,7 @@ pub fn driver_to_domain(driver: UiDriver) -> DriverType {
         UiDriver::Sqlite => DriverType::SQLite,
         UiDriver::SqlServer => DriverType::SqlServer,
         UiDriver::Oracle => DriverType::Oracle,
+        UiDriver::MongoDb => DriverType::MongoDb,
     }
 }
 
@@ -31,6 +32,7 @@ pub fn driver_from_domain(driver: DriverType) -> UiDriver {
         DriverType::SQLite => UiDriver::Sqlite,
         DriverType::SqlServer => UiDriver::SqlServer,
         DriverType::Oracle => UiDriver::Oracle,
+        DriverType::MongoDb => UiDriver::MongoDb,
     }
 }
 
@@ -67,6 +69,7 @@ pub fn summary_to_edit_draft(connection: &UiConnectionSummary) -> UiConnectionDr
         ssl_mode: connection.ssl_mode,
         readonly: connection.readonly,
         create_if_missing: connection.create_if_missing,
+        mongo_uri: connection.mongo_uri.clone().unwrap_or_default(),
         group: connection.group.clone().unwrap_or_default(),
         tags: connection.tags.join(", "),
         favorite: connection.favorite,
@@ -111,7 +114,7 @@ pub fn draft_to_domain_config(draft: &UiConnectionDraft) -> ConnectionConfig {
         UiDriver::SqlServer => 1433,
         _ => 5432,
     };
-    let port = draft.port.parse().unwrap_or(default_port);
+    let port = if draft.driver == UiDriver::MongoDb { 0 } else { draft.port.parse().unwrap_or(default_port) };
 
     let ssh_tunnel = if draft.ssh_tunnel_enabled {
         Some(SshTunnelConfig {
@@ -194,6 +197,8 @@ pub fn draft_to_domain_config(draft: &UiConnectionDraft) -> ConnectionConfig {
         },
         readonly: draft.readonly,
         create_if_missing: draft.create_if_missing,
+        mongo: (driver == DriverType::MongoDb).then(|| MongoConnectionOptions::from_uri_input(&draft.mongo_uri)
+            .map(|(options, _, _)| options).unwrap_or(MongoConnectionOptions { uri: String::new() })),
     }
 }
 

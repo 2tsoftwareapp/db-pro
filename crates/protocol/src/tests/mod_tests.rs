@@ -3,6 +3,19 @@ use std::sync::mpsc;
 
 use super::*;
 
+#[test]
+fn debug_draft_does_not_print_mongodb_uri_credentials() {
+    let draft = UiConnectionDraft {
+        driver: UiDriver::MongoDb,
+        mongo_uri: "mongodb://alice:secret@localhost/app".into(),
+        password: "secret".into(),
+        ..Default::default()
+    };
+    let debug = format!("{draft:?}");
+    assert!(!debug.contains("secret"));
+    assert!(!debug.contains("alice"));
+}
+
 /// New-connection drafts must not pre-fill identity, credentials, host, or
 /// port — every value comes from the user.
 #[test]

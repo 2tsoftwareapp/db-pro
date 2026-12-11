@@ -2,10 +2,14 @@ use async_trait::async_trait;
 use db_pro_core::domain::capabilities::DatabaseCapabilities;
 use db_pro_core::domain::connection::ConnectionConfig;
 use db_pro_core::domain::error::DbError;
-use db_pro_core::ports::{DbConnector, ExecutionRevocation, ProviderFactory};
+use db_pro_core::ports::{
+    DbConnector, DocumentConnectionConfig, DocumentConnector, DocumentNamespace, DocumentRecord, DocumentUpdateOutcome,
+    ExecutionRevocation, FindDocuments, ProviderFactory, UpdateDocument,
+};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::mongodb::connector::MongoDbConnector;
 use crate::mysql::connector::MySqlConnector;
 use crate::oracle::connector::OracleConnector;
 use crate::postgres::connector::PostgresConnector;
@@ -165,15 +169,21 @@ impl db_pro_core::ports::SqlDialect for MySqlDialect {
 /// `tunnel` keeps the SSH forwarding process alive for the connection's
 /// lifetime; dropping the handle kills the child process (#400).
 struct ActiveConnection {
-    connector: Arc<dyn DbConnector>,
+    connector: ActiveProvider,
     inner_handle: db_pro_core::domain::connection::ConnectionHandle,
     driver: db_pro_core::domain::connection::DriverType,
     /// Held only for its `Drop` — kills the forwarding child process.
     tunnel: Option<crate::ssh::SshTunnelHandle>,
 }
 
+enum ActiveProvider {
+    Sql(Arc<dyn DbConnector>),
+    Document(Arc<dyn DocumentConnector>),
+}
+
 pub struct CompositeConnector {
     factories: HashMap<db_pro_core::domain::connection::DriverType, Box<dyn ProviderFactory>>,
+    mongo: Arc<MongoDbConnector>,
     connections: std::sync::RwLock<HashMap<u64, ActiveConnection>>,
     next_id: std::sync::atomic::AtomicU64,
 }
@@ -205,6 +215,7 @@ impl CompositeConnector {
 
         Self {
             factories,
+            mongo: Arc::new(MongoDbConnector::new()),
             connections: std::sync::RwLock::new(HashMap::new()),
             next_id: std::sync::atomic::AtomicU64::new(1),
         }
@@ -270,7 +281,34 @@ impl CompositeConnector {
         let conn = guard
             .get(&handle.0)
             .ok_or_else(|| DbError::ConnectionFailed(format!("unknown connection handle {}", handle.0)))?;
-        Ok((Arc::clone(&conn.connector), conn.inner_handle))
+        match &conn.connector {
+            ActiveProvider::Sql(connector) => Ok((Arc::clone(connector), conn.inner_handle)),
+            ActiveProvider::Document(_) => Err(DbError::Unsupported(
+                "MongoDB connection does not support SQL operations".into(),
+            )),
+        }
+    }
+
+    fn clone_document_connection(
+        &self,
+        handle: &db_pro_core::domain::connection::ConnectionHandle,
+    ) -> Result<
+        (
+            Arc<dyn DocumentConnector>,
+            db_pro_core::domain::connection::ConnectionHandle,
+        ),
+        DbError,
+    > {
+        let guard = self.connections.read().unwrap_or_else(|e| e.into_inner());
+        let conn = guard
+            .get(&handle.0)
+            .ok_or_else(|| DbError::ConnectionFailed(format!("unknown connection handle {}", handle.0)))?;
+        match &conn.connector {
+            ActiveProvider::Document(connector) => Ok((Arc::clone(connector), conn.inner_handle)),
+            ActiveProvider::Sql(_) => Err(DbError::Unsupported(
+                "SQL connection does not support document operations".into(),
+            )),
+        }
     }
     /// Establish the SSH tunnel leg before any DB traffic when the config asks
     /// for one (#400). Returns the rewritten config (host → 127.0.0.1, port →
@@ -312,6 +350,21 @@ impl DbConnector for CompositeConnector {
         config: &ConnectionConfig,
         password: &str,
     ) -> Result<db_pro_core::domain::connection::ConnectionHandle, DbError> {
+        if config.driver == db_pro_core::domain::connection::DriverType::MongoDb {
+            let options = mongo_config(config)?;
+            let inner_handle = self.mongo.connect(&options, password).await?;
+            let id = self.next_id.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.connections.write().unwrap_or_else(|e| e.into_inner()).insert(
+                id,
+                ActiveConnection {
+                    connector: ActiveProvider::Document(self.mongo.clone()),
+                    inner_handle,
+                    driver: config.driver,
+                    tunnel: None,
+                },
+            );
+            return Ok(db_pro_core::domain::connection::ConnectionHandle(id));
+        }
         let factory = self
             .factories
             .get(&config.driver)
@@ -332,7 +385,7 @@ impl DbConnector for CompositeConnector {
         self.connections.write().unwrap_or_else(|e| e.into_inner()).insert(
             id,
             ActiveConnection {
-                connector: Arc::from(connector),
+                connector: ActiveProvider::Sql(Arc::from(connector)),
                 inner_handle,
                 driver: config.driver,
                 tunnel,
@@ -349,12 +402,18 @@ impl DbConnector for CompositeConnector {
                 .remove(&handle.0)
                 .ok_or_else(|| DbError::ConnectionFailed(format!("unknown connection handle {}", handle.0)))?
         };
-        let result = conn.connector.disconnect(&conn.inner_handle).await;
+        let result = match conn.connector {
+            ActiveProvider::Sql(connector) => connector.disconnect(&conn.inner_handle).await,
+            ActiveProvider::Document(connector) => connector.disconnect(&conn.inner_handle).await,
+        };
         drop(conn.tunnel);
         result
     }
 
     async fn test_connection(&self, config: &ConnectionConfig, password: &str) -> Result<(), DbError> {
+        if config.driver == db_pro_core::domain::connection::DriverType::MongoDb {
+            return self.mongo.test_connection(&mongo_config(config)?, password).await;
+        }
         let factory = self
             .factories
             .get(&config.driver)
@@ -557,6 +616,9 @@ impl DbConnector for CompositeConnector {
         let conn = guard
             .get(&handle.0)
             .ok_or_else(|| DbError::ConnectionFailed(format!("unknown connection handle {}", handle.0)))?;
+        if conn.driver == db_pro_core::domain::connection::DriverType::MongoDb {
+            return Err(DbError::Unsupported("MongoDB has no SQL dialect".into()));
+        }
         Ok(dialect_for(conn.driver))
     }
 }
@@ -569,6 +631,98 @@ fn dialect_for(driver: db_pro_core::domain::connection::DriverType) -> Box<dyn d
         DriverType::Mysql => Box::new(MySqlDialect),
         DriverType::SqlServer => Box::new(SqlServerDialect),
         DriverType::Oracle => Box::new(crate::oracle::connector::OracleDialect),
+        DriverType::MongoDb => unreachable!("document connections are rejected before SQL dialect selection"),
+    }
+}
+
+fn mongo_config(config: &ConnectionConfig) -> Result<DocumentConnectionConfig, DbError> {
+    let options = config
+        .mongo
+        .as_ref()
+        .ok_or_else(|| DbError::Validation("MongoDB URI is required".into()))?;
+    options.validate().map_err(|error| DbError::Validation(error.message))?;
+    Ok(DocumentConnectionConfig {
+        uri: options.uri.clone(),
+        username: (!config.username.is_empty()).then(|| config.username.clone()),
+        default_database: Some(config.database.clone()),
+        readonly: config.readonly,
+        timeout_ms: config.query_timeout_ms,
+    })
+}
+
+#[async_trait]
+impl DocumentConnector for CompositeConnector {
+    async fn connect(
+        &self,
+        config: &DocumentConnectionConfig,
+        password: &str,
+    ) -> Result<db_pro_core::domain::connection::ConnectionHandle, DbError> {
+        let inner_handle = self.mongo.connect(config, password).await?;
+        let id = self.next_id.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.connections.write().unwrap_or_else(|e| e.into_inner()).insert(
+            id,
+            ActiveConnection {
+                connector: ActiveProvider::Document(self.mongo.clone()),
+                inner_handle,
+                driver: db_pro_core::domain::connection::DriverType::MongoDb,
+                tunnel: None,
+            },
+        );
+        Ok(db_pro_core::domain::connection::ConnectionHandle(id))
+    }
+
+    async fn disconnect(&self, handle: &db_pro_core::domain::connection::ConnectionHandle) -> Result<(), DbError> {
+        DbConnector::disconnect(self, handle).await
+    }
+
+    async fn test_connection(&self, config: &DocumentConnectionConfig, password: &str) -> Result<(), DbError> {
+        self.mongo.test_connection(config, password).await
+    }
+
+    async fn list_databases(
+        &self,
+        handle: &db_pro_core::domain::connection::ConnectionHandle,
+    ) -> Result<Vec<String>, DbError> {
+        let (connector, inner) = self.clone_document_connection(handle)?;
+        connector.list_databases(&inner).await
+    }
+
+    async fn list_collections(
+        &self,
+        handle: &db_pro_core::domain::connection::ConnectionHandle,
+        database: &str,
+    ) -> Result<Vec<String>, DbError> {
+        let (connector, inner) = self.clone_document_connection(handle)?;
+        connector.list_collections(&inner, database).await
+    }
+
+    async fn find(
+        &self,
+        handle: &db_pro_core::domain::connection::ConnectionHandle,
+        request: &FindDocuments,
+    ) -> Result<Vec<DocumentRecord>, DbError> {
+        let (connector, inner) = self.clone_document_connection(handle)?;
+        connector.find(&inner, request).await
+    }
+
+    async fn aggregate(
+        &self,
+        handle: &db_pro_core::domain::connection::ConnectionHandle,
+        namespace: &DocumentNamespace,
+        pipeline: &str,
+        limit: u32,
+    ) -> Result<Vec<DocumentRecord>, DbError> {
+        let (connector, inner) = self.clone_document_connection(handle)?;
+        connector.aggregate(&inner, namespace, pipeline, limit).await
+    }
+
+    async fn update_one(
+        &self,
+        handle: &db_pro_core::domain::connection::ConnectionHandle,
+        request: &UpdateDocument,
+    ) -> Result<DocumentUpdateOutcome, DbError> {
+        let (connector, inner) = self.clone_document_connection(handle)?;
+        connector.update_one(&inner, request).await
     }
 }
 

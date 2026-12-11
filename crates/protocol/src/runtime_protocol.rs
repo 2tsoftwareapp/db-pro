@@ -14,6 +14,11 @@ pub enum UiCommand {
         request_id: RequestId,
         connection_id: String,
     },
+    Document {
+        request_id: RequestId,
+        connection_id: String,
+        action: db_pro_core::ports::DocumentAction,
+    },
     IntrospectSchema {
         request_id: RequestId,
         connection_id: String,
@@ -496,6 +501,15 @@ pub enum UiCommand {
 #[derive(Debug, Clone, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum UiEvent {
+    Document {
+        request_id: RequestId,
+        connection_id: String,
+        response: db_pro_core::ports::DocumentResponse,
+    },
+    DocumentFailed {
+        request_id: RequestId,
+        message: String,
+    },
     ConnectionsLoaded {
         request_id: RequestId,
         connections: Vec<UiConnectionSummary>,

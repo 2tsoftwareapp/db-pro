@@ -24,6 +24,7 @@ fn valid_config() -> ConnectionConfig {
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     }
 }
 
@@ -44,6 +45,61 @@ fn connection_id_parse_invalid_uuid() {
 fn connection_config_validate_valid() {
     let config = valid_config();
     assert!(config.validate().is_ok());
+}
+
+#[test]
+fn mongodb_uri_does_not_require_host_port_or_username() {
+    let config = ConnectionConfig {
+        driver: DriverType::MongoDb,
+        host: String::new(),
+        port: 0,
+        username: String::new(),
+        database: "app".into(),
+        mongo: Some(MongoConnectionOptions {
+            uri: "mongodb+srv://cluster.example.com/".into(),
+        }),
+        ..valid_config()
+    };
+    assert!(config.validate().is_ok());
+}
+
+#[test]
+fn mongodb_uri_with_credentials_is_rejected_and_export_redacted() {
+    let config = ConnectionConfig {
+        driver: DriverType::MongoDb,
+        mongo: Some(MongoConnectionOptions {
+            uri: "mongodb://user:secret@localhost/".into(),
+        }),
+        ..valid_config()
+    };
+    assert!(config.validate().is_err());
+    let exported = serde_json::to_string(&config.without_secrets()).unwrap();
+    assert!(!exported.contains("secret"));
+}
+
+#[test]
+fn mongodb_uri_userinfo_is_split_from_saved_metadata() {
+    let (options, username, password) = MongoConnectionOptions::from_uri_input(
+        "mongodb+srv://alice:p%40ss%20word@cluster.example.com/app?retryWrites=true",
+    )
+    .unwrap();
+    assert_eq!(options.uri, "mongodb+srv://cluster.example.com/app?retryWrites=true");
+    assert_eq!(username.as_deref(), Some("alice"));
+    assert_eq!(password.as_deref(), Some("p@ss word"));
+    assert!(options.validate().is_ok());
+}
+
+#[test]
+fn mongodb_uri_rejects_query_secrets_before_persistence() {
+    assert!(
+        MongoConnectionOptions::from_uri_input("mongodb://localhost/?tlsCertificateKeyFilePassword=hidden").is_err()
+    );
+}
+
+#[test]
+fn mongodb_uri_requires_a_host_and_single_srv_target() {
+    assert!(MongoConnectionOptions::from_uri_input("mongodb:///").is_err());
+    assert!(MongoConnectionOptions::from_uri_input("mongodb+srv://a.example,b.example/").is_err());
 }
 
 #[test]
@@ -79,6 +135,7 @@ fn connection_config_validate_multiple_errors() {
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     };
     let errors = config.validate().unwrap_err();
     assert_eq!(errors.len(), 5);
@@ -108,6 +165,7 @@ fn sqlite_does_not_require_host_port_username() {
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     };
     assert!(config.validate().is_ok());
 }
@@ -142,6 +200,7 @@ fn sqlite_rejects_ssh_tunnel_configuration() {
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     };
 
     let errors = config.validate().unwrap_err();

@@ -221,6 +221,7 @@ fn sample_sqlite_connection_config(path: &std::path::Path) -> db_pro_core::domai
         environment: Default::default(),
         readonly: true,
         create_if_missing: true,
+        mongo: None,
     }
 }
 
@@ -360,6 +361,7 @@ fn sample_enterprise_pg_connection_config() -> db_pro_core::domain::connection::
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     }
 }
 

@@ -7,6 +7,19 @@ use super::translate_map::*;
 // cc-scan:allow HUGE_FUNCTION — flat RuntimeEvent→UiEvent router; each arm delegates to a per-event translator
 pub fn translate_event(event: RuntimeEvent) -> Option<UiEvent> {
     match event {
+        RuntimeEvent::Document {
+            request_id,
+            connection_id,
+            response,
+        } => Some(UiEvent::Document {
+            request_id: ui_request_id(request_id),
+            connection_id,
+            response,
+        }),
+        RuntimeEvent::DocumentFailed { request_id, message } => Some(UiEvent::DocumentFailed {
+            request_id: ui_request_id(request_id),
+            message,
+        }),
         RuntimeEvent::ConnectionsLoaded {
             request_id,
             connections,
@@ -508,6 +521,7 @@ fn translate_connections_loaded(
                 ssl_mode: ui_ssl_mode(connection.ssl_mode),
                 readonly: connection.readonly,
                 create_if_missing: false,
+                mongo_uri: connection.mongo_uri,
                 tags: connection.tags,
                 group: connection.group,
                 favorite: connection.favorite,
@@ -526,6 +540,7 @@ fn draft_from_config(config: db_pro_core::domain::connection::ConnectionConfig) 
         DriverType::Mysql => UiDriver::Mysql,
         DriverType::SqlServer => UiDriver::SqlServer,
         DriverType::Oracle => UiDriver::Oracle,
+        DriverType::MongoDb => UiDriver::MongoDb,
     };
     let ssh_tunnel = config.ssh_tunnel;
     let ssh_profile_id = config.ssh_profile_id.unwrap_or_default();
@@ -558,6 +573,7 @@ fn draft_from_config(config: db_pro_core::domain::connection::ConnectionConfig) 
         ssl_mode: ui_ssl_mode(config.ssl_mode),
         readonly: config.readonly,
         create_if_missing: config.create_if_missing,
+        mongo_uri: config.mongo.as_ref().map(|mongo| mongo.uri.clone()).unwrap_or_default(),
         group: config.group.unwrap_or_default(),
         tags: config.tags.join(", "),
         favorite: config.favorite,

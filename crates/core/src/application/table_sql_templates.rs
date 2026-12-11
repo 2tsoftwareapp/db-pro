@@ -19,7 +19,7 @@ pub fn table_mutation_capabilities(driver: &str) -> TableMutationCapabilities {
             truncate: true,
             cascade: true,
         },
-        Some(DriverType::SQLite) => TableMutationCapabilities {
+        Some(DriverType::SQLite | DriverType::MongoDb) => TableMutationCapabilities {
             truncate: false,
             cascade: false,
         },

@@ -61,6 +61,7 @@ fn connection_with_id(id: &str, driver: &str, readonly: bool) -> UiConnectionSum
         ssl_mode: db_pro_protocol::UiSslMode::Disable,
         readonly,
         create_if_missing: false,
+        mongo_uri: None,
         tags: Vec::new(),
         group: None,
         favorite: false,

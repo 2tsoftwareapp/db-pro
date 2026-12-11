@@ -11,6 +11,8 @@ use super::*;
 impl DbProApp {
     pub(crate) fn apply_runtime_event(&mut self, event: UiEvent) {
         match event {
+            UiEvent::Document { request_id, connection_id, response } => self.on_document_response(request_id, &connection_id, response),
+            UiEvent::DocumentFailed { request_id, message } => self.document.fail(request_id, message),
             UiEvent::ConnectionsLoaded { connections, .. } => self.on_connections_loaded(connections),
             // Only the parallel GPUI shell requests a full connection draft;
             // the native editor continues to seed its form from its own catalog.

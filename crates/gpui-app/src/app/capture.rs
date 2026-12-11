@@ -8,6 +8,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use db_pro_core::domain::connection::{ConnectionConfig, DriverType, SslMode, PRODUCT_MAX_ROWS};
+use db_pro_protocol::UiDriver;
 use db_pro_runtime::DbProRuntime;
 use gpui_kit::{AnyWindowHandle, Context, Task, Window};
 
@@ -263,6 +264,7 @@ fn sample_sqlite_config(database_path: String) -> ConnectionConfig {
         environment: Default::default(),
         readonly: false,
         create_if_missing: true,
+        mongo: None,
     }
 }
 
@@ -293,6 +295,11 @@ impl MigrationShell {
             CaptureState::ConnectionEditor => {
                 if self.editor.is_none() {
                     self.open_new_connection(window, cx);
+                    if std::env::var_os("DB_PRO_GPUI_CAPTURE_MONGODB_CONNECTION").is_some() {
+                        if let Some(editor) = &mut self.editor {
+                            editor.switch_driver(UiDriver::MongoDb, window, cx);
+                        }
+                    }
                 }
                 self.start_capture_settle(cx);
             }

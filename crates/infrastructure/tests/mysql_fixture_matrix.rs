@@ -62,6 +62,7 @@ fn mysql_config() -> Option<(ConnectionConfig, String)> {
             environment: Default::default(),
             readonly: false,
             create_if_missing: false,
+            mongo: None,
         },
         password.to_string(),
     ))

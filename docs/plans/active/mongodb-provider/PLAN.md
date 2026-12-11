@@ -1,6 +1,6 @@
 # MongoDB provider
 
-**State:** IMPLEMENTING
+**State:** RUNTIME_VERIFY
 
 Goal and scope: implement the approved [design](../../../superpowers/specs/2026-12-10-mongodb-provider-design.md) through core, infrastructure, runtime and native UIs. The [implementation plan](../../../superpowers/plans/2026-12-10-mongodb-provider.md) orders the work.
 

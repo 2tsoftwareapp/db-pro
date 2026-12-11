@@ -50,6 +50,7 @@ fn mysql_config() -> Option<ConnectionConfig> {
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     })
 }
 
@@ -674,6 +675,7 @@ fn mysql_reserved_fields_fixture() -> Option<(ConnectionConfig, String, String)>
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     };
     Some((
         config,

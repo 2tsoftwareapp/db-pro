@@ -155,6 +155,7 @@ pub struct ConnectionSummary {
     pub readonly: bool,
     /// SQLite: the saved "create the database file if it is missing" choice (#597).
     pub create_if_missing: bool,
+    pub mongo_uri: Option<String>,
     pub tags: Vec<String>,
     pub group: Option<String>,
     pub favorite: bool,
@@ -935,6 +936,7 @@ fn summary_from_connection(connection: db_pro_core::domain::connection::Connecti
         ssl_mode: connection.config.ssl_mode,
         readonly: connection.config.readonly,
         create_if_missing: connection.config.create_if_missing,
+        mongo_uri: connection.config.mongo.map(|options| options.uri),
         tags: connection.config.tags,
         group: connection.config.group,
         favorite: connection.config.favorite,

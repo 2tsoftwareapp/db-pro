@@ -67,6 +67,10 @@ impl DbProApp {
 
     // cc-scan:allow LONG_FUNCTION — linear pipeline — one cohesive pass
     pub(super) fn draw_workspace(&mut self, ui: &mut egui::Ui) {
+        if self.connection.lifecycle.is_connected() && self.active_driver().eq_ignore_ascii_case("MongoDB") {
+            self.draw_document_workbench(ui);
+            return;
+        }
         if self.workspace.activity == Activity::Settings {
             self.draw_settings(ui);
             return;

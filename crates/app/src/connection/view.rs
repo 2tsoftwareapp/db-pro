@@ -282,6 +282,7 @@ impl<'view, 'bridge> ConnectionDialogView<'view, 'bridge> {
                 self.draw_postgres_connection_fields(ui)
             }
             UiDriver::Sqlite => self.draw_sqlite_connection_fields(ui),
+            UiDriver::MongoDb => self.draw_mongodb_connection_fields(ui),
         }
     }
 

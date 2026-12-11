@@ -413,6 +413,32 @@ impl DbProApp {
         }
     }
 
+    pub fn open_mongodb_connection_for_capture(&mut self, light: bool, state: &str) {
+        self.open_connection_dialog_for_capture(Some(light), false);
+        self.connection.dialog.set_draft(UiConnectionDraft {
+            driver: crate::UiDriver::MongoDb,
+            name: "MongoDB local".into(),
+            mongo_uri: if state == "error" { "mongodb:///" } else { "mongodb://localhost:27017/" }.into(),
+            database: "app".into(),
+            ..UiConnectionDraft::default()
+        });
+        match state {
+            "pending" => {
+                let request_id = self.next_request_id();
+                self.connection.lifecycle.set_pending_request(Some(request_id));
+                self.connection
+                    .lifecycle
+                    .set_pending_operation(Some(connection::PendingConnectionOperation::Test));
+            }
+            "error" => {
+                if let Err(message) = connection::logic::validate_connection_draft(self.connection.dialog.draft()) {
+                    self.connection.dialog.set_error(message);
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Open the connection dialog with a pending test for loading-state captures.
     pub fn open_connection_test_pending_for_capture(&mut self, light: bool) {
         self.open_connection_dialog_for_capture(Some(light), false);
@@ -459,6 +485,7 @@ impl DbProApp {
             cloud_snippet: String::new(),
             cloud_guidance: String::new(),
             create_if_missing: false,
+            mongo_uri: String::new(),
         });
         self.connection.dialog.clear_error();
         self.connection.dialog.clear_test();
@@ -483,6 +510,7 @@ impl DbProApp {
             ssl_mode: crate::UiSslMode::Disable,
             readonly: false,
             create_if_missing: false,
+            mongo_uri: None,
             tags: vec!["sample".to_owned(), "sqlite".to_owned()],
             group: Some("Local Samples".to_owned()),
             favorite: true,
@@ -787,6 +815,7 @@ impl DbProApp {
             ssl_mode: crate::UiSslMode::Require,
             readonly: false,
             create_if_missing: false,
+            mongo_uri: None,
             tags: Vec::new(),
             group: None,
             favorite: false,
@@ -1030,6 +1059,7 @@ impl DbProApp {
             ssl_mode: crate::UiSslMode::Require,
             readonly: false,
             create_if_missing: false,
+            mongo_uri: None,
             tags: Vec::new(),
             group: None,
             favorite: false,
@@ -1167,6 +1197,7 @@ impl DbProApp {
             ssl_mode: crate::UiSslMode::Require,
             readonly: false,
             create_if_missing: false,
+            mongo_uri: None,
             tags: Vec::new(),
             group: None,
             favorite: false,
@@ -1241,6 +1272,7 @@ impl DbProApp {
             ssl_mode: crate::UiSslMode::Disable,
             readonly: false,
             create_if_missing: false,
+            mongo_uri: None,
             tags: Vec::new(),
             group: None,
             favorite: false,

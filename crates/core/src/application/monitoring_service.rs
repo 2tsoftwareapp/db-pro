@@ -44,6 +44,9 @@ impl MonitoringService {
             DriverType::Oracle => Err(DbError::Unsupported(
                 "Oracle session monitoring is not implemented".into(),
             )),
+            DriverType::MongoDb => Err(DbError::Unsupported(
+                "MongoDB session monitoring is not implemented".into(),
+            )),
         }
     }
 

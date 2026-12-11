@@ -52,6 +52,7 @@ fn mock_connections() -> MockConnectionRepository {
             environment: Default::default(),
             readonly: false,
             create_if_missing: false,
+            mongo: None,
         }))
     });
     repo
@@ -707,6 +708,7 @@ async fn apply_mutations_detailed_retains_zero_statement_index_on_validation_fai
             // Read-only connection triggers validation failure
             readonly: true,
             create_if_missing: false,
+            mongo: None,
         }))
     });
 
@@ -881,6 +883,7 @@ async fn insert_row_blocked_on_readonly() {
             environment: Default::default(),
             readonly: true,
             create_if_missing: false,
+            mongo: None,
         }))
     });
     let svc = TableDataService::new(Box::new(connector), registry, Box::new(repo));

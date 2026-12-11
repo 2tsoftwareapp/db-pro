@@ -1,6 +1,21 @@
 use super::*;
+
 use crate::domain::connection::{ConnectionConfig, DriverType, SslMode};
 use crate::ports::{MockConnectionRepository, MockDbConnector, MockIntrospectionCache, MockSecretStore};
+
+#[test]
+fn mongodb_password_keeps_significant_whitespace() {
+    let config = ConnectionConfig {
+        driver: DriverType::MongoDb,
+        username: "alice".into(),
+        mongo: Some(crate::domain::connection::MongoConnectionOptions {
+            uri: "mongodb://localhost/".into(),
+        }),
+        ..ConnectionConfig::default()
+    };
+    assert!(ConnectionService::requires_database_secret(&config));
+    assert_eq!(password_for_driver(&config, " secret "), " secret ");
+}
 
 fn test_config() -> ConnectionConfig {
     // cc-scan:allow DUPLICATE_BLOCK — coincidental boilerplate, not a real clone
@@ -27,6 +42,7 @@ fn test_config() -> ConnectionConfig {
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     }
 }
 

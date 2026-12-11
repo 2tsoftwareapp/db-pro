@@ -1,23 +1,26 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::RwLock;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use db_pro_core::domain::connection::ConnectionHandle;
 use db_pro_core::domain::error::DbError;
 use db_pro_core::ports::{
-    DocumentConnectionConfig, DocumentConnector, DocumentNamespace, DocumentRecord, DocumentUpdateOutcome,
-    FindDocuments, UpdateDocument,
+    DocumentConnectionConfig, DocumentConnector, DocumentField, DocumentNamespace, DocumentRecord,
+    DocumentUpdateOutcome, FindDocuments, UpdateDocument,
 };
 use futures_util::TryStreamExt;
 use mongodb::bson::{self, doc, Bson, Document};
-use mongodb::options::{ClientOptions, ConnectionString, Credential};
+use mongodb::error::{Error as MongoError, ErrorKind};
+use mongodb::options::{ClientOptions, ConnectionString};
 use mongodb::Client;
 
 #[derive(Clone)]
 struct ActiveMongoClient {
     client: Client,
     readonly: bool,
+    timeout: Duration,
 }
 
 pub struct MongoDbConnector {
@@ -44,29 +47,47 @@ impl MongoDbConnector {
 
     async fn open(config: &DocumentConnectionConfig, password: &str) -> Result<Client, DbError> {
         validate_uri(&config.uri)?;
+        let timeout = Duration::from_millis(config.timeout_ms);
+        if timeout.is_zero() {
+            return Err(DbError::Validation("MongoDB timeout must be greater than zero".into()));
+        }
         if config.username.as_deref().is_none_or(str::is_empty) && !password.is_empty() {
             return Err(DbError::Validation("MongoDB password requires a username".into()));
         }
-        let mut options = ClientOptions::parse(&config.uri)
+        let parse_uri = uri_with_username(&config.uri, config.username.as_deref())?;
+        let mut options = tokio::time::timeout(timeout, ClientOptions::parse(&parse_uri))
             .await
+            .map_err(|_| DbError::ConnectionTimeout("MongoDB URI resolution timed out".into()))?
             .map_err(|_| DbError::ConnectionFailed("could not resolve MongoDB URI".into()))?;
-        if let Some(username) = &config.username {
-            options.credential = Some(
-                Credential::builder()
-                    .username(username.clone())
-                    .password(password.to_owned())
-                    .build(),
-            );
+        options.server_selection_timeout = Some(timeout);
+        if config.username.is_some() {
+            let credential = options.credential.as_mut().ok_or_else(|| {
+                DbError::ConnectionFailed("MongoDB URI did not produce authentication options".into())
+            })?;
+            credential.password = Some(password.to_owned());
         }
         let client = Client::with_options(options)
             .map_err(|_| DbError::ConnectionFailed("invalid MongoDB client options".into()))?;
-        client
-            .database("admin")
-            .run_command(doc! {"ping": 1})
+        tokio::time::timeout(timeout, client.database("admin").run_command(doc! {"ping": 1}))
             .await
+            .map_err(|_| DbError::ConnectionTimeout("MongoDB ping timed out".into()))?
             .map_err(|_| DbError::ConnectionFailed("MongoDB server selection or ping failed".into()))?;
         Ok(client)
     }
+}
+
+fn uri_with_username(uri: &str, username: Option<&str>) -> Result<String, DbError> {
+    let Some(username) = username else {
+        return Ok(uri.to_owned());
+    };
+    if username.is_empty() {
+        return Err(DbError::Validation("MongoDB username cannot be empty".into()));
+    }
+    let (scheme, authority) = uri
+        .split_once("://")
+        .ok_or_else(|| DbError::Validation("invalid MongoDB URI".into()))?;
+    let encoded = percent_encoding::utf8_percent_encode(username, percent_encoding::NON_ALPHANUMERIC);
+    Ok(format!("{scheme}://{encoded}@{authority}"))
 }
 
 impl Default for MongoDbConnector {
@@ -88,6 +109,7 @@ impl DocumentConnector for MongoDbConnector {
                 ActiveMongoClient {
                     client,
                     readonly: config.readonly,
+                    timeout: Duration::from_millis(config.timeout_ms),
                 },
             );
         Ok(ConnectionHandle(id))
@@ -107,10 +129,12 @@ impl DocumentConnector for MongoDbConnector {
     }
 
     async fn list_databases(&self, handle: &ConnectionHandle) -> Result<Vec<String>, DbError> {
-        self.client(handle)?
-            .client
-            .list_database_names()
+        let active = self.client(handle)?;
+        tokio::time::timeout(active.timeout, active.client.list_database_names())
             .await
+            .map_err(|_| DbError::QueryTimeout {
+                timeout_ms: active.timeout.as_millis() as u64,
+            })?
             .map_err(|_| DbError::PermissionDenied("cannot list MongoDB databases".into()))
     }
 
@@ -118,11 +142,12 @@ impl DocumentConnector for MongoDbConnector {
         if database.is_empty() || database.contains('\0') {
             return Err(DbError::Validation("invalid MongoDB database name".into()));
         }
-        self.client(handle)?
-            .client
-            .database(database)
-            .list_collection_names()
+        let active = self.client(handle)?;
+        tokio::time::timeout(active.timeout, active.client.database(database).list_collection_names())
             .await
+            .map_err(|_| DbError::QueryTimeout {
+                timeout_ms: active.timeout.as_millis() as u64,
+            })?
             .map_err(|_| DbError::PermissionDenied("cannot list MongoDB collections".into()))
     }
 
@@ -137,17 +162,26 @@ impl DocumentConnector for MongoDbConnector {
             .client
             .database(&request.namespace.database)
             .collection::<Document>(&request.namespace.collection);
-        let mut action = collection.find(filter).limit(i64::from(request.limit));
+        let mut action = collection
+            .find(filter)
+            .limit(i64::from(request.limit))
+            .skip(request.skip);
         if let Some(sort) = &request.sort {
             action = action.sort(parse_document(sort)?);
         }
         if let Some(projection) = &request.projection {
             action = action.projection(parse_document(projection)?);
         }
-        let mut cursor = action
-            .await
-            .map_err(|_| DbError::QueryFailed("MongoDB find failed".into()))?;
-        collect_documents(&mut cursor, request.limit).await
+        tokio::time::timeout(active.timeout, async {
+            let mut cursor = action
+                .await
+                .map_err(|_| DbError::QueryFailed("MongoDB find failed".into()))?;
+            collect_documents(&mut cursor, request.limit).await
+        })
+        .await
+        .map_err(|_| DbError::QueryTimeout {
+            timeout_ms: active.timeout.as_millis() as u64,
+        })?
     }
 
     async fn aggregate(
@@ -168,11 +202,17 @@ impl DocumentConnector for MongoDbConnector {
             .client
             .database(&namespace.database)
             .collection::<Document>(&namespace.collection);
-        let mut cursor = collection
-            .aggregate(stages)
-            .await
-            .map_err(|_| DbError::QueryFailed("MongoDB aggregation failed".into()))?;
-        collect_documents(&mut cursor, limit).await
+        tokio::time::timeout(active.timeout, async {
+            let mut cursor = collection
+                .aggregate(stages)
+                .await
+                .map_err(|_| DbError::QueryFailed("MongoDB aggregation failed".into()))?;
+            collect_documents(&mut cursor, limit).await
+        })
+        .await
+        .map_err(|_| DbError::QueryTimeout {
+            timeout_ms: active.timeout.as_millis() as u64,
+        })?
     }
 
     async fn update_one(
@@ -195,9 +235,9 @@ impl DocumentConnector for MongoDbConnector {
                 None => doc! {"$exists": false},
             };
             filter.insert(&change.field, expected);
-            match &change.replacement_bson {
-                Some(bytes) => {
-                    set.insert(&change.field, decode_value(bytes)?);
+            match &change.replacement_extended_json {
+                Some(value) => {
+                    set.insert(&change.field, parse_value(value)?);
                 }
                 None => {
                     unset.insert(&change.field, "");
@@ -215,22 +255,46 @@ impl DocumentConnector for MongoDbConnector {
             .client
             .database(&request.namespace.database)
             .collection::<Document>(&request.namespace.collection);
-        let result = match collection.update_one(filter, update).await {
-            Ok(result) => result,
+        let result = match tokio::time::timeout(active.timeout, collection.update_one(filter, update)).await {
+            Ok(Ok(result)) => result,
+            Ok(Err(error)) if write_outcome_unknown(&error) => return Ok(DocumentUpdateOutcome::Unknown),
+            Ok(Err(error)) => return Err(map_write_error(&error)),
             Err(_) => return Ok(DocumentUpdateOutcome::Unknown),
         };
         if result.matched_count == 1 {
             return Ok(DocumentUpdateOutcome::Updated);
         }
-        let exists = collection
-            .find_one(doc! {"_id": id})
+        let exists = tokio::time::timeout(active.timeout, collection.find_one(doc! {"_id": id}))
             .await
+            .map_err(|_| DbError::QueryTimeout {
+                timeout_ms: active.timeout.as_millis() as u64,
+            })?
             .map_err(|_| DbError::QueryFailed("MongoDB conflict lookup failed".into()))?;
         Ok(if exists.is_some() {
             DocumentUpdateOutcome::Conflict
         } else {
             DocumentUpdateOutcome::NotFound
         })
+    }
+}
+
+fn write_outcome_unknown(error: &MongoError) -> bool {
+    error.contains_label("RetryableWriteError")
+        || matches!(
+            error.kind.as_ref(),
+            ErrorKind::Io(_)
+                | ErrorKind::ConnectionPoolCleared { .. }
+                | ErrorKind::InvalidResponse { .. }
+                | ErrorKind::ServerSelection { .. }
+        )
+}
+
+fn map_write_error(error: &MongoError) -> DbError {
+    match error.kind.as_ref() {
+        ErrorKind::Authentication { .. } => DbError::AuthFailed("MongoDB authentication failed".into()),
+        ErrorKind::InvalidArgument { .. } => DbError::Validation("MongoDB update arguments are invalid".into()),
+        ErrorKind::Command(_) => DbError::DataFailed("MongoDB rejected the document update".into()),
+        _ => DbError::DataFailed("MongoDB document update failed".into()),
     }
 }
 
@@ -245,8 +309,24 @@ async fn collect_documents(cursor: &mut mongodb::Cursor<Document>, limit: u32) -
             break;
         };
         let bson = bson::to_vec(&document).map_err(|_| DbError::DataFailed("cannot encode BSON document".into()))?;
+        let id_bson = document.get("_id").map(encode_value).transpose()?;
+        let fields = document
+            .iter()
+            .map(|(name, value)| {
+                Ok(DocumentField {
+                    name: name.clone(),
+                    bson: encode_value(value)?,
+                    extended_json: value.clone().into_canonical_extjson().to_string(),
+                })
+            })
+            .collect::<Result<Vec<_>, DbError>>()?;
         let extended_json = Bson::Document(document).into_canonical_extjson().to_string();
-        records.push(DocumentRecord { bson, extended_json });
+        records.push(DocumentRecord {
+            bson,
+            extended_json,
+            id_bson,
+            fields,
+        });
     }
     Ok(records)
 }
@@ -262,6 +342,15 @@ fn decode_value(input: &[u8]) -> Result<Bson, DbError> {
         .get("value")
         .cloned()
         .ok_or_else(|| DbError::Validation("BSON field value is missing".into()))
+}
+
+fn encode_value(value: &Bson) -> Result<Vec<u8>, DbError> {
+    bson::to_vec(&doc! {"value": value.clone()})
+        .map_err(|_| DbError::DataFailed("cannot encode BSON field value".into()))
+}
+
+fn parse_value(input: &str) -> Result<Bson, DbError> {
+    serde_json::from_str(input).map_err(|e| DbError::Validation(format!("invalid Extended JSON value: {e}")))
 }
 
 pub fn validate_uri(uri: &str) -> Result<(), DbError> {

@@ -76,6 +76,7 @@ fn build_service(connector: MockDbConnector, registry: Arc<ConnectionRegistry>) 
             environment: Default::default(),
             readonly: false,
             create_if_missing: false,
+            mongo: None,
         }))
     });
     ExportService::new(Box::new(connector), registry, Box::new(connections))
@@ -290,6 +291,7 @@ async fn export_rejects_mutating_query_on_readonly_connection() {
             environment: Default::default(),
             readonly: true,
             create_if_missing: false,
+            mongo: None,
         }))
     });
 
