@@ -111,12 +111,13 @@ impl QueryWorkbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(preview) = &mut self.table_preview {
-            if preview.edit.staged_count() > 0 || preview.edit.has_open_draft() || preview.edit.is_pending() {
-                preview.edit.error =
-                    Some("Stage, save, or discard table changes before opening another table".to_owned());
-                return;
-            }
+        let key = (schema.clone(), table.clone());
+        if self.active_table_key().as_ref() == Some(&key) {
+            return;
+        }
+        if self.table_tab_order.contains(&key) {
+            self.activate_table_tab(&key);
+            return;
         }
         if self
             .tabs
@@ -127,6 +128,9 @@ impl QueryWorkbench {
                 "Finish running queries and commit or roll back open transactions before browsing table data."
                     .to_owned(),
             );
+            return;
+        }
+        if !self.park_table_preview("Stage, save, or discard table changes before opening another table") {
             return;
         }
         let columns = self
@@ -145,19 +149,16 @@ impl QueryWorkbench {
         let filter = TableDataFilterState::new(&columns, window, cx);
         let mut preview = TableDataPreview::new(schema, table, filter, window, cx);
         preview.page_size = crate::app::preferences::page_size(cx);
+        let key = (preview.schema.clone(), preview.table.clone());
+        self.table_tab_order.push(key);
         self.table_preview = Some(preview);
         self.load_table_preview_info();
         self.load_table_preview_page();
     }
 
+    /// Leaves the table view for the query tab underneath; the table stays open as a tab.
     pub(super) fn close_table_preview(&mut self) {
-        if let Some(preview) = &mut self.table_preview {
-            if preview.edit.staged_count() > 0 || preview.edit.has_open_draft() || preview.edit.is_pending() {
-                preview.edit.error = Some("Stage, save, or discard table changes before leaving".to_owned());
-                return;
-            }
-        }
-        self.table_preview = None;
+        self.park_table_preview("Stage, save, or discard table changes before leaving");
     }
 
     fn load_table_preview_info(&mut self) {
@@ -441,7 +442,7 @@ impl QueryWorkbench {
         }
     }
 
-    pub(super) fn on_table_preview_event(&mut self, event: &UiEvent) -> bool {
+    pub(super) fn on_active_table_preview_event(&mut self, event: &UiEvent) -> bool {
         if self.handle_table_changes_applied(event) || self.handle_table_changes_failed(event) {
             return true;
         }

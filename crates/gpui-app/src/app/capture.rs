@@ -99,6 +99,8 @@ pub(crate) enum CaptureState {
     QuerySidebarEmpty,
     QueryChart,
     TablePreview,
+    TableTabs,
+    TableTabsSwitch,
     ErDiagram,
     SavedTasks,
     Settings,
@@ -119,6 +121,8 @@ impl CaptureState {
             "table_preview" | "table-preview" => Some(Self::TablePreview),
             "table_preview_editing" | "table-preview-editing" => Some(Self::TablePreviewEditing),
             "table_preview_record" | "table-preview-record" => Some(Self::TablePreviewRecord),
+            "table_tabs" | "table-tabs" => Some(Self::TableTabs),
+            "table_tabs_switch" | "table-tabs-switch" => Some(Self::TableTabsSwitch),
             "er_diagram" | "er-diagram" => Some(Self::ErDiagram),
             "saved_tasks" | "saved-tasks" | "tasks" => Some(Self::SavedTasks),
             "settings" => Some(Self::Settings),
@@ -357,9 +361,19 @@ impl MigrationShell {
             CapturePhase::WaitSchema => self.step_capture_schema(state, window, cx),
             CapturePhase::WaitQueryResult => self.step_capture_query_result(state, window, cx),
             CapturePhase::WaitTablePreview => {
-                let ready = self
-                    .active_workspace()
-                    .is_some_and(|ws| ws.query.read(cx).has_table_preview_data());
+                let Some(query) = self.active_workspace().map(|ws| ws.query.clone()) else {
+                    return;
+                };
+                let ready = query.read(cx).has_table_preview_data();
+                // The switch state proves a table that loaded in the background shows its rows.
+                if ready
+                    && state == CaptureState::TableTabsSwitch
+                    && query.update(cx, |workbench, cx| {
+                        workbench.capture_activate_table(("main", "orders"), cx)
+                    })
+                {
+                    return;
+                }
                 if ready {
                     if let Some(workspace) = self.active_workspace() {
                         workspace.query.update(cx, |workbench, cx| {
@@ -471,6 +485,13 @@ impl MigrationShell {
             CaptureState::TablePreview | CaptureState::TablePreviewEditing | CaptureState::TablePreviewRecord => {
                 query.update(cx, |workbench, cx| {
                     workbench.open_capture_table_preview(("main", "orders"), window, cx);
+                });
+                self.set_capture_phase(CapturePhase::WaitTablePreview);
+            }
+            CaptureState::TableTabs | CaptureState::TableTabsSwitch => {
+                query.update(cx, |workbench, cx| {
+                    workbench.open_capture_table_preview(("main", "orders"), window, cx);
+                    workbench.open_capture_table_preview(("main", "customers"), window, cx);
                 });
                 self.set_capture_phase(CapturePhase::WaitTablePreview);
             }

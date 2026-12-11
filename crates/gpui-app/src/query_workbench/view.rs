@@ -649,15 +649,26 @@ impl QueryWorkbench {
     }
 
     fn render_active_surface(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        if self.table_preview.is_some() {
+        if self.schema_diagram_focus.is_some() {
+            return self.render_schema_diagram(cx).into_any_element();
+        }
+        if self.show_schema_overview {
+            return self.render_schema_overview(cx).into_any_element();
+        }
+        let body = if self.table_preview.is_some() {
             self.render_table_data_preview(window, cx).into_any_element()
-        } else if self.schema_diagram_focus.is_some() {
-            self.render_schema_diagram(cx).into_any_element()
-        } else if self.show_schema_overview {
-            self.render_schema_overview(cx).into_any_element()
         } else {
             self.render_query_surface(window, cx)
-        }
+        };
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.))
+            .gap_1p5()
+            .child(self.render_query_tabs(cx))
+            .child(body)
+            .into_any_element()
     }
 
     fn render_workspace_panes(&self, content: AnyElement, cx: &mut Context<Self>) -> AnyElement {
@@ -729,7 +740,6 @@ impl QueryWorkbench {
             .flex_1()
             .min_h(px(0.))
             .gap_1p5()
-            .child(self.render_query_tabs(cx))
             .child(self.render_header(cx))
             .child(self.render_save_bar(cx))
             .child(self.render_query_library(cx))

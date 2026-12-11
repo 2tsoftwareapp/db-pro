@@ -29,10 +29,10 @@ mod completion;
 mod document;
 mod editor_actions;
 mod execution_events;
-mod fetch;
 mod explain_view;
 pub(crate) mod export;
 mod extras;
+mod fetch;
 mod formatting;
 mod highlighter;
 mod history;
@@ -53,9 +53,6 @@ mod schema;
 mod schema_diagram_view;
 mod schema_overview_view;
 mod schema_view;
-mod sql_editor_features;
-mod sql_file;
-mod sql_file_actions;
 mod sidebar_filter;
 mod sidebar_filter_view;
 mod sidebar_menu;
@@ -68,6 +65,9 @@ mod sidebar_selection;
 mod sidebar_vgroups;
 mod sidebar_view;
 mod snippet_session;
+mod sql_editor_features;
+mod sql_file;
+mod sql_file_actions;
 mod tab_state;
 mod table_data_edit;
 mod table_data_edit_actions;
@@ -80,6 +80,7 @@ mod table_data_preview_view;
 mod table_data_profile_view;
 mod table_data_structure_view;
 mod table_data_table;
+mod table_tabs;
 mod tabs;
 mod tabs_view;
 mod view;
@@ -167,6 +168,10 @@ pub(crate) struct QueryWorkbench {
     query_history_filter: Entity<InputState>,
     query_history_expanded: bool,
     table_preview: Option<table_data_preview::TableDataPreview>,
+    /// Open tables that are not on screen; see `table_tabs`.
+    parked_previews: Vec<table_data_preview::TableDataPreview>,
+    /// Left-to-right order of every open table tab (visible and parked).
+    table_tab_order: Vec<table_tabs::TableTabKey>,
     show_schema_overview: bool,
     schema_overview_filter: Entity<InputState>,
     sidebar: sidebar_view::SchemaSidebar,
@@ -271,6 +276,8 @@ impl QueryWorkbench {
             query_history_filter: cx.new(|cx| InputState::new(window, cx).placeholder("Filter SQL history")),
             query_history_expanded: false,
             table_preview: None,
+            parked_previews: Vec::new(),
+            table_tab_order: Vec::new(),
             show_schema_overview: false,
             sidebar,
             sidebar_collapsed: false,
@@ -985,6 +992,18 @@ impl QueryWorkbench {
         }
         preview.table_state = None;
         cx.notify();
+    }
+
+    pub(crate) fn capture_activate_table(&mut self, target: (&str, &str), cx: &mut Context<Self>) -> bool {
+        let key = (target.0.to_owned(), target.1.to_owned());
+        if self.active_table_key().as_ref() == Some(&key) {
+            return false;
+        }
+        let switched = self.activate_table_tab(&key);
+        if switched {
+            cx.notify();
+        }
+        switched
     }
 
     pub(crate) fn open_capture_er_diagram(&mut self, schema: &str, table: &str, cx: &mut Context<Self>) {

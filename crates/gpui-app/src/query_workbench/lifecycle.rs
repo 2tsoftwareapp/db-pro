@@ -25,7 +25,7 @@ impl QueryWorkbench {
         if self.tabs.iter().any(|tab| tab.query_schema.request_id.is_some()) {
             return Some("Wait for schema loading to finish before closing this connection.");
         }
-        if self.table_preview.as_ref().is_some_and(|preview| {
+        if self.all_table_previews().any(|preview| {
             preview.request_id.is_some()
                 || preview.table_info_request.is_some()
                 || preview.edit.is_pending()
@@ -39,8 +39,7 @@ impl QueryWorkbench {
     pub(crate) fn has_unsaved_workspace_changes(&self, cx: &App) -> bool {
         self.tabs.iter().any(|tab| tab.is_dirty(cx))
             || self
-                .table_preview
-                .as_ref()
-                .is_some_and(|preview| preview.edit.staged_count() > 0 || preview.edit.has_open_draft())
+                .all_table_previews()
+                .any(|preview| preview.edit.staged_count() > 0 || preview.edit.has_open_draft())
     }
 }

@@ -741,17 +741,6 @@ impl QueryWorkbench {
                         cx.notify();
                     })),
             )
-            .child(
-                Button::new("back-to-query")
-                    .secondary()
-                    .small()
-                    .icon(LucideIcon::ArrowLeft)
-                    .label("Back to query")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.close_table_preview();
-                        cx.notify();
-                    })),
-            )
             .into_any_element()
     }
 }

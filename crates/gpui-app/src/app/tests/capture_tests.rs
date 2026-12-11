@@ -20,6 +20,11 @@ fn parses_all_capture_states_and_aliases() {
     }
     assert_eq!(CaptureState::parse("query_chart"), Some(CaptureState::QueryChart));
     assert_eq!(CaptureState::parse("table_preview"), Some(CaptureState::TablePreview));
+    assert_eq!(CaptureState::parse("table_tabs"), Some(CaptureState::TableTabs));
+    assert_eq!(
+        CaptureState::parse("table_tabs_switch"),
+        Some(CaptureState::TableTabsSwitch)
+    );
     assert_eq!(CaptureState::parse("er_diagram"), Some(CaptureState::ErDiagram));
     assert_eq!(CaptureState::parse("saved_tasks"), Some(CaptureState::SavedTasks));
     assert_eq!(CaptureState::parse("settings"), Some(CaptureState::Settings));
@@ -47,6 +52,8 @@ fn sample_database_requirement_matches_workspace_views() {
     assert!(CaptureState::QuerySidebarEmpty.needs_sample_database());
     assert!(CaptureState::QueryChart.needs_sample_database());
     assert!(CaptureState::TablePreview.needs_sample_database());
+    assert!(CaptureState::TableTabs.needs_sample_database());
+    assert!(CaptureState::TableTabsSwitch.needs_sample_database());
     assert!(CaptureState::ErDiagram.needs_sample_database());
     assert!(CaptureState::SavedTasks.needs_sample_database());
     assert!(CaptureState::Settings.needs_sample_database());

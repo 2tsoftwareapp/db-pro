@@ -24,6 +24,9 @@ pub(super) fn close_tab_indices(active: usize, len: usize, scope: CloseTabScope)
 
 impl QueryWorkbench {
     pub(super) fn add_query_tab(&mut self, window: &mut gpui_kit::Window, cx: &mut gpui_kit::Context<Self>) {
+        if !self.park_table_preview("Stage, save, or discard table changes before opening a query tab") {
+            return;
+        }
         if self.tabs.len() >= MAX_QUERY_TABS {
             self.active_tab_mut().error = Some(format!("Close a query tab before opening more than {MAX_QUERY_TABS}."));
             return;
@@ -123,6 +126,10 @@ impl QueryWorkbench {
     }
 
     pub(crate) fn request_close_active_tab(&mut self, window: &mut gpui_kit::Window, cx: &mut gpui_kit::Context<Self>) {
+        if let Some(table_key) = self.active_table_key() {
+            self.close_table_tab(&table_key);
+            return;
+        }
         let (id, running, transaction, dirty) = {
             let tab = self.active_tab();
             (
