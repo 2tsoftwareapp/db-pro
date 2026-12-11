@@ -65,7 +65,6 @@ impl SecurityPanel {
         controls = controls.child(
             Button::new("security-update-password")
                 .primary()
-                .small()
                 .label(if busy { "Working…" } else { "Update password" })
                 .disabled(busy)
                 .on_click(cx.listener(|this, _, window, cx| this.update_password(window, cx))),
@@ -249,7 +248,6 @@ impl SecurityPanel {
             .unwrap_or(0);
         let kinds = TabBar::new("security-grant-kind")
             .segmented()
-            .small()
             .selected_index(selected)
             .children(GRANT_KINDS.iter().map(|(label, _)| Tab::new().label(*label)))
             .on_click(cx.listener(|this, index: &usize, _, cx| {
@@ -298,7 +296,6 @@ impl SecurityPanel {
             .child(
                 Button::new("security-grant-privilege")
                     .primary()
-                    .small()
                     .label(if busy { "Working…" } else { "Grant privilege" })
                     .disabled(busy)
                     .on_click(cx.listener(|this, _, _, cx| this.grant_privilege(cx))),

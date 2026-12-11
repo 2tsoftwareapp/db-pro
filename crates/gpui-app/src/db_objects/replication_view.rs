@@ -156,7 +156,6 @@ impl DbObjectsPanel {
         controls = controls.child(
             Button::new("db-objects-create-publication")
                 .primary()
-                .small()
                 .label(if busy { "Working…" } else { "Create publication…" })
                 .disabled(busy)
                 .on_click(cx.listener(|this, _, _, cx| this.prepare_create_publication(cx))),

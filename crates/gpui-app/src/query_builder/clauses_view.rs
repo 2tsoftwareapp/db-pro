@@ -30,7 +30,6 @@ impl QueryBuilderPanel {
                 .child(
                     Button::new("query-builder-add-filter")
                         .secondary()
-                        .small()
                         .label("Add filter")
                         .disabled(editing_disabled || self.draft.table.is_none())
                         .on_click(cx.listener(|this, _, _, cx| this.add_filter(cx))),
@@ -66,7 +65,6 @@ impl QueryBuilderPanel {
             .child(
                 Button::new("query-builder-add-order-asc")
                     .secondary()
-                    .small()
                     .label("Add ASC")
                     .disabled(editing_disabled || table_missing)
                     .on_click(cx.listener(|this, _, _, cx| this.add_order(false, cx))),
@@ -74,7 +72,6 @@ impl QueryBuilderPanel {
             .child(
                 Button::new("query-builder-add-order-desc")
                     .ghost()
-                    .small()
                     .label("Add DESC")
                     .disabled(editing_disabled || table_missing)
                     .on_click(cx.listener(|this, _, _, cx| this.add_order(true, cx))),
@@ -96,7 +93,6 @@ impl QueryBuilderPanel {
             .child(
                 Button::new("query-builder-apply-limit")
                     .ghost()
-                    .small()
                     .label("Apply LIMIT/OFFSET")
                     .disabled(editing_disabled || table_missing)
                     .on_click(cx.listener(|this, _, _, cx| this.apply_limit_offset(cx))),
@@ -147,7 +143,6 @@ impl QueryBuilderPanel {
             .child(
                 Button::new("query-builder-use-sql")
                     .primary()
-                    .small()
                     .label("Use generated SQL")
                     .disabled(editing_disabled || self.sql_preview.is_empty())
                     .on_click(cx.listener(|this, _, _, cx| this.use_generated_sql(cx))),

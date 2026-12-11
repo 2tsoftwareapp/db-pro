@@ -244,7 +244,6 @@ impl AgentPanel {
         let mut controls = div().flex().items_center().gap_2().flex_wrap().child(
             Button::new("agent-save-key")
                 .primary()
-                .small()
                 .label(if busy { "Saving…" } else { "Save key" })
                 .disabled(busy || !key_present)
                 .on_click(cx.listener(|this, _, window, cx| this.save_api_key(window, cx))),
@@ -355,7 +354,6 @@ impl AgentPanel {
         let mut actions = div().flex().items_center().gap_1p5().flex_shrink_0().child(
             Button::new("agent-send")
                 .primary()
-                .small()
                 .icon(LucideIcon::Send)
                 .label("Send")
                 .disabled(!can_start)
@@ -365,7 +363,6 @@ impl AgentPanel {
             actions = actions.child(
                 Button::new("agent-stop")
                     .danger()
-                    .small()
                     .icon(LucideIcon::Square)
                     .label("Stop")
                     .disabled(self.cancel_request_id.is_some())

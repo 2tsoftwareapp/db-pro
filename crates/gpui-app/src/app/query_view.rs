@@ -1,14 +1,16 @@
-//! IDE Workspace shell layout: slim 38px Top Bar, 48px Activity Rail, section body, and 26px StatusBar.
+//! IDE Workspace shell layout: slim 36px Top Bar, 48px Activity Rail, section body, and 26px StatusBar.
 
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
+    kbd::Kbd,
     label::Label,
-    ActiveTheme as _, Sizable as _, TitleBar,
+    ActiveTheme as _, Icon, Sizable as _, TitleBar,
 };
 use gpui_kit::{div, px, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _};
 
 use super::i18n::tr;
+use super::tokens;
 use super::workspace_section::render_section_body;
 use super::MigrationShell;
 
@@ -84,7 +86,7 @@ impl MigrationShell {
 
     fn render_workspace_top_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         TitleBar::new()
-            .h(px(38.))
+            .h(px(36.))
             .child(
                 div()
                     .flex()
@@ -104,7 +106,7 @@ impl MigrationShell {
                             .child(
                                 Button::new("back-to-connections")
                                     .ghost()
-                                    .xsmall()
+                                    .small()
                                     .icon(LucideIcon::Plus)
                                     .label(tr("gpui.connections_title"))
                                     .tooltip(tr("gpui.connections_open_hub"))
@@ -120,25 +122,51 @@ impl MigrationShell {
     }
 
     fn render_topbar_actions(&self, cx: &mut Context<Self>) -> AnyElement {
-        let palette_label = if cfg!(target_os = "macos") { "⌘K" } else { "Ctrl+K" };
         div()
             .flex()
             .items_center()
             .flex_shrink_0()
-            .gap_1()
+            .gap_3()
+            .pr_2()
+            .child(self.render_command_palette_pill("topbar-command-palette", cx))
             .child(
-                Button::new("topbar-command-palette")
-                    .secondary()
-                    .xsmall()
-                    .icon(LucideIcon::Search)
-                    .label(palette_label)
-                    .tooltip("Open Command Palette")
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_command_palette(window, cx);
-                    })),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(self.render_theme_toggle_button("topbar-theme-toggle", cx))
+                    .child(self.render_notifications_bell("topbar-notifications-bell", cx)),
             )
-            .child(self.render_theme_toggle_button("topbar-theme-toggle", cx))
-            .child(self.render_notifications_bell("topbar-notifications-bell", cx))
+            .into_any_element()
+    }
+
+    /// Search-field styled launcher for the command palette, shared by the top bar and the hub header.
+    pub(super) fn render_command_palette_pill(&self, id: &'static str, cx: &mut Context<Self>) -> AnyElement {
+        let shortcut = if cfg!(target_os = "macos") { "⌘K" } else { "Ctrl K" };
+        Button::new(id)
+            .outline()
+            .small()
+            .w(px(220.))
+            .tooltip("Open Command Palette")
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .w_full()
+                    .gap_2()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(Icon::new(LucideIcon::Search).size(px(14.)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .text_left()
+                            .text_size(tokens::text_caption())
+                            .child("Search or run command…"),
+                    )
+                    .child(Kbd::label(shortcut)),
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.open_command_palette(window, cx)))
             .into_any_element()
     }
 }

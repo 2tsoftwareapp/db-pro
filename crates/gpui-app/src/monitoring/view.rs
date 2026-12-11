@@ -92,7 +92,6 @@ impl MonitoringPanel {
             .child(
                 Button::new("monitoring-refresh")
                     .secondary()
-                    .small()
                     .icon(LucideIcon::RefreshCw)
                     .label(if loading { "Refreshing…" } else { "Refresh" })
                     .disabled(loading)
@@ -220,7 +219,6 @@ impl MonitoringPanel {
                     .child(
                         Button::new("monitoring-confirm")
                             .danger()
-                            .small()
                             .label(confirm_label)
                             .disabled(self.action_request.is_some())
                             .on_click(cx.listener(|this, _, _, cx| this.confirm_action(cx))),
@@ -228,7 +226,6 @@ impl MonitoringPanel {
                     .child(
                         Button::new("monitoring-dismiss")
                             .secondary()
-                            .small()
                             .label("Cancel")
                             .on_click(cx.listener(|this, _, _, cx| this.dismiss_confirmation(cx))),
                     ),
@@ -285,7 +282,6 @@ impl MonitoringPanel {
             .child(
                 Button::new("monitoring-empty-refresh")
                     .primary()
-                    .small()
                     .icon(LucideIcon::RefreshCw)
                     .label("Refresh")
                     .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),

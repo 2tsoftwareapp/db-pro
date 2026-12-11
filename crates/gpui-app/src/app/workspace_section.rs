@@ -93,6 +93,7 @@ impl MigrationShell {
         workspace.section = section;
         // A refused close was about the moment it was asked; do not keep showing it.
         self.workspace_close_error = None;
+        self.workspace_close_blocked = None;
         if workspace.mongodb.is_some() && !matches!(section, WorkspaceSection::Query | WorkspaceSection::Settings) {
             cx.notify();
             return;

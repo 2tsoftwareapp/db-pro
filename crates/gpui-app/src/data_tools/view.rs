@@ -368,7 +368,6 @@ impl DataToolsPanel {
             .child(
                 Button::new("data-tools-apply-synthetic")
                     .danger()
-                    .small()
                     .label("Apply INSERT…")
                     .disabled(!apply_enabled)
                     .on_click(cx.listener(|this, _, _, cx| this.prepare_apply_synthetic(cx))),

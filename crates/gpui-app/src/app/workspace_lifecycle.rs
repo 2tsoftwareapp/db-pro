@@ -8,19 +8,28 @@ impl MigrationShell {
         if self.pending_disconnect.is_some() {
             return;
         }
-        let Some((connection_id, query)) = self
-            .active_workspace()
-            .map(|workspace| (workspace.connection.id.clone(), workspace.query.clone()))
+        let Some(connection_id) = self.active_workspace_id.clone() else {
+            return;
+        };
+        self.request_close_workspace(connection_id, cx);
+    }
+
+    fn request_close_workspace(&mut self, connection_id: String, cx: &mut Context<Self>) {
+        let Some(query) = self
+            .workspaces
+            .iter()
+            .find(|workspace| workspace.connection.id == connection_id)
+            .map(|workspace| workspace.query.clone())
         else {
             return;
         };
-        let blocker = self.close_blocker(&connection_id, cx);
-        if let Some(message) = blocker {
-            self.workspace_close_error = Some((connection_id, message.to_owned()));
+        self.workspace_close_error = None;
+        if self.close_blocker(&connection_id, cx).is_some() {
+            self.workspace_close_blocked = Some(connection_id);
             self.workspace_close_confirmation = None;
             return;
         }
-        self.workspace_close_error = None;
+        self.workspace_close_blocked = None;
         if query.read(cx).has_unsaved_workspace_changes(cx) {
             self.workspace_close_confirmation = Some(connection_id);
         } else {
@@ -32,15 +41,41 @@ impl MigrationShell {
         let Some(connection_id) = self.workspace_close_confirmation.take() else {
             return;
         };
-        if let Some(message) = self.close_blocker(&connection_id, cx) {
-            self.workspace_close_error = Some((connection_id, message.to_owned()));
+        if self.close_blocker(&connection_id, cx).is_some() {
+            self.workspace_close_blocked = Some(connection_id);
             return;
         }
         self.disconnect_workspace(connection_id);
     }
 
+    /// Turns a refused close into a close that runs once the blocking work finishes.
+    pub(super) fn close_workspace_when_done(&mut self) {
+        if let Some(connection_id) = self.workspace_close_blocked.take() {
+            self.workspace_close_when_done = Some(connection_id);
+        }
+    }
+
+    pub(super) fn dismiss_close_notice(&mut self) {
+        self.workspace_close_error = None;
+        self.workspace_close_blocked = None;
+        self.workspace_close_when_done = None;
+    }
+
+    /// Runs a deferred close once nothing blocks it; returns whether state changed.
+    pub(super) fn close_deferred_workspace(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(connection_id) = self.workspace_close_when_done.clone() else {
+            return false;
+        };
+        if self.pending_disconnect.is_some() || self.close_blocker(&connection_id, cx).is_some() {
+            return false;
+        }
+        self.workspace_close_when_done = None;
+        self.request_close_workspace(connection_id, cx);
+        true
+    }
+
     /// Disconnecting would abort work that is still changing the database.
-    fn close_blocker(&self, connection_id: &str, cx: &Context<Self>) -> Option<&'static str> {
+    pub(super) fn close_blocker(&self, connection_id: &str, cx: &Context<Self>) -> Option<&'static str> {
         let workspace = self
             .workspaces
             .iter()
@@ -141,6 +176,12 @@ impl MigrationShell {
         };
         let was_active = self.active_workspace_id.as_deref() == Some(connection_id);
         self.workspaces.remove(index);
+        if self.workspace_close_blocked.as_deref() == Some(connection_id) {
+            self.workspace_close_blocked = None;
+        }
+        if self.workspace_close_when_done.as_deref() == Some(connection_id) {
+            self.workspace_close_when_done = None;
+        }
         self.quick_open_cache.remove(connection_id);
         self.last_query_summaries.remove(connection_id);
         if was_active {

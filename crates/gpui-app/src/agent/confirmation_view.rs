@@ -60,9 +60,7 @@ impl AgentPanel {
         destructive: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let confirm_button = Button::new("agent-confirm-action")
-            .small()
-            .label(confirmation_action_label(pending.kind));
+        let confirm_button = Button::new("agent-confirm-action").label(confirmation_action_label(pending.kind));
         let confirm_button = if destructive {
             confirm_button.danger()
         } else {
@@ -81,7 +79,6 @@ impl AgentPanel {
             .child(
                 Button::new("agent-reject-action")
                     .secondary()
-                    .small()
                     .label("Reject")
                     .disabled(self.cancel_request_id.is_some())
                     .on_click(cx.listener(|this, _, window, cx| this.confirm_action(false, window, cx))),

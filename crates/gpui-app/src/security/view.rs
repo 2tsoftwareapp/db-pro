@@ -154,7 +154,6 @@ impl SecurityPanel {
                     .child(
                         Button::new("security-confirm")
                             .danger()
-                            .small()
                             .label(pending.confirm_label())
                             .disabled(self.action_request.is_some())
                             .on_click(cx.listener(|this, _, _, cx| this.confirm_action(cx))),
@@ -162,7 +161,6 @@ impl SecurityPanel {
                     .child(
                         Button::new("security-dismiss")
                             .secondary()
-                            .small()
                             .label("Cancel")
                             .on_click(cx.listener(|this, _, _, cx| this.dismiss_confirmation(cx))),
                     ),

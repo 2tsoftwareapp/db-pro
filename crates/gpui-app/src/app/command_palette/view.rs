@@ -223,7 +223,7 @@ fn mode_chip(
     active: bool,
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let btn = Button::new(id).xsmall().label(label.to_owned()).on_click(on_click);
+    let btn = Button::new(id).small().label(label.to_owned()).on_click(on_click);
     if active {
         btn.primary().into_any_element()
     } else {

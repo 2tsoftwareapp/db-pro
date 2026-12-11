@@ -99,7 +99,6 @@ fn export_button(panel: &ServerAdminPanel, cx: &mut Context<ServerAdminPanel>) -
     let exportable_count = panel.audit_exportable_count();
     Button::new("server-admin-audit-export")
         .primary()
-        .small()
         .label(if panel.audit_export_pending {
             "Choosing export file…".to_owned()
         } else {

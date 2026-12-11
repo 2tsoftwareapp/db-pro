@@ -176,14 +176,12 @@ impl QueryBuilderPanel {
                     .child(
                         Button::new("query-builder-confirm-change")
                             .primary()
-                            .small()
                             .label("Confirm")
                             .on_click(cx.listener(|this, _, _, cx| this.confirm_pending_change(cx))),
                     )
                     .child(
                         Button::new("query-builder-cancel-change")
                             .secondary()
-                            .small()
                             .label("Keep draft")
                             .on_click(cx.listener(|this, _, _, cx| this.cancel_pending_change(cx))),
                     ),
@@ -245,7 +243,6 @@ impl QueryBuilderPanel {
         picker_row = picker_row.child(
             Button::new("query-builder-add-from")
                 .secondary()
-                .small()
                 .label("Add as FROM")
                 .disabled(editing_disabled || self.draft.table.is_some() || selected.is_none())
                 .on_click(cx.listener(|this, _, _, cx| this.add_from(cx))),
@@ -319,7 +316,6 @@ impl QueryBuilderPanel {
                 .child(
                     Button::new("query-builder-add-join")
                         .secondary()
-                        .small()
                         .label("Add JOIN")
                         .disabled(editing_disabled || self.draft.table.is_none() || selected.is_none())
                         .on_click(cx.listener(|this, _, _, cx| this.add_join(cx))),
@@ -366,7 +362,6 @@ impl QueryBuilderPanel {
                 .child(
                     Button::new("query-builder-add-column")
                         .secondary()
-                        .small()
                         .label("Add column")
                         .disabled(editing_disabled || self.draft.table.is_none())
                         .on_click(cx.listener(|this, _, _, cx| this.add_column(cx))),

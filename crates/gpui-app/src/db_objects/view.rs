@@ -71,7 +71,6 @@ impl DbObjectsPanel {
                     .child(
                         Button::new("db-objects-refresh")
                             .secondary()
-                            .small()
                             .icon(LucideIcon::RefreshCw)
                             .label(if loading { "Refreshing…" } else { "Refresh" })
                             .disabled(loading || !self.supports_database_objects())
@@ -123,7 +122,6 @@ impl DbObjectsPanel {
             .child(
                 TabBar::new("db-objects-sections")
                     .segmented()
-                    .small()
                     .selected_index(selected)
                     .children(
                         DbObjectsSection::ALL
@@ -194,7 +192,6 @@ impl DbObjectsPanel {
                     .child(
                         Button::new("db-objects-confirm")
                             .danger()
-                            .small()
                             .label(pending.confirm_label())
                             .disabled(self.action_request.is_some())
                             .on_click(cx.listener(|this, _, _, cx| this.confirm_action(cx))),
@@ -202,7 +199,6 @@ impl DbObjectsPanel {
                     .child(
                         Button::new("db-objects-dismiss")
                             .secondary()
-                            .small()
                             .label("Cancel")
                             .on_click(cx.listener(|this, _, _, cx| this.dismiss_confirmation(cx))),
                     ),

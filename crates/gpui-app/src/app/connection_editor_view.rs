@@ -188,7 +188,6 @@ impl MigrationShell {
         let tab_targets: Vec<ConnectionEditorTab> = tabs.iter().map(|(tab, _)| *tab).collect();
         let tab_bar = TabBar::new("connection-editor-tabs")
             .segmented()
-            .small()
             .selected_index(selected_idx)
             .children(tabs.iter().map(|(_, label)| Tab::new().label(*label)))
             .on_click(cx.listener(move |this, idx: &usize, _, cx| {
@@ -293,7 +292,6 @@ impl MigrationShell {
                     .child(
                         Button::new("parse-connection-uri")
                             .secondary()
-                            .small()
                             .icon(LucideIcon::WandSparkles)
                             .label("Parse & Fill")
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -422,7 +420,6 @@ impl MigrationShell {
             let selected = editor.template.driver == driver;
             drivers = drivers.child(
                 Button::new(format!("driver-{id}"))
-                    .small()
                     .label(label)
                     .when(selected, |button| button.primary())
                     .when(!selected, |button| button.secondary())
@@ -448,7 +445,6 @@ impl MigrationShell {
             let selected = editor.template.ssl_mode == mode;
             modes = modes.child(
                 Button::new(format!("ssl-{id}"))
-                    .small()
                     .label(label)
                     .when(selected, |button| button.primary())
                     .when(!selected, |button| button.secondary())
@@ -470,7 +466,6 @@ impl MigrationShell {
             let selected = editor.template.environment == environment;
             environments = environments.child(
                 Button::new(format!("environment-{}", environment.to_ascii_lowercase()))
-                    .small()
                     .label(environment)
                     .when(selected, |button| button.primary())
                     .when(!selected, |button| button.secondary())
@@ -519,7 +514,6 @@ impl MigrationShell {
             let selected = editor.template.auth_kind == auth.0;
             options = options.child(
                 Button::new(format!("auth-{}", auth.0))
-                    .small()
                     .label(auth.1)
                     .when(selected, |button| button.primary())
                     .when(!selected, |button| button.secondary())
@@ -596,7 +590,6 @@ impl MigrationShell {
                     .child(
                         Button::new("discard-connection-changes")
                             .danger()
-                            .small()
                             .label("Discard")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.editor = None;
@@ -608,7 +601,6 @@ impl MigrationShell {
                     .child(
                         Button::new("keep-connection-editing")
                             .secondary()
-                            .small()
                             .label("Keep editing")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.confirm_discard = false;

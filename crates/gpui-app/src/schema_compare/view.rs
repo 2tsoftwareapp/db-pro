@@ -144,7 +144,6 @@ impl SchemaComparePanel {
             .child(
                 Button::new("schema-compare-against-snapshot")
                     .primary()
-                    .small()
                     .icon(LucideIcon::GitCompare)
                     .label("Compare with live schema")
                     .disabled(locked || self.snapshot.is_none())
@@ -157,7 +156,6 @@ impl SchemaComparePanel {
             controls = controls.child(
                 Button::new("schema-compare-retry")
                     .secondary()
-                    .small()
                     .label("Retry schema load")
                     .disabled(locked)
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -320,7 +318,6 @@ impl SchemaComparePanel {
                 .child(
                     Button::new("schema-compare-use-migration")
                         .primary()
-                        .small()
                         .label("Send migration SQL to editor")
                         .disabled(!can_send || self.confirmation.is_some())
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -354,7 +351,6 @@ impl SchemaComparePanel {
                     .child(
                         Button::new("schema-compare-confirm")
                             .danger()
-                            .small()
                             .label(confirm_label)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.accept_confirmation(confirmation);
@@ -364,7 +360,6 @@ impl SchemaComparePanel {
                     .child(
                         Button::new("schema-compare-cancel")
                             .secondary()
-                            .small()
                             .label("Cancel")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.confirmation = None;

@@ -130,7 +130,6 @@ impl FilesPanel {
             .child(
                 Button::new("workspace-pick")
                     .primary()
-                    .small()
                     .icon(LucideIcon::FolderOpen)
                     .label("Open folder…")
                     .disabled(self.blocked())
@@ -140,7 +139,6 @@ impl FilesPanel {
                 row.child(
                     Button::new("workspace-refresh")
                         .secondary()
-                        .small()
                         .icon(LucideIcon::RefreshCw)
                         .label(if self.tab == FilesTab::Git {
                             "Refresh Git"
@@ -180,7 +178,6 @@ impl FilesPanel {
             .child(
                 TabBar::new("workspace-files-tabs")
                     .segmented()
-                    .small()
                     .selected_index(selected)
                     .children(TABS.iter().map(|(_, label)| Tab::new().label(*label)))
                     .on_click(cx.listener(|this, index: &usize, _, cx| {
@@ -279,7 +276,6 @@ impl FilesPanel {
                     .child(
                         Button::new("workspace-empty-pick")
                             .primary()
-                            .small()
                             .icon(LucideIcon::FolderOpen)
                             .label("Open folder…")
                             .disabled(self.blocked())
@@ -312,7 +308,6 @@ impl FilesPanel {
             .child(
                 Button::new("workspace-create-sql")
                     .secondary()
-                    .small()
                     .label("New SQL file")
                     .disabled(self.blocked())
                     .on_click(cx.listener(|this, _, _, cx| this.create(false, cx))),
@@ -320,7 +315,6 @@ impl FilesPanel {
             .child(
                 Button::new("workspace-create-directory")
                     .secondary()
-                    .small()
                     .label("New folder")
                     .disabled(self.blocked())
                     .on_click(cx.listener(|this, _, _, cx| this.create(true, cx))),
@@ -368,7 +362,7 @@ impl FilesPanel {
             .child(
                 Button::new(("workspace-delete", row_index))
                     .ghost()
-                    .xsmall()
+                    .small()
                     .label("Delete")
                     .accessibility_label(format!("Delete {}", target.display()))
                     .disabled(self.blocked())
@@ -449,7 +443,6 @@ impl FilesPanel {
                     .child(
                         Button::new("workspace-search-button")
                             .primary()
-                            .small()
                             .icon(LucideIcon::Search)
                             .label("Search")
                             .disabled(self.blocked() || input.read(cx).value().trim().is_empty())
@@ -536,7 +529,6 @@ impl FilesPanel {
                         .child(
                             Button::new("workspace-cancel")
                                 .secondary()
-                                .small()
                                 .label("Cancel")
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.confirmation = None;

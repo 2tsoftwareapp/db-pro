@@ -49,7 +49,6 @@ impl TasksPanel {
                 row.child(
                     Button::new("tasks-new-task")
                         .primary()
-                        .small()
                         .icon(IconName::Plus)
                         .label("New task")
                         .on_click(cx.listener(|this, _, window, cx| this.open_new_editor(window, cx))),
@@ -79,7 +78,6 @@ impl TasksPanel {
             .child(
                 TabBar::new("tasks-scope-filter")
                     .segmented()
-                    .small()
                     .selected_index(selected)
                     .children(labels.into_iter().map(|label| Tab::new().label(label)))
                     .on_click(cx.listener(|this, index: &usize, _, cx| {
@@ -91,7 +89,7 @@ impl TasksPanel {
             )
             .when(counts.total > 0, |row| {
                 row.when_some(self.search_input.as_ref(), |row, (input, _)| {
-                    row.child(div().w(px(220.)).child(Input::new(input).small()))
+                    row.child(div().w(px(220.)).child(Input::new(input)))
                 })
             })
             .into_any_element()
@@ -181,7 +179,6 @@ impl TasksPanel {
             .unwrap_or(0);
         TabBar::new("history-status-filter")
             .segmented()
-            .small()
             .selected_index(selected)
             .children([
                 Tab::new().label("All"),

@@ -138,7 +138,6 @@ impl DbObjectsPanel {
         second_row = second_row.child(
             Button::new("db-objects-create-event-trigger")
                 .primary()
-                .small()
                 .label(if busy { "Working…" } else { "Create trigger…" })
                 .disabled(busy)
                 .on_click(cx.listener(|this, _, _, cx| this.prepare_create_event_trigger(cx))),

@@ -71,8 +71,25 @@ impl MigrationShell {
         }
         if let Some((connection_id, message)) = &self.workspace_close_error {
             if active_id == Some(connection_id.as_str()) {
-                return self.render_workspace_message(message, cx.theme().danger);
+                return self.render_close_notice(message, cx.theme().danger, false, cx);
             }
+        }
+        if self.workspace_close_when_done.as_deref().is_some_and(|id| active_id == Some(id)) {
+            return self.render_close_notice(
+                "This connection will close once the current work finishes.",
+                cx.theme().muted_foreground,
+                false,
+                cx,
+            );
+        }
+        // The notice disappears on its own once the blocking work has finished.
+        if let Some(message) = self
+            .workspace_close_blocked
+            .as_deref()
+            .filter(|id| active_id == Some(*id))
+            .and_then(|id| self.close_blocker(id, cx))
+        {
+            return self.render_close_notice(message, cx.theme().warning, true, cx);
         }
         let Some(connection_id) = self
             .workspace_close_confirmation
@@ -93,6 +110,52 @@ impl MigrationShell {
             .text_size(tokens::text_caption())
             .text_color(color)
             .child(Label::new(message.to_owned()).text_color(color))
+            .into_any_element()
+    }
+
+    fn render_close_notice(
+        &self,
+        message: &str,
+        color: gpui_kit::Hsla,
+        offer_close_when_done: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut actions = div().flex().items_center().gap_1();
+        if offer_close_when_done {
+            actions = actions.child(
+                Button::new("close-workspace-when-done")
+                    .outline()
+                    .small()
+                    .label("Close when done")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.close_workspace_when_done();
+                        cx.notify();
+                    })),
+            );
+        }
+        actions = actions.child(
+            Button::new("dismiss-workspace-close-notice")
+                .ghost()
+                .small()
+                .icon(LucideIcon::X)
+                .tooltip("Dismiss")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.dismiss_close_notice();
+                    cx.notify();
+                })),
+        );
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .px_3()
+            .py_1()
+            .border_b_1()
+            .border_color(color)
+            .text_size(tokens::text_caption())
+            .child(Label::new(message.to_owned()).text_color(color))
+            .child(actions)
             .into_any_element()
     }
 
@@ -128,7 +191,6 @@ impl MigrationShell {
             .child(
                 Button::new("discard-and-disconnect")
                     .danger()
-                    .xsmall()
                     .label("Disconnect and discard")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.confirm_close_workspace(cx);
@@ -138,7 +200,6 @@ impl MigrationShell {
             .child(
                 Button::new("keep-connection-workspace")
                     .secondary()
-                    .xsmall()
                     .label("Keep workspace")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.cancel_close_workspace();

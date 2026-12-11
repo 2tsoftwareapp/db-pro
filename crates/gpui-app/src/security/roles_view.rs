@@ -88,7 +88,6 @@ impl SecurityPanel {
                     .min_w(px(0.))
                     .child(
                         Button::new(format!("security-select-role-{}", user.name))
-                            .small()
                             .when(selected, |button| button.primary())
                             .when(!selected, |button| button.ghost())
                             .label(user.name.clone())
@@ -129,7 +128,6 @@ impl SecurityPanel {
             .child(
                 Button::new("security-create-role")
                     .primary()
-                    .small()
                     .label(if busy { "Working…" } else { "Create role" })
                     .disabled(busy)
                     .on_click(cx.listener(|this, _, window, cx| this.create_role(window, cx))),

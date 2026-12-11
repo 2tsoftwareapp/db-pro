@@ -130,7 +130,6 @@ impl TasksPanel {
             row = row.child(
                 Button::new(format!("task-reassign-{id}"))
                     .primary()
-                    .small()
                     .label(format!("Move to {active_name}"))
                     .disabled(running)
                     .on_click(cx.listener(move |this, _, _, cx| this.reassign_to_active(id, cx))),
@@ -246,7 +245,6 @@ impl TasksPanel {
                         .child(
                             Button::new(format!("task-run-confirm-{id}"))
                                 .danger()
-                                .small()
                                 .label("Run anyway")
                                 .on_click(cx.listener(move |this, _, _, cx| this.run(id, true, cx))),
                         )
@@ -264,7 +262,6 @@ impl TasksPanel {
                     .child(
                         Button::new(format!("task-del-confirm-{id}"))
                             .danger()
-                            .small()
                             .label("Delete")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.confirm = None;
@@ -284,7 +281,6 @@ impl TasksPanel {
     fn cancel_confirm_button(&self, id: Uuid, cx: &mut Context<Self>) -> Button {
         Button::new(format!("task-cancel-{id}"))
             .secondary()
-            .small()
             .label("Cancel")
             .on_click(cx.listener(|this, _, _, cx| {
                 this.confirm = None;

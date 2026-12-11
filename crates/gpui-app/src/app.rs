@@ -72,6 +72,10 @@ struct MigrationShell {
     workspace_close_confirmation: Option<String>,
     pending_disconnect: Option<(RequestId, String)>,
     workspace_close_error: Option<(String, String)>,
+    /// A close refused because work is still running; shown only while that work runs.
+    workspace_close_blocked: Option<String>,
+    /// Disconnect this workspace as soon as its blocking work finishes.
+    workspace_close_when_done: Option<String>,
     error: Option<String>,
     editor: Option<ConnectionEditor>,
     confirm_discard: bool,
@@ -137,6 +141,8 @@ impl MigrationShell {
             workspace_close_confirmation: None,
             pending_disconnect: None,
             workspace_close_error: None,
+            workspace_close_blocked: None,
+            workspace_close_when_done: None,
             error: None,
             editor: None,
             confirm_discard: false,
@@ -172,6 +178,7 @@ impl MigrationShell {
                 for event in events {
                     changed |= this.handle_runtime_event(&event, cx);
                 }
+                changed |= this.close_deferred_workspace(cx);
                 this.record_session_snapshot(cx);
                 this.flush_due_session();
                 if changed {
@@ -554,7 +561,7 @@ impl MigrationShell {
         let is_dark = cx.theme().is_dark();
         Button::new(id)
             .ghost()
-            .xsmall()
+            .small()
             .icon(if is_dark { LucideIcon::Sun } else { LucideIcon::Moon })
             .tooltip(if is_dark {
                 "Switch to Crisp Studio (Light)"
@@ -618,7 +625,6 @@ impl MigrationShell {
                         this.child(
                             Button::new("hub-settings-back")
                                 .ghost()
-                                .xsmall()
                                 .icon(LucideIcon::ArrowLeft)
                                 .label(i18n::tr("gpui.connections_title"))
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -631,7 +637,7 @@ impl MigrationShell {
         if self.hub_settings.is_some() {
             inner = inner.child(self.render_theme_toggle_button("hub-settings-theme-toggle", cx));
         }
-        TitleBar::new().h(px(34.)).child(inner).into_any_element()
+        TitleBar::new().h(px(36.)).child(inner).into_any_element()
     }
 
     fn render_active_view(&self, status: String, cx: &mut Context<Self>) -> AnyElement {

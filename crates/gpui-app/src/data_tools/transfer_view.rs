@@ -84,7 +84,6 @@ impl DataToolsPanel {
             .child(
                 Button::new("data-tools-apply-import")
                     .danger()
-                    .small()
                     .label("Apply import…")
                     .disabled(writes_busy || self.import_preview.is_none())
                     .on_click(cx.listener(|this, _, _, cx| this.prepare_apply_import(cx))),
@@ -161,7 +160,6 @@ impl DataToolsPanel {
             .child(
                 TabBar::new("data-tools-export-format")
                     .segmented()
-                    .small()
                     .selected_index(selected)
                     .children([Tab::new().label("CSV"), Tab::new().label("JSONL")])
                     .on_click(cx.listener(|this, index: &usize, _, cx| {
@@ -180,7 +178,6 @@ impl DataToolsPanel {
         let mut row = div().flex().flex_wrap().items_center().gap_2().child(
             TabBar::new("data-tools-export-mask")
                 .segmented()
-                .small()
                 .selected_index(selected)
                 .children(MaskChoice::ALL.iter().map(|choice| Tab::new().label(choice.label())))
                 .on_click(cx.listener(|this, index: &usize, _, cx| {
@@ -209,7 +206,6 @@ impl DataToolsPanel {
             .child(
                 Button::new("data-tools-run-export")
                     .primary()
-                    .small()
                     .label(if running { "Running…" } else { "Run export query" })
                     .disabled(running)
                     .on_click(cx.listener(|this, _, _, cx| this.run_export(cx))),
@@ -217,7 +213,6 @@ impl DataToolsPanel {
             .child(
                 Button::new("data-tools-save-export")
                     .secondary()
-                    .small()
                     .label(if picking { "Picking file…" } else { "Save to file…" })
                     .disabled(running || picking || self.export_text.is_empty())
                     .on_click(cx.listener(|this, _, _, cx| this.save_export(cx))),

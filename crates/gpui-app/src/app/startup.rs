@@ -55,6 +55,9 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
             WindowOptions {
                 window_bounds: Some(WindowBounds::centered(None, size(px(width), px(height)), cx)),
                 window_min_size: Some(size(px(800.), px(560.))),
+                // Draw our own title bar with window controls instead of the compositor's bar,
+                // which otherwise stacks an empty OS title bar above the app header on Linux.
+                window_decorations: cfg!(target_os = "linux").then_some(WindowDecorations::Client),
                 ..TitleBar::window_options()
             },
             cx,

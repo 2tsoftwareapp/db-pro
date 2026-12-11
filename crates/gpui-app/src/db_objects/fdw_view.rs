@@ -124,7 +124,6 @@ impl DbObjectsPanel {
         second_row = second_row.child(
             Button::new("db-objects-create-fdw-server")
                 .primary()
-                .small()
                 .label(if busy { "Working…" } else { "Create server…" })
                 .disabled(busy)
                 .on_click(cx.listener(|this, _, _, cx| this.prepare_create_fdw_server(cx))),

@@ -53,7 +53,6 @@ fn render_settings_toolbar(panel: &ServerAdminPanel, cx: &mut Context<ServerAdmi
     row.child(
         Button::new("server-admin-settings-refresh")
             .secondary()
-            .small()
             .icon(LucideIcon::RefreshCw)
             .label(if loading {
                 "Loading settings…"
@@ -241,7 +240,6 @@ fn render_setting_editor(
                 .child(
                     Button::new("server-admin-apply-setting")
                         .primary()
-                        .small()
                         .label(if busy { "Applying…" } else { "Apply SET" })
                         .disabled(busy)
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -254,7 +252,6 @@ fn render_setting_editor(
                 .child(
                     Button::new("server-admin-cancel-setting-edit")
                         .secondary()
-                        .small()
                         .label("Cancel")
                         .disabled(busy)
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -285,7 +282,6 @@ fn render_reset_confirmation(panel: &ServerAdminPanel, cx: &mut Context<ServerAd
         .child(
             Button::new("server-admin-confirm-reset")
                 .danger()
-                .small()
                 .label(if busy { "Resetting…" } else { "Confirm reset" })
                 .disabled(busy)
                 .on_click(cx.listener(|this, _, _, cx| this.confirm_reset(cx))),
@@ -293,7 +289,6 @@ fn render_reset_confirmation(panel: &ServerAdminPanel, cx: &mut Context<ServerAd
         .child(
             Button::new("server-admin-cancel-reset")
                 .secondary()
-                .small()
                 .label("Cancel")
                 .disabled(busy)
                 .on_click(cx.listener(|this, _, _, cx| {

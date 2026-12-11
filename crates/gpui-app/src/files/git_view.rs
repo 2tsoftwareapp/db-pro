@@ -48,7 +48,6 @@ impl FilesPanel {
                 controls().child(
                     Button::new("workspace-enable-git")
                         .primary()
-                        .small()
                         .icon(LucideIcon::GitBranch)
                         .label("Enable Git")
                         .disabled(self.blocked())
@@ -84,7 +83,6 @@ impl FilesPanel {
                     .child(
                         Button::new("workspace-commit")
                             .primary()
-                            .small()
                             .label("Review commit")
                             .disabled(self.blocked() || !can_commit)
                             .on_click(cx.listener(|this, _, _, cx| this.request_commit(cx))),

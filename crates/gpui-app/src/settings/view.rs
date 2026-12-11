@@ -317,7 +317,6 @@ impl SettingsPanel {
                 div().flex_shrink_0().child(
                     TabBar::new("settings-theme-mode")
                         .segmented()
-                        .small()
                         .selected_index(selected)
                         .children([
                             Tab::new().label(tr("gpui.theme_system")),
@@ -375,7 +374,6 @@ impl SettingsPanel {
         for size in FONT_PRESETS {
             let active = (current_font - size).abs() < 0.01;
             let btn = Button::new(format!("settings-font-preset-{size}"))
-                .xsmall()
                 .label(format!("{size:.0} px"))
                 .disabled(self.loading || self.saving)
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -387,7 +385,6 @@ impl SettingsPanel {
         for spaces in TAB_PRESETS {
             let active = current_tab == spaces;
             let btn = Button::new(format!("settings-tab-preset-{spaces}"))
-                .xsmall()
                 .label(format!("{spaces} spaces"))
                 .disabled(self.loading || self.saving)
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -448,7 +445,6 @@ impl SettingsPanel {
         for rows in PAGE_PRESETS {
             let active = current == rows;
             let btn = Button::new(format!("settings-page-preset-{rows}"))
-                .xsmall()
                 .label(format!("{rows} rows"))
                 .disabled(self.loading || self.saving)
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -466,7 +462,6 @@ impl SettingsPanel {
             let active = *language == current;
             let lang = *language;
             let btn = Button::new(format!("settings-lang-{}", lang.code()))
-                .small()
                 .label(lang.label())
                 .disabled(self.loading || self.saving)
                 .on_click(cx.listener(move |this, _, _, cx| this.set_language(lang, cx)));

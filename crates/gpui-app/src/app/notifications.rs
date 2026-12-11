@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 use chrono::Local;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
+    badge::Badge,
     button::{Button, ButtonVariants as _},
     label::Label,
     notification::Notification,
@@ -217,21 +218,17 @@ impl MigrationShell {
         let errors_only = self.feedback.errors_only;
         let entries = self.feedback.snapshot_entries();
         let shell = cx.weak_entity();
-        let icon = if unread > 0 {
-            LucideIcon::BellDot
-        } else {
-            LucideIcon::Bell
-        };
-        let mut trigger = Button::new(id).ghost().xsmall().icon(icon).tooltip(if unread > 0 {
-            format!("{unread} {}", tr("gpui.notifications_title"))
-        } else {
-            tr("gpui.notifications_title")
-        });
-        if unread > 0 {
-            trigger = trigger.label(unread.to_string());
-        }
+        let trigger = Button::new(id)
+            .ghost()
+            .small()
+            .icon(LucideIcon::Bell)
+            .tooltip(if unread > 0 {
+                format!("{unread} unread notifications")
+            } else {
+                tr("gpui.notifications_title")
+            });
 
-        Popover::new(format!("{id}-popover"))
+        let popover = Popover::new(format!("{id}-popover"))
             .anchor(Anchor::TopRight)
             .open(self.feedback.popover_open)
             .on_open_change(cx.listener(|this, open, _, cx| {
@@ -239,7 +236,12 @@ impl MigrationShell {
                 cx.notify();
             }))
             .trigger(trigger)
-            .content(move |_, _, cx| render_feedback_popover(&entries, errors_only, shell.clone(), cx))
+            .content(move |_, _, cx| render_feedback_popover(&entries, errors_only, shell.clone(), cx));
+        Badge::new()
+            .count(unread)
+            .max(9)
+            .color(cx.theme().danger)
+            .child(popover)
             .into_any_element()
     }
 }
@@ -317,7 +319,7 @@ fn render_popover_header(count: usize, errors_only: bool, shell: WeakEntity<Migr
                 .child(
                     Button::new("notifications-filter-errors")
                         .ghost()
-                        .xsmall()
+                        .small()
                         .label(filter_label)
                         .on_click(move |_, _, cx| {
                             let _ = filter_shell.update(cx, |this, cx| {
@@ -353,7 +355,7 @@ fn render_popover_actions(shell: WeakEntity<MigrationShell>) -> AnyElement {
         .child(
             Button::new("notifications-mark-read")
                 .ghost()
-                .xsmall()
+                .small()
                 .label(tr("gpui.notifications_mark_read"))
                 .on_click(move |_, _, cx| {
                     let _ = read_shell.update(cx, |this, cx| {
@@ -365,7 +367,7 @@ fn render_popover_actions(shell: WeakEntity<MigrationShell>) -> AnyElement {
         .child(
             Button::new("notifications-clear")
                 .ghost()
-                .xsmall()
+                .small()
                 .label(tr("gpui.notifications_clear"))
                 .on_click(move |_, _, cx| {
                     let _ = clear_shell.update(cx, |this, cx| {

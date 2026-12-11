@@ -96,14 +96,12 @@ impl MigrationShell {
             .child(
                 Button::new(format!("confirm-delete-{connection_id}"))
                     .danger()
-                    .small()
                     .label("Delete")
                     .on_click(cx.listener(|this, _, _, cx| this.confirm_delete_connection(cx))),
             )
             .child(
                 Button::new(format!("cancel-delete-{connection_id}"))
                     .secondary()
-                    .small()
                     .label("Keep")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.delete.confirming = None;

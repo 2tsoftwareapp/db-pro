@@ -61,7 +61,6 @@ impl DataToolsPanel {
             .child(
                 Button::new("data-tools-confirm-write")
                     .danger()
-                    .small()
                     .label("Run write")
                     .disabled(self.write_request.is_some())
                     .on_click(cx.listener(|this, _, _, cx| this.confirm_write(cx))),
@@ -69,7 +68,6 @@ impl DataToolsPanel {
             .child(
                 Button::new("data-tools-cancel-write")
                     .secondary()
-                    .small()
                     .label("Cancel")
                     .disabled(self.write_request.is_some())
                     .on_click(cx.listener(|this, _, _, cx| this.cancel_write(cx))),

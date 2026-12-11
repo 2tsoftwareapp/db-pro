@@ -345,7 +345,6 @@ impl MigrationShell {
             .child(
                 Button::new(format!("open-{}", connection.id))
                     .primary()
-                    .small()
                     .label(open_label)
                     .disabled(self.pending_connect.is_some())
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -439,7 +438,6 @@ impl MigrationShell {
             .child(
                 Button::new("clear-connection-filters")
                     .secondary()
-                    .small()
                     .label("Clear filters")
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.connection_filter.driver = None;
@@ -488,7 +486,6 @@ impl MigrationShell {
             let selected = self.connection_filter.driver == Some(key);
             row = row.child(
                 Button::new(format!("filter-driver-{key}"))
-                    .xsmall()
                     .when(selected, |b| b.primary())
                     .when(!selected, |b| b.secondary())
                     .label(label)
@@ -503,7 +500,6 @@ impl MigrationShell {
             let selected = self.connection_filter.environment == Some(env);
             row = row.child(
                 Button::new(format!("filter-env-{}", env.to_ascii_lowercase()))
-                    .xsmall()
                     .when(selected, |b| b.primary())
                     .when(!selected, |b| b.secondary())
                     .label(env)
@@ -517,7 +513,6 @@ impl MigrationShell {
         let fav_selected = self.connection_filter.favorites_only;
         row = row.child(
             Button::new("filter-favorites-only")
-                .xsmall()
                 .when(fav_selected, |b| b.primary())
                 .when(!fav_selected, |b| b.secondary())
                 .icon(LucideIcon::Star)
@@ -589,26 +584,16 @@ impl MigrationShell {
     }
 
     fn render_connection_header_actions(&self, cx: &mut Context<Self>) -> AnyElement {
-        let palette_label = if cfg!(target_os = "macos") { "⌘K" } else { "Ctrl+K" };
         div()
             .flex()
             .items_center()
             .gap_2()
-            .child(
-                Button::new("hub-command-palette")
-                    .secondary()
-                    .xsmall()
-                    .icon(LucideIcon::Search)
-                    .label(palette_label)
-                    .tooltip("Command Palette")
-                    .on_click(cx.listener(|this, _, window, cx| this.open_command_palette(window, cx))),
-            )
+            .child(self.render_command_palette_pill("hub-command-palette", cx))
             .child(self.render_theme_toggle_button("toggle-theme", cx))
             .child(self.render_notifications_bell("hub-notifications-bell", cx))
             .child(
                 Button::new("hub-open-settings")
                     .ghost()
-                    .xsmall()
                     .icon(LucideIcon::Settings)
                     .tooltip(tr("app.settings"))
                     .on_click(cx.listener(|this, _, _, cx| this.open_hub_settings(cx))),
@@ -625,7 +610,6 @@ impl MigrationShell {
             .child(
                 Button::new("reload-connections")
                     .secondary()
-                    .small()
                     .icon(LucideIcon::RefreshCw)
                     .label(tr("gpui.connections_reload"))
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -637,7 +621,6 @@ impl MigrationShell {
                 actions.child(
                     Button::new("new-connection")
                         .primary()
-                        .small()
                         .icon(LucideIcon::Plus)
                         .label(tr("gpui.connections_new"))
                         .on_click(cx.listener(|this, _, window, cx| this.open_new_connection(window, cx))),

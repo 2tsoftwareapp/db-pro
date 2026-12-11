@@ -132,14 +132,12 @@ impl BackupPanel {
                     .child(
                         Button::new("backup-confirm-restore")
                             .danger()
-                            .small()
                             .label("Confirm restore")
                             .on_click(cx.listener(|this, _, _, cx| this.confirm_restore(cx))),
                     )
                     .child(
                         Button::new("backup-cancel-restore")
                             .secondary()
-                            .small()
                             .label("Cancel")
                             .on_click(cx.listener(|this, _, _, cx| this.dismiss_restore_confirmation(cx))),
                     ),
@@ -217,7 +215,6 @@ impl BackupPanel {
                     .child(
                         Button::new("backup-create")
                             .primary()
-                            .small()
                             .label(if creating { "Creating…" } else { "Create backup" })
                             .disabled(busy || self.backup_path.trim().is_empty())
                             .on_click(cx.listener(|this, _, _, cx| this.create_backup(cx))),

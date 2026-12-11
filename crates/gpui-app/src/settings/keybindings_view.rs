@@ -181,7 +181,7 @@ impl SettingsPanel {
         row = row.child(kbd).child(
             Button::new(format!("kb-edit-{cmd_id}"))
                 .secondary()
-                .xsmall()
+                .small()
                 .label(tr("common.edit"))
                 .disabled(self.loading || self.saving)
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -192,7 +192,7 @@ impl SettingsPanel {
             row = row.child(
                 Button::new(format!("kb-reset-{cmd_id}"))
                     .ghost()
-                    .xsmall()
+                    .small()
                     .label(tr("common.reset"))
                     .disabled(self.loading || self.saving)
                     .on_click(cx.listener(move |this, _, _, cx| this.reset_keybinding(cmd_id, cx))),
@@ -229,7 +229,6 @@ impl SettingsPanel {
             .child(
                 Button::new(format!("kb-save-{cmd_id}"))
                     .primary()
-                    .xsmall()
                     .label(tr("common.save"))
                     .disabled(self.loading || self.saving)
                     .on_click(cx.listener(move |this, _, _, cx| this.commit_keybinding_edit(cmd_id, cx))),
@@ -237,7 +236,6 @@ impl SettingsPanel {
             .child(
                 Button::new(format!("kb-cancel-{cmd_id}"))
                     .ghost()
-                    .xsmall()
                     .label(tr("common.cancel"))
                     .on_click(cx.listener(|this, _, _, cx| this.cancel_edit_keybinding(cx))),
             )

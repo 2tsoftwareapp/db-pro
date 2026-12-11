@@ -248,7 +248,6 @@ impl SecurityPanel {
             .child(
                 Button::new("security-preview-create-policy")
                     .primary()
-                    .small()
                     .label("Preview CREATE POLICY")
                     .disabled(self.mutation_busy())
                     .on_click(cx.listener(|this, _, _, cx| this.preview_rls_policy(ObjectAction::Create, cx))),
@@ -307,7 +306,6 @@ impl SecurityPanel {
                 div().flex().gap_2().child(
                     Button::new("security-apply-rls-preview")
                         .danger()
-                        .small()
                         .label(if self.action_request.is_some() {
                             "Applying…"
                         } else {
