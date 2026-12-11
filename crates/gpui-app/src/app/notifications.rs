@@ -221,7 +221,7 @@ impl MigrationShell {
         let trigger = Button::new(id)
             .ghost()
             .small()
-            .icon(LucideIcon::Bell)
+            .icon(Icon::new(LucideIcon::Bell).text_color(cx.theme().warning))
             .tooltip(if unread > 0 {
                 format!("{unread} unread notifications")
             } else {

@@ -7,6 +7,8 @@ use gpui_kit::base::{set_reduce_motion_preference, ReduceMotionPreference};
 use gpui_kit::component::{Theme, ThemeConfig, ThemeMode};
 use gpui_kit::{px, App, Hsla, Window};
 
+use super::workspace_section::WorkspaceSection;
+
 pub(crate) const DEFAULT_UI_ZOOM: f32 = 1.0;
 pub(crate) const MIN_UI_ZOOM: f32 = 0.75;
 pub(crate) const MAX_UI_ZOOM: f32 = 1.5;
@@ -374,18 +376,20 @@ pub(crate) fn object_kind_color(kind: ObjectKindToken, theme: &Theme) -> Hsla {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum RailGroupToken {
-    Work,
-    Infrastructure,
-}
 
-/// Icon tint for an inactive activity-rail item. Faded so the rail stays calm;
-/// the active item keeps the full accent.
-pub(crate) fn rail_group_color(group: RailGroupToken, theme: &Theme) -> Hsla {
-    match group {
-        RailGroupToken::Work => theme.info.opacity(0.7),
-        RailGroupToken::Infrastructure => theme.warning.opacity(0.5),
+/// Icon color for an activity-rail section: one hue per section so the rail reads at a
+/// glance. Hues repeat only across the work and infrastructure halves.
+pub(super) fn rail_icon_color(section: WorkspaceSection, theme: &Theme) -> Hsla {
+    use WorkspaceSection as S;
+    match section {
+        S::Query | S::Server => theme.blue,
+        S::Builder | S::Objects => theme.cyan,
+        S::Compare | S::Backup => theme.yellow,
+        S::Data | S::Monitoring => theme.green,
+        S::Files => theme.warning,
+        S::Agent => theme.magenta,
+        S::Tasks | S::Security => theme.red,
+        S::Settings => theme.muted_foreground,
     }
 }
 

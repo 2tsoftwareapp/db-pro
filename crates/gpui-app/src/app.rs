@@ -562,7 +562,11 @@ impl MigrationShell {
         Button::new(id)
             .ghost()
             .small()
-            .icon(if is_dark { LucideIcon::Sun } else { LucideIcon::Moon })
+            .icon(if is_dark {
+                gpui_kit::component::Icon::new(LucideIcon::Sun).text_color(cx.theme().yellow)
+            } else {
+                gpui_kit::component::Icon::new(LucideIcon::Moon).text_color(cx.theme().magenta)
+            })
             .tooltip(if is_dark {
                 "Switch to Crisp Studio (Light)"
             } else {

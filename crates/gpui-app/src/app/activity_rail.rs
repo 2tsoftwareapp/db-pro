@@ -16,7 +16,7 @@ use gpui_kit::{
 
 use super::activity_rail_model::{rail_items, RailEntry, RailGroup, RailItem};
 use super::keybindings::parse_chord;
-use super::theme::{rail_group_color, RailGroupToken};
+use super::theme::rail_icon_color;
 use super::workspace_section::WorkspaceSection;
 use super::MigrationShell;
 
@@ -78,13 +78,11 @@ impl MigrationShell {
             shortcut,
             active,
         } = item;
-        let tint = rail_group_color(
-            match group {
-                RailGroup::Work => RailGroupToken::Work,
-                RailGroup::Infrastructure => RailGroupToken::Infrastructure,
-            },
-            cx.theme(),
-        );
+        // Infrastructure sections sit a step quieter than everyday work sections.
+        let tint = match group {
+            RailGroup::Work => rail_icon_color(section, cx.theme()),
+            RailGroup::Infrastructure => rail_icon_color(section, cx.theme()).opacity(0.8),
+        };
         let id = format!("activity-rail-{}", label.to_ascii_lowercase());
         let indicator_color = if active {
             cx.theme().primary
@@ -94,12 +92,8 @@ impl MigrationShell {
         let button = Button::new(id.clone())
             .custom(
                 ButtonCustomVariant::new(cx)
-                    .foreground(if active { cx.theme().primary } else { tint })
-                    .hover_foreground(if active {
-                        cx.theme().primary
-                    } else {
-                        cx.theme().foreground
-                    })
+                    .foreground(tint)
+                    .hover_foreground(tint.opacity(1.0))
                     .hover(cx.theme().sidebar_accent)
                     .active(cx.theme().sidebar_accent),
             )
