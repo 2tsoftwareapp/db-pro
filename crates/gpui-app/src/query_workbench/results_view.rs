@@ -1,54 +1,54 @@
 //! Result statements, summary bar, quick row filter, cell/record inspector, charts, and grid.
 
-use crate::app::tokens;
 use std::rc::Rc;
 
-use super::QueryWorkbench;
-use super::cell_inspector_view::{
-    RecordInspectorEvent, RecordInspectorInput, ValueInspectorState, render_record_inspector_drawer,
-};
-use super::export::{copy_cell_to_clipboard, copy_row_to_clipboard};
-use super::result_sort::sorted_order;
-use crate::app::notifications::FeedbackLevel;
 use db_pro_protocol::{UiCell, UiQueryExecutionOutput, UiQueryResult, UiStatementOutput};
-use gpui_kit::assets::IconName as LucideIcon;
-use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _,
-    button::{Button, ButtonVariants},
-    empty::{Empty, EmptyDescription, EmptyHeader, EmptyTitle},
-    input::Input,
-    label::Label,
-    table::{Column, ColumnSort, DataTable, TableDelegate, TableEvent, TableState},
-    tag::Tag,
-};
-use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Focusable as _, IntoElement, ParentElement as _, Styled as _, Window,
-    div, px,
+    assets::IconName as LucideIcon,
+    component::{
+        button::{Button, ButtonVariants},
+        empty::{Empty, EmptyDescription, EmptyHeader, EmptyTitle},
+        input::Input,
+        label::Label,
+        scroll::ScrollableElement as _,
+        tab::{Tab, TabBar},
+        table::{Column, ColumnSort, DataTable, TableDelegate, TableEvent, TableState},
+        tag::Tag,
+        ActiveTheme as _, Disableable as _, Sizable as _,
+    },
+    div,
+    gpui::prelude::FluentBuilder as _,
+    px, AnyElement, App, AppContext as _, Context, Focusable as _, IntoElement, ParentElement as _, Styled as _,
+    Window,
 };
+
+use super::{
+    cell_inspector_view::{
+        render_record_inspector_drawer, RecordInspectorEvent, RecordInspectorInput, ValueInspectorState,
+    },
+    export::{copy_cell_to_clipboard, copy_row_to_clipboard},
+    result_sort::sorted_order,
+    QueryWorkbench,
+};
+use crate::app::{notifications::FeedbackLevel, tokens};
 
 impl QueryWorkbench {
     pub(super) fn ensure_result_table(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let tab = self.active_tab();
-        let Some(request_id) = tab.output_request else {
+        let Some((request_id, output, result_index)) = self.active_result_data() else {
             return;
         };
-        let key = (request_id, tab.selected_statement);
-        if tab.result_table_key == Some(key) {
+        let key = (request_id, result_index);
+        if self.active_tab().result_table_key == Some(key) {
             return;
         }
-        let Some(output) = tab.output.clone() else {
-            return;
-        };
         let has_result = output
             .statements
-            .get(tab.selected_statement)
+            .get(result_index)
             .and_then(|statement| statement.result_set.as_ref())
             .is_some();
         if !has_result {
             return;
         }
-        let result_index = tab.selected_statement;
         let filter_text = self.result_filter.read(cx).value().to_string();
         let table = cx.new(|cx| {
             let mut delegate = QueryResultTable::new(output, result_index);
@@ -201,11 +201,36 @@ impl QueryWorkbench {
         if let Some(plan) = self.render_plan(cx) {
             return plan;
         }
-        let Some(output) = self.active_tab().output.clone() else {
-            return render_empty_results(cx);
+        let selected = usize::from(matches!(self.output_tab, super::OutputTab::Messages));
+        let tabs = TabBar::new("query-output-tabs")
+            .selected_index(selected)
+            .children([Tab::new().label("Results"), Tab::new().label("Messages")])
+            .on_click(cx.listener(|this, index: &usize, _, cx| {
+                this.output_tab = if *index == 1 {
+                    super::OutputTab::Messages
+                } else {
+                    super::OutputTab::Results
+                };
+                cx.notify();
+            }));
+        let content = if matches!(self.output_tab, super::OutputTab::Messages) {
+            self.render_messages(cx)
+        } else if let Some((_, output, _)) = self.active_result_data() {
+            let tab_output = self.active_tab().output.clone().unwrap_or(output.clone());
+            let statement_tabs = self.render_statement_tabs(&tab_output, cx);
+            let details = self.render_selected_statement(&output, window, cx);
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h(px(0.))
+                .gap_2()
+                .child(statement_tabs)
+                .child(details)
+                .into_any_element()
+        } else {
+            render_empty_results(cx)
         };
-        let tabs = self.render_statement_tabs(&output, cx);
-        let details = self.render_selected_statement(&output, window, cx);
         div()
             .flex()
             .flex_col()
@@ -213,31 +238,119 @@ impl QueryWorkbench {
             .min_h(px(0.))
             .gap_2()
             .child(tabs)
-            .child(details)
+            .child(content)
+            .into_any_element()
+    }
+
+    fn render_messages(&self, cx: &App) -> AnyElement {
+        let messages = &self.active_tab().messages;
+        if messages.is_empty() {
+            return Empty::new()
+                .flex_1()
+                .header(
+                    EmptyHeader::new()
+                        .title(EmptyTitle::new().child(Label::new("No query messages yet")))
+                        .description(
+                            EmptyDescription::new().child(Label::new("Execution summaries and errors appear here.")),
+                        ),
+                )
+                .into_any_element();
+        }
+        messages
+            .iter()
+            .rev()
+            .fold(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h(px(0.))
+                    .overflow_y_scrollbar()
+                    .gap_1(),
+                |list, message| {
+                    let seconds = message.timestamp_ms / 1000;
+                    let time = format!(
+                        "{:02}:{:02}:{:02}",
+                        (seconds / 3600) % 24,
+                        (seconds / 60) % 60,
+                        seconds % 60
+                    );
+                    let mut row = div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_2()
+                        .py_1()
+                        .rounded(cx.theme().radius)
+                        .bg(cx.theme().secondary)
+                        .child(Label::new(time).text_color(cx.theme().muted_foreground))
+                        .child(Label::new(message.statement.clone()))
+                        .child(
+                            Label::new(format!("{} ms", message.duration_ms)).text_color(cx.theme().muted_foreground),
+                        );
+                    if let Some(summary) = &message.row_summary {
+                        row = row.child(Label::new(summary.clone()).text_color(cx.theme().muted_foreground));
+                    }
+                    if let Some(error) = &message.error {
+                        row = row.child(Label::new(error.clone()).text_color(cx.theme().danger));
+                    }
+                    list.child(row)
+                },
+            )
             .into_any_element()
     }
 
     fn render_statement_tabs(&self, output: &UiQueryExecutionOutput, cx: &mut Context<Self>) -> AnyElement {
-        let visible: Vec<usize> = output
-            .statements
-            .iter()
-            .enumerate()
-            .filter_map(|(idx, stmt)| statement_has_output(stmt).then_some(idx))
-            .collect();
-        if visible.len() <= 1 {
+        let visible: Vec<usize> = if self.active_tab().output.is_some() {
+            output
+                .statements
+                .iter()
+                .enumerate()
+                .filter_map(|(idx, stmt)| statement_has_output(stmt).then_some(idx))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if visible.len() <= 1 && !self.active_tab().last_run_was_script && self.active_tab().pinned_results.is_empty() {
             return div().into_any_element();
         }
         let mut tabs = div().flex().items_center().gap_1p5().w_full();
         for statement_index in visible {
-            let selected = self.active_tab().selected_statement == statement_index;
+            let selected = self.active_tab().selected_pinned_result.is_none()
+                && self.active_tab().selected_statement == statement_index;
+            let sql = self
+                .active_tab()
+                .statement_sql
+                .get(statement_index)
+                .cloned()
+                .unwrap_or_default();
+            let label = output.statements.get(statement_index).map_or_else(
+                || super::result_state::statement_summary(&sql),
+                |statement| super::result_state::result_tab_label(&sql, statement),
+            );
             let btn = Button::new(format!("statement-{statement_index}"))
                 .small()
-                .label(format!("Statement {}", statement_index + 1))
+                .label(label)
+                .tooltip(sql)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.select_statement(statement_index);
                     cx.notify();
                 }));
             tabs = tabs.child(if selected { btn.primary() } else { btn.secondary() });
+        }
+        for pin in &self.active_tab().pinned_results {
+            let request_id = pin.request_id;
+            let statement_index = pin.statement_index;
+            let selected = self.active_tab().selected_pinned_result == Some((request_id, statement_index));
+            let button = Button::new(format!("pinned-result-{}-{statement_index}", request_id.0))
+                .small()
+                .label(format!("📌 {}", pin.label))
+                .tooltip(pin.sql.clone())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.select_pinned_result(request_id, statement_index);
+                    cx.notify();
+                }));
+            tabs = tabs.child(if selected { button.primary() } else { button.secondary() });
         }
         tabs.into_any_element()
     }
@@ -248,7 +361,10 @@ impl QueryWorkbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let Some(statement) = output.statements.get(self.active_tab().selected_statement) else {
+        let statement_index = self
+            .active_result_data()
+            .map_or(self.active_tab().selected_statement, |(_, _, index)| index);
+        let Some(statement) = output.statements.get(statement_index) else {
             return div().into_any_element();
         };
         let has_result = statement.result_set.is_some();
@@ -285,6 +401,57 @@ impl QueryWorkbench {
             });
 
         let mut right = div().flex().items_center().gap_1p5();
+        if let Some((request_id, statement_index)) = self.active_tab().selected_pinned_result {
+            right = right.child(
+                Button::new("unpin-query-result")
+                    .ghost()
+                    .small()
+                    .icon(LucideIcon::PinOff)
+                    .label("Unpin")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.unpin_result(request_id, statement_index);
+                        cx.notify();
+                    })),
+            );
+        } else {
+            let request_id = self.active_tab().output_request;
+            let statement_index = self.active_tab().selected_statement;
+            let already_pinned = request_id.is_some_and(|request_id| {
+                self.active_tab()
+                    .pinned_results
+                    .iter()
+                    .any(|pin| pin.request_id == request_id && pin.statement_index == statement_index)
+            });
+            right = right.child(
+                Button::new("pin-query-result")
+                    .ghost()
+                    .small()
+                    .icon(LucideIcon::Pin)
+                    .label(if already_pinned { "Pinned" } else { "Pin" })
+                    .disabled(
+                        already_pinned
+                            || request_id.is_none()
+                            || self.active_tab().pinned_results.len() >= super::result_state::MAX_PINNED_RESULTS,
+                    )
+                    .tooltip(
+                        if self.active_tab().pinned_results.len() >= super::result_state::MAX_PINNED_RESULTS {
+                            "Maximum of five pinned results per query tab"
+                        } else {
+                            "Keep this result when the next query runs"
+                        },
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if this.pin_current_result().is_err() {
+                            this.push_toast(
+                                FeedbackLevel::Warning,
+                                "Pin limit reached",
+                                "Unpin or close a saved result before pinning another.",
+                            );
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
         if statement.result_set.is_some() {
             if !self.chart.visible {
                 right = self.append_selection_actions(right, cx);
@@ -318,6 +485,18 @@ impl QueryWorkbench {
             .child(left)
             .child(right)
             .into_any_element()
+    }
+
+    fn active_result_data(&self) -> Option<(db_pro_protocol::RequestId, Rc<UiQueryExecutionOutput>, usize)> {
+        let tab = self.active_tab();
+        if let Some(key) = tab.selected_pinned_result {
+            return tab
+                .pinned_results
+                .iter()
+                .find(|pin| (pin.request_id, pin.statement_index) == key)
+                .map(|pin| (pin.request_id, pin.output.clone(), pin.statement_index));
+        }
+        Some((tab.output_request?, tab.output.clone()?, tab.selected_statement))
     }
 
     fn append_selection_actions(&self, mut row: gpui_kit::Div, cx: &mut Context<Self>) -> gpui_kit::Div {

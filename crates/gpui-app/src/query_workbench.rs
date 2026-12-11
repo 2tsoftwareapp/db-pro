@@ -4,7 +4,8 @@ use db_pro_core::domain::{
     connection::DriverType,
     query::QueryParam,
     safety::{
-        classify_script_safety_for_driver, split_statements_for_driver, statement_range_at_byte_offset, StatementSafety,
+        classify_script_safety_for_driver, effective_statement_keyword, split_statements_for_driver,
+        statement_range_at_byte_offset, StatementSafety,
     },
     transaction_control::transaction_control,
 };
@@ -12,15 +13,15 @@ use db_pro_protocol::{
     RequestId, TaskBridgeSender, UiCommand, UiConnectionSummary, UiEvent, UiQueryFolderSummary, UiQueryHistoryEntry,
     UiSavedQuerySummary,
 };
-use gpui_kit::component::{
-    input::{InputEvent, InputState},
-    resizable::{ResizablePanelEvent, ResizableState},
+use gpui_kit::{
+    component::{
+        input::{InputEvent, InputState},
+        resizable::{ResizablePanelEvent, ResizableState},
+    },
+    px, App, AppContext as _, Context, Entity, EventEmitter, Subscription, Window,
 };
-use gpui_kit::{px, App, AppContext as _, Context, Entity, EventEmitter, Subscription, Window};
 
-use crate::app::keybindings::WorkbenchIntent;
-use crate::app::notifications::FeedbackLevel;
-use crate::app::session_restore::SavedQueryTab;
+use crate::app::{keybindings::WorkbenchIntent, notifications::FeedbackLevel, session_restore::SavedQueryTab};
 
 mod cell_inspector_view;
 mod comment;
@@ -38,11 +39,12 @@ mod keyboard;
 mod library_layout;
 mod lifecycle;
 mod parameters;
-mod query_origin;
 mod parameters_view;
 mod prediction;
+mod query_origin;
 mod result_chart;
 mod result_sort;
+mod result_state;
 mod results_view;
 mod routine_debug;
 mod saved_queries;
@@ -112,11 +114,19 @@ pub(crate) enum WorkbenchEvent {
     SaveSidebarPreferences(db_pro_core::domain::history::SidebarPreferences),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OutputTab {
+    Results,
+    Messages,
+}
+
 impl EventEmitter<WorkbenchEvent> for QueryWorkbench {}
 
 pub(crate) struct QueryWorkbench {
     bridge: TaskBridgeSender,
     connection: UiConnectionSummary,
+    auto_commit: bool,
+    output_tab: OutputTab,
     tabs: Vec<QueryTab>,
     active_tab_index: usize,
     close_confirmation: Option<String>,
@@ -219,6 +229,8 @@ impl QueryWorkbench {
         let mut workbench = Self {
             bridge,
             connection,
+            auto_commit: true,
+            output_tab: OutputTab::Results,
             tabs: vec![first_tab],
             active_tab_index: 0,
             close_confirmation: None,
@@ -358,7 +370,7 @@ impl QueryWorkbench {
 
     pub(crate) fn run_script(&mut self, cx: &App) {
         let buffer = self.active_tab().editor.read(cx).value().to_string();
-        self.run_sql_text(QueryOrigin::from_buffer(&buffer, 0..buffer.len()), cx);
+        self.run_sql_text(QueryOrigin::from_buffer(&buffer, 0..buffer.len()).as_script(), cx);
     }
 
     /// Statement range around `offset`; non-SQL drivers run the whole buffer.
@@ -420,11 +432,42 @@ impl QueryWorkbench {
             tab.error = None;
             return;
         }
-        self.dispatch(query);
+        self.dispatch_or_begin_manual(query, driver);
+    }
+
+    fn dispatch_or_begin_manual(&mut self, query: PendingQuery, driver: DriverType) {
+        let begins_manual_transaction = !self.auto_commit
+            && !self.active_tab().in_transaction
+            && supports_manual_transactions(driver)
+            && split_statements_for_driver(&query.sql, driver).iter().any(|statement| {
+                effective_statement_keyword(statement, driver)
+                    .is_some_and(|verb| matches!(verb.as_str(), "INSERT" | "UPDATE" | "DELETE" | "MERGE" | "REPLACE"))
+            });
+        if begins_manual_transaction {
+            let schema = query.schema.clone();
+            self.active_tab_mut().pending_manual_query = Some(query);
+            let begin_sql = match driver {
+                DriverType::SqlServer => "BEGIN TRANSACTION",
+                DriverType::Mysql => "START TRANSACTION",
+                _ => "BEGIN",
+            };
+            self.dispatch(PendingQuery {
+                sql: begin_sql.to_owned(),
+                origin: QueryOrigin::from_buffer(begin_sql, 0..begin_sql.len()),
+                params: Vec::new(),
+                schema,
+            });
+        } else {
+            self.dispatch(query);
+        }
     }
 
     fn dispatch(&mut self, query: PendingQuery) {
         let request_id = self.bridge.next_request_id();
+        let driver = driver_type(&self.connection.driver);
+        let statement_sql = driver.map_or_else(Vec::new, |driver| split_statements_for_driver(&query.sql, driver));
+        let running_sql = query.sql.clone();
+        let is_script = query.origin.is_script;
         let transaction = driver_type(&self.connection.driver)
             .map(|driver| {
                 split_statements_for_driver(&query.sql, driver)
@@ -460,6 +503,10 @@ impl QueryWorkbench {
                 tab.running_request = Some(request_id);
                 tab.running_text_version = Some(tab.text_version);
                 tab.running_query_origin = Some(query.origin);
+                tab.running_sql = running_sql;
+                tab.running_started_at = Some(std::time::Instant::now());
+                tab.statement_sql = statement_sql;
+                tab.last_run_was_script = is_script || tab.statement_sql.len() > 1;
                 tab.pending_transaction = (!transaction.is_empty()).then_some((request_id, transaction));
                 tab.error = None;
                 tab.status = "Running…".to_owned();
@@ -467,10 +514,26 @@ impl QueryWorkbench {
             Err(_) => {
                 let tab = self.active_tab_mut();
                 tab.settle_transaction(request_id, None, false);
+                tab.pending_manual_query = None;
                 tab.error = Some("Runtime command channel is closed".to_owned());
                 tab.status = "Query not started".to_owned();
             }
         }
+    }
+
+    pub(super) fn run_transaction_control(&mut self, control: &str) {
+        if self.active_tab().running_request.is_some() || !self.active_tab().in_transaction {
+            return;
+        }
+        let sql = control.to_owned();
+        let origin = QueryOrigin::from_buffer(&sql, 0..sql.len());
+        let schema = None;
+        self.dispatch(PendingQuery {
+            sql,
+            origin,
+            params: Vec::new(),
+            schema,
+        });
     }
 
     fn clear_output(&mut self) {
@@ -483,6 +546,12 @@ impl QueryWorkbench {
         tab.result_table_key = None;
         tab.result_table_sub = None;
         tab.selected_cell = None;
+        if tab.selected_pinned_result.is_none() {
+            tab.selected_pinned_result = tab
+                .pinned_results
+                .first()
+                .map(|pin| (pin.request_id, pin.statement_index));
+        }
         self.record_inspector_row = None;
     }
 
@@ -491,7 +560,9 @@ impl QueryWorkbench {
             return;
         }
         if let Some(query) = self.active_tab_mut().destructive_confirmation.take() {
-            self.dispatch(query);
+            if let Some(driver) = driver_type(&self.connection.driver) {
+                self.dispatch_or_begin_manual(query, driver);
+            }
         }
     }
 
@@ -523,6 +594,7 @@ impl QueryWorkbench {
 
     fn select_statement(&mut self, statement_index: usize) {
         let tab = self.active_tab_mut();
+        tab.selected_pinned_result = None;
         if tab.selected_statement != statement_index {
             tab.selected_statement = statement_index;
             tab.result_table = None;
@@ -530,6 +602,58 @@ impl QueryWorkbench {
             tab.result_table_sub = None;
             tab.selected_cell = None;
             self.record_inspector_row = None;
+        }
+    }
+
+    pub(super) fn select_pinned_result(&mut self, request_id: RequestId, statement_index: usize) {
+        let tab = self.active_tab_mut();
+        tab.selected_pinned_result = Some((request_id, statement_index));
+        tab.selected_statement = statement_index;
+        tab.result_table = None;
+        tab.result_table_key = None;
+        tab.result_table_sub = None;
+        tab.selected_cell = None;
+        self.record_inspector_row = None;
+    }
+
+    pub(super) fn pin_current_result(&mut self) -> Result<(), ()> {
+        let tab = self.active_tab_mut();
+        let (Some(request_id), Some(output)) = (tab.output_request, tab.output.clone()) else {
+            return Err(());
+        };
+        let statement_index = tab.selected_statement;
+        if tab
+            .pinned_results
+            .iter()
+            .any(|pin| pin.request_id == request_id && pin.statement_index == statement_index)
+        {
+            return Ok(());
+        }
+        let sql = tab.statement_sql.get(statement_index).cloned().unwrap_or_default();
+        let pin = tab_state::PinnedResult {
+            request_id,
+            statement_index,
+            label: result_state::result_tab_label(&sql, output.statements.get(statement_index).ok_or(())?),
+            sql,
+            output,
+        };
+        result_state::pin_result(&mut tab.pinned_results, pin).map_err(|_| ())
+    }
+
+    pub(super) fn unpin_result(&mut self, request_id: RequestId, statement_index: usize) {
+        let tab = self.active_tab_mut();
+        if let Some(index) = tab
+            .pinned_results
+            .iter()
+            .position(|pin| pin.request_id == request_id && pin.statement_index == statement_index)
+        {
+            result_state::remove_pinned(&mut tab.pinned_results, index);
+            if tab.selected_pinned_result == Some((request_id, statement_index)) {
+                tab.selected_pinned_result = None;
+                tab.result_table = None;
+                tab.result_table_key = None;
+                tab.result_table_sub = None;
+            }
         }
     }
 
@@ -711,11 +835,9 @@ impl QueryWorkbench {
                 window,
                 cx,
             ),
-            WorkbenchIntent::Duplicate => self.apply_editor_action(
-                |text, selection| editor_actions::duplicate(text, selection),
-                window,
-                cx,
-            ),
+            WorkbenchIntent::Duplicate => {
+                self.apply_editor_action(|text, selection| editor_actions::duplicate(text, selection), window, cx)
+            }
             WorkbenchIntent::MoveLineUp => self.apply_editor_action(
                 |text, selection| editor_actions::move_lines(text, selection, false),
                 window,
@@ -867,4 +989,11 @@ fn driver_type(driver: &str) -> Option<DriverType> {
         "oracle" => Some(DriverType::Oracle),
         _ => None,
     }
+}
+
+pub(super) fn supports_manual_transactions(driver: DriverType) -> bool {
+    matches!(
+        driver,
+        DriverType::Postgres | DriverType::SQLite | DriverType::Mysql | DriverType::SqlServer
+    )
 }

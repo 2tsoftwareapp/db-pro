@@ -1,31 +1,33 @@
-use crate::app::tokens;
 use db_pro_core::domain::sql_syntax::SqlLintSeverity;
-use gpui_kit::assets::IconName as LucideIcon;
-use gpui_kit::component::{
-    button::{Button, ButtonVariants, DropdownButton},
-    input::{Editor, Input},
-    label::Label,
-    menu::{PopupMenu, PopupMenuItem},
-    popover::Popover,
-    resizable::{h_resizable, resizable_panel, v_resizable},
-    scroll::ScrollableElement as _,
-    tag::Tag,
-    toolbar::Toolbar,
-    ActiveTheme as _, Icon, Sizable as _,
-};
-use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, Anchor, AnyElement, Context, InteractiveElement as _, IntoElement, KeyDownEvent,
-    MouseButton, ParentElement as _, Render, Styled as _, Window,
+    assets::IconName as LucideIcon,
+    component::{
+        button::{Button, ButtonVariants, DropdownButton},
+        input::{Editor, Input},
+        label::Label,
+        menu::{PopupMenu, PopupMenuItem},
+        popover::Popover,
+        resizable::{h_resizable, resizable_panel, v_resizable},
+        scroll::ScrollableElement as _,
+        switch::Switch,
+        tag::Tag,
+        toolbar::Toolbar,
+        ActiveTheme as _, Disableable as _, Icon, Sizable as _,
+    },
+    div,
+    gpui::prelude::FluentBuilder as _,
+    px, Anchor, AnyElement, Context, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
+    ParentElement as _, Render, Styled as _, Window,
 };
-
-use super::cell_inspector_view::{export_inspector_bytes_dialog, render_value_inspector_dialog, ValueInspectorEvent};
-use super::highlighter::SqlLintIssue;
-use super::tab_state::configured_editor_font_size;
-use super::QueryWorkbench;
-use crate::app::notifications::FeedbackLevel;
 
 pub(super) use super::results_view::QueryResultTable;
+use super::{
+    cell_inspector_view::{export_inspector_bytes_dialog, render_value_inspector_dialog, ValueInspectorEvent},
+    highlighter::SqlLintIssue,
+    tab_state::configured_editor_font_size,
+    QueryWorkbench,
+};
+use crate::app::{notifications::FeedbackLevel, tokens};
 
 const SQL_EDITOR_MIN_HEIGHT: f32 = 100.;
 const SQL_EDITOR_MAX_HEIGHT: f32 = 720.;
@@ -109,6 +111,63 @@ impl QueryWorkbench {
             .content(self.render_run_action(cx))
             .content(self.render_explain_action(cx))
             .content(self.render_format_action(cx))
+            .content(self.render_transaction_actions(cx))
+            .into_any_element()
+    }
+
+    fn render_transaction_actions(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let supported = super::driver_type(&self.connection.driver).is_some_and(super::supports_manual_transactions);
+        let unsupported_reason = if self.connection.driver.eq_ignore_ascii_case("oracle") {
+            "Oracle data mutations are disabled until transaction semantics are verified"
+        } else {
+            "Manual transactions are unavailable for this provider"
+        };
+        let in_transaction = self.active_tab().in_transaction;
+        let transaction_busy = self.active_tab().running_request.is_some();
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(Label::new(if self.auto_commit { "Auto-commit" } else { "Manual" }))
+            .child(
+                Switch::new("query-auto-commit")
+                    .accessibility_label("Auto-commit")
+                    .checked(self.auto_commit)
+                    .disabled(!supported || in_transaction || self.active_tab().running_request.is_some())
+                    .on_change(cx.listener(|this, checked, _, cx| {
+                        this.auto_commit = *checked;
+                        cx.notify();
+                    })),
+            )
+            .when(!supported, |row| {
+                row.child(Label::new(unsupported_reason).text_color(cx.theme().muted_foreground))
+            })
+            .when(in_transaction, |row| {
+                row.child(
+                    Button::new("query-commit")
+                        .small()
+                        .primary()
+                        .label("Commit")
+                        .disabled(transaction_busy)
+                        .tooltip("Commit the open transaction")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.run_transaction_control("COMMIT");
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    Button::new("query-rollback")
+                        .small()
+                        .secondary()
+                        .label("Rollback")
+                        .disabled(transaction_busy)
+                        .tooltip("Roll back the open transaction")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.run_transaction_control("ROLLBACK");
+                            cx.notify();
+                        })),
+                )
+            })
             .into_any_element()
     }
 
@@ -221,7 +280,7 @@ impl QueryWorkbench {
             .gap_1()
             .child(env_tag)
             .when(self.active_tab().in_transaction, |row| {
-                row.child(Tag::warning().outline().xsmall().child("TX OPEN"))
+                row.child(Tag::warning().outline().xsmall().child("Transaction open"))
             })
             .child(self.render_lint_badge(cx))
             .into_any_element()
@@ -540,7 +599,10 @@ impl QueryWorkbench {
                 .items_center()
                 .justify_center()
                 .bg(cx.theme().background.opacity(0.62))
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.close_go_to_line(cx)))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| this.close_go_to_line(cx)),
+                )
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                     if event.keystroke.key == "escape" {
                         this.close_go_to_line(cx);

@@ -6,6 +6,7 @@ use std::ops::Range;
 #[derive(Debug, Clone)]
 pub(super) struct QueryOrigin {
     pub(super) sql: String,
+    pub(super) is_script: bool,
     start_line: usize,
     start_column: usize,
 }
@@ -19,20 +20,59 @@ impl QueryOrigin {
         let before = &buffer[..start];
         Self {
             sql: text.trim().to_owned(),
+            is_script: false,
             start_line: before.matches('\n').count(),
             start_column: last_line_chars(before),
         }
+    }
+
+    pub(super) fn as_script(mut self) -> Self {
+        self.is_script = true;
+        self
     }
 
     /// 1-based editor line and column of a 1-based character `position` within `sql`.
     /// Parameter rewriting (`:name` → `$1`) can shift positions after the first placeholder.
     pub(super) fn line_column(&self, position: usize) -> Option<(usize, usize)> {
         let index = position.checked_sub(1)?;
-        let byte = self.sql.char_indices().nth(index).map_or(self.sql.len(), |(byte, _)| byte);
+        let byte = self
+            .sql
+            .char_indices()
+            .nth(index)
+            .map_or(self.sql.len(), |(byte, _)| byte);
         let before = &self.sql[..byte];
         let lines = before.matches('\n').count();
         let column = last_line_chars(before) + if lines == 0 { self.start_column } else { 0 };
         Some((self.start_line + lines + 1, column + 1))
+    }
+
+    pub(super) fn line_column_in_statement(
+        &self,
+        statement: &str,
+        byte_offset: usize,
+        position: usize,
+    ) -> Option<(usize, usize)> {
+        let index = position.checked_sub(1)?;
+        let byte = statement
+            .char_indices()
+            .nth(index)
+            .map_or(statement.len(), |(byte, _)| byte);
+        let script_prefix = self.sql.get(..byte_offset)?;
+        let statement_prefix = statement.get(..byte)?;
+        let prefix_lines = script_prefix.matches('\n').count();
+        let base_line = self.start_line + prefix_lines;
+        let base_column = if prefix_lines == 0 {
+            self.start_column + last_line_chars(script_prefix)
+        } else {
+            last_line_chars(script_prefix)
+        };
+        let local_lines = statement_prefix.matches('\n').count();
+        let column = if local_lines == 0 {
+            base_column + last_line_chars(statement_prefix)
+        } else {
+            last_line_chars(statement_prefix)
+        };
+        Some((base_line + local_lines + 1, column + 1))
     }
 }
 
