@@ -1248,7 +1248,8 @@ impl Connection {
                     true // DML/DDL/PL-SQL: always close
                 };
                 if should_close_cursor {
-                    self.release_cursor(query_result.cursor_id);
+                    self.release_cursor_and_invalidate(query_result.cursor_id)
+                        .await;
                 }
                 let mut inner = self.inner.lock().await;
                 if let Some(ref mut cache) = inner.statement_cache {
@@ -1332,7 +1333,8 @@ impl Connection {
         match &result {
             Ok(query_result) => {
                 if !query_result.has_more_rows {
-                    self.release_cursor(query_result.cursor_id);
+                    self.release_cursor_and_invalidate(query_result.cursor_id)
+                        .await;
                 }
                 let mut inner = self.inner.lock().await;
                 if let Some(ref mut cache) = inner.statement_cache {
@@ -1838,12 +1840,14 @@ impl Connection {
         // Receive and parse response
         let response = inner.receive().await?;
         let mut result = self.read_query_response(&mut inner, response, columns, last_row).await?;
-        drop(inner);
-
         result.cursor_id = cursor_id;
         if !result.has_more_rows {
             self.release_cursor(cursor_id);
+            if let Some(cache) = inner.statement_cache.as_mut() {
+                cache.mark_cursor_id_closed(cursor_id);
+            }
         }
+        drop(inner);
         Ok(result)
     }
 
@@ -3542,6 +3546,19 @@ impl Connection {
             if let Ok(mut cursors) = self.cursors_to_close.lock() {
                 cursors.push(cursor_id);
             }
+        }
+    }
+
+    /// Queue a cursor for closing and invalidate any cached statement using it.
+    pub async fn release_cursor_and_invalidate(&self, cursor_id: u16) {
+        if cursor_id == 0 {
+            return;
+        }
+
+        let mut inner = self.inner.lock().await;
+        self.release_cursor(cursor_id);
+        if let Some(cache) = inner.statement_cache.as_mut() {
+            cache.mark_cursor_id_closed(cursor_id);
         }
     }
 

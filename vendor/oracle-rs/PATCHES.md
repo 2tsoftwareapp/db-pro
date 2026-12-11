@@ -22,6 +22,7 @@ Each one was written against this source, using the linked reports for reference
 | Closing cursors | Finished cursors are closed by a piggyback ahead of the next statement | ORA-01000 and an unusable connection after about 300 statements | [#23](https://github.com/stiang/oracle-rs/issues/23) |
 | `has_more_rows` | Reports more rows until the server sends ORA-01403 | Results stop at 100 rows with nothing saying so | [#8](https://github.com/stiang/oracle-rs/pull/8) |
 | `fetch_more` | Fetch requests use the connection's framing, sequence and token, and rows repeat across a batch boundary through `fetch_more_after` | Fetching a second batch breaks the connection | [#8](https://github.com/stiang/oracle-rs/pull/8), [#9](https://github.com/stiang/oracle-rs/issues/9) |
+| Cached cursor invalidation | Exhausted and truncated cursors reset matching statement-cache entries before they can be reused | Re-executing the same SQL reuses a cursor that the server has closed and fails with an invalid-cursor error | |
 | Row header bit vector | The duplicate-column map in a row header is kept | Columns the server left out are read from whatever follows | |
 | Multi-packet query responses | A query response is read until its terminal message | Rows past one packet are lost and the next call reads their bytes | [#14](https://github.com/stiang/oracle-rs/pull/14) |
 | Requests over the SDU | `send` splits a request larger than the SDU | Long statements fail with ORA-12592 or a closed connection | [#21](https://github.com/stiang/oracle-rs/issues/21) |

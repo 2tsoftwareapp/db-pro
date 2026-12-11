@@ -77,7 +77,10 @@ async fn fetch_pages(
         result.rows.extend(page.rows);
     }
     if result.has_more_rows {
-        connection.connection.release_cursor(result.cursor_id);
+        connection
+            .connection
+            .release_cursor_and_invalidate(result.cursor_id)
+            .await;
     }
     Ok(result)
 }

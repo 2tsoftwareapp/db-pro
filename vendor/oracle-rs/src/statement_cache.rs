@@ -188,6 +188,21 @@ impl StatementCache {
         }
     }
 
+    /// Reset every cached statement that refers to a cursor which has closed.
+    pub fn mark_cursor_id_closed(&mut self, cursor_id: u16) {
+        if cursor_id == 0 {
+            return;
+        }
+
+        for cached in self.cache.values_mut() {
+            if cached.statement.cursor_id() == cursor_id {
+                cached.statement.set_cursor_id(0);
+                cached.statement.set_executed(false);
+                tracing::trace!(cursor_id, "Cursor closed, reset matching cache entry");
+            }
+        }
+    }
+
     /// Clear all cached statements
     ///
     /// This should be called when the session changes (e.g., DRCP session switch).
@@ -400,5 +415,34 @@ mod tests {
 
         let cached = cache.get("SELECT 1 FROM DUAL").unwrap();
         assert_eq!(cached.cursor_id(), 200);
+    }
+
+    #[test]
+    fn test_mark_cursor_id_closed_resets_all_matching_statements() {
+        let mut cache = StatementCache::new(5);
+        cache.put(
+            "SELECT 1 FROM DUAL".to_string(),
+            make_test_statement("SELECT 1 FROM DUAL", 100),
+        );
+        cache.put(
+            "SELECT 2 FROM DUAL".to_string(),
+            make_test_statement("SELECT 2 FROM DUAL", 100),
+        );
+        cache.put(
+            "SELECT 3 FROM DUAL".to_string(),
+            make_test_statement("SELECT 3 FROM DUAL", 200),
+        );
+
+        cache.mark_cursor_id_closed(100);
+
+        for sql in ["SELECT 1 FROM DUAL", "SELECT 2 FROM DUAL"] {
+            let cached = cache.get(sql).expect("matching statement remains cached");
+            assert_eq!(cached.cursor_id(), 0);
+            assert!(!cached.executed());
+        }
+        let unaffected = cache
+            .get("SELECT 3 FROM DUAL")
+            .expect("unmatched statement remains cached");
+        assert_eq!(unaffected.cursor_id(), 200);
     }
 }
