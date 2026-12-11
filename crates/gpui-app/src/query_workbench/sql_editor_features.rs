@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use db_pro_protocol::{UiSchemaSummary, UiTableSummary};
+use db_pro_protocol::UiSchemaSummary;
 use gpui_kit::component::input::{DefinitionProvider, HoverProvider, Rope};
 use gpui_kit::{App, Result, Task, Window};
 use lsp_types::{
@@ -50,8 +50,7 @@ pub(super) fn resolve_table_target(
 ) -> Option<TableTarget> {
     let (_, _, ident) = identifier_at_offset(source, offset)?;
     if let Some((alias_schema, alias_table)) = resolve_table_ref(current_statement_slice(source, offset), &ident) {
-        let target = find_table(schema, alias_schema.as_deref(), &alias_table, active_schema)?;
-        return Some(TableTarget { schema: target.schema.clone(), name: target.name.clone() });
+        return resolve_object(schema, alias_schema.as_deref(), &alias_table, active_schema);
     }
 
     let before = &source[..floor_char_boundary(source, offset.min(source.len()))];
@@ -61,25 +60,6 @@ pub(super) fn resolve_table_target(
         .and_then(|before_dot| before_dot.rsplit(|ch: char| !(ch.is_alphanumeric() || ch == '_' || ch == '$')).next())
         .filter(|name| !name.is_empty());
     resolve_object(schema, qualifier, &ident, active_schema)
-}
-
-fn find_table<'a>(
-    schema: &'a UiSchemaSummary,
-    schema_name: Option<&str>,
-    table_name: &str,
-    active_schema: Option<&str>,
-) -> Option<&'a UiTableSummary> {
-    let matches = |table: &&UiTableSummary| {
-        table.name.eq_ignore_ascii_case(table_name)
-            && schema_name.is_none_or(|name| table.schema.eq_ignore_ascii_case(name))
-    };
-    let candidates = schema.table_details.iter().filter(matches).collect::<Vec<_>>();
-    if let Some(active_schema) = active_schema {
-        if let Some(table) = candidates.iter().find(|table| table.schema.eq_ignore_ascii_case(active_schema)) {
-            return Some(table);
-        }
-    }
-    if candidates.len() == 1 { Some(candidates[0]) } else { None }
 }
 
 fn resolve_object(
@@ -107,16 +87,16 @@ fn resolve_object(
                 .map(|view| TableTarget { schema: view.schema.clone(), name: view.name.clone() }),
         )
         .collect::<Vec<_>>();
+    // The active schema wins when it has a match; otherwise any unique match does.
     if let Some(active_schema) = active_schema {
         let in_active_schema = candidates
             .iter()
             .filter(|target| target.schema.eq_ignore_ascii_case(active_schema))
             .cloned()
             .collect::<Vec<_>>();
-        if in_active_schema.len() == 1 {
-            return in_active_schema.into_iter().next();
+        if !in_active_schema.is_empty() {
+            candidates = in_active_schema;
         }
-        candidates = in_active_schema;
     }
     (candidates.len() == 1).then(|| candidates.remove(0))
 }

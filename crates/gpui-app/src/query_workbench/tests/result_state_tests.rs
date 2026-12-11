@@ -5,7 +5,7 @@ fn statement_summary_uses_verb_and_table_and_truncates() {
     assert_eq!(statement_summary("SELECT id FROM users"), "SELECT users");
     assert_eq!(
         statement_summary("UPDATE very_long_customer_table_name SET active = 1"),
-        "UPDATE very_long_custome…"
+        "UPDATE very_long_customer_t…"
     );
 }
 

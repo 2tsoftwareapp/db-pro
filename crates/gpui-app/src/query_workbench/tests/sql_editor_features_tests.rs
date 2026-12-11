@@ -34,7 +34,9 @@ fn catalog() -> UiSchemaSummary {
 fn identifier_at_offset_returns_identifier_at_cursor_and_unicode_offsets() {
     let source = "SELECT 東京 FROM orders";
     assert_eq!(identifier_at_offset(source, 8), Some((7, 13, "東京".to_owned())));
-    assert_eq!(identifier_at_offset(source, 13), None);
+    // A caret right after a word still targets it (F3 / Ctrl+click at word end).
+    assert_eq!(identifier_at_offset(source, 13), Some((7, 13, "東京".to_owned())));
+    assert_eq!(identifier_at_offset("SELECT  1", 7), None);
 }
 
 #[test]

@@ -11,6 +11,15 @@ use crate::ports::{
     TransactionFailurePhase, TransactionStatementResult,
 };
 
+/// `QueryService::execute` reads through `query_page`; wraps a plain result as one untruncated page.
+fn page(result: Result<QueryResult, DbError>) -> Result<QueryResultPage, DbError> {
+    result.map(|result| QueryResultPage {
+        result,
+        truncated: false,
+        messages: Vec::new(),
+    })
+}
+
 fn test_result() -> QueryResult {
     QueryResult {
         columns: vec![ColumnMeta {
@@ -109,7 +118,7 @@ async fn execute_success() {
     registry.register(conn_id, ConnectionHandle(1));
 
     let mut connector = MockDbConnector::new();
-    connector.expect_query().returning(|_, _, _| Ok(test_result()));
+    connector.expect_query_page().returning(|_, _, _, _| page(Ok(test_result())));
 
     let mut history = MockQueryHistoryRepository::new();
     history.expect_save().returning(|_| Ok(()));
@@ -160,13 +169,13 @@ async fn execute_ddl_invalidates_schema_cache() {
     registry.register(conn_id, ConnectionHandle(1));
 
     let mut connector = MockDbConnector::new();
-    connector.expect_query().returning(|_, _, _| {
-        Ok(QueryResult {
+    connector.expect_query_page().returning(|_, _, _, _| {
+        page(Ok(QueryResult {
             columns: Vec::new(),
             rows: Vec::new(),
             row_count: 0,
             duration_ms: 0,
-        })
+        }))
     });
 
     let mut history = MockQueryHistoryRepository::new();
@@ -244,7 +253,7 @@ async fn execute_trailing_semicolon_ok() {
     registry.register(conn_id, ConnectionHandle(1));
 
     let mut connector = MockDbConnector::new();
-    connector.expect_query().returning(|_, _, _| Ok(test_result()));
+    connector.expect_query_page().returning(|_, _, _, _| page(Ok(test_result())));
 
     let mut history = MockQueryHistoryRepository::new();
     history.expect_save().returning(|_| Ok(()));
@@ -269,7 +278,7 @@ async fn execute_semicolon_in_string_ok() {
     registry.register(conn_id, ConnectionHandle(1));
 
     let mut connector = MockDbConnector::new();
-    connector.expect_query().returning(|_, _, _| Ok(test_result()));
+    connector.expect_query_page().returning(|_, _, _, _| page(Ok(test_result())));
 
     let mut history = MockQueryHistoryRepository::new();
     history.expect_save().returning(|_| Ok(()));
@@ -294,7 +303,7 @@ async fn execute_history_save_failure_non_fatal() {
     registry.register(conn_id, ConnectionHandle(1));
 
     let mut connector = MockDbConnector::new();
-    connector.expect_query().returning(|_, _, _| Ok(test_result()));
+    connector.expect_query_page().returning(|_, _, _, _| page(Ok(test_result())));
 
     let mut history = MockQueryHistoryRepository::new();
     history
@@ -958,8 +967,8 @@ async fn failed_statement_is_recorded_in_history_600() {
 
     let mut connector = MockDbConnector::new();
     connector
-        .expect_query()
-        .returning(|_, _, _| Err(DbError::QueryFailed("relation \"nope\" does not exist".into())));
+        .expect_query_page()
+        .returning(|_, _, _, _| page(Err(DbError::QueryFailed("relation \"nope\" does not exist".into()))));
 
     let mut history = MockQueryHistoryRepository::new();
     history
@@ -997,10 +1006,10 @@ async fn failed_statement_history_redacts_credentials_600() {
     registry.register(conn_id, ConnectionHandle(1));
 
     let mut connector = MockDbConnector::new();
-    connector.expect_query().returning(|_, _, _| {
-        Err(DbError::QueryFailed(
+    connector.expect_query_page().returning(|_, _, _, _| {
+        page(Err(DbError::QueryFailed(
             "server rejected conninfo host=db password=supersecret".into(),
-        ))
+        )))
     });
 
     let mut history = MockQueryHistoryRepository::new();

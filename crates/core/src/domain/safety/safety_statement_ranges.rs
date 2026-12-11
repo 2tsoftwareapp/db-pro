@@ -44,9 +44,10 @@ pub(super) fn raw_statement_ranges(
     (ranges, body_terminators)
 }
 
-/// Return the statement range at a UTF-8 byte offset. Whitespace between
-/// statements belongs to the preceding statement; comment text is never a
-/// statement location.
+/// Return the statement range at a UTF-8 byte offset, trimmed to the statement's
+/// own text (leading whitespace/comments and trailing whitespace excluded). A cursor
+/// in whitespace between statements selects the preceding statement; comment text
+/// is never a statement location.
 pub fn statement_range_at_byte_offset(sql: &str, driver: DriverType, offset: usize) -> Option<Range<usize>> {
     let offset = offset.min(sql.len());
     let ranges = raw_statement_ranges(sql, driver).0;
@@ -61,13 +62,14 @@ pub fn statement_range_at_byte_offset(sql: &str, driver: DriverType, offset: usi
         if in_comment && first > offset {
             return None;
         }
+        let end = range.start + sql[range.clone()].trim_end().len();
         if first <= offset && offset <= range.end {
-            return Some(range);
+            return Some(first..end);
         }
         if range.end < offset {
-            preceding = Some(range);
+            preceding = Some(first..end);
         } else if first > offset && following.is_none() {
-            following = Some(range);
+            following = Some(first..end);
         }
     }
     if in_comment {
