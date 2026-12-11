@@ -1,9 +1,9 @@
 use std::{cell::RefCell, collections::HashSet, rc::Rc};
 
 use db_pro_protocol::UiSchemaSummary;
-use gpui_kit::component::input::{CompletionProvider, Rope};
+use gpui_kit::component::input::{CompletionProvider, Rope, RopeExt};
 use gpui_kit::{App, Result, Task, Window};
-use lsp_types::{CompletionContext, CompletionItem, CompletionResponse};
+use lsp_types::{CompletionContext, CompletionItem, CompletionResponse, CompletionTextEdit, Range, TextEdit};
 
 use catalog::{
     extract_statement_refs, push_aliases, push_columns, push_ctes, push_fk_join_suggestions, push_functions,
@@ -54,11 +54,21 @@ impl CompletionProvider for SqlCompletionProvider {
     ) -> Task<Result<CompletionResponse>> {
         let source = text.to_string();
         let offset = floor_char_boundary(&source, offset.min(source.len()));
-        let items = self.complete(
+        let mut items = self.complete(
             &source,
             offset,
             trigger.trigger_kind == lsp_types::CompletionTriggerKind::INVOKED,
         );
+        // The editor inserts a bare `insert_text` at the caret, so a typed prefix would be
+        // duplicated (`AP_IN` + `AP_INVOICES`). Each item must replace the prefix instead.
+        let prefix = Range::new(
+            text.offset_to_position(identifier_prefix_start(&source[..offset])),
+            text.offset_to_position(offset),
+        );
+        for item in &mut items {
+            let new_text = item.insert_text.take().unwrap_or_else(|| item.label.clone());
+            item.text_edit = Some(CompletionTextEdit::Edit(TextEdit::new(prefix, new_text)));
+        }
         Task::ready(Ok(CompletionResponse::Array(items)))
     }
 

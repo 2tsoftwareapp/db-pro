@@ -160,7 +160,7 @@ const DARK_THEME_JSON: &str = r##"{
     "secondary.hover.background": "#3a3d44",
     "secondary.active.background": "#26282c",
     "secondary.foreground": "#ececec",
-    "accent.background": "#2c2e34",
+    "accent.background": "#3b3e46",
     "accent.foreground": "#ececec",
     "popover.background": "#2f2f2f",
     "popover.foreground": "#ececec",

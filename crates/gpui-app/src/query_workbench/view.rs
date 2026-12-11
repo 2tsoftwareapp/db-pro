@@ -3,7 +3,7 @@ use gpui_kit::{
     assets::IconName as LucideIcon,
     component::{
         button::{Button, ButtonVariants, DropdownButton},
-        input::{Editor, Input},
+        input::{Editor, Enter, IndentInline, Input},
         label::Label,
         menu::{PopupMenu, PopupMenuItem},
         popover::Popover,
@@ -810,6 +810,18 @@ impl QueryWorkbench {
                 } else if event.keystroke.key == "escape" && this.active_tab().running_request.is_some() {
                     this.cancel();
                     cx.notify();
+                }
+            }))
+            // Tab accepts the highlighted completion, as in DBeaver and VS Code; the kit only
+            // binds Enter to the menu, so Tab would otherwise indent under an open menu.
+            .capture_action(cx.listener(|this, _: &IndentInline, window, cx| {
+                let editor = this.active_tab().editor.clone();
+                let accepted = editor.update(cx, |editor, cx| {
+                    editor.completion_menu_state().open
+                        && editor.route_overlay_action(Box::new(Enter { secondary: false, shift: false }), window, cx)
+                });
+                if !accepted {
+                    cx.propagate();
                 }
             }))
             .child(
