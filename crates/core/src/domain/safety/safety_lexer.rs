@@ -1,17 +1,84 @@
+use crate::domain::connection::DriverType;
+
 pub(super) fn special_token_end(bytes: &[u8], start: usize, backslash_escapes: bool) -> Option<usize> {
+    special_token_end_for_driver(bytes, start, DriverType::Postgres, backslash_escapes)
+}
+
+pub(super) fn special_token_end_for_driver(
+    bytes: &[u8],
+    start: usize,
+    driver: DriverType,
+    backslash_escapes: bool,
+) -> Option<usize> {
+    if let Some(end) = comment_end_for_driver(bytes, start, driver) {
+        return Some(end);
+    }
     match bytes[start] {
         b'\'' => Some(skip_quoted(bytes, start, b'\'', backslash_escapes)),
         b'"' => Some(skip_quoted(bytes, start, b'"', backslash_escapes)),
-        byte if is_escape_string_start(bytes, start, byte) => {
+        byte if driver == DriverType::Postgres && is_escape_string_start(bytes, start, byte) => {
             // PostgreSQL `E'…'` literals opt into backslash escapes regardless of
             // `standard_conforming_strings`.
             Some(skip_quoted(bytes, start + 1, b'\'', true))
         }
-        b'-' if bytes.get(start + 1) == Some(&b'-') => Some(skip_line_comment(bytes, start)),
-        b'/' if bytes.get(start + 1) == Some(&b'*') => Some(skip_block_comment(bytes, start)),
-        b'$' => skip_dollar_quote(bytes, start),
+        b'`' if matches!(driver, DriverType::Mysql | DriverType::SQLite) => {
+            Some(skip_quoted(bytes, start, b'`', false))
+        }
+        b'[' if matches!(driver, DriverType::SQLite | DriverType::SqlServer) => {
+            Some(skip_bracket_identifier(bytes, start))
+        }
+        b'q' | b'Q' if driver == DriverType::Oracle && bytes.get(start + 1) == Some(&b'\'') => {
+            skip_oracle_q_quote(bytes, start)
+        }
+        b'$' if driver == DriverType::Postgres => skip_dollar_quote(bytes, start),
         _ => None,
     }
+}
+
+/// End of the comment that starts at `start`, or `None` when no comment starts there.
+pub(super) fn comment_end_for_driver(bytes: &[u8], start: usize, driver: DriverType) -> Option<usize> {
+    match bytes[start] {
+        b'-' if bytes.get(start + 1) == Some(&b'-') => Some(skip_line_comment(bytes, start)),
+        b'#' if driver == DriverType::Mysql => Some(skip_hash_comment(bytes, start)),
+        b'/' if bytes.get(start + 1) == Some(&b'*') => Some(skip_block_comment_for_driver(bytes, start, driver)),
+        _ => None,
+    }
+}
+
+fn skip_bracket_identifier(bytes: &[u8], start: usize) -> usize {
+    let mut index = start + 1;
+    while index < bytes.len() {
+        if bytes[index] == b']' {
+            if bytes.get(index + 1) == Some(&b']') {
+                index += 2;
+            } else {
+                return index + 1;
+            }
+        } else {
+            index += 1;
+        }
+    }
+    bytes.len()
+}
+
+fn skip_oracle_q_quote(bytes: &[u8], start: usize) -> Option<usize> {
+    let opener = *bytes.get(start + 2)?;
+    let closer = match opener {
+        b'[' => b']',
+        b'{' => b'}',
+        b'(' => b')',
+        b'<' => b'>',
+        b'!' => b'!',
+        _ => opener,
+    };
+    let mut index = start + 3;
+    while index + 1 < bytes.len() {
+        if bytes[index] == closer && bytes[index + 1] == b'\'' {
+            return Some(index + 2);
+        }
+        index += 1;
+    }
+    Some(bytes.len())
 }
 
 /// `E`/`e` directly followed by `'`, where the `E` is not the tail of an
@@ -96,10 +163,18 @@ pub(super) fn skip_quoted(bytes: &[u8], start: usize, quote: u8, escapes_enabled
 }
 
 pub(super) fn skip_line_comment(bytes: &[u8], start: usize) -> usize {
-    bytes[start + 2..]
+    skip_line_comment_after(bytes, start, 2)
+}
+
+pub(super) fn skip_hash_comment(bytes: &[u8], start: usize) -> usize {
+    skip_line_comment_after(bytes, start, 1)
+}
+
+fn skip_line_comment_after(bytes: &[u8], start: usize, prefix_len: usize) -> usize {
+    bytes[start + prefix_len..]
         .iter()
         .position(|byte| *byte == b'\n')
-        .map_or(bytes.len(), |offset| start + 2 + offset + 1)
+        .map_or(bytes.len(), |offset| start + prefix_len + offset + 1)
 }
 
 pub(super) fn skip_block_comment(bytes: &[u8], start: usize) -> usize {
@@ -120,6 +195,17 @@ pub(super) fn skip_block_comment(bytes: &[u8], start: usize) -> usize {
         }
     }
     bytes.len()
+}
+
+pub(super) fn skip_block_comment_for_driver(bytes: &[u8], start: usize, driver: DriverType) -> usize {
+    if matches!(driver, DriverType::Postgres | DriverType::SqlServer) {
+        skip_block_comment(bytes, start)
+    } else {
+        bytes[start + 2..]
+            .windows(2)
+            .position(|window| window == b"*/")
+            .map_or(bytes.len(), |offset| start + 2 + offset + 2)
+    }
 }
 
 pub(super) fn skip_dollar_quote(bytes: &[u8], start: usize) -> Option<usize> {
@@ -162,6 +248,10 @@ pub(super) struct SqlToken {
 }
 
 pub(super) fn tokenize_sql(sql: &str, backslash_escapes: bool) -> Vec<SqlToken> {
+    tokenize_sql_for_driver(sql, DriverType::Postgres, backslash_escapes)
+}
+
+pub(super) fn tokenize_sql_for_driver(sql: &str, driver: DriverType, backslash_escapes: bool) -> Vec<SqlToken> {
     let bytes = sql.as_bytes();
     let mut tokens = Vec::new();
     let mut index = 0;
@@ -170,11 +260,7 @@ pub(super) fn tokenize_sql(sql: &str, backslash_escapes: bool) -> Vec<SqlToken> 
         if let Some(end) = match bytes[index] {
             b'\'' => Some(skip_quoted(bytes, index, b'\'', backslash_escapes)),
             b'"' => Some(skip_quoted(bytes, index, b'"', backslash_escapes)),
-            byte if is_escape_string_start(bytes, index, byte) => Some(skip_quoted(bytes, index + 1, b'\'', true)),
-            b'-' if bytes.get(index + 1) == Some(&b'-') => Some(skip_line_comment(bytes, index)),
-            b'/' if bytes.get(index + 1) == Some(&b'*') => Some(skip_block_comment(bytes, index)),
-            b'$' => skip_dollar_quote(bytes, index),
-            _ => None,
+            _ => special_token_end_for_driver(bytes, index, driver, backslash_escapes),
         } {
             index = end;
             continue;

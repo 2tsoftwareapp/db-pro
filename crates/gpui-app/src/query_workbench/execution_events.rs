@@ -21,6 +21,7 @@ impl QueryWorkbench {
             return false;
         };
         self.settle_execution_transaction(index, event);
+        let query_origin = self.tabs[index].running_query_origin.take();
         let active_index = self.active_tab_index;
         self.active_tab_index = index;
         let handled = match event {
@@ -31,11 +32,15 @@ impl QueryWorkbench {
                 message,
                 position,
                 ..
-            } => self.on_query_failed(format_query_error(code, message, *position)),
+            } => {
+                let location = position.zip(query_origin.as_ref()).and_then(|(position, origin)| origin.line_column(position));
+                self.on_query_failed(format_query_error(code, message, *position, location))
+            }
             UiEvent::QueryFailed { message, .. } => self.on_query_failed(message.clone()),
             UiEvent::QueryCancelled { .. } => {
                 let tab = self.active_tab_mut();
                 tab.running_request = None;
+                tab.running_query_origin = None;
                 tab.status = "Query cancelled".to_owned();
                 self.reload_query_history();
                 true
@@ -108,9 +113,17 @@ impl QueryWorkbench {
     }
 }
 
-fn format_query_error(code: &str, message: &str, position: Option<usize>) -> String {
+fn format_query_error(
+    code: &str,
+    message: &str,
+    position: Option<usize>,
+    location: Option<(usize, usize)>,
+) -> String {
     match position {
-        Some(position) => format!("{code}: {message} (position {position})"),
+        Some(position) => match location {
+            Some((line, column)) => format!("{code}: {message} (line {line}, column {column})"),
+            None => format!("{code}: {message} (position {position})"),
+        },
         None => format!("{code}: {message}"),
     }
 }

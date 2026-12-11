@@ -6,7 +6,8 @@ use safety_lexer::{
     tokenize_sql, SqlToken, SqlTokenKind,
 };
 pub use safety_policy::{validate_against_policy, ConnectionSafetyPolicy};
-use safety_split::{BlockSplitter, StatementBodyTerminator};
+use safety_split::StatementBodyTerminator;
+use safety_statement_ranges::raw_statement_ranges;
 
 #[path = "safety/safety_cte.rs"]
 mod safety_cte;
@@ -18,6 +19,10 @@ mod safety_policy;
 
 #[path = "safety/safety_split.rs"]
 mod safety_split;
+#[path = "safety/safety_statement_ranges.rs"]
+mod safety_statement_ranges;
+
+pub use safety_statement_ranges::statement_range_at_byte_offset;
 
 /// Classification of a SQL statement for safety enforcement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -325,34 +330,11 @@ pub fn split_statements_for_driver(sql: &str, driver: DriverType) -> Vec<String>
 /// which `;` values those are, and a second, simpler splitter is exactly how the
 /// two paths drifted apart before.
 fn split_with_body_terminators(sql: &str, driver: DriverType) -> (Vec<String>, Vec<StatementBodyTerminator>) {
-    let backslash_escapes = backslash_escapes_for_driver(driver);
     let mut statements = Vec::new();
-    let mut current = String::new();
-    let mut splitter = BlockSplitter::new(driver);
-    let mut body_terminators = Vec::new();
-    let bytes = sql.as_bytes();
-    let mut index = 0;
-
-    while index < bytes.len() {
-        if let Some(end) = special_token_end(bytes, index, backslash_escapes) {
-            current.push_str(&sql[index..end]);
-            index = end;
-        } else if bytes[index] == b';' && splitter.terminates_statement(sql, index, backslash_escapes) {
-            body_terminators.append(&mut splitter.take_body_terminators());
-            push_statement(&mut statements, &current);
-            current.clear();
-            index += 1;
-        } else {
-            let Some(character) = sql[index..].chars().next() else {
-                break;
-            };
-            current.push(character);
-            index += character.len_utf8();
-        }
+    let (ranges, body_terminators) = raw_statement_ranges(sql, driver);
+    for range in ranges {
+        push_statement(&mut statements, &sql[range], driver);
     }
-
-    body_terminators.append(&mut splitter.take_body_terminators());
-    push_statement(&mut statements, &current);
     (statements, body_terminators)
 }
 
@@ -425,9 +407,9 @@ pub fn single_expression_fragment(sql: &str, backslash_escapes: bool) -> bool {
     depth == 0
 }
 
-fn push_statement(statements: &mut Vec<String>, current: &str) {
+fn push_statement(statements: &mut Vec<String>, current: &str, driver: DriverType) {
     let statement = current.trim();
-    if !strip_leading_comments(statement).trim().is_empty() {
+    if safety_statement_ranges::has_sql_content(statement, driver) {
         statements.push(statement.to_owned());
     }
 }

@@ -13,6 +13,7 @@ use db_pro_core::domain::{
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{AppContext as _, Context, Entity, Subscription, Window};
 
+use super::query_origin::QueryOrigin;
 use super::PendingQuery;
 
 #[derive(Default)]
@@ -71,10 +72,18 @@ impl QueryParameters {
         self.values.insert(name, value);
     }
 
-    pub(super) fn prepare(&self, sql: &str, driver_name: &str, driver: DriverType) -> Result<PendingQuery, String> {
-        if self.discovered.is_empty() {
+    /// Binds parameters found in the executed text only, not the whole buffer.
+    pub(super) fn prepare(
+        &self,
+        origin: QueryOrigin,
+        driver_name: &str,
+        driver: DriverType,
+    ) -> Result<PendingQuery, String> {
+        let sql = origin.sql.as_str();
+        if discover_sql_parameters_for_driver(sql, driver_name).is_empty() {
             return Ok(PendingQuery {
                 sql: sql.to_owned(),
+                origin,
                 params: Vec::new(),
                 schema: None,
             });
@@ -85,13 +94,14 @@ impl QueryParameters {
 
         let prepared = prepare_bound_sql(sql, &self.values, placeholder_style_for_driver(driver_name))
             .map_err(|name| format!("Enter a value for {name} before running the query."))?;
-        Ok(pending_query(prepared))
+        Ok(pending_query(prepared, origin))
     }
 }
 
-fn pending_query(prepared: db_pro_core::domain::query::sql_parameters::PreparedSql) -> PendingQuery {
+fn pending_query(prepared: db_pro_core::domain::query::sql_parameters::PreparedSql, origin: QueryOrigin) -> PendingQuery {
     PendingQuery {
         sql: prepared.sql,
+        origin,
         params: prepared.values.into_iter().map(QueryParam::Text).collect(),
         schema: None,
     }

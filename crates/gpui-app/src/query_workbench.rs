@@ -3,7 +3,9 @@ use std::collections::{HashMap, HashSet};
 use db_pro_core::domain::{
     connection::DriverType,
     query::QueryParam,
-    safety::{classify_script_safety_for_driver, split_statements_for_driver, StatementSafety},
+    safety::{
+        classify_script_safety_for_driver, split_statements_for_driver, statement_range_at_byte_offset, StatementSafety,
+    },
     transaction_control::transaction_control,
 };
 use db_pro_protocol::{
@@ -35,6 +37,7 @@ mod keyboard;
 mod library_layout;
 mod lifecycle;
 mod parameters;
+mod query_origin;
 mod parameters_view;
 mod prediction;
 mod result_chart;
@@ -74,6 +77,7 @@ mod tabs;
 mod tabs_view;
 mod view;
 use parameters::QueryParameters;
+use query_origin::QueryOrigin;
 use schema::QuerySchema;
 use tab_state::QueryTab;
 
@@ -81,6 +85,7 @@ const DEFAULT_SIDEBAR_WIDTH: f32 = 236.;
 
 struct PendingQuery {
     sql: String,
+    origin: QueryOrigin,
     params: Vec<QueryParam>,
     schema: Option<String>,
 }
@@ -314,20 +319,46 @@ impl QueryWorkbench {
         self.on_execution_event(event)
     }
 
+    /// Runs the selection, or the statement under the cursor (DBeaver Ctrl+Enter).
     pub(crate) fn run(&mut self, cx: &App) {
+        match self.origin_at_cursor(cx) {
+            Ok(origin) => self.run_sql_text(origin, cx),
+            Err(message) => {
+                let tab = self.active_tab_mut();
+                tab.error = Some(message.to_owned());
+                tab.status = "Query not run".to_owned();
+            }
+        }
+    }
+
+    /// The selection, else the statement under the cursor; an empty buffer yields empty SQL.
+    fn origin_at_cursor(&self, cx: &App) -> Result<QueryOrigin, &'static str> {
         let editor = self.active_tab().editor.read(cx);
-        let selected = editor.selected_text().to_string();
-        let sql = if selected.trim().is_empty() {
-            editor.value().trim().to_owned()
+        let buffer = editor.value().to_string();
+        let selection = editor.selected_range();
+        let range = if !selection.is_empty() {
+            selection
+        } else if let Some(range) = self.statement_at(&buffer, selection.start) {
+            range
+        } else if buffer.trim().is_empty() {
+            0..buffer.len()
         } else {
-            selected.trim().to_owned()
+            return Err("The cursor is in a comment; place it on a statement.");
         };
-        self.run_sql_text(sql, cx);
+        Ok(QueryOrigin::from_buffer(&buffer, range))
     }
 
     pub(crate) fn run_script(&mut self, cx: &App) {
-        let sql = self.active_tab().editor.read(cx).value().trim().to_owned();
-        self.run_sql_text(sql, cx);
+        let buffer = self.active_tab().editor.read(cx).value().to_string();
+        self.run_sql_text(QueryOrigin::from_buffer(&buffer, 0..buffer.len()), cx);
+    }
+
+    /// Statement range around `offset`; non-SQL drivers run the whole buffer.
+    fn statement_at(&self, buffer: &str, offset: usize) -> Option<std::ops::Range<usize>> {
+        match driver_type(&self.connection.driver) {
+            Some(driver) if driver != DriverType::MongoDb => statement_range_at_byte_offset(buffer, driver, offset),
+            _ => (!buffer.trim().is_empty()).then(|| 0..buffer.len()),
+        }
     }
 
     pub(super) fn run_script_tab(&mut self, id: &str, cx: &App) {
@@ -340,20 +371,11 @@ impl QueryWorkbench {
         self.active_tab_index = previous_index;
     }
 
-    fn run_sql_text(&mut self, sql: String, cx: &App) {
-        if self.active_tab().running_request.is_some() {
+    fn run_sql_text(&mut self, origin: QueryOrigin, cx: &App) {
+        if !self.check_run_guards() {
             return;
         }
-        if self.tabs.iter().enumerate().any(|(index, tab)| {
-            index != self.active_tab_index && (tab.in_transaction || tab.pending_transaction.is_some())
-        }) {
-            let tab = self.active_tab_mut();
-            tab.error = Some("Another query tab owns an open or pending transaction on this connection.".to_owned());
-            tab.status = "Query not run".to_owned();
-            return;
-        }
-        self.clear_output();
-        if sql.is_empty() {
+        if origin.sql.is_empty() {
             let tab = self.active_tab_mut();
             tab.error = Some("Enter SQL before running the query.".to_owned());
             tab.status = "Query not run".to_owned();
@@ -369,7 +391,7 @@ impl QueryWorkbench {
         let query = match self
             .active_tab()
             .query_parameters
-            .prepare(&sql, &self.connection.driver, driver)
+            .prepare(origin, &self.connection.driver, driver)
         {
             Ok(query) => query,
             Err(error) => {
@@ -381,7 +403,7 @@ impl QueryWorkbench {
         };
         let mut query = query;
         query.schema = self.active_tab().query_schema.selected(cx);
-        if classify_script_safety_for_driver(&sql, driver) == Some(StatementSafety::Destructive) {
+        if classify_script_safety_for_driver(&query.origin.sql, driver) == Some(StatementSafety::Destructive) {
             let tab = self.active_tab_mut();
             tab.destructive_confirmation = Some(query);
             tab.error = None;
@@ -422,18 +444,13 @@ impl QueryWorkbench {
         };
         match self.bridge.send(command) {
             Ok(()) => {
+                self.clear_output();
                 let tab = self.active_tab_mut();
                 tab.running_request = Some(request_id);
+                tab.running_query_origin = Some(query.origin);
                 tab.pending_transaction = (!transaction.is_empty()).then_some((request_id, transaction));
                 tab.error = None;
                 tab.status = "Running…".to_owned();
-                tab.output = None;
-                tab.output_request = None;
-                tab.result_table = None;
-                tab.result_table_key = None;
-                tab.result_table_sub = None;
-                tab.selected_cell = None;
-                self.record_inspector_row = None;
             }
             Err(_) => {
                 let tab = self.active_tab_mut();
@@ -458,9 +475,27 @@ impl QueryWorkbench {
     }
 
     fn confirm_destructive(&mut self) {
+        if !self.check_run_guards() {
+            return;
+        }
         if let Some(query) = self.active_tab_mut().destructive_confirmation.take() {
             self.dispatch(query);
         }
+    }
+
+    fn check_run_guards(&mut self) -> bool {
+        if self.active_tab().running_request.is_some() {
+            return false;
+        }
+        if self.tabs.iter().enumerate().any(|(index, tab)| {
+            index != self.active_tab_index && (tab.in_transaction || tab.pending_transaction.is_some())
+        }) {
+            let tab = self.active_tab_mut();
+            tab.error = Some("Another query tab owns an open or pending transaction on this connection.".to_owned());
+            tab.status = "Query not run".to_owned();
+            return false;
+        }
+        true
     }
 
     fn cancel(&mut self) {

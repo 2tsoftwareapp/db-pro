@@ -38,13 +38,14 @@ impl Extras {
 
 impl QueryWorkbench {
     fn explain(&mut self, cx: &App) {
+        let origin = self.origin_at_cursor(cx);
         let tab = self.active_tab();
-        let sql = tab.editor.read(cx).value().trim().to_owned();
         let tab_id = tab.id.clone();
-        let prepared = match driver_type(&self.connection.driver) {
-            _ if sql.is_empty() => Err("Enter SQL before explaining it.".to_owned()),
-            Some(driver) => tab.query_parameters.prepare(&sql, &self.connection.driver, driver),
-            None => Err(format!("Unsupported database engine: {}", self.connection.driver)),
+        let prepared = match (origin, driver_type(&self.connection.driver)) {
+            (Err(message), _) => Err(message.to_owned()),
+            (Ok(origin), _) if origin.sql.is_empty() => Err("Enter SQL before explaining it.".to_owned()),
+            (Ok(origin), Some(driver)) => tab.query_parameters.prepare(origin, &self.connection.driver, driver),
+            (Ok(_), None) => Err(format!("Unsupported database engine: {}", self.connection.driver)),
         };
         let schema = tab.query_schema.selected(cx);
         let mut explain = Explain {

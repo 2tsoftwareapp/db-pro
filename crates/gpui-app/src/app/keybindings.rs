@@ -518,6 +518,9 @@ pub(crate) fn match_keystroke_command(
             }
         }
     }
+    if parse_chord("alt+x").is_some_and(|chord| chord.matches_keystroke(keystroke, is_macos)) {
+        return Some("query.run_all");
+    }
     if keystroke.key.eq_ignore_ascii_case("f5") && !keystroke.modifiers.modified() {
         return Some("query.run");
     }
