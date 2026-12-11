@@ -3,6 +3,15 @@ use super::*;
 #[test]
 fn parses_all_capture_states_and_aliases() {
     assert_eq!(CaptureState::parse("connections"), Some(CaptureState::Connections));
+    assert_eq!(CaptureState::parse("notifications"), Some(CaptureState::Notifications));
+    assert_eq!(
+        CaptureState::parse("notifications_empty"),
+        Some(CaptureState::NotificationsEmpty)
+    );
+    assert_eq!(
+        CaptureState::parse("notifications_errors"),
+        Some(CaptureState::NotificationsErrors)
+    );
     assert_eq!(
         CaptureState::parse("connection_editor"),
         Some(CaptureState::ConnectionEditor)

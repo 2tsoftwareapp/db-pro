@@ -655,6 +655,7 @@ gpui:
   connections_open_hub: "Mở danh sách kết nối"
   notifications_title: "Thông báo"
   notifications_empty: "Chưa có thông báo nào."
+  notifications_no_errors: "Không có lỗi hoặc cảnh báo."
   notifications_mark_read: "Đánh dấu đã đọc"
   notifications_clear: "Xóa hết"
   notifications_all: "Tất cả"

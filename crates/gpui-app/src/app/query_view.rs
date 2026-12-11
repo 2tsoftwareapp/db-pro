@@ -107,7 +107,7 @@ impl MigrationShell {
                                 Button::new("back-to-connections")
                                     .ghost()
                                     .small()
-                                    .icon(LucideIcon::Plus)
+                                    .icon(LucideIcon::Database)
                                     .label(tr("gpui.connections_title"))
                                     .tooltip(tr("gpui.connections_open_hub"))
                                     .on_click(cx.listener(|this, _, _, cx| {
@@ -146,7 +146,7 @@ impl MigrationShell {
         Button::new(id)
             .outline()
             .small()
-            .w(px(220.))
+            .w(px(190.))
             .tooltip("Open Command Palette")
             .child(
                 div()
@@ -162,7 +162,7 @@ impl MigrationShell {
                             .min_w(px(0.))
                             .text_left()
                             .text_size(tokens::text_caption())
-                            .child("Search or run command…"),
+                            .child("Search"),
                     )
                     .child(Kbd::label(shortcut)),
             )

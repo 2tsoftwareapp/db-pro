@@ -655,6 +655,7 @@ gpui:
   connections_open_hub: "Open Connections Hub"
   notifications_title: "Notifications"
   notifications_empty: "No runtime notifications yet."
+  notifications_no_errors: "No errors or warnings."
   notifications_mark_read: "Mark read"
   notifications_clear: "Clear"
   notifications_all: "All"

@@ -96,6 +96,9 @@ pub(crate) enum CaptureState {
     Connections,
     ConnectionEditor,
     Query,
+    Notifications,
+    NotificationsEmpty,
+    NotificationsErrors,
     QuerySidebarExpanded,
     QuerySidebarEmpty,
     QueryChart,
@@ -120,6 +123,9 @@ impl CaptureState {
             "connections" => Some(Self::Connections),
             "connection_editor" | "connection-editor" => Some(Self::ConnectionEditor),
             "query" => Some(Self::Query),
+            "notifications" => Some(Self::Notifications),
+            "notifications_empty" | "notifications-empty" => Some(Self::NotificationsEmpty),
+            "notifications_errors" | "notifications-errors" => Some(Self::NotificationsErrors),
             "query_sidebar_expanded" | "query-sidebar-expanded" => Some(Self::QuerySidebarExpanded),
             "query_sidebar_empty" | "query-sidebar-empty" => Some(Self::QuerySidebarEmpty),
             "query_chart" | "query-chart" => Some(Self::QueryChart),
@@ -527,6 +533,16 @@ impl MigrationShell {
         }
         match state {
             CaptureState::Query | CaptureState::QueryChart => {
+                self.start_capture_settle(cx);
+            }
+            CaptureState::Notifications | CaptureState::NotificationsEmpty | CaptureState::NotificationsErrors => {
+                self.feedback.seed_capture_popover();
+                if state == CaptureState::NotificationsEmpty {
+                    self.feedback.clear();
+                }
+                if state == CaptureState::NotificationsErrors {
+                    self.feedback.errors_only = true;
+                }
                 self.start_capture_settle(cx);
             }
             CaptureState::QuerySidebarExpanded => {

@@ -655,6 +655,7 @@ gpui:
   connections_open_hub: "打开连接中心"
   notifications_title: "通知"
   notifications_empty: "暂无运行时通知。"
+  notifications_no_errors: "没有错误或警告。"
   notifications_mark_read: "全部已读"
   notifications_clear: "清空"
   notifications_all: "全部"

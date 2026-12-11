@@ -46,7 +46,6 @@ impl MigrationShell {
 
         TabBar::new("connection-workspace-tabs")
             .folder()
-            .menu(true)
             .max_width(px(260.))
             .selected_index(selected_index)
             .children(tabs)

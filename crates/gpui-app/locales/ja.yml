@@ -655,6 +655,7 @@ gpui:
   connections_open_hub: "接続一覧を開く"
   notifications_title: "通知"
   notifications_empty: "通知はまだありません。"
+  notifications_no_errors: "エラーや警告はありません。"
   notifications_mark_read: "既読にする"
   notifications_clear: "クリア"
   notifications_all: "すべて"
