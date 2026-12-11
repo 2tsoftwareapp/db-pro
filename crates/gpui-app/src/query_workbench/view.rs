@@ -133,8 +133,10 @@ impl QueryWorkbench {
 
     fn render_transaction_actions(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let supported = super::driver_type(&self.connection.driver).is_some_and(super::supports_manual_transactions);
-        let unsupported_reason = if self.connection.driver.eq_ignore_ascii_case("oracle") {
-            "Oracle data mutations are disabled until transaction semantics are verified"
+        let switch_tooltip = if supported {
+            "Auto-commit on: each statement commits. Off: data changes run in a transaction you commit or roll back."
+        } else if self.connection.driver.eq_ignore_ascii_case("oracle") {
+            "Manual transactions are not available for Oracle yet: transaction semantics are unverified"
         } else {
             "Manual transactions are unavailable for this provider"
         };
@@ -148,6 +150,7 @@ impl QueryWorkbench {
             .child(
                 Switch::new("query-auto-commit")
                     .accessibility_label("Auto-commit")
+                    .tooltip(switch_tooltip)
                     .checked(self.auto_commit)
                     .disabled(!supported || in_transaction || self.active_tab().running_request.is_some())
                     .on_change(cx.listener(|this, checked, _, cx| {
@@ -155,9 +158,6 @@ impl QueryWorkbench {
                         cx.notify();
                     })),
             )
-            .when(!supported, |row| {
-                row.child(Label::new(unsupported_reason).text_color(cx.theme().muted_foreground))
-            })
             .when(in_transaction, |row| {
                 row.child(
                     Button::new("query-commit")

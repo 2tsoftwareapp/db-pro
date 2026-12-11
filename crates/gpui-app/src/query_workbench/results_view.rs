@@ -229,7 +229,7 @@ impl QueryWorkbench {
                 .child(details)
                 .into_any_element()
         } else {
-            render_empty_results(cx)
+            render_empty_results()
         };
         div()
             .flex()
@@ -737,19 +737,13 @@ impl QueryWorkbench {
     }
 }
 
-fn render_empty_results(cx: &App) -> AnyElement {
+fn render_empty_results() -> AnyElement {
     div()
         .flex()
         .flex_col()
         .flex_1()
         .min_h(px(0.))
         .gap_2()
-        .child(
-            div()
-                .text_size(tokens::text_caption())
-                .text_color(cx.theme().muted_foreground)
-                .child(Label::new("Results").text_color(cx.theme().muted_foreground)),
-        )
         .child(
             Empty::new().flex_1().min_h(px(0.)).header(
                 EmptyHeader::new()
