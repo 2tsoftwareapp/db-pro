@@ -89,6 +89,7 @@ impl Default for DbProApp {
             },
             overlay: OverlayState::default(),
             connection: ConnectionFeatureState::default(),
+            document: document_workbench_state::DocumentWorkbenchState::default(),
             schema: SchemaWorkspaceState::default(),
             management: DatabaseManagementState::default(),
             saved_tasks: SavedTaskState::default(),

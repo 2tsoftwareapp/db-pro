@@ -7,6 +7,7 @@ pub(super) fn reason(driver: DriverType, feature: CapabilityFeature) -> &'static
         DriverType::Mysql => mysql_reason(feature),
         DriverType::SqlServer => sql_server_reason(feature),
         DriverType::Oracle => oracle_reason(feature),
+        DriverType::MongoDb => "MongoDB uses document operations; this SQL/table capability is unavailable",
     }
 }
 

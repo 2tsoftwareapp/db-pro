@@ -10,6 +10,17 @@ impl DatabaseCapabilities {
             DriverType::Mysql => Self::mysql(),
             DriverType::SqlServer => Self::sql_server(),
             DriverType::Oracle => Self::oracle(),
+            DriverType::MongoDb => Self::mongodb(),
+        }
+    }
+
+    pub fn mongodb() -> Self {
+        Self {
+            driver: DriverType::MongoDb,
+            query: QueryCapabilities::default(),
+            schema: SchemaCapabilities::default(),
+            data: DataCapabilities::default(),
+            features: FeatureCapabilities::default(),
         }
     }
 

@@ -964,6 +964,7 @@ fn sqlite_connection_config(database: &std::path::Path) -> db_pro_core::domain::
         environment: Default::default(),
         readonly: false,
         create_if_missing: true,
+        mongo: None,
     }
 }
 
@@ -1290,6 +1291,7 @@ fn postgres_live_fixture() -> Option<(db_pro_core::domain::connection::Connectio
             environment: Default::default(),
             readonly: false,
             create_if_missing: false,
+            mongo: None,
         },
         required("DB_PRO_TEST_PG_PASSWORD")?,
     ))

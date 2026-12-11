@@ -5,6 +5,7 @@ pub mod data_diff;
 pub mod db_transfer;
 pub mod ddl_builder;
 pub mod delimited_transfer;
+pub mod document_service;
 pub mod driver_dialect;
 pub mod export_service;
 pub mod extension_loader;
@@ -41,6 +42,7 @@ pub use delimited_transfer::{
     csv_cell_from_display, guard_csv_field, guard_csv_field_with, DelimitedFileSource, DelimitedFileTarget,
     DelimitedFormat, DelimitedSafety,
 };
+pub use document_service::DocumentService;
 pub use driver_dialect::DriverDialect;
 pub use export_service::{ExportResult, ExportService};
 pub use extension_loader::ExtensionRegistry;

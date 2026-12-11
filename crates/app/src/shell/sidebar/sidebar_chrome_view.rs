@@ -18,13 +18,16 @@ pub(super) struct SidebarChromeContext<'a> {
     pub(super) command_palette_shortcut: &'a str,
     pub(super) new_connection_shortcut: &'a str,
     pub(super) new_query_shortcuts: &'a [String],
+    pub(super) show_new_query: bool,
 }
 
 impl SidebarChromeContext<'_> {
     pub(super) fn draw(&self, ui: &mut egui::Ui) -> Vec<SidebarChromeAction> {
         let mut actions = self.draw_connection_launcher(ui);
         ui.add_space(SPACE_XS);
-        actions.extend(self.draw_new_query(ui));
+        if self.show_new_query {
+            actions.extend(self.draw_new_query(ui));
+        }
         actions
     }
 

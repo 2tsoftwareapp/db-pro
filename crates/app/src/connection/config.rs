@@ -41,7 +41,7 @@ pub const DRIVER_CARD_SPECS: &[DriverCardSpec] = &[
     spec!(None, "cockroachlabs", "CockroachDB", "Port 26257 · PG wire", true),
     spec!(None, "neon", "Neon", "Serverless Postgres", true),
     spec!(None, "supabase", "Supabase", "Managed Postgres", true),
-    spec!(None, "mongodb", "MongoDB", "Port 27017 · Doc", true),
+    spec!(Some(UiDriver::MongoDb), "mongodb", "MongoDB", "URI / SRV · Documents", false),
     spec!(None, "redis", "Redis", "Port 6379 · KV", true),
     spec!(None, "clickhouse", "ClickHouse", "Port 8123 · OLAP", true),
     spec!(None, "elasticsearch", "Elasticsearch", "Port 9200 · Search", true),
@@ -110,6 +110,7 @@ pub fn default_port_for_driver(driver: UiDriver) -> &'static str {
         UiDriver::Mysql => "3306",
         UiDriver::SqlServer => "1433",
         UiDriver::Oracle => "1521",
+        UiDriver::MongoDb => "",
         UiDriver::Postgres | UiDriver::Sqlite => "5432",
     }
 }
@@ -120,6 +121,7 @@ pub fn default_database_for_driver(driver: UiDriver) -> &'static str {
         UiDriver::Mysql => "mysql",
         UiDriver::SqlServer => "master",
         UiDriver::Oracle => "FREEPDB1",
+        UiDriver::MongoDb => "",
         UiDriver::Postgres | UiDriver::Sqlite => "postgres",
     }
 }
@@ -130,6 +132,7 @@ pub fn default_username_for_driver(driver: UiDriver) -> &'static str {
         UiDriver::Mysql => "root",
         UiDriver::SqlServer => "sa",
         UiDriver::Oracle => "",
+        UiDriver::MongoDb => "",
         UiDriver::Postgres | UiDriver::Sqlite => "postgres",
     }
 }

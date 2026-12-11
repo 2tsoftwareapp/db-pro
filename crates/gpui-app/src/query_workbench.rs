@@ -273,12 +273,14 @@ impl QueryWorkbench {
             schema_diagram_show_minimap: true,
             schema_diagram_expanded_tables: HashSet::new(),
         };
-        workbench.reload_saved_queries();
-        workbench.reload_query_folders();
-        workbench.reload_query_history();
-        let bridge = workbench.bridge.clone();
-        let connection = workbench.connection.clone();
-        workbench.active_tab_mut().query_schema.load(&bridge, &connection);
+        if workbench.connection.driver != "MongoDB" {
+            workbench.reload_saved_queries();
+            workbench.reload_query_folders();
+            workbench.reload_query_history();
+            let bridge = workbench.bridge.clone();
+            let connection = workbench.connection.clone();
+            workbench.active_tab_mut().query_schema.load(&bridge, &connection);
+        }
         workbench
     }
 

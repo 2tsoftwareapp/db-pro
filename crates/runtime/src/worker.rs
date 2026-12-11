@@ -23,6 +23,11 @@ pub struct RuntimeRequestId(pub u64);
 
 #[derive(Debug)]
 pub enum RuntimeCommand {
+    Document {
+        request_id: RuntimeRequestId,
+        connection_id: String,
+        action: db_pro_core::ports::DocumentAction,
+    },
     ListConnections {
         request_id: RuntimeRequestId,
     },
@@ -496,6 +501,15 @@ pub enum RuntimeCommand {
 
 #[derive(Debug)]
 pub enum RuntimeEvent {
+    Document {
+        request_id: RuntimeRequestId,
+        connection_id: String,
+        response: db_pro_core::ports::DocumentResponse,
+    },
+    DocumentFailed {
+        request_id: RuntimeRequestId,
+        message: String,
+    },
     ConnectionsLoaded {
         request_id: RuntimeRequestId,
         connections: Vec<ConnectionSummary>,
@@ -2206,6 +2220,34 @@ pub fn spawn_worker(
                     {
                         let _ = cancel.send(());
                     }
+                }
+                RuntimeCommand::Document {
+                    request_id,
+                    connection_id,
+                    action,
+                } => {
+                    let documents = runtime.documents();
+                    let event_tx = event_tx.clone();
+                    tokio::spawn(async move {
+                        let event = match db_pro_core::domain::connection::ConnectionId::parse(&connection_id) {
+                            Ok(id) => match documents.execute(&id, action).await {
+                                Ok(response) => RuntimeEvent::Document {
+                                    request_id,
+                                    connection_id,
+                                    response,
+                                },
+                                Err(error) => RuntimeEvent::DocumentFailed {
+                                    request_id,
+                                    message: error.to_string(),
+                                },
+                            },
+                            Err(_) => RuntimeEvent::DocumentFailed {
+                                request_id,
+                                message: "invalid connection ID".into(),
+                            },
+                        };
+                        let _ = event_tx.send(event).await;
+                    });
                 }
                 RuntimeCommand::Connect {
                     request_id,

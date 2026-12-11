@@ -28,6 +28,7 @@ impl DbProApp {
             command_palette_shortcut: &command_palette_shortcut,
             new_connection_shortcut: &new_connection_shortcut,
             new_query_shortcuts: &new_query_shortcuts,
+            show_new_query: !self.connection.lifecycle.is_connected() || !self.active_driver().eq_ignore_ascii_case("MongoDB"),
         };
         for action in sidebar_surface_view::draw(&context, ui, |ui| self.draw_sidebar_activity_content(ui)) {
             match action {
@@ -49,6 +50,12 @@ impl DbProApp {
     }
 
     fn draw_sidebar_activity_content(&mut self, ui: &mut egui::Ui) {
+        if self.connection.lifecycle.is_connected() && self.active_driver().eq_ignore_ascii_case("MongoDB") {
+            ui.heading("MongoDB documents");
+            ui.add_space(SPACE_SM);
+            ui.label("Browse databases and collections in the document workspace.");
+            return;
+        }
         if self.workspace.activity == Activity::Explorer {
             self.draw_explorer_sub_panes(ui);
             return;

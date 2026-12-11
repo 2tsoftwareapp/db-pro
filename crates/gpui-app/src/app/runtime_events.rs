@@ -73,6 +73,9 @@ impl MigrationShell {
         );
 
         let mut changed = query.update(cx, |panel, _| panel.on_event(event));
+        if let Some(mongodb) = &ws.mongodb {
+            changed |= mongodb.update(cx, |panel, cx| panel.on_event(event, cx));
+        }
         if changed {
             self.record_query_timing(connection_id, event);
             self.update_quick_open_cache(connection_id, event);

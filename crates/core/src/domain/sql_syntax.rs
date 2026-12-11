@@ -23,7 +23,7 @@ impl SqlSyntaxDialect {
         match driver {
             DriverType::Postgres => Self::Postgres,
             DriverType::SQLite => Self::SQLite,
-            DriverType::Mysql | DriverType::SqlServer | DriverType::Oracle => Self::Generic,
+            DriverType::Mysql | DriverType::SqlServer | DriverType::Oracle | DriverType::MongoDb => Self::Generic,
         }
     }
 

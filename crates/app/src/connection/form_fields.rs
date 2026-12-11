@@ -34,6 +34,42 @@ fn labeled_cell(ui: &mut egui::Ui, label: &str, theme: DbProTheme, body: impl Fn
 }
 
 impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
+    pub(crate) fn draw_mongodb_connection_fields(&mut self, ui: &mut egui::Ui) {
+        self.draw_general_profile_fields(ui);
+        section_label(ui, "MONGODB URI", self.theme);
+        Input::new(&mut self.dialog.draft.mongo_uri, "mongodb://localhost:27017/ or mongodb+srv://cluster.example.com/", self.theme)
+            .label("Connection URI")
+            .required(true)
+            .id_salt("connection.mongo_uri")
+            .width(ui.available_width())
+            .leading_icon(Icon::Link)
+            .show(ui);
+        ui.add_space(SPACE_SM);
+        responsive_form_row(ui, vec![
+            Box::new(|ui, width| {
+                Input::new(&mut self.dialog.draft.database, "app", self.theme)
+                    .label("Default database")
+                    .required(true)
+                    .id_salt(focus_id::DATABASE)
+                    .width(width)
+                    .show(ui);
+            }),
+            Box::new(|ui, width| {
+                Input::new(&mut self.dialog.draft.username, "Optional", self.theme)
+                    .label("Username")
+                    .id_salt(focus_id::USERNAME)
+                    .width(width)
+                    .show(ui);
+            }),
+        ]);
+        ui.add_space(SPACE_SM);
+        PasswordInput::new(&mut self.dialog.draft.password, "Optional", &mut self.dialog.show_password, self.theme)
+            .label("Password")
+            .id_salt(focus_id::PASSWORD)
+            .width(ui.available_width())
+            .show(ui);
+        self.draw_tags_metadata_panel(ui, "conn_tags_panel", t!("connection.tags_placeholder_pg").as_ref());
+    }
     /// Draw general connection profile fields (Name, Group, Favorite, Environment, Safety).
     pub(crate) fn draw_general_profile_fields(&mut self, ui: &mut egui::Ui) {
         let focus_name = self.dialog.focus_name_on_open;

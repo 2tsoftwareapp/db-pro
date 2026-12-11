@@ -43,6 +43,7 @@ const ADVANCED_CONNECTION_ENV: &str = "DB_PRO_CAPTURE_CONNECTION_ADVANCED";
 /// When set with either connection-dialog capture mode, use the light theme.
 const CONNECTION_LIGHT_ENV: &str = "DB_PRO_CAPTURE_CONNECTION_LIGHT";
 const ORACLE_CONNECTION_ENV: &str = "DB_PRO_CAPTURE_ORACLE_CONNECTION";
+const MONGODB_CONNECTION_ENV: &str = "DB_PRO_CAPTURE_MONGODB_CONNECTION";
 
 /// Environment variable that holds the Welcome connection request pending for
 /// the loading-state acceptance capture.
@@ -460,19 +461,25 @@ impl CaptureApp {
         } else if std::env::var_os(SQLITE_CONNECTION_ENV).is_some() {
             inner.open_sqlite_connection_for_capture(std::env::var_os(CONNECTION_LIGHT_ENV).is_some());
         } else if std::env::var_os(CONNECTION_TEST_PENDING_ENV).is_some() {
-            if std::env::var_os(ORACLE_CONNECTION_ENV).is_some() {
+            if std::env::var_os(MONGODB_CONNECTION_ENV).is_some() {
+                inner.open_mongodb_connection_for_capture(std::env::var_os(CONNECTION_LIGHT_ENV).is_some(), "pending");
+            } else if std::env::var_os(ORACLE_CONNECTION_ENV).is_some() {
                 inner.open_oracle_connection_for_capture(std::env::var_os(CONNECTION_LIGHT_ENV).is_some(), "pending");
             } else {
                 inner.open_connection_test_pending_for_capture(std::env::var_os(CONNECTION_LIGHT_ENV).is_some());
             }
         } else if std::env::var_os(NEW_CONNECTION_ENV).is_some() {
-            if std::env::var_os(ORACLE_CONNECTION_ENV).is_some() {
+            if std::env::var_os(MONGODB_CONNECTION_ENV).is_some() {
+                inner.open_mongodb_connection_for_capture(std::env::var_os(CONNECTION_LIGHT_ENV).is_some(), "normal");
+            } else if std::env::var_os(ORACLE_CONNECTION_ENV).is_some() {
                 inner.open_oracle_connection_for_capture(std::env::var_os(CONNECTION_LIGHT_ENV).is_some(), "normal");
             } else {
                 inner.open_connection_dialog_for_capture(Some(std::env::var_os(CONNECTION_LIGHT_ENV).is_some()), false);
             }
         } else if std::env::var_os(CONNECTION_ERROR_ENV).is_some() {
-            if std::env::var_os(ORACLE_CONNECTION_ENV).is_some() {
+            if std::env::var_os(MONGODB_CONNECTION_ENV).is_some() {
+                inner.open_mongodb_connection_for_capture(std::env::var_os(CONNECTION_LIGHT_ENV).is_some(), "error");
+            } else if std::env::var_os(ORACLE_CONNECTION_ENV).is_some() {
                 inner.open_oracle_connection_for_capture(std::env::var_os(CONNECTION_LIGHT_ENV).is_some(), "error");
             } else {
                 inner.open_connection_dialog_for_capture(Some(std::env::var_os(CONNECTION_LIGHT_ENV).is_some()), true);
@@ -492,6 +499,11 @@ impl CaptureApp {
     fn open_query_capture(&mut self, ctx: &egui::Context) -> bool {
         if std::env::var_os(QUERY_WORKSPACE_ENV).is_none() {
             return false;
+        }
+        if let Ok(state) = std::env::var("DB_PRO_CAPTURE_MONGODB_WORKBENCH") {
+            self.inner
+                .open_mongodb_workbench_for_capture(std::env::var_os(QUERY_LIGHT_ENV).is_some(), &state);
+            return true;
         }
         if std::env::var_os(QUERY_PARAMETERS_ENV).is_some() {
             self.inner

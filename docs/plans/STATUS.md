@@ -2,6 +2,8 @@
 
 Canonical lifecycle: `BACKLOG → PLANNING → IMPLEMENTING → REVIEW → RUNTIME_VERIFY → COMPLETED`.
 
+- [MongoDB provider](active/mongodb-provider/PLAN.md): `RUNTIME_VERIFY` — document contract and both native UI paths implemented; live standard URI and auth pass, SRV and document-workbench visual evidence pending.
+
 - [Scrollbar sidebar](active/sidebar-scrollbars/PLAN.md): `IMPLEMENTING` — core opt-in, theme và gutter đã sửa; đang kiểm chứng native runtime.
 
 - [Oracle catalog và nhãn provider](active/oracle-catalog-provider-labels/PLAN.md): `RUNTIME_VERIFY` — Oracle native UI preview đủ 15 dòng ở 3 kích thước/light-dark, provider labels dùng chung, row-layout regression và release pass; lỗi nền workspace vẫn mở.

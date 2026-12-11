@@ -7,6 +7,7 @@ use gpui_kit::{App, AppContext as _, Context, Entity, Window};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FieldKey {
     Name,
+    MongoUri,
     Host,
     Port,
     Database,
@@ -28,8 +29,9 @@ pub(crate) enum FieldKey {
 }
 
 impl FieldKey {
-    pub(crate) const ALL: [Self; 19] = [
+    pub(crate) const ALL: [Self; 20] = [
         Self::Name,
+        Self::MongoUri,
         Self::Host,
         Self::Port,
         Self::Database,
@@ -53,6 +55,7 @@ impl FieldKey {
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Name => "Connection name",
+            Self::MongoUri => "MongoDB URI (standard or SRV)",
             Self::Host => "Host",
             Self::Port => "Port",
             Self::Database => "Database or file path",
@@ -88,9 +91,10 @@ impl FieldKey {
     pub(crate) fn placeholder(self) -> &'static str {
         match self {
             Self::Name => "Production analytics",
+            Self::MongoUri => "mongodb://localhost:27017/",
             Self::Host => "db.example.com",
             Self::Port => "5432",
-            Self::Database => "postgres",
+            Self::Database => "Database",
             Self::Username => "Database user",
             Self::Password => "Stored securely by the operating system",
             Self::Group => "Team or project",
@@ -120,6 +124,7 @@ impl FieldKey {
     fn read(self, draft: &UiConnectionDraft) -> String {
         match self {
             Self::Name => draft.name.clone(),
+            Self::MongoUri => draft.mongo_uri.clone(),
             Self::Host => draft.host.clone(),
             Self::Port => draft.port.clone(),
             Self::Database => draft.database.clone(),
@@ -144,6 +149,7 @@ impl FieldKey {
     fn write(self, draft: &mut UiConnectionDraft, value: String) {
         match self {
             Self::Name => draft.name = value,
+            Self::MongoUri => draft.mongo_uri = value,
             Self::Host => draft.host = value,
             Self::Port => draft.port = value,
             Self::Database => draft.database = value,
@@ -325,10 +331,13 @@ impl ConnectionEditor {
 
     pub(crate) fn switch_driver<T: 'static>(&mut self, driver: UiDriver, window: &mut Window, cx: &mut Context<T>) {
         self.template.driver = driver;
-        if driver == UiDriver::Sqlite && self.active_tab == ConnectionEditorTab::Ssh {
+        if matches!(driver, UiDriver::Sqlite | UiDriver::MongoDb) && self.active_tab == ConnectionEditorTab::Ssh {
             self.active_tab = ConnectionEditorTab::General;
         }
-        if self.editing_id.is_none() && driver != UiDriver::Sqlite && self.template.ssl_mode == UiSslMode::Disable {
+        if self.editing_id.is_none()
+            && !matches!(driver, UiDriver::Sqlite | UiDriver::MongoDb)
+            && self.template.ssl_mode == UiSslMode::Disable
+        {
             self.template.ssl_mode = UiSslMode::Require;
         }
         if let Some(port_field) = self.fields.iter().find(|field| field.key == FieldKey::Port) {
@@ -389,6 +398,7 @@ pub(crate) fn default_port_for_driver(driver: UiDriver) -> &'static str {
         UiDriver::SqlServer => "1433",
         UiDriver::Oracle => "1521",
         UiDriver::Sqlite => "",
+        UiDriver::MongoDb => "",
     }
 }
 
@@ -446,6 +456,7 @@ fn map_driver_type(driver: DriverType) -> UiDriver {
         DriverType::Mysql => UiDriver::Mysql,
         DriverType::SqlServer => UiDriver::SqlServer,
         DriverType::Oracle => UiDriver::Oracle,
+        DriverType::MongoDb => UiDriver::MongoDb,
     }
 }
 

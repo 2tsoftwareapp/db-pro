@@ -262,6 +262,7 @@ fn restore_argv_has_no_transaction_boundary_and_is_documented_as_such() {
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     };
     let plain = RestoreOptions {
         connection_id: "c1".to_owned(),
@@ -363,6 +364,7 @@ async fn unsafe_plain_restore_is_rejected_before_connection_setup() -> Result<()
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     };
     let options = RestoreOptions {
         connection_id: "c1".to_owned(),
@@ -426,6 +428,7 @@ async fn pgpass_file_is_owner_only_and_removed_on_drop() -> Result<(), Box<dyn s
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     };
 
     let path = {

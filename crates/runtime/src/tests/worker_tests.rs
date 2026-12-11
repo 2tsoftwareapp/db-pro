@@ -189,6 +189,7 @@ async fn cancel_test_connection_command_closes_the_pending_provider_socket() {
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     };
     command_tx
         .send(RuntimeCommand::TestConnection {
@@ -299,6 +300,7 @@ async fn disconnect_closes_sqlite_memory_and_reconnect_opens_a_new_database() {
                 environment: Default::default(),
                 readonly: false,
                 create_if_missing: false,
+                mongo: None,
             },
             "",
         )
@@ -462,6 +464,7 @@ async fn execute_query_returns_a_row_from_a_sqlite_file() {
                 environment: Default::default(),
                 readonly: false,
                 create_if_missing: true, // the test owns a fresh scratch file (#597)
+                mongo: None,
             },
             "",
         )

@@ -346,6 +346,7 @@ fn postgres_live_fixture() -> Option<(ConnectionConfig, String)> {
             environment: Default::default(),
             readonly: false,
             create_if_missing: false,
+            mongo: None,
         },
         required("DB_PRO_TEST_PG_PASSWORD")?,
     ))

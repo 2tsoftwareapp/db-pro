@@ -42,6 +42,7 @@ fn postgres_config_with_ssh() -> ConnectionConfig {
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     }
 }
 
@@ -74,6 +75,7 @@ fn sqlite_config() -> ConnectionConfig {
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     }
 }
 

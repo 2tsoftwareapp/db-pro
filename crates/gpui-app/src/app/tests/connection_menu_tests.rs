@@ -31,6 +31,7 @@ fn summary(driver: &str) -> UiConnectionSummary {
         ssl_mode: UiSslMode::Require,
         readonly: false,
         create_if_missing: false,
+        mongo_uri: None,
         tags: vec![],
         group: None,
         favorite: false,

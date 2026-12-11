@@ -10,6 +10,7 @@ pub(crate) fn driver_from_ui(ui_driver: UiDriver) -> db_pro_core::domain::connec
         UiDriver::Mysql => db_pro_core::domain::connection::DriverType::Mysql,
         UiDriver::SqlServer => db_pro_core::domain::connection::DriverType::SqlServer,
         UiDriver::Oracle => db_pro_core::domain::connection::DriverType::Oracle,
+        UiDriver::MongoDb => db_pro_core::domain::connection::DriverType::MongoDb,
     }
 }
 
@@ -17,8 +18,37 @@ pub fn draft_to_domain(
     draft: UiConnectionDraft,
 ) -> Option<(db_pro_core::domain::connection::ConnectionConfig, String)> {
     let driver = driver_from_ui(draft.driver);
+    let mongo_input = if driver == db_pro_core::domain::connection::DriverType::MongoDb {
+        Some(db_pro_core::domain::connection::MongoConnectionOptions::from_uri_input(&draft.mongo_uri).ok()?)
+    } else {
+        None
+    };
+    let mongo_username = mongo_input.as_ref().and_then(|(_, username, _)| username.clone());
+    let mongo_password = mongo_input.as_ref().and_then(|(_, _, password)| password.clone());
+    if mongo_username
+        .as_ref()
+        .is_some_and(|username| !draft.username.is_empty() && draft.username != *username)
+        || mongo_password
+            .as_ref()
+            .is_some_and(|password| !draft.password.is_empty() && draft.password != *password)
+    {
+        return None;
+    }
+    let username = if draft.username.is_empty() {
+        mongo_username.unwrap_or_default()
+    } else {
+        draft.username.clone()
+    };
+    let password = if draft.password.is_empty() {
+        mongo_password.unwrap_or_default()
+    } else {
+        draft.password.clone()
+    };
     // SQLite is file-backed; its port field is meaningless and may be blank.
-    let port = if driver == db_pro_core::domain::connection::DriverType::SQLite {
+    let port = if matches!(
+        driver,
+        db_pro_core::domain::connection::DriverType::SQLite | db_pro_core::domain::connection::DriverType::MongoDb
+    ) {
         0
     } else {
         draft.port.parse::<u16>().ok()?
@@ -46,7 +76,7 @@ pub fn draft_to_domain(
             host: draft.host,
             port,
             database: draft.database,
-            username: draft.username,
+            username,
             driver,
             ssl_mode,
             ssh_tunnel,
@@ -128,14 +158,15 @@ pub fn draft_to_domain(
             },
             readonly: draft.readonly,
             create_if_missing: draft.create_if_missing,
+            mongo: mongo_input.map(|(options, _, _)| options),
         },
         if driver == db_pro_core::domain::connection::DriverType::SQLite {
             String::new()
         } else if draft.auth_kind.eq_ignore_ascii_case("ephemeral_token") {
             // Token is for the current connect attempt only; ConnectionService will not persist it.
-            draft.password
+            password.clone()
         } else {
-            draft.password
+            password
         },
     ))
 }
@@ -188,7 +219,8 @@ pub fn translate_command(command: UiCommand) -> Option<RuntimeCommand> {
         | UiCommand::LoadTableDdl { .. }
         | UiCommand::LoadTableData { .. }
         | UiCommand::ProbeRoutineDebug { .. } => translate_schema_command(command),
-        UiCommand::ListConnections { .. }
+        UiCommand::Document { .. }
+        | UiCommand::ListConnections { .. }
         | UiCommand::LoadConnectionDraft { .. }
         | UiCommand::CreateConnection { .. }
         | UiCommand::UpdateConnection { .. }
@@ -585,6 +617,15 @@ pub(crate) fn translate_schema_command(command: UiCommand) -> Option<RuntimeComm
 // cc-scan:allow LONG_FUNCTION — linear pipeline — one cohesive pass
 pub(crate) fn translate_connection_command(command: UiCommand) -> Option<RuntimeCommand> {
     match command {
+        UiCommand::Document {
+            request_id,
+            connection_id,
+            action,
+        } => Some(RuntimeCommand::Document {
+            request_id: runtime_request_id(request_id),
+            connection_id,
+            action,
+        }),
         UiCommand::ListConnections { request_id } => Some(RuntimeCommand::ListConnections {
             request_id: runtime_request_id(request_id),
         }),

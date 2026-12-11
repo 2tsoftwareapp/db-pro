@@ -12,14 +12,18 @@ use crate::connection_editor::{FieldInput, FieldKey, FieldState};
 pub(super) fn field_visible(key: FieldKey, draft: &UiConnectionDraft) -> bool {
     match key {
         FieldKey::Name | FieldKey::Database | FieldKey::Group | FieldKey::Tags => true,
-        FieldKey::Host | FieldKey::Port | FieldKey::Username | FieldKey::Password => draft.driver != UiDriver::Sqlite,
+        FieldKey::MongoUri => draft.driver == UiDriver::MongoDb,
+        FieldKey::Host | FieldKey::Port => !matches!(draft.driver, UiDriver::Sqlite | UiDriver::MongoDb),
+        FieldKey::Username | FieldKey::Password => draft.driver != UiDriver::Sqlite,
         FieldKey::SshHost
         | FieldKey::SshPort
         | FieldKey::SshUser
         | FieldKey::SshPrivateKey
-        | FieldKey::SshProfileId => draft.driver != UiDriver::Sqlite && draft.ssh_tunnel_enabled,
+        | FieldKey::SshProfileId => {
+            !matches!(draft.driver, UiDriver::Sqlite | UiDriver::MongoDb) && draft.ssh_tunnel_enabled
+        }
         FieldKey::SslRootCertPath | FieldKey::SslClientCertPath | FieldKey::SslClientKeyPath => {
-            draft.driver != UiDriver::Sqlite && draft.ssl_mode != UiSslMode::Disable
+            !matches!(draft.driver, UiDriver::Sqlite | UiDriver::MongoDb) && draft.ssl_mode != UiSslMode::Disable
         }
         FieldKey::CloudPreset | FieldKey::CloudSnippet | FieldKey::CloudGuidance => {
             matches!(draft.driver, UiDriver::Postgres | UiDriver::Mysql)
@@ -97,7 +101,21 @@ pub(super) fn validate_connection_draft(draft: &UiConnectionDraft) -> Result<(),
     if draft.database.trim().is_empty() {
         return Err("Database name or file path is required".to_owned());
     }
-    if draft.driver != UiDriver::Sqlite {
+    if draft.driver == UiDriver::MongoDb {
+        let (_, username, password) =
+            db_pro_core::domain::connection::MongoConnectionOptions::from_uri_input(&draft.mongo_uri)
+                .map_err(|error| error.message)?;
+        if username
+            .as_ref()
+            .is_some_and(|username| !draft.username.is_empty() && draft.username != *username)
+            || password
+                .as_ref()
+                .is_some_and(|password| !draft.password.is_empty() && draft.password != *password)
+        {
+            return Err("MongoDB URI credentials differ from the separate fields".into());
+        }
+    }
+    if !matches!(draft.driver, UiDriver::Sqlite | UiDriver::MongoDb) {
         if draft.host.trim().is_empty() {
             return Err("Host is required".to_owned());
         }
@@ -109,6 +127,9 @@ pub(super) fn validate_connection_draft(draft: &UiConnectionDraft) -> Result<(),
         }
     }
     if draft.ssh_tunnel_enabled {
+        if draft.driver == UiDriver::MongoDb {
+            return Err("MongoDB SSH tunneling is not implemented".into());
+        }
         if draft.ssh_host.trim().is_empty()
             || draft.ssh_user.trim().is_empty()
             || draft.ssh_private_key.trim().is_empty()

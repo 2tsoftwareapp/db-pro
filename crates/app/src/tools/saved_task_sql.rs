@@ -4,6 +4,7 @@ const MAX_QUALIFIED_IDENTIFIER_PARTS: usize = 3;
 
 pub(super) fn build_export_query(driver_label: &str, table: &str) -> Result<String, String> {
     let driver = parse_driver(driver_label)?;
+    if driver == DriverType::MongoDb { return Err("MongoDB document connections do not support SQL export".into()); }
     let table = quote_qualified_identifier(driver, table)?;
 
     Ok(match driver {
@@ -12,6 +13,7 @@ pub(super) fn build_export_query(driver_label: &str, table: &str) -> Result<Stri
         DriverType::Postgres | DriverType::SQLite | DriverType::Mysql => {
             format!("SELECT * FROM {table} LIMIT 1000")
         }
+        DriverType::MongoDb => unreachable!("MongoDB rejected before SQL export generation"),
     })
 }
 
@@ -123,7 +125,7 @@ fn quote_identifier_part(driver: DriverType, part: &str) -> String {
         DriverType::Mysql => format!("`{}`", part.replace('`', "``")),
         DriverType::SqlServer => format!("[{}]", part.replace(']', "]]")),
         DriverType::Oracle => format!("\"{}\"", part.replace('"', "\"\"")),
-        DriverType::Postgres | DriverType::SQLite => format!("\"{}\"", part.replace('"', "\"\"")),
+        DriverType::Postgres | DriverType::SQLite | DriverType::MongoDb => format!("\"{}\"", part.replace('"', "\"\"")),
     }
 }
 

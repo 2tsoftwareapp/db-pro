@@ -17,6 +17,15 @@ pub fn validate_connection_draft(draft: &UiConnectionDraft) -> Result<(), String
     if draft.name.trim().is_empty() {
         return Err(t!("connection.validation_name_required").to_string());
     }
+    if draft.driver == UiDriver::MongoDb {
+        let (_, username, password) = db_pro_core::domain::connection::MongoConnectionOptions::from_uri_input(&draft.mongo_uri)
+            .map_err(|error| error.message)?;
+        if username.as_ref().is_some_and(|username| !draft.username.is_empty() && draft.username != *username)
+            || password.as_ref().is_some_and(|password| !draft.password.is_empty() && draft.password != *password)
+        {
+            return Err("MongoDB URI credentials differ from the separate fields".into());
+        }
+    }
     if draft.database.trim().is_empty() {
         return Err(t!("connection.validation_database_required").to_string());
     }

@@ -12,6 +12,7 @@ pub enum UiDriver {
     Mysql,
     SqlServer,
     Oracle,
+    MongoDb,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,7 +23,7 @@ pub enum UiSslMode {
     VerifyFull,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct UiConnectionDraft {
     pub name: String,
     pub host: String,
@@ -36,6 +37,8 @@ pub struct UiConnectionDraft {
     /// SQLite only: create the database file if it is missing. Defaults to off so
     /// a mistyped path fails instead of producing an empty database (#597).
     pub create_if_missing: bool,
+    /// User input may contain credentials; the adapter removes them before persistence.
+    pub mongo_uri: String,
     pub group: String,
     pub tags: String,
     pub favorite: bool,
@@ -57,6 +60,17 @@ pub struct UiConnectionDraft {
     pub cloud_guidance: String,
 }
 
+impl std::fmt::Debug for UiConnectionDraft {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UiConnectionDraft")
+            .field("name", &self.name)
+            .field("driver", &self.driver)
+            .field("has_password", &!self.password.is_empty())
+            .field("has_mongo_uri", &!self.mongo_uri.is_empty())
+            .finish_non_exhaustive()
+    }
+}
+
 impl Default for UiConnectionDraft {
     fn default() -> Self {
         // New connections start blank: no pre-filled identity, host, port, or
@@ -74,6 +88,7 @@ impl Default for UiConnectionDraft {
             ssl_mode: UiSslMode::Disable,
             readonly: false,
             create_if_missing: false,
+            mongo_uri: String::new(),
             // cc-scan:allow DUPLICATE_BLOCK — coincidental boilerplate, not a real clone
             group: String::new(),
             tags: String::new(),

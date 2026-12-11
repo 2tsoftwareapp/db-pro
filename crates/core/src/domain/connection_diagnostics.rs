@@ -109,6 +109,14 @@ fn sql_password_literal_start(lower: &str) -> Option<usize> {
 
 /// Run pre-auth network stages locally. Auth is reported from the caller after test_connection.
 pub fn probe_network_stages(config: &ConnectionConfig) -> ConnectionDiagnosticsReport {
+    // MongoDB may resolve multiple hosts through SRV; the driver owns that
+    // resolution and the connection test is the only meaningful preflight.
+    if config.driver == DriverType::MongoDb {
+        return ConnectionDiagnosticsReport {
+            stages: Vec::new(),
+            failed_stage: None,
+        };
+    }
     // SQLite is local-file — skip network stages.
     if config.driver == DriverType::SQLite {
         return ConnectionDiagnosticsReport {

@@ -62,6 +62,7 @@ fn sqlite_config(name: &str, db_path: &Path) -> ConnectionConfig {
         environment: Default::default(),
         readonly: false,
         create_if_missing: true,
+        mongo: None,
     }
 }
 

@@ -1,5 +1,6 @@
 //! Which surface of the active connection workspace is shown.
 
+use gpui_kit::component::label::Label;
 use gpui_kit::{div, px, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, Window};
 
 use super::i18n::tr;
@@ -92,6 +93,10 @@ impl MigrationShell {
         workspace.section = section;
         // A refused close was about the moment it was asked; do not keep showing it.
         self.workspace_close_error = None;
+        if workspace.mongodb.is_some() && !matches!(section, WorkspaceSection::Query | WorkspaceSection::Settings) {
+            cx.notify();
+            return;
+        }
         match section {
             WorkspaceSection::Query | WorkspaceSection::Tasks => {}
             WorkspaceSection::Builder => workspace.builder.update(cx, |panel, cx| panel.ensure_loaded(cx)),
@@ -138,8 +143,19 @@ impl MigrationShell {
 
 pub(super) fn render_section_body(workspace: &ConnectionWorkspace) -> AnyElement {
     let body = div().flex().flex_col().flex_1().min_h(px(0.));
+    if workspace.mongodb.is_some() && !matches!(workspace.section, WorkspaceSection::Query | WorkspaceSection::Settings)
+    {
+        return body
+            .child(Label::new(
+                "This SQL workspace is unavailable for MongoDB. Use Query for collections and documents.",
+            ))
+            .into_any_element();
+    }
     match workspace.section {
-        WorkspaceSection::Query => workspace.query.clone().into_any_element(),
+        WorkspaceSection::Query => workspace.mongodb.clone().map_or_else(
+            || workspace.query.clone().into_any_element(),
+            |mongodb| mongodb.into_any_element(),
+        ),
         WorkspaceSection::Builder => body.child(workspace.builder.clone()).into_any_element(),
         WorkspaceSection::Files => body.child(workspace.files.clone()).into_any_element(),
         WorkspaceSection::Settings => body.children(workspace.settings.clone()).into_any_element(),

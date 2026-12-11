@@ -99,18 +99,18 @@ async fn disconnect_with_local_tunnel(fail_disconnect: bool) {
         .insert(
             1,
             ActiveConnection {
-                connector: Arc::new(SocketDisconnectProvider {
+                connector: ActiveProvider::Sql(Arc::new(SocketDisconnectProvider {
                     port,
                     fail_disconnect,
                     observed_live_socket: Arc::clone(&observed),
-                }),
+                })),
                 inner_handle: ConnectionHandle(41),
                 driver: DriverType::Postgres,
                 tunnel: Some(tunnel),
             },
         );
 
-    let result = composite.disconnect(&ConnectionHandle(1)).await;
+    let result = DbConnector::disconnect(&composite, &ConnectionHandle(1)).await;
     assert!(observed.load(Ordering::SeqCst));
     assert_eq!(result.is_err(), fail_disconnect);
     if let Err(error) = result {
@@ -168,9 +168,9 @@ async fn connect_and_test_never_bypass_a_failed_tunnel_to_a_reachable_database_p
         for test_only in [true, false] {
             let error = tokio::time::timeout(std::time::Duration::from_secs(3), async {
                 if test_only {
-                    composite.test_connection(&config, "unused").await
+                    DbConnector::test_connection(&composite, &config, "unused").await
                 } else {
-                    composite.connect(&config, "unused").await.map(|_| ())
+                    DbConnector::connect(&composite, &config, "unused").await.map(|_| ())
                 }
             })
             .await

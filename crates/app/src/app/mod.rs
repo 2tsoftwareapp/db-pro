@@ -37,6 +37,7 @@ pub struct DbProApp {
     table: TableEditorState,
     overlay: OverlayState,
     connection: ConnectionFeatureState,
+    document: document_workbench_state::DocumentWorkbenchState,
     schema: SchemaWorkspaceState,
     management: DatabaseManagementState,
     saved_tasks: SavedTaskState,
@@ -171,6 +172,17 @@ impl DbProApp {
         // A fresh session can carry different server-side debug state (#252): drop the
         // cached probe so the routine workbench re-reads the catalogs on next draw.
         self.management.routine.clear_debug_probe();
+        if self.active_driver().eq_ignore_ascii_case("MongoDB") {
+            self.document.reset_for_connection(connection_id.clone());
+            let request_id = self.task_bridge.next_request_id();
+            if let Some(command) = self
+                .document
+                .command(request_id, db_pro_core::ports::DocumentAction::ListDatabases)
+            {
+                self.dispatch_command(command);
+            }
+            return;
+        }
         self.request_schema_introspection(connection_id.clone(), false);
         let request_id = self.task_bridge.next_request_id();
         self.dispatch_command(query_save_commands::list_queries_command(
@@ -234,6 +246,19 @@ impl DbProApp {
     }
 
     pub(super) fn runtime_status(&self) -> Option<(String, egui::Color32)> {
+        if self.connection.lifecycle.is_connected() && self.active_driver().eq_ignore_ascii_case("MongoDB") {
+            return self
+                .document
+                .error
+                .as_ref()
+                .map(|error| (error.clone(), self.theme.danger))
+                .or_else(|| {
+                    self.document
+                        .status
+                        .as_ref()
+                        .map(|status| (status.clone(), self.theme.text_secondary))
+                });
+        }
         connection_status::runtime_status(&self.feedback, self.theme, self.workspace.activity)
     }
 
@@ -246,6 +271,9 @@ impl DbProApp {
     }
 
     pub(super) fn statusbar_context_label(&self) -> &'static str {
+        if self.connection.lifecycle.is_connected() && self.active_driver().eq_ignore_ascii_case("MongoDB") {
+            return "Documents";
+        }
         connection_status::statusbar_context_label(&self.workspace, &self.table.state)
     }
 

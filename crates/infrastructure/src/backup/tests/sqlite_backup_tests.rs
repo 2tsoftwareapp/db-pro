@@ -26,6 +26,7 @@ fn config(database: &Path) -> ConnectionConfig {
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     }
 }
 

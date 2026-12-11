@@ -5,6 +5,7 @@ use crate::backup::BackupPanel;
 use crate::data_tools::DataToolsPanel;
 use crate::db_objects::DbObjectsPanel;
 use crate::files::FilesPanel;
+use crate::mongodb_workbench::MongoWorkbench;
 use crate::monitoring::MonitoringPanel;
 use crate::query_builder::QueryBuilderPanel;
 use crate::query_workbench::{QueryWorkbench, WorkbenchEvent};
@@ -25,6 +26,7 @@ use super::MigrationShell;
 pub(super) struct ConnectionWorkspace {
     pub(super) connection: db_pro_protocol::UiConnectionSummary,
     pub(super) query: Entity<QueryWorkbench>,
+    pub(super) mongodb: Option<Entity<MongoWorkbench>>,
     pub(super) agent: Entity<AgentPanel>,
     pub(super) builder: Entity<QueryBuilderPanel>,
     pub(super) files: Entity<FilesPanel>,
@@ -59,6 +61,8 @@ impl MigrationShell {
             .and_then(|session| session.workspace_for(&connection_id))
             .cloned();
         let query = cx.new(|cx| QueryWorkbench::new(self.bridge.sender(), connection.clone(), window, cx));
+        let mongodb = (connection.driver == "MongoDB")
+            .then(|| cx.new(|cx| MongoWorkbench::new(self.bridge.sender(), connection.clone(), window, cx)));
         if let Some(saved_ws) = &saved {
             restore_query_workspace(&query, saved_ws, window, cx);
         }
@@ -111,6 +115,7 @@ impl MigrationShell {
             tasks,
             connection,
             query,
+            mongodb,
             builder,
             files,
             settings,

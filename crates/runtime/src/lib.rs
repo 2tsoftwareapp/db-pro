@@ -27,8 +27,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use db_pro_core::application::{
-    AuditService, BackupService, ConnectionRegistry, ConnectionService, DataDiffService, ExportService,
-    ExtensionRegistry, MonitoringService, QueryService, RlsService, SchemaService, TableDataService, UserService,
+    AuditService, BackupService, ConnectionRegistry, ConnectionService, DataDiffService, DocumentService,
+    ExportService, ExtensionRegistry, MonitoringService, QueryService, RlsService, SchemaService, TableDataService,
+    UserService,
 };
 use db_pro_core::domain::extension::example_diagnostics_extension;
 use db_pro_core::ports::SecretStore;
@@ -52,6 +53,7 @@ pub struct DbProRuntime {
     data_dir: PathBuf,
     connections: Arc<ConnectionService>,
     queries: Arc<QueryService>,
+    documents: Arc<DocumentService>,
     schema: Arc<SchemaService>,
     table_data: Arc<TableDataService>,
     export: Arc<ExportService>,
@@ -224,6 +226,12 @@ impl DbProRuntime {
             .with_introspection_cache(Box::new(meta_store.clone())),
         );
 
+        let documents = Arc::new(DocumentService::new(
+            Arc::clone(&connector) as Arc<dyn db_pro_core::ports::DocumentConnector>,
+            Box::new(meta_store.clone()),
+            Arc::clone(&registry),
+        ));
+
         let schema = Arc::new(SchemaService::new(
             Box::new(Arc::clone(&connector)),
             Box::new(meta_store.clone()),
@@ -296,6 +304,7 @@ impl DbProRuntime {
             data_dir,
             connections,
             queries,
+            documents,
             schema,
             table_data,
             export,
@@ -327,6 +336,10 @@ impl DbProRuntime {
 
     pub fn queries(&self) -> Arc<QueryService> {
         Arc::clone(&self.queries)
+    }
+
+    pub fn documents(&self) -> Arc<DocumentService> {
+        Arc::clone(&self.documents)
     }
 
     pub fn query_api(&self) -> QueryApi {
@@ -471,6 +484,7 @@ fn db_config(
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     }
 }
 

@@ -29,6 +29,7 @@ fn sqlite_config() -> ConnectionConfig {
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     }
 }
 
@@ -294,7 +295,7 @@ fn fixture_target() -> Option<FixtureTarget> {
         DriverType::Postgres => ("blob", "deadbeef"),
         DriverType::Mysql => ("blob_data", "ff00fe01"),
         // SQLite has no fixture server; SQL Server is handled by `sqlserver_target` above.
-        DriverType::SQLite | DriverType::SqlServer | DriverType::Oracle => return None,
+        DriverType::SQLite | DriverType::SqlServer | DriverType::Oracle | DriverType::MongoDb => return None,
     };
 
     let (without_query, _query) = rest.split_once('?').unwrap_or((rest, ""));
@@ -326,6 +327,7 @@ fn fixture_target() -> Option<FixtureTarget> {
             environment: Default::default(),
             readonly: false,
             create_if_missing: false,
+            mongo: None,
         },
         password: password.to_string(),
         binary_column,
@@ -366,6 +368,7 @@ fn sqlserver_target(url: &str) -> Option<FixtureTarget> {
             environment: Default::default(),
             readonly: false,
             create_if_missing: false,
+            mongo: None,
         },
         password,
         binary_column: "blob_data",

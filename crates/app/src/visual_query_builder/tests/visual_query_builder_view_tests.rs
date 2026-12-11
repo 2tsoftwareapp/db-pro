@@ -13,6 +13,7 @@ fn connection(id: &str, driver: &str) -> UiConnectionSummary {
         ssl_mode: crate::UiSslMode::Disable,
         readonly: false,
         create_if_missing: false,
+        mongo_uri: None,
         tags: Vec::new(),
         group: None,
         favorite: false,

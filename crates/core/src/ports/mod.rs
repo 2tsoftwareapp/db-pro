@@ -2,6 +2,7 @@ pub mod backup_engine;
 pub mod connection_repository;
 pub mod db_connector;
 pub mod dialect;
+pub mod document_connector;
 pub mod introspection_cache;
 pub mod monitoring;
 pub mod provider_factory;
@@ -21,6 +22,12 @@ pub use db_connector::{
     TransactionFailurePhase, TransactionStatementResult,
 };
 pub use dialect::SqlDialect;
+#[cfg(test)]
+pub use document_connector::MockDocumentConnector;
+pub use document_connector::{
+    DocumentAction, DocumentConnectionConfig, DocumentConnector, DocumentField, DocumentFieldChange, DocumentNamespace,
+    DocumentRecord, DocumentResponse, DocumentUpdateOutcome, FindDocuments, UpdateDocument,
+};
 pub use introspection_cache::IntrospectionCache;
 pub use monitoring::MonitoringPort;
 pub use provider_factory::ProviderFactory;

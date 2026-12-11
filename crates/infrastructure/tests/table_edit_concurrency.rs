@@ -32,6 +32,7 @@ async fn staged_update_conflicts_after_an_external_same_field_change() {
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     };
     let handle = connector.connect(&config, "").await.expect("connect");
     connector

@@ -413,6 +413,32 @@ impl DbProApp {
         }
     }
 
+    pub fn open_mongodb_connection_for_capture(&mut self, light: bool, state: &str) {
+        self.open_connection_dialog_for_capture(Some(light), false);
+        self.connection.dialog.set_draft(UiConnectionDraft {
+            driver: crate::UiDriver::MongoDb,
+            name: "MongoDB local".into(),
+            mongo_uri: if state == "error" { "mongodb:///" } else { "mongodb://localhost:27017/" }.into(),
+            database: "app".into(),
+            ..UiConnectionDraft::default()
+        });
+        match state {
+            "pending" => {
+                let request_id = self.next_request_id();
+                self.connection.lifecycle.set_pending_request(Some(request_id));
+                self.connection
+                    .lifecycle
+                    .set_pending_operation(Some(connection::PendingConnectionOperation::Test));
+            }
+            "error" => {
+                if let Err(message) = connection::logic::validate_connection_draft(self.connection.dialog.draft()) {
+                    self.connection.dialog.set_error(message);
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Open the connection dialog with a pending test for loading-state captures.
     pub fn open_connection_test_pending_for_capture(&mut self, light: bool) {
         self.open_connection_dialog_for_capture(Some(light), false);
@@ -459,6 +485,7 @@ impl DbProApp {
             cloud_snippet: String::new(),
             cloud_guidance: String::new(),
             create_if_missing: false,
+            mongo_uri: String::new(),
         });
         self.connection.dialog.clear_error();
         self.connection.dialog.clear_test();
@@ -483,6 +510,7 @@ impl DbProApp {
             ssl_mode: crate::UiSslMode::Disable,
             readonly: false,
             create_if_missing: false,
+            mongo_uri: None,
             tags: vec!["sample".to_owned(), "sqlite".to_owned()],
             group: Some("Local Samples".to_owned()),
             favorite: true,
@@ -513,6 +541,56 @@ impl DbProApp {
         self.query.editor.editor_search_open = false;
         self.query.editor.snippets_open = false;
         self.query.execution.query_txn_bar_open = false;
+    }
+
+    pub fn open_mongodb_workbench_for_capture(&mut self, light: bool, state: &str) {
+        self.preferences.dark_mode = !light;
+        self.theme = if light { DbProTheme::light() } else { DbProTheme::dark() };
+        let id = "capture-mongodb".to_owned();
+        self.connection.catalog.replace(vec![crate::UiConnectionSummary {
+            id: id.clone(),
+            name: "MongoDB sample".into(),
+            host: String::new(),
+            port: 0,
+            database: "app".into(),
+            username: String::new(),
+            driver: "MongoDB".into(),
+            ssl_mode: crate::UiSslMode::Disable,
+            readonly: false,
+            create_if_missing: false,
+            mongo_uri: Some("mongodb://localhost:27017/".into()),
+            tags: vec![],
+            group: None,
+            favorite: false,
+            environment: db_pro_core::domain::connection::ConnectionEnvironment::Development,
+        }]);
+        self.connection.lifecycle.set_active_connection_id(Some(id.clone()));
+        self.connection.lifecycle.set_connected(true);
+        self.workspace.activity = Activity::Queries;
+        self.workspace.active_tab = WorkspaceTab::Query;
+        self.document.reset_for_connection(id);
+        self.document.databases = vec!["app".into()];
+        self.document.database = Some("app".into());
+        self.document.collections = vec!["users".into(), "events".into()];
+        self.document.collection = Some("users".into());
+        match state {
+            "loading" => self.document.pending_request = Some(self.next_request_id()),
+            "error" => self.document.error = Some("MongoDB query failed; check the filter and retry".into()),
+            "normal" => {
+                self.document.documents = vec![db_pro_core::ports::DocumentRecord {
+                    bson: Vec::new(),
+                    extended_json: r#"{"_id":"sample-1","name":"Ada","role":"admin"}"#.into(),
+                    id_bson: None,
+                    fields: vec![
+                        db_pro_core::ports::DocumentField { name: "_id".into(), bson: vec![], extended_json: r#""sample-1""#.into() },
+                        db_pro_core::ports::DocumentField { name: "name".into(), bson: vec![], extended_json: r#""Ada""#.into() },
+                        db_pro_core::ports::DocumentField { name: "role".into(), bson: vec![], extended_json: r#""admin""#.into() },
+                    ],
+                }];
+                self.document.selected_document = Some(0);
+            }
+            _ => {}
+        }
     }
 
     /// Capture helper: same as query workspace but force light theme.
@@ -787,6 +865,7 @@ impl DbProApp {
             ssl_mode: crate::UiSslMode::Require,
             readonly: false,
             create_if_missing: false,
+            mongo_uri: None,
             tags: Vec::new(),
             group: None,
             favorite: false,
@@ -1030,6 +1109,7 @@ impl DbProApp {
             ssl_mode: crate::UiSslMode::Require,
             readonly: false,
             create_if_missing: false,
+            mongo_uri: None,
             tags: Vec::new(),
             group: None,
             favorite: false,
@@ -1167,6 +1247,7 @@ impl DbProApp {
             ssl_mode: crate::UiSslMode::Require,
             readonly: false,
             create_if_missing: false,
+            mongo_uri: None,
             tags: Vec::new(),
             group: None,
             favorite: false,
@@ -1241,6 +1322,7 @@ impl DbProApp {
             ssl_mode: crate::UiSslMode::Disable,
             readonly: false,
             create_if_missing: false,
+            mongo_uri: None,
             tags: Vec::new(),
             group: None,
             favorite: false,

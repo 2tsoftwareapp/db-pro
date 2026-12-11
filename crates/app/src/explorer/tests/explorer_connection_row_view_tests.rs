@@ -8,7 +8,7 @@ fn connection_badges_identify_each_provider_and_preserve_errors() {
             id: "badge-test".into(), name: "Badge test".into(), host: String::new(),
             port: 0, database: String::new(), username: String::new(), driver: driver.into(),
             ssl_mode: UiSslMode::Disable, readonly: false, create_if_missing: false,
-            tags: vec![], group: None, favorite: false, environment: Default::default(),
+            mongo_uri: None, tags: vec![], group: None, favorite: false, environment: Default::default(),
         };
         let mut context = ConnectionRowContext {
             theme: DbProTheme::dark(), connection: &connection,

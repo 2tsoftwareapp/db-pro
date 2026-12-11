@@ -27,7 +27,7 @@ impl SqlDialect for DriverDialect {
             DriverType::Postgres => format!("${index}"),
             DriverType::SqlServer => format!("@p{index}"),
             DriverType::Oracle => format!(":{index}"),
-            DriverType::Mysql | DriverType::SQLite => "?".to_owned(),
+            DriverType::Mysql | DriverType::SQLite | DriverType::MongoDb => "?".to_owned(),
         }
     }
 
@@ -36,7 +36,9 @@ impl SqlDialect for DriverDialect {
             DriverType::Mysql => format!("`{}`", name.replace('`', "``")),
             DriverType::SqlServer => format!("[{}]", name.replace(']', "]]")),
             DriverType::Oracle => format!("\"{}\"", name.replace('"', "\"\"")),
-            DriverType::Postgres | DriverType::SQLite => format!("\"{}\"", name.replace('"', "\"\"")),
+            DriverType::Postgres | DriverType::SQLite | DriverType::MongoDb => {
+                format!("\"{}\"", name.replace('"', "\"\""))
+            }
         }
     }
 
@@ -44,7 +46,7 @@ impl SqlDialect for DriverDialect {
         match self.driver {
             DriverType::Mysql => format!("CAST({column} AS CHAR) LIKE {placeholder} ESCAPE '\\\\'"),
             DriverType::SqlServer => format!("CAST({column} AS NVARCHAR(MAX)) LIKE {placeholder} ESCAPE '\\'"),
-            DriverType::Postgres | DriverType::SQLite => {
+            DriverType::Postgres | DriverType::SQLite | DriverType::MongoDb => {
                 format!("CAST({column} AS TEXT) LIKE {placeholder} ESCAPE '\\'")
             }
             DriverType::Oracle => format!("TO_CHAR({column}) LIKE {placeholder} ESCAPE '\\'"),

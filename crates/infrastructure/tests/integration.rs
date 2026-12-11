@@ -43,6 +43,7 @@ async fn setup_fixture() -> (SQLiteConnector, db_pro_core::domain::connection::C
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     };
 
     let handle = connector.connect(&config, "").await.expect("connect failed");
@@ -199,6 +200,7 @@ async fn test_connection_succeeds() {
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     };
     connector.test_connection(&config, "").await.unwrap();
 }
@@ -252,6 +254,7 @@ async fn sqlite_query_cancel_interrupts_vm_and_waits_for_actor_recovery() {
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     };
     let handle = connector.connect(&config, "").await.unwrap();
     let expensive_query = "WITH RECURSIVE numbers(value) AS (\
@@ -294,6 +297,7 @@ async fn sqlite_transaction_timeout_waits_for_rollback_before_returning() {
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     };
     let handle = connector.connect(&config, "").await.unwrap();
     connector
@@ -354,6 +358,7 @@ async fn sqlite_transaction_commit_failure_reports_unknown_outcome() {
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     };
     let handle = connector.connect(&config, "").await.unwrap();
     connector
@@ -414,6 +419,7 @@ async fn sqlite_execute_batch_timeout_waits_for_rollback_before_returning() {
         environment: Default::default(),
         readonly: false,
         create_if_missing: false,
+        mongo: None,
     };
     let handle = connector.connect(&config, "").await.unwrap();
     connector

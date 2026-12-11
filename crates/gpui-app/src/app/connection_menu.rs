@@ -103,6 +103,7 @@ pub(super) fn connection_uri(summary: &UiConnectionSummary) -> String {
         Some(DriverType::Mysql) => "mysql",
         Some(DriverType::SqlServer) => "sqlserver",
         Some(DriverType::Oracle) => "oracle",
+        Some(DriverType::MongoDb) => return summary.mongo_uri.clone().unwrap_or_default(),
         None => {
             return format!(
                 "{}@{}:{}/{}",
