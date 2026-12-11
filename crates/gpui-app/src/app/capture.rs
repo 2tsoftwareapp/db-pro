@@ -8,13 +8,14 @@ use std::process::Command;
 use std::time::Duration;
 
 use db_pro_core::domain::connection::{ConnectionConfig, DriverType, SslMode, PRODUCT_MAX_ROWS};
-use db_pro_protocol::UiDriver;
+use db_pro_protocol::{UiConnectionSummary, UiDriver, UiSslMode};
 use db_pro_runtime::DbProRuntime;
 use gpui_kit::{AnyWindowHandle, Context, Task, Window};
 
 use super::command_palette::{PaletteMode, QuickOpenScope};
 use super::workspace_section::WorkspaceSection;
 use super::MigrationShell;
+use crate::mongodb_workbench::MongoCaptureState;
 
 const CAPTURE_TO_ENV: &str = "DB_PRO_CAPTURE_TO";
 const CAPTURE_STATE_ENV: &str = "DB_PRO_CAPTURE_STATE";
@@ -107,6 +108,10 @@ pub(crate) enum CaptureState {
     Palette,
     TablePreviewEditing,
     TablePreviewRecord,
+    MongoDb,
+    MongoDbLoading,
+    MongoDbError,
+    MongoDbEmpty,
 }
 
 impl CaptureState {
@@ -123,6 +128,10 @@ impl CaptureState {
             "table_preview_record" | "table-preview-record" => Some(Self::TablePreviewRecord),
             "table_tabs" | "table-tabs" => Some(Self::TableTabs),
             "table_tabs_switch" | "table-tabs-switch" => Some(Self::TableTabsSwitch),
+            "mongodb" => Some(Self::MongoDb),
+            "mongodb_loading" | "mongodb-loading" => Some(Self::MongoDbLoading),
+            "mongodb_error" | "mongodb-error" => Some(Self::MongoDbError),
+            "mongodb_empty" | "mongodb-empty" => Some(Self::MongoDbEmpty),
             "er_diagram" | "er-diagram" => Some(Self::ErDiagram),
             "saved_tasks" | "saved-tasks" | "tasks" => Some(Self::SavedTasks),
             "settings" => Some(Self::Settings),
@@ -132,7 +141,15 @@ impl CaptureState {
     }
 
     pub(crate) fn needs_sample_database(self) -> bool {
-        !matches!(self, Self::Connections | Self::ConnectionEditor)
+        !matches!(
+            self,
+            Self::Connections
+                | Self::ConnectionEditor
+                | Self::MongoDb
+                | Self::MongoDbLoading
+                | Self::MongoDbError
+                | Self::MongoDbEmpty
+        )
     }
 }
 
@@ -311,7 +328,50 @@ impl MigrationShell {
                 }
                 self.start_capture_settle(cx);
             }
+            CaptureState::MongoDb
+            | CaptureState::MongoDbLoading
+            | CaptureState::MongoDbError
+            | CaptureState::MongoDbEmpty => {
+                self.step_mongodb_capture(state, window, cx);
+            }
             _ => self.step_database_capture(state, phase, sample_id.as_deref(), window, cx),
+        }
+    }
+
+    fn step_mongodb_capture(&mut self, state: CaptureState, window: &mut Window, cx: &mut Context<Self>) {
+        if self.active_workspace().is_none() {
+            self.add_workspace(
+                UiConnectionSummary {
+                    id: "capture-mongodb".into(),
+                    name: "MongoDB sample".into(),
+                    host: String::new(),
+                    port: 0,
+                    database: "app".into(),
+                    username: String::new(),
+                    driver: "MongoDB".into(),
+                    ssl_mode: UiSslMode::Disable,
+                    readonly: false,
+                    create_if_missing: false,
+                    mongo_uri: Some("mongodb://localhost:27017/".into()),
+                    tags: vec![],
+                    group: None,
+                    favorite: false,
+                    environment: Default::default(),
+                },
+                window,
+                cx,
+            );
+        }
+        if let Some(panel) = self.active_workspace().and_then(|workspace| workspace.mongodb.clone()) {
+            let capture_state = match state {
+                CaptureState::MongoDb => MongoCaptureState::Normal,
+                CaptureState::MongoDbLoading => MongoCaptureState::Loading,
+                CaptureState::MongoDbError => MongoCaptureState::Error,
+                CaptureState::MongoDbEmpty => MongoCaptureState::Empty,
+                _ => return,
+            };
+            panel.update(cx, |panel, cx| panel.seed_capture(capture_state, cx));
+            self.start_capture_settle(cx);
         }
     }
 
@@ -519,7 +579,12 @@ impl MigrationShell {
                 );
                 self.start_capture_settle(cx);
             }
-            CaptureState::Connections | CaptureState::ConnectionEditor => {}
+            CaptureState::Connections
+            | CaptureState::ConnectionEditor
+            | CaptureState::MongoDb
+            | CaptureState::MongoDbLoading
+            | CaptureState::MongoDbError
+            | CaptureState::MongoDbEmpty => {}
         }
     }
 

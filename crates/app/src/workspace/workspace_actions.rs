@@ -576,11 +576,12 @@ impl DbProApp {
         match state {
             "loading" => self.document.pending_request = Some(self.next_request_id()),
             "error" => self.document.error = Some("MongoDB query failed; check the filter and retry".into()),
-            "normal" => {
+            "normal" | "edit" => {
                 self.document.documents = vec![db_pro_core::ports::DocumentRecord {
                     bson: Vec::new(),
                     extended_json: r#"{"_id":"sample-1","name":"Ada","role":"admin"}"#.into(),
-                    id_bson: None,
+                    // Capture-only value enables the editor; no database request is sent.
+                    id_bson: (state == "edit").then(|| vec![1]),
                     fields: vec![
                         db_pro_core::ports::DocumentField { name: "_id".into(), bson: vec![], extended_json: r#""sample-1""#.into() },
                         db_pro_core::ports::DocumentField { name: "name".into(), bson: vec![], extended_json: r#""Ada""#.into() },

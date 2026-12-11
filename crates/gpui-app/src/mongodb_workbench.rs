@@ -1,6 +1,6 @@
 use db_pro_core::ports::{
-    DocumentAction, DocumentFieldChange, DocumentNamespace, DocumentRecord, DocumentResponse, DocumentUpdateOutcome,
-    FindDocuments, UpdateDocument,
+    DocumentAction, DocumentField, DocumentFieldChange, DocumentNamespace, DocumentRecord, DocumentResponse,
+    DocumentUpdateOutcome, FindDocuments, UpdateDocument,
 };
 use db_pro_protocol::{RequestId, TaskBridgeSender, UiCommand, UiConnectionSummary, UiEvent};
 use gpui_kit::component::{
@@ -36,7 +36,52 @@ pub(crate) struct MongoWorkbench {
     notice: Option<String>,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum MongoCaptureState {
+    Normal,
+    Loading,
+    Error,
+    Empty,
+}
+
 impl MongoWorkbench {
+    pub(crate) fn seed_capture(&mut self, state: MongoCaptureState, cx: &mut Context<Self>) {
+        self.pending = None;
+        self.error = None;
+        self.databases = vec!["app".into()];
+        self.database = Some("app".into());
+        self.collections = vec!["users".into(), "events".into()];
+        self.collection = Some("users".into());
+        self.documents.clear();
+        self.selected = None;
+        match state {
+            MongoCaptureState::Normal => {
+                self.documents.push(DocumentRecord {
+                    bson: Vec::new(),
+                    extended_json: r#"{"_id":"sample-1","name":"Ada","role":"admin"}"#.into(),
+                    id_bson: None,
+                    fields: vec![
+                        DocumentField {
+                            name: "_id".into(),
+                            bson: Vec::new(),
+                            extended_json: r#""sample-1""#.into(),
+                        },
+                        DocumentField {
+                            name: "name".into(),
+                            bson: Vec::new(),
+                            extended_json: r#""Ada""#.into(),
+                        },
+                    ],
+                });
+                self.selected = Some(0);
+            }
+            MongoCaptureState::Loading => self.pending = Some(self.bridge.next_request_id()),
+            MongoCaptureState::Error => self.error = Some("MongoDB query failed; check the filter and retry".into()),
+            MongoCaptureState::Empty => {}
+        }
+        cx.notify();
+    }
+
     pub(crate) fn new(
         bridge: TaskBridgeSender,
         connection: UiConnectionSummary,
@@ -267,7 +312,7 @@ impl MongoWorkbench {
     fn render_namespaces(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let mut content = div().flex().flex_col().gap_3();
         content = content.child(Label::new("Databases"));
-        if self.databases.is_empty() && self.pending.is_none() {
+        if self.databases.is_empty() && self.pending.is_none() && self.error.is_none() {
             content = content.child(Label::new("No databases available for this account."));
         }
         let mut database_buttons = div().flex().flex_wrap().gap_2();
@@ -285,7 +330,7 @@ impl MongoWorkbench {
         content = content.child(database_buttons);
         if let Some(database) = &self.database {
             content = content.child(Label::new(format!("Collections · {database}")));
-            if self.collections.is_empty() && self.pending.is_none() {
+            if self.collections.is_empty() && self.pending.is_none() && self.error.is_none() {
                 content = content.child(Label::new("No collections in this database."));
             }
             let mut buttons = div().flex().flex_wrap().gap_2();
@@ -351,7 +396,7 @@ impl MongoWorkbench {
                 }
                 content = content.child(paging);
             }
-            if self.documents.is_empty() && self.pending.is_none() {
+            if self.documents.is_empty() && self.pending.is_none() && self.error.is_none() {
                 content = content.child(Label::new("No documents match this request."));
             }
             let mut documents = div().flex().flex_wrap().gap_2();

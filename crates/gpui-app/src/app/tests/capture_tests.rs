@@ -21,6 +21,13 @@ fn parses_all_capture_states_and_aliases() {
     assert_eq!(CaptureState::parse("query_chart"), Some(CaptureState::QueryChart));
     assert_eq!(CaptureState::parse("table_preview"), Some(CaptureState::TablePreview));
     assert_eq!(CaptureState::parse("table_tabs"), Some(CaptureState::TableTabs));
+    assert_eq!(CaptureState::parse("mongodb"), Some(CaptureState::MongoDb));
+    assert_eq!(
+        CaptureState::parse("mongodb_loading"),
+        Some(CaptureState::MongoDbLoading)
+    );
+    assert_eq!(CaptureState::parse("mongodb_error"), Some(CaptureState::MongoDbError));
+    assert_eq!(CaptureState::parse("mongodb_empty"), Some(CaptureState::MongoDbEmpty));
     assert_eq!(
         CaptureState::parse("table_tabs_switch"),
         Some(CaptureState::TableTabsSwitch)
@@ -47,6 +54,7 @@ fn resolves_state_with_legacy_connection_form_fallback() {
 fn sample_database_requirement_matches_workspace_views() {
     assert!(!CaptureState::Connections.needs_sample_database());
     assert!(!CaptureState::ConnectionEditor.needs_sample_database());
+    assert!(!CaptureState::MongoDb.needs_sample_database());
     assert!(CaptureState::Query.needs_sample_database());
     assert!(CaptureState::QuerySidebarExpanded.needs_sample_database());
     assert!(CaptureState::QuerySidebarEmpty.needs_sample_database());

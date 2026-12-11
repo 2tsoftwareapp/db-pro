@@ -22,6 +22,9 @@ State: `RUNTIME_VERIFY`. The implementation is in the worktree; this is not a co
 - `cargo +1.100.1 build --release --locked -p db-pro-native -q` — passed.
 - `cargo +1.100.1 test -p db-pro-app -q` — 829 passed on `f90b20c247792e3a13d450678b6502d65827a7ba` source.
 - `cargo +1.100.1 build -p db-pro-native --features capture -q` and `cargo +nightly fmt --all -- --check` — passed on the follow-up workbench chrome change.
+- `cargo +1.100.1 check -p db-pro-app -p db-pro-gpui --all-targets -q` — passed after MongoDB workbench capture and error-state changes.
+- `cargo +1.100.1 test -p db-pro-gpui --bin db-pro-gpui -q` — 188 passed.
+- `cargo +1.100.1 build -p db-pro-gpui -q` and `cargo +1.100.1 build -p db-pro-native --features capture -q` — passed for this capture pass.
 
 ## Native egui visual evidence
 
@@ -31,10 +34,12 @@ GPUI form captured and inspected in Light and Dark at 1280×800, 1440×900 and 1
 
 egui document workbench capture ran on `f90b20c247792e3a13d450678b6502d65827a7ba`: normal state at 1280×800, 1440×900 and 1920×1080; loading, error and empty at 1280×800, each in Light and Dark. Images: `/tmp/dbpro_mongodb_workbench_{light,dark}_{1280,1440,1920}_normal.png` and `/tmp/dbpro_mongodb_workbench_{light,dark}_1280_{loading,error,empty}.png`. An initial capture revealed stale SQL sidebar/status chrome, which was corrected. Final-source normal captures at 1280×800 in both themes were inspected again; the other captures preceded the final status-only adjustment. Capture data is synthetic; MongoDB operations were verified separately against Docker.
 
+GPUI document workbench was captured in Light/Dark normal state at 1280×800, 1440×900 and 1920×1080, and loading/error/empty at 1280×800. Images: `/tmp/dbpro_gpui_mongodb_workbench_{light,dark}_{1280,1440,1920}_normal.png` and `/tmp/dbpro_gpui_mongodb_workbench_{light,dark}_1280_{loading,error,empty}.png`. The error view was recaptured after suppressing contradictory empty-state messages; final dark error and representative normal/empty captures were inspected. egui error was also recaptured and inspected after the same fix. An egui edit fixture now exposes field controls for visual capture; `/tmp/dbpro_mongodb_workbench_light_1920_edit.png` was inspected. These captures use synthetic data and do not prove provider connectivity.
+
 ## Pending gates
 
 - Live `mongodb+srv://` DNS/cluster fixture, including Atlas TLS and auth options.
-- GPUI document workbench visual evidence at required sizes and states; egui edit-state visual evidence and final-source recapture of the full egui matrix.
+- Final-source recapture of the full egui matrix after the latest layout change.
 - Independent review and provider-specific PostgreSQL/SQLite runtime checks.
 
 No provider-specific PostgreSQL or SQLite runtime claim is inferred from MongoDB tests.

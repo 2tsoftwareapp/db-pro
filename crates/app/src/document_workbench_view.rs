@@ -1,4 +1,6 @@
-use db_pro_core::ports::{DocumentAction, DocumentFieldChange, DocumentNamespace, DocumentResponse, FindDocuments, UpdateDocument};
+use db_pro_core::ports::{
+    DocumentAction, DocumentFieldChange, DocumentNamespace, DocumentResponse, FindDocuments, UpdateDocument,
+};
 use db_pro_ui::components::{Button, Input, Textarea};
 use db_pro_ui::RequestId;
 use eframe::egui::{self, RichText};
@@ -13,7 +15,12 @@ impl DbProApp {
         }
     }
 
-    pub(super) fn on_document_response(&mut self, request_id: RequestId, connection_id: &str, response: DocumentResponse) {
+    pub(super) fn on_document_response(
+        &mut self,
+        request_id: RequestId,
+        connection_id: &str,
+        response: DocumentResponse,
+    ) {
         let refresh = self.document.apply(request_id, connection_id, response);
         if refresh {
             self.find_documents();
@@ -21,7 +28,8 @@ impl DbProApp {
     }
 
     fn find_documents(&mut self) {
-        let (Some(database), Some(collection)) = (self.document.database.clone(), self.document.collection.clone()) else {
+        let (Some(database), Some(collection)) = (self.document.database.clone(), self.document.collection.clone())
+        else {
             return;
         };
         self.document.aggregate_result = false;
@@ -36,7 +44,8 @@ impl DbProApp {
     }
 
     fn aggregate_documents(&mut self) {
-        let (Some(database), Some(collection)) = (self.document.database.clone(), self.document.collection.clone()) else {
+        let (Some(database), Some(collection)) = (self.document.database.clone(), self.document.collection.clone())
+        else {
             return;
         };
         self.document.aggregate_result = true;
@@ -48,17 +57,26 @@ impl DbProApp {
     }
 
     fn submit_document_edit(&mut self, remove: bool) {
-        let Some(index) = self.document.selected_document else { return };
-        let Some(record) = self.document.documents.get(index) else { return };
+        let Some(index) = self.document.selected_document else {
+            return;
+        };
+        let Some(record) = self.document.documents.get(index) else {
+            return;
+        };
         let Some(id_bson) = record.id_bson.clone() else {
             self.document.error = Some("Document has no _id and cannot be edited".into());
             return;
         };
-        let (Some(database), Some(collection)) = (self.document.database.clone(), self.document.collection.clone()) else {
+        let (Some(database), Some(collection)) = (self.document.database.clone(), self.document.collection.clone())
+        else {
             return;
         };
         let field = self.document.edit_field.clone();
-        let expected_bson = record.fields.iter().find(|item| item.name == field).map(|item| item.bson.clone());
+        let expected_bson = record
+            .fields
+            .iter()
+            .find(|item| item.name == field)
+            .map(|item| item.bson.clone());
         let request = UpdateDocument {
             namespace: DocumentNamespace { database, collection },
             id_bson,
@@ -73,7 +91,10 @@ impl DbProApp {
             return;
         }
         self.document.confirm_update = false;
-        self.send_document_action(DocumentAction::Update { request, confirmed: true });
+        self.send_document_action(DocumentAction::Update {
+            request,
+            confirmed: true,
+        });
     }
 
     pub(super) fn draw_document_workbench(&mut self, ui: &mut egui::Ui) {
@@ -101,7 +122,10 @@ impl DbProApp {
 
         ui.add_space(crate::tokens::SPACE_MD);
         ui.label(RichText::new("DATABASES").color(self.theme.text_muted));
-        if self.document.databases.is_empty() && self.document.pending_request.is_none() {
+        if self.document.databases.is_empty()
+            && self.document.pending_request.is_none()
+            && self.document.error.is_none()
+        {
             ui.label("No databases available for this account.");
         }
         let databases = self.document.databases.clone();
@@ -122,7 +146,10 @@ impl DbProApp {
         if let Some(database) = &self.document.database {
             ui.add_space(crate::tokens::SPACE_SM);
             ui.label(RichText::new(format!("COLLECTIONS · {database}")).color(self.theme.text_muted));
-            if self.document.collections.is_empty() && self.document.pending_request.is_none() {
+            if self.document.collections.is_empty()
+                && self.document.pending_request.is_none()
+                && self.document.error.is_none()
+            {
                 ui.label("No collections available in this database.");
             }
             let collections = self.document.collections.clone();
@@ -131,7 +158,7 @@ impl DbProApp {
                     if Button::new(self.theme).text(&collection).show(ui).clicked() {
                         self.document.collection = Some(collection);
                         self.document.documents.clear();
-                    self.document.page = 0;
+                        self.document.page = 0;
                         self.find_documents();
                     }
                 }
@@ -175,21 +202,34 @@ impl DbProApp {
                     self.find_documents();
                 }
                 ui.label(format!("Page {}", self.document.page + 1));
-                if self.document.documents.len() == 100 && Button::new(self.theme).text("Next page").show(ui).clicked() {
+                if self.document.documents.len() == 100 && Button::new(self.theme).text("Next page").show(ui).clicked()
+                {
                     self.document.page += 1;
                     self.find_documents();
                 }
             });
         }
-        if self.document.documents.is_empty() && self.document.pending_request.is_none() {
+        if self.document.documents.is_empty()
+            && self.document.pending_request.is_none()
+            && self.document.error.is_none()
+        {
             ui.label("No documents match this request.");
         }
-        let labels = self.document.documents.iter().enumerate().map(|(index, record)| {
-            let id = record.fields.iter().find(|field| field.name == "_id")
-                .map(|field| field.extended_json.chars().take(56).collect::<String>())
-                .unwrap_or_else(|| "no _id".into());
-            (index, format!("{} · {}", index + 1, id))
-        }).collect::<Vec<_>>();
+        let labels = self
+            .document
+            .documents
+            .iter()
+            .enumerate()
+            .map(|(index, record)| {
+                let id = record
+                    .fields
+                    .iter()
+                    .find(|field| field.name == "_id")
+                    .map(|field| field.extended_json.chars().take(56).collect::<String>())
+                    .unwrap_or_else(|| "no _id".into());
+                (index, format!("{} · {}", index + 1, id))
+            })
+            .collect::<Vec<_>>();
         ui.horizontal_wrapped(|ui| {
             for (index, label) in labels {
                 if Button::new(self.theme).text(&label).show(ui).clicked() {
@@ -203,17 +243,31 @@ impl DbProApp {
     }
 
     fn draw_document_editor(&mut self, ui: &mut egui::Ui) {
-        let Some(index) = self.document.selected_document else { return };
-        let Some(record) = self.document.documents.get(index) else { return };
+        let Some(index) = self.document.selected_document else {
+            return;
+        };
+        let Some(record) = self.document.documents.get(index) else {
+            return;
+        };
         let mut display = record.extended_json.clone();
-        Textarea::new(&mut display, "", self.theme).label("Selected document · canonical Extended JSON")
-            .min_rows(10).read_only(true).show(ui);
-        if self.document.aggregate_result || self.active_connection().is_some_and(|connection| connection.readonly) || record.id_bson.is_none() {
+        Textarea::new(&mut display, "", self.theme)
+            .label("Selected document · canonical Extended JSON")
+            .min_rows(4)
+            .read_only(true)
+            .show(ui);
+        if self.document.aggregate_result
+            || self.active_connection().is_some_and(|connection| connection.readonly)
+            || record.id_bson.is_none()
+        {
             ui.label(RichText::new("Editing is unavailable for this result.").color(self.theme.text_muted));
             return;
         }
-        let fields = record.fields.iter().filter(|field| field.name != "_id")
-            .map(|field| (field.name.clone(), field.extended_json.clone())).collect::<Vec<_>>();
+        let fields = record
+            .fields
+            .iter()
+            .filter(|field| field.name != "_id")
+            .map(|field| (field.name.clone(), field.extended_json.clone()))
+            .collect::<Vec<_>>();
         ui.horizontal_wrapped(|ui| {
             for (name, value) in fields {
                 if Button::new(self.theme).text(&name).show(ui).clicked() {
@@ -224,15 +278,29 @@ impl DbProApp {
             }
         });
         Input::new(&mut self.document.edit_field, "Top-level field name", self.theme)
-            .label("Field").id_salt("mongo_edit_field").width(ui.available_width()).show(ui);
+            .label("Field")
+            .id_salt("mongo_edit_field")
+            .width(ui.available_width())
+            .show(ui);
         Textarea::new(&mut self.document.edit_value, r#"{"$numberLong":"42"}"#, self.theme)
-            .label("New value · Extended JSON").min_rows(3).show(ui);
+            .label("New value · Extended JSON")
+            .min_rows(3)
+            .show(ui);
         if self.document.confirm_update {
-            let target = record.fields.iter().find(|field| field.name == "_id")
-                .map(|field| field.extended_json.as_str()).unwrap_or("unknown");
-            ui.label(RichText::new(format!("Confirm update in {}.{} for _id {target}",
-                self.document.database.as_deref().unwrap_or_default(),
-                self.document.collection.as_deref().unwrap_or_default())).color(self.theme.text_muted));
+            let target = record
+                .fields
+                .iter()
+                .find(|field| field.name == "_id")
+                .map(|field| field.extended_json.as_str())
+                .unwrap_or("unknown");
+            ui.label(
+                RichText::new(format!(
+                    "Confirm update in {}.{} for _id {target}",
+                    self.document.database.as_deref().unwrap_or_default(),
+                    self.document.collection.as_deref().unwrap_or_default()
+                ))
+                .color(self.theme.text_muted),
+            );
             ui.horizontal(|ui| {
                 if Button::new(self.theme).text("Confirm set").show(ui).clicked() {
                     self.submit_document_edit(false);

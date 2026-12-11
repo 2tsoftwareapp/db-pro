@@ -10,5 +10,5 @@
 - [x] Light/Dark egui connection form capture at three sizes, including pending/error at 1280×800
 - [x] Light/Dark GPUI connection form capture at three sizes
 - [x] egui document workbench capture: normal at three sizes in Light/Dark; loading/error/empty at 1280×800 in Light/Dark
-- [ ] GPUI document workbench runtime visual matrix and egui edit-state capture
+- [x] GPUI document workbench runtime visual matrix and egui edit-state capture
 - [ ] Workspace quality gates and independent review

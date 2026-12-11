@@ -341,6 +341,7 @@ pub(crate) fn driver_short_tag(driver: &str) -> &'static str {
         "mysql" => "MySQL",
         "sql server" | "sqlserver" => "MSSQL",
         "oracle" => "ORA",
+        "mongodb" => "Mongo",
         _ => "DB",
     }
 }
@@ -352,6 +353,7 @@ pub(crate) fn driver_accent_color(driver: &str, theme: &Theme) -> Hsla {
         "mysql" => theme.warning,
         "sql server" | "sqlserver" => theme.danger,
         "oracle" => theme.danger,
+        "mongodb" => theme.success,
         _ => theme.muted_foreground,
     }
 }

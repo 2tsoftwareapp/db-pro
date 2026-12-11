@@ -31,6 +31,7 @@ fn driver_short_tags_cover_all_supported_engines() {
     assert_eq!(driver_short_tag("MySQL"), "MySQL");
     assert_eq!(driver_short_tag("SQL Server"), "MSSQL");
     assert_eq!(driver_short_tag("Oracle"), "ORA");
+    assert_eq!(driver_short_tag("MongoDB"), "Mongo");
     assert_eq!(driver_short_tag("Unknown"), "DB");
 }
 
