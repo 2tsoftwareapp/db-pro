@@ -10,7 +10,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    div, px, AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Pixels,
     StatefulInteractiveElement as _, Styled as _,
 };
 
@@ -27,6 +27,8 @@ use crate::app::theme::{object_kind_color, ObjectKindToken};
 use crate::app::tokens;
 
 const TREE_INDENT_STEP: f32 = 16.;
+/// Object-kind icons sit a step above `xsmall` so their colors read at a glance.
+pub(super) const OBJECT_ICON_SIZE: Pixels = px(14.);
 
 /// Wraps a tree row with `depth` vertical guide rails so every hierarchy level
 /// (`Group → Schema → Table → Section → Member`) reads cleanly at a glance.
@@ -146,7 +148,7 @@ pub(super) fn render_sidebar_schema_row(state: SchemaRowState<'_>, cx: &mut Cont
             })
             .xsmall(),
         )
-        .child(Icon::new(LucideIcon::Database).xsmall())
+        .child(Icon::new(LucideIcon::Database).size(OBJECT_ICON_SIZE).text_color(cx.theme().warning))
         .child(div().flex_1().min_w(px(0.)).truncate().child(state.name.to_owned()))
         .child(
             div()
@@ -221,7 +223,7 @@ pub(super) fn render_sidebar_table_entry(state: TableRowState<'_>, cx: &mut Cont
         .child(Icon::new(chevron).xsmall().text_color(colors.muted_foreground))
         .child(
             Icon::new(object_icon(ObjectKind::Tables))
-                .xsmall()
+                .size(OBJECT_ICON_SIZE)
                 .text_color(object_kind_color(ObjectKindToken::Table, cx.theme())),
         )
         .child(div().flex_1().min_w(px(0.)).child(render_highlighted_text(
@@ -356,21 +358,21 @@ fn render_column_left(
         .when(!has_relation_icon, |row| {
             row.child(
                 Icon::new(LucideIcon::Columns3)
-                    .xsmall()
-                    .text_color(colors.muted_foreground),
+                    .size(OBJECT_ICON_SIZE)
+                    .text_color(object_kind_color(ObjectKindToken::Column, cx.theme())),
             )
         })
         .children(badges.iter().filter_map(|badge| {
             match badge {
                 ColumnBadge::Pk => Some(
                     Icon::new(LucideIcon::KeyRound)
-                        .xsmall()
+                        .size(OBJECT_ICON_SIZE)
                         .text_color(object_kind_color(ObjectKindToken::PrimaryKey, cx.theme()))
                         .into_any_element(),
                 ),
                 ColumnBadge::Fk => Some(
                     Icon::new(LucideIcon::Link2)
-                        .xsmall()
+                        .size(OBJECT_ICON_SIZE)
                         .text_color(object_kind_color(ObjectKindToken::ForeignKey, cx.theme()))
                         .into_any_element(),
                 ),
@@ -466,9 +468,9 @@ pub(super) fn render_sidebar_index_row(
                 .min_w(px(0.))
                 .flex_1()
                 .child(
-                    Icon::new(LucideIcon::KeyRound)
-                        .xsmall()
-                        .text_color(cx.theme().muted_foreground),
+                    Icon::new(LucideIcon::ArrowDownWideNarrow)
+                        .size(OBJECT_ICON_SIZE)
+                        .text_color(object_kind_color(ObjectKindToken::Index, cx.theme())),
                 )
                 .child(div().truncate().text_color(cx.theme().muted_foreground).child(label)),
         )
@@ -509,7 +511,7 @@ pub(super) fn render_sidebar_fk_row(
                 .flex_1()
                 .child(
                     Icon::new(LucideIcon::Link2)
-                        .xsmall()
+                        .size(OBJECT_ICON_SIZE)
                         .text_color(object_kind_color(ObjectKindToken::ForeignKey, cx.theme())),
                 )
                 .child(div().truncate().text_color(cx.theme().muted_foreground).child(summary)),
@@ -563,7 +565,7 @@ pub(super) fn render_sidebar_trigger_row(
             .gap_1()
             .min_w(px(0.))
             .flex_1()
-            .child(Icon::new(LucideIcon::Zap).xsmall().text_color(trigger_color))
+            .child(Icon::new(LucideIcon::Zap).size(OBJECT_ICON_SIZE).text_color(trigger_color))
             .child(
                 div()
                     .truncate()
@@ -607,10 +609,10 @@ pub(super) fn render_sidebar_table_section_row(
         LucideIcon::ChevronRight
     };
     let (icon, icon_color) = match section {
-        TableSectionKind::Columns => (LucideIcon::Columns3, colors.muted_foreground),
+        TableSectionKind::Columns => (LucideIcon::Columns3, object_kind_color(ObjectKindToken::Column, cx.theme())),
         TableSectionKind::Indexes => (
-            LucideIcon::KeyRound,
-            object_kind_color(ObjectKindToken::PrimaryKey, cx.theme()),
+            LucideIcon::ArrowDownWideNarrow,
+            object_kind_color(ObjectKindToken::Index, cx.theme()),
         ),
         TableSectionKind::ForeignKeys => (
             LucideIcon::Link2,
@@ -647,8 +649,8 @@ pub(super) fn render_sidebar_table_section_row(
         .child(Icon::new(chevron).xsmall().text_color(colors.muted_foreground))
         .child(
             Icon::new(icon)
-                .xsmall()
-                .text_color(if dimmed { colors.muted_foreground } else { icon_color }),
+                .size(OBJECT_ICON_SIZE)
+                .text_color(if dimmed { icon_color.opacity(0.7) } else { icon_color }),
         )
         .child(
             div()

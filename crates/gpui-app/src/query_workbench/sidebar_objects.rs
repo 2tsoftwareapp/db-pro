@@ -15,6 +15,7 @@ use super::sidebar_menu::{with_sidebar_menu, SidebarMenuItem};
 use super::sidebar_model::{is_open_preview_click, object_icon, SidebarCursor, SidebarMenuTarget};
 use super::sidebar_rows::{row_height_for, selection_bar, spaced_uppercase, sub_row_height_for};
 use super::QueryWorkbench;
+use super::sidebar_rows::OBJECT_ICON_SIZE;
 use crate::app::theme::{object_kind_color, ObjectKindToken};
 use crate::app::tokens;
 
@@ -113,7 +114,7 @@ pub(super) fn render_sidebar_object_group_row(
             this.toggle_sidebar_object_group(kind, cx);
         }))
         .child(Icon::new(chevron).xsmall().text_color(colors.muted_foreground))
-        .child(Icon::new(object_icon(kind)).xsmall().text_color(kind_color))
+        .child(Icon::new(object_icon(kind)).size(OBJECT_ICON_SIZE).text_color(kind_color))
         .child(
             div()
                 .flex()
@@ -195,7 +196,7 @@ pub(super) fn render_sidebar_object_item_row(
         }))
         .child(
             Icon::new(object_icon(kind))
-                .xsmall()
+                .size(OBJECT_ICON_SIZE)
                 .text_color(object_kind_color(kind.token(), cx.theme())),
         )
         .child(div().flex_1().min_w(px(0.)).truncate().child(name))

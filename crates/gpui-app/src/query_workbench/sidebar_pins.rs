@@ -151,7 +151,7 @@ impl QueryWorkbench {
             }))
             .child(
                 Icon::new(LucideIcon::Table)
-                    .xsmall()
+                    .size(super::sidebar_rows::OBJECT_ICON_SIZE)
                     .text_color(object_kind_color(ObjectKindToken::Table, cx.theme())),
             )
             .child(div().flex_1().min_w(px(0.)).truncate().child(display))

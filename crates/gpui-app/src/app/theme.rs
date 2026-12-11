@@ -362,17 +362,22 @@ pub(crate) enum ObjectKindToken {
     View,
     Function,
     Trigger,
+    Column,
+    Index,
     PrimaryKey,
     ForeignKey,
 }
 
 pub(crate) fn object_kind_color(kind: ObjectKindToken, theme: &Theme) -> Hsla {
     match kind {
-        ObjectKindToken::Table => theme.info,
-        ObjectKindToken::View => theme.primary,
-        ObjectKindToken::Function | ObjectKindToken::PrimaryKey => theme.warning,
-        ObjectKindToken::Trigger => theme.danger,
-        ObjectKindToken::ForeignKey => theme.success,
+        ObjectKindToken::Table => theme.blue,
+        ObjectKindToken::View => theme.cyan,
+        ObjectKindToken::Function => theme.warning,
+        ObjectKindToken::Trigger => theme.red,
+        ObjectKindToken::Column => theme.blue.opacity(0.7),
+        ObjectKindToken::Index => theme.magenta,
+        ObjectKindToken::PrimaryKey => theme.yellow,
+        ObjectKindToken::ForeignKey => theme.green,
     }
 }
 
