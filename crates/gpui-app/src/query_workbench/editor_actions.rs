@@ -125,6 +125,17 @@ fn line_starts(text: &str) -> Vec<usize> {
         .collect()
 }
 
+/// Tab right after a word that ends its line completes the word instead of indenting:
+/// spaces appended to the end of a line are never what the user meant there.
+pub(super) fn tab_completes_word(text: &str, cursor: usize) -> bool {
+    let Some(before) = text.get(..cursor) else {
+        return false;
+    };
+    let after_word = before.chars().next_back().is_some_and(|ch| ch.is_alphanumeric() || ch == '_');
+    let rest_of_line = text[cursor..].split('\n').next().unwrap_or_default();
+    after_word && rest_of_line.trim().is_empty()
+}
+
 fn line_index_at(starts: &[usize], offset: usize) -> usize {
     starts.partition_point(|&start| start <= offset).saturating_sub(1)
 }

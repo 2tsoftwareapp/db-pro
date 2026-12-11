@@ -64,3 +64,14 @@ fn case_conversion_preserves_unicode_and_updates_expanded_range() {
     assert_eq!(lower, "ä BC");
     assert_eq!(&lower[range], "ä");
 }
+
+#[test]
+fn tab_completes_only_a_word_that_ends_its_line() {
+    assert!(tab_completes_word("SELECT * FROM AP_TE", 19));
+    assert!(tab_completes_word("SELECT a_1  \nFROM t", 10));
+    assert!(tab_completes_word("名前", "名前".len()));
+    assert!(!tab_completes_word("SELECT ", 7));
+    assert!(!tab_completes_word("SELECT x FROM t", 8));
+    assert!(!tab_completes_word("", 0));
+    assert!(!tab_completes_word("名前", 1));
+}

@@ -1,4 +1,4 @@
-use gpui_kit::component::input::{EditorState, InputEvent, InputState, Position, RangeDecoration, RangeDecorationStyle};
+use gpui_kit::component::input::{EditorState, Enter, InputEvent, InputState, Position, RangeDecoration, RangeDecorationStyle};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::gpui::Subscription;
 use gpui_kit::{App, AppContext as _, Context, Entity, KeyDownEvent, Window};
@@ -118,6 +118,27 @@ impl QueryWorkbench {
             })
             .unwrap_or_default();
         tab.statement_decorations.set(decorations, cx);
+    }
+
+    /// Tab in the SQL editor: accept the highlighted completion, or open completions for the
+    /// word ending its line (never appending trailing spaces). Returns false when Tab should
+    /// indent as usual.
+    pub(super) fn complete_on_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let tab = self.active_tab();
+        let (editor, completion) = (tab.editor.clone(), tab.completion.clone());
+        editor.update(cx, |editor, cx| {
+            if editor.completion_menu_state().open {
+                return editor.route_overlay_action(Box::new(Enter { secondary: false, shift: false }), window, cx);
+            }
+            let text = editor.value().to_string();
+            let cursor = editor.cursor();            if !editor.selected_range().is_empty() || !super::editor_actions::tab_completes_word(&text, cursor) {
+                return false;
+            }
+            if !completion.complete(&text, cursor, true).is_empty() {
+                editor.show_completions(window, cx);
+            }
+            true
+        })
     }
 
     pub(super) fn apply_editor_action(
