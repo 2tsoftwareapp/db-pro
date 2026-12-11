@@ -151,10 +151,13 @@ impl DbProApp {
         let shown_live = shown_connection.is_some_and(|connection| self.connection_is_live(connection));
         let (icon, color, label) = self.statusbar_state(shown_live);
         let runtime_status = self.runtime_status();
-        let doc_bound = matches!(self.workspace.active_tab, WorkspaceTab::Query)
+        let mongo_connected = self.connection.lifecycle.is_connected() && self.active_driver().eq_ignore_ascii_case("MongoDB");
+        let doc_bound = !mongo_connected && matches!(self.workspace.active_tab, WorkspaceTab::Query)
             && self.query.session.active_connection_id().is_some();
         let database = shown_connection.map(|connection| connection.database.clone());
-        let schema = if doc_bound {
+        let schema = if mongo_connected {
+            None
+        } else if doc_bound {
             self.query.session.active_schema().map(|s| s.to_owned())
         } else {
             self.active_connection().map(|_| self.active_schema().to_owned())

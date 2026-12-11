@@ -543,6 +543,56 @@ impl DbProApp {
         self.query.execution.query_txn_bar_open = false;
     }
 
+    pub fn open_mongodb_workbench_for_capture(&mut self, light: bool, state: &str) {
+        self.preferences.dark_mode = !light;
+        self.theme = if light { DbProTheme::light() } else { DbProTheme::dark() };
+        let id = "capture-mongodb".to_owned();
+        self.connection.catalog.replace(vec![crate::UiConnectionSummary {
+            id: id.clone(),
+            name: "MongoDB sample".into(),
+            host: String::new(),
+            port: 0,
+            database: "app".into(),
+            username: String::new(),
+            driver: "MongoDB".into(),
+            ssl_mode: crate::UiSslMode::Disable,
+            readonly: false,
+            create_if_missing: false,
+            mongo_uri: Some("mongodb://localhost:27017/".into()),
+            tags: vec![],
+            group: None,
+            favorite: false,
+            environment: db_pro_core::domain::connection::ConnectionEnvironment::Development,
+        }]);
+        self.connection.lifecycle.set_active_connection_id(Some(id.clone()));
+        self.connection.lifecycle.set_connected(true);
+        self.workspace.activity = Activity::Queries;
+        self.workspace.active_tab = WorkspaceTab::Query;
+        self.document.reset_for_connection(id);
+        self.document.databases = vec!["app".into()];
+        self.document.database = Some("app".into());
+        self.document.collections = vec!["users".into(), "events".into()];
+        self.document.collection = Some("users".into());
+        match state {
+            "loading" => self.document.pending_request = Some(self.next_request_id()),
+            "error" => self.document.error = Some("MongoDB query failed; check the filter and retry".into()),
+            "normal" => {
+                self.document.documents = vec![db_pro_core::ports::DocumentRecord {
+                    bson: Vec::new(),
+                    extended_json: r#"{"_id":"sample-1","name":"Ada","role":"admin"}"#.into(),
+                    id_bson: None,
+                    fields: vec![
+                        db_pro_core::ports::DocumentField { name: "_id".into(), bson: vec![], extended_json: r#""sample-1""#.into() },
+                        db_pro_core::ports::DocumentField { name: "name".into(), bson: vec![], extended_json: r#""Ada""#.into() },
+                        db_pro_core::ports::DocumentField { name: "role".into(), bson: vec![], extended_json: r#""admin""#.into() },
+                    ],
+                }];
+                self.document.selected_document = Some(0);
+            }
+            _ => {}
+        }
+    }
+
     /// Capture helper: same as query workspace but force light theme.
     pub fn open_query_workspace_for_capture_light(&mut self) {
         self.open_query_workspace_for_capture();

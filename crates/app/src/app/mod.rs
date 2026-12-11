@@ -246,6 +246,19 @@ impl DbProApp {
     }
 
     pub(super) fn runtime_status(&self) -> Option<(String, egui::Color32)> {
+        if self.connection.lifecycle.is_connected() && self.active_driver().eq_ignore_ascii_case("MongoDB") {
+            return self
+                .document
+                .error
+                .as_ref()
+                .map(|error| (error.clone(), self.theme.danger))
+                .or_else(|| {
+                    self.document
+                        .status
+                        .as_ref()
+                        .map(|status| (status.clone(), self.theme.text_secondary))
+                });
+        }
         connection_status::runtime_status(&self.feedback, self.theme, self.workspace.activity)
     }
 
@@ -258,6 +271,9 @@ impl DbProApp {
     }
 
     pub(super) fn statusbar_context_label(&self) -> &'static str {
+        if self.connection.lifecycle.is_connected() && self.active_driver().eq_ignore_ascii_case("MongoDB") {
+            return "Documents";
+        }
         connection_status::statusbar_context_label(&self.workspace, &self.table.state)
     }
 

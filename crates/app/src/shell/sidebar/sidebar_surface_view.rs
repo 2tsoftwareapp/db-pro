@@ -17,6 +17,7 @@ pub(super) struct SidebarSurfaceContext<'a> {
     pub(super) command_palette_shortcut: &'a str,
     pub(super) new_connection_shortcut: &'a str,
     pub(super) new_query_shortcuts: &'a [String],
+    pub(super) show_new_query: bool,
 }
 
 struct SidebarPanel {
@@ -89,6 +90,7 @@ where
         command_palette_shortcut: context.command_palette_shortcut,
         new_connection_shortcut: context.new_connection_shortcut,
         new_query_shortcuts: context.new_query_shortcuts,
+        show_new_query: context.show_new_query,
     };
     let actions = chrome
         .draw(&mut ui)

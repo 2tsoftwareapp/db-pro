@@ -500,6 +500,11 @@ impl CaptureApp {
         if std::env::var_os(QUERY_WORKSPACE_ENV).is_none() {
             return false;
         }
+        if let Ok(state) = std::env::var("DB_PRO_CAPTURE_MONGODB_WORKBENCH") {
+            self.inner
+                .open_mongodb_workbench_for_capture(std::env::var_os(QUERY_LIGHT_ENV).is_some(), &state);
+            return true;
+        }
         if std::env::var_os(QUERY_PARAMETERS_ENV).is_some() {
             self.inner
                 .open_query_parameters_for_capture(std::env::var_os(QUERY_LIGHT_ENV).is_some());
