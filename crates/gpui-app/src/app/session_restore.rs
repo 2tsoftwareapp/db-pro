@@ -22,6 +22,8 @@ pub(crate) struct SavedQueryTab {
     pub(crate) sql: String,
     #[serde(default)]
     pub(crate) selected_schema: Option<String>,
+    #[serde(default)]
+    pub(crate) file_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -127,10 +127,16 @@ impl MigrationShell {
     /// Panels hand over SQL as a new editor tab; nothing is executed.
     pub(super) fn take_handed_sql(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for workspace in &mut self.workspaces {
+            if let Some((path, sql)) = workspace.files.update(cx, |panel, _| panel.take_sql()) {
+                workspace
+                    .query
+                    .update(cx, |query, cx| query.open_sql_file(&path, &sql, window, cx));
+                workspace.section = WorkspaceSection::Query;
+                continue;
+            }
             let sql = workspace
                 .builder
                 .update(cx, |panel, _| panel.take_sql())
-                .or_else(|| workspace.files.update(cx, |panel, _| panel.take_sql()))
                 .or_else(|| workspace.compare.update(cx, |panel, _| panel.take_sql()))
                 .or_else(|| workspace.data.update(cx, |panel, _| panel.take_sql()));
             let Some(sql) = sql else {

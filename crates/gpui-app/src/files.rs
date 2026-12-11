@@ -38,7 +38,7 @@ pub(crate) struct FilesPanel {
     error: Option<String>,
     notice: Option<String>,
     confirmation: Option<Confirmation>,
-    pending_sql: Option<String>,
+    pending_sql: Option<(PathBuf, String)>,
     create_name: Option<Entity<InputState>>,
     search_query: Option<Entity<InputState>>,
     search_result: Option<(String, Vec<SearchHit>)>,
@@ -56,7 +56,7 @@ impl FilesPanel {
     /// The initial state needs no I/O until the user selects a folder.
     pub(crate) fn ensure_loaded(&mut self, _cx: &mut Context<Self>) {}
 
-    pub(crate) fn take_sql(&mut self) -> Option<String> {
+    pub(crate) fn take_sql(&mut self) -> Option<(PathBuf, String)> {
         self.pending_sql.take()
     }
 
@@ -66,6 +66,9 @@ impl FilesPanel {
         };
         let mut out = Vec::new();
         collect_file_paths(&workspace.nodes, &mut out, 500);
+        for path in &mut out {
+            *path = workspace.root.join(&*path).to_string_lossy().into_owned();
+        }
         out
     }
 
@@ -190,8 +193,8 @@ impl FilesPanel {
         self.pending_sql = None;
         self.run(
             "Opening SQL…",
-            move || workspace::open_sql(&root, &relative),
-            |this, sql| this.pending_sql = Some(sql),
+            move || workspace::open_sql(&root, &relative).map(|sql| (root.join(&relative), sql)),
+            |this, file| this.pending_sql = Some(file),
             cx,
         );
     }

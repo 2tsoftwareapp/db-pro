@@ -52,6 +52,9 @@ mod schema;
 mod schema_diagram_view;
 mod schema_overview_view;
 mod schema_view;
+mod sql_editor_features;
+mod sql_file;
+mod sql_file_actions;
 mod sidebar_filter;
 mod sidebar_filter_view;
 mod sidebar_menu;
@@ -82,6 +85,7 @@ mod view;
 use parameters::QueryParameters;
 use query_origin::QueryOrigin;
 use schema::QuerySchema;
+use sql_editor_features::{SqlDefinitionProvider, SqlHoverProvider};
 pub(crate) use tab_state::register_sql_editor_languages;
 use tab_state::QueryTab;
 
@@ -756,6 +760,7 @@ impl QueryWorkbench {
                 title: tab.title.clone(),
                 sql: tab.editor.read(cx).value().to_string(),
                 selected_schema: tab.query_schema.selected(cx),
+                file_path: tab.file_binding.saved_path(),
             })
             .collect();
         (self.active_tab_index, tabs)
@@ -781,12 +786,20 @@ impl QueryWorkbench {
         let driver = self.connection.driver.clone();
         self.tabs[0].title = saved_tabs[0].title.clone();
         self.tabs[0].replace_sql(&saved_tabs[0].sql, window, cx);
+        self.tabs[0].file_binding = sql_file::SqlFileBinding::restore(saved_tabs[0].file_path.as_deref());
+        if let Some(path) = &self.tabs[0].file_binding.path {
+            self.tabs[0].title = sql_file::sql_file_title(path);
+        }
         self.tabs[0].set_driver(&driver, cx);
         for saved in saved_tabs.iter().skip(1) {
             self.add_query_tab(window, cx);
             let tab = self.active_tab_mut();
             tab.title = saved.title.clone();
             tab.replace_sql(&saved.sql, window, cx);
+            tab.file_binding = sql_file::SqlFileBinding::restore(saved.file_path.as_deref());
+            if let Some(path) = &tab.file_binding.path {
+                tab.title = sql_file::sql_file_title(path);
+            }
             tab.set_driver(&driver, cx);
         }
         self.select_query_tab(active_index.min(self.tabs.len().saturating_sub(1)));
@@ -866,7 +879,8 @@ impl QueryWorkbench {
             WorkbenchIntent::OpenColumn { schema, table, .. } => {
                 self.select_sidebar_table(&format!("{schema}.{table}"), window, cx);
             }
-            WorkbenchIntent::OpenTable { .. } | WorkbenchIntent::OpenWorkspaceFile(_) => {}
+            WorkbenchIntent::OpenWorkspaceFile(path) => self.open_workspace_sql_path(path, cx),
+            WorkbenchIntent::OpenTable { .. } => {}
         }
     }
 

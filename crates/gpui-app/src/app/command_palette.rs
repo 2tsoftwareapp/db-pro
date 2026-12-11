@@ -496,7 +496,7 @@ impl MigrationShell {
             PaletteAction::RunQuery => self.with_query(window, cx, |query, _, cx| query.run(cx)),
             PaletteAction::RunScript => self.with_query(window, cx, |query, _, cx| query.run_script(cx)),
             PaletteAction::FormatQuery => self.with_query(window, cx, QueryWorkbench::format_active_query),
-            PaletteAction::SaveQuery => self.with_query(window, cx, |query, _, cx| query.save_query(cx)),
+            PaletteAction::SaveQuery => self.with_query(window, cx, QueryWorkbench::save_current_query),
             PaletteAction::SaveQueryAs => self.queue_workbench_intent(WorkbenchIntent::SaveQueryAs),
             PaletteAction::ToggleSidebar => self.toggle_sidebar_intent(cx),
             PaletteAction::ZoomIn => self.zoom_in(window, cx),

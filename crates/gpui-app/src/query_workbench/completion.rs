@@ -10,7 +10,10 @@ use catalog::{
     push_keywords, push_qualified_columns, push_referenced_columns, push_schemas, push_tables, StatementRefs,
     MAX_COMPLETIONS,
 };
-use lexical::{dot_qualifier, floor_char_boundary, identifier_prefix_start, is_in_string_or_comment, last_word};
+use lexical::{
+    dot_qualifier, floor_char_boundary as floor_char_boundary_inner, identifier_prefix_start,
+    is_in_string_or_comment, last_word,
+};
 
 mod catalog;
 mod lexical;
@@ -30,6 +33,14 @@ impl SqlCompletionProvider {
     pub(super) fn update(&self, schema: Option<Rc<UiSchemaSummary>>, active_schema: Option<String>) {
         *self.catalog.borrow_mut() = CompletionCatalog { schema, active_schema };
     }
+}
+
+pub(super) fn floor_char_boundary(source: &str, offset: usize) -> usize {
+    floor_char_boundary_inner(source, offset)
+}
+
+pub(super) fn resolve_table_ref(statement: &str, identifier: &str) -> Option<(Option<String>, String)> {
+    catalog::resolve_table_ref(statement, identifier)
 }
 
 impl CompletionProvider for SqlCompletionProvider {
@@ -98,6 +109,27 @@ impl SqlCompletionProvider {
         items.truncate(MAX_COMPLETIONS);
         items
     }
+
+    pub(super) fn table_target_at(&self, source: &str, offset: usize) -> Option<super::sql_editor_features::TableTarget> {
+        let catalog = self.catalog.borrow();
+        super::sql_editor_features::resolve_table_target(
+            source,
+            offset,
+            catalog.active_schema.as_deref(),
+            catalog.schema.as_deref()?,
+        )
+    }
+
+    pub(super) fn hover_at(&self, source: &str, offset: usize) -> Option<String> {
+        let catalog = self.catalog.borrow();
+        let target = super::sql_editor_features::resolve_table_target(
+            source,
+            offset,
+            catalog.active_schema.as_deref(),
+            catalog.schema.as_deref()?,
+        )?;
+        super::sql_editor_features::table_hover_markdown(catalog.schema.as_deref()?, &target)
+    }
 }
 
 struct CompletionCtx<'a> {
@@ -138,7 +170,7 @@ fn push_context_completions(items: &mut Vec<CompletionItem>, seen: &mut HashSet<
     }
 }
 
-fn current_statement_slice(source: &str, cursor: usize) -> &str {
+pub(super) fn current_statement_slice(source: &str, cursor: usize) -> &str {
     let before = &source[..cursor];
     let after = &source[cursor..];
     let start = before.rfind(';').map_or(0, |idx| idx + 1);

@@ -8,13 +8,14 @@ use db_pro_protocol::{RequestId, UiQueryExecutionOutput};
 use gpui_kit::{
     component::{
         input::{
-            language_config::LanguageConfig, set_language_config, EditorState, RangeDecorationCollection, TabSize,
+            language_config::LanguageConfig, set_language_config, EditorState, GoToDefinition,
+            RangeDecorationCollection, TabSize,
         },
         resizable::ResizableState,
         table::TableState,
         ActiveTheme as _,
     },
-    gpui::Subscription,
+    gpui::{KeyBinding, Subscription},
     App, AppContext as _, Context, Entity, Window,
 };
 
@@ -23,6 +24,7 @@ use super::{
     highlighter::{apply_sql_lint_decorations, build_sql_lint_decorations, sql_highlighter_factory, SqlLintIssue},
     keyboard::subscribe_editor,
     result_state::QueryMessage,
+    SqlDefinitionProvider, SqlHoverProvider,
     snippet_session::SnippetSession,
     view::QueryResultTable,
     PendingQuery, QueryParameters, QuerySchema,
@@ -39,6 +41,7 @@ pub(super) struct QueryTab {
     clean_sql: String,
     pub(super) editor: Entity<EditorState>,
     pub(super) completion: Rc<SqlCompletionProvider>,
+    pub(super) file_binding: super::sql_file::SqlFileBinding,
     _keyboard: Subscription,
     _editor_observation: Subscription,
     pub(super) lint_decorations: RangeDecorationCollection,
@@ -93,6 +96,9 @@ impl QueryTab {
         let dialect = SqlSyntaxDialect::Generic;
         let completion = Rc::new(SqlCompletionProvider::default());
         let editor_completion = completion.clone();
+        let hover_provider = Rc::new(SqlHoverProvider::new(completion.clone()));
+        let definition_provider = Rc::new(SqlDefinitionProvider::new(completion.clone()));
+        let workbench = cx.weak_entity();
         let editor = cx.new(|cx| {
             let mut editor = EditorState::new(window, cx)
                 .language(dialect_language_name(dialect))
@@ -103,6 +109,26 @@ impl QueryTab {
                 .placeholder("Write SQL. Ctrl/⌘+Space suggests SQL and schema names.")
                 .default_value(sql);
             editor.lsp_mut().completion_provider = Some(editor_completion);
+            editor.lsp_mut().hover_provider = Some(hover_provider);
+            editor.lsp_mut().definition_provider = Some(definition_provider);
+            editor.lsp_mut().show_document = Some(Rc::new(move |params, window, cx| {
+                let Some(target) = super::sql_editor_features::table_target_from_uri(&params.uri) else {
+                    return false;
+                };
+                workbench
+                    .update(cx, |this, cx| {
+                        this.apply_workbench_intent(
+                            crate::app::keybindings::WorkbenchIntent::OpenTable {
+                                schema: Some(target.schema),
+                                name: Some(target.name),
+                            },
+                            window,
+                            cx,
+                        );
+                        cx.notify();
+                    })
+                    .is_ok()
+            }));
             editor.set_highlighter_factory(sql_highlighter_factory(dialect), cx);
             editor
         });
@@ -127,6 +153,7 @@ impl QueryTab {
             clean_sql: sql.to_owned(),
             editor,
             completion,
+            file_binding: super::sql_file::SqlFileBinding::default(),
             _keyboard: keyboard,
             _editor_observation: editor_observation,
             lint_decorations,
@@ -298,6 +325,7 @@ fn configured_tab_width(cx: &App) -> u8 {
 /// Registers bracket matching and auto-closing pairs (skipped inside strings and
 /// comments) for every SQL editor language. Language configs are app-global.
 pub(crate) fn register_sql_editor_languages(cx: &mut App) {
+    cx.bind_keys([KeyBinding::new("f3", GoToDefinition, Some("Input"))]);
     for dialect in [
         SqlSyntaxDialect::Generic,
         SqlSyntaxDialect::Postgres,
