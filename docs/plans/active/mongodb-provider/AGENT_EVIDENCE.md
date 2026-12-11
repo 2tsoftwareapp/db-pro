@@ -8,16 +8,16 @@
 | Issue(s) | W2-11 `provider-mongodb` |
 | Task state | In Progress (`RUNTIME_VERIFY` in feature lifecycle) |
 | Baseline SHA | `7471b00fb4aaf94e8dc3432884714228297687c2` |
-| Branch / PR | `codex/mongodb-provider`; PR n/a |
+| Branch / PR | `main`; MongoDB provider already merged, PR n/a for this verification pass |
 | Scope interpretation | Shared document port plus MongoDB adapter, runtime routing, and egui/GPUI connection and document surfaces. |
 | Out of scope | Insert/delete, nested or bulk edit, SQL translation, moving third-party drivers into `vendor/`. |
 
 ## 2. Progress checkpoint
 
-- Current implementation SHA: `f90b20c247792e3a13d450678b6502d65827a7ba`.
+- Current implementation SHA: `5b830e2ca9dbaf6a33a935a2503a7e085d735d07` (MongoDB workbench verification update on `main`).
 - Completed: standard URI connect/auth, database/collection browse, BSON-safe find and bounded aggregate, confirmed top-level field edit with conflict checks, both native UI implementations.
-- Remaining: live SRV DNS/cluster run, GPUI workbench visual matrix, egui edit-state and full final-source recapture, independent review and provider-specific PostgreSQL/SQLite runtime checks.
-- Findings: P0 0, P1 0 known; P2 verification gaps for SRV and remaining workbench visuals. No independent review verdict is claimed.
+- Remaining: live SRV DNS/cluster run, full final-source egui matrix recapture, independent review and provider-specific PostgreSQL/SQLite runtime checks.
+- Findings: P0 0, P1 0 known; P2 verification gaps for SRV and remaining runtime gates. No independent review verdict is claimed.
 - Tests: `cargo +1.100.1 test --workspace -q` exit 0; `DB_PRO_TEST_MONGODB_URI=mongodb://127.0.0.1:62070 DB_PRO_TEST_MONGODB_ADMIN_URI=mongodb://127.0.0.1:62070 cargo +1.100.1 test -p db-pro-infrastructure --test mongodb_live -q` 2 passed, 0 failed; `cargo +1.100.1 test -p db-pro-gpui --bin db-pro-gpui -q` 135 passed, 0 failed.
 - Fixture: disposable Docker `mongo:8.0` on `127.0.0.1:62070`. No SRV fixture was available.
 
@@ -25,19 +25,19 @@
 
 | Field | Value |
 |---|---|
-| Exact SHA | `f90b20c247792e3a13d450678b6502d65827a7ba` |
-| Commit list | `792feb2a` document port and adapter foundation; `dafb7338` full native provider and runtime path; `f90b20c2` egui MongoDB chrome and capture states |
+| Exact SHA | `5b830e2ca9dbaf6a33a935a2503a7e085d735d07` |
+| Commit list | `792feb2a` document port and adapter foundation; `dafb7338` full native provider and runtime path; `f90b20c2` egui MongoDB chrome and capture states; `5b830e2ca9dbaf6a33a935a2503a7e085d735d07` native workbench visual states |
 | File / surface inventory | Initial per-file inventory below at `dafb7338`; follow-up `git diff --name-status dafb7338..f90b20c2` changes seven app/native capture files. |
 | Acceptance mapping | Port: `crates/core/src/ports/document_connector.rs`; adapter and live tests: `crates/infrastructure/src/mongodb/`; service/worker: `crates/core/src/application/document_service.rs`, `crates/runtime/src/worker.rs`; egui: `crates/app/src/document_workbench_*`; GPUI: `crates/gpui-app/src/mongodb_workbench.rs`. |
 | Commands and counts | Workspace test exit 0 at `dafb7338` (app 829/829, core 830/830, infrastructure unit 258/258 plus 9 ignored); app retest 829/829 at `f90b20c2`; live Mongo 2/2; GPUI bin 135/135; workspace check exit 0; nightly fmt exit 0; native release build exit 0; GPUI build exit 0; relaxed workspace clippy exit 0; scoped `cc-scan` 0 errors, 15 warnings. |
 | CI run IDs / status | Not run; branch remains local. |
-| Known limitations | SRV not live-verified; egui workbench read states captured but edit state and GPUI workbench visuals pending; only top-level single-document field edit is in scope. |
+| Known limitations | SRV not live-verified; GPUI workbench matrix and egui edit controls captured with synthetic data; only top-level single-document field edit is in scope. |
 | Migrations / config implications | New optional `mongo` field in persisted `ConnectionConfig`; password remains in `SecretStore`; MongoDB URI metadata must be credential-free. |
 | Out-of-scope changes | None. |
 
 Strict `clippy --workspace --all-targets -- -D warnings` failed on two inherited warnings in unchanged files (`manual_div_ceil` in UI metadata text and `obfuscated_if_else` in agent actions). With only these two warning classes allowed, the same workspace command passed. The repo's `.skills/clean-code/scripts/clean-code-scan.sh` path does not exist in this checkout; scoped `tools/cc-scan.py` was run instead.
 
-At `f90b20c2`, egui workbench normal/empty/loading/error captures were generated in Light/Dark; normal ran at three sizes and other states at 1280×800. Initial screenshots exposed stale SQL sidebar and status chrome; the follow-up commit hides SQL actions and status when MongoDB is active. Final-source 1280×800 normal screenshots were inspected in both themes. GPUI workbench and egui edit-state visual evidence remain pending.
+At `f90b20c2`, egui workbench normal/empty/loading/error captures were generated in Light/Dark; normal ran at three sizes and other states at 1280×800. Initial screenshots exposed stale SQL sidebar and status chrome; the follow-up commit hides SQL actions and status when MongoDB is active. At `5b830e2ca9dbaf6a33a935a2503a7e085d735d07`, GPUI workbench normal/loading/error/empty states were captured in both themes (normal at three sizes), and egui edit controls were captured. Error states were recaptured after suppressing contradictory empty messages. The shipped egui app was launched from the refreshed debug build.
 
 ### File inventory
 
@@ -180,10 +180,10 @@ At `f90b20c2`, egui workbench normal/empty/loading/error captures were generated
 |---|---|
 | Reviewed SHA | n/a — independent review pending |
 | Verdict | n/a |
-| P0 / P1 / P2 counts | n/a; implementation self-check found no known P0/P1, two verification gaps remain |
+| P0 / P1 / P2 counts | n/a; implementation self-check found no known P0/P1, runtime verification gaps remain |
 | Findings | n/a |
 | CI disposition | Not run; no PR published |
-| Next task(s) unblocked | Review at `f90b20c247792e3a13d450678b6502d65827a7ba`; SRV and remaining UI workbench runtime verification |
+| Next task(s) unblocked | Review at `5b830e2ca9dbaf6a33a935a2503a7e085d735d07`; live SRV and PostgreSQL/SQLite provider checks |
 
 ## 5. Research / audit handoff
 
@@ -191,4 +191,4 @@ n/a — this is an implementation handoff; design research is in `docs/superpowe
 
 ## 6. Tổng kết (Vietnamese summary)
 
-Đã thêm contract document dùng chung, adapter MongoDB và luồng UI/runtime cho egui và GPUI. Kiểm tra live URI thường và xác thực tách riêng đã qua. Đã chụp workbench egui ở các trạng thái đọc và sửa chrome SQL lạc ngữ cảnh. Chưa xác nhận kết nối SRV trên cluster thật, ảnh edit egui hoặc workbench GPUI, nên feature vẫn ở `RUNTIME_VERIFY`.
+Đã thêm contract document dùng chung, adapter MongoDB và luồng UI/runtime cho egui và GPUI. Kiểm tra live URI thường và xác thực tách riêng đã qua. Đã chụp workbench GPUI ở các trạng thái chính và điều khiển sửa trường trong egui, rồi mở app native bản mới. Chưa xác nhận kết nối SRV trên cluster thật hoặc hoàn tất review độc lập và kiểm tra runtime PostgreSQL/SQLite, nên feature vẫn ở `RUNTIME_VERIFY`.
