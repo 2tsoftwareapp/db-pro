@@ -1,11 +1,47 @@
 //! Applies runtime execution events to the tab that issued the request.
 
 use db_pro_protocol::{RequestId, UiEvent, UiQueryExecutionOutput, UiQueryResult, UiStatementOutput};
+use gpui_kit::Context;
 use std::rc::Rc;
 
 use super::QueryWorkbench;
 
 impl QueryWorkbench {
+    pub(super) fn apply_pending_editor_location(&mut self, window: &mut gpui_kit::Window, cx: &mut Context<Self>) {
+        for tab in &mut self.tabs {
+            if !tab.clear_diagnostic_pending && tab.pending_editor_jump.is_none() {
+                continue;
+            }
+            let editor = tab.editor.clone();
+            if tab.clear_diagnostic_pending {
+                editor.update(cx, |state, _| {
+                    if let Some(diagnostics) = state.diagnostics_mut() {
+                        diagnostics.clear();
+                    }
+                });
+                tab.clear_diagnostic_pending = false;
+            }
+            let Some((line, column, message)) = tab.pending_editor_jump.take() else {
+                continue;
+            };
+            let text = editor.read(cx).value().to_string();
+            let (editor_position, diagnostic_range) = editor_error_positions(&text, line, column);
+            editor.update(cx, |state, cx| {
+                state.set_cursor_position(editor_position, window, cx);
+                let text = state.text().clone();
+                if let Some(diagnostics) = state.diagnostics_mut() {
+                    diagnostics.reset(&text);
+                    diagnostics.push(lsp_types::Diagnostic {
+                        range: diagnostic_range,
+                        severity: Some(lsp_types::DiagnosticSeverity::ERROR),
+                        message,
+                        ..Default::default()
+                    });
+                }
+            });
+        }
+    }
+
     pub(super) fn on_execution_event(&mut self, event: &UiEvent) -> bool {
         let Some(index) = self.tabs.iter().position(|tab| {
             let request_id = match event {
@@ -34,6 +70,10 @@ impl QueryWorkbench {
                 ..
             } => {
                 let location = position.zip(query_origin.as_ref()).and_then(|(position, origin)| origin.line_column(position));
+                let current_version = self.tabs[index].running_text_version == Some(self.tabs[index].text_version);
+                self.tabs[index].pending_editor_jump = location
+                    .filter(|_| current_version)
+                    .map(|(line, column)| (line, column, format!("{code}: {message}")));
                 self.on_query_failed(format_query_error(code, message, *position, location))
             }
             UiEvent::QueryFailed { message, .. } => self.on_query_failed(message.clone()),
@@ -111,6 +151,31 @@ impl QueryWorkbench {
         self.reload_query_history();
         true
     }
+}
+
+fn editor_error_positions(
+    text: &str,
+    line: usize,
+    column: usize,
+) -> (lsp_types::Position, lsp_types::Range) {
+    let line_index = line.saturating_sub(1);
+    let line_text = text.lines().nth(line_index).unwrap_or("");
+    let chars: Vec<char> = line_text.chars().collect();
+    let cursor_char = column.saturating_sub(1).min(chars.len());
+    let marker_char = if cursor_char == chars.len() && cursor_char > 0 {
+        cursor_char - 1
+    } else {
+        cursor_char
+    };
+    let utf16_column = |char_index: usize| -> u32 {
+        chars.iter().take(char_index).map(|ch| ch.len_utf16() as u32).sum()
+    };
+    let cursor = lsp_types::Position::new(line_index as u32, utf16_column(cursor_char));
+    let range = lsp_types::Range::new(
+        lsp_types::Position::new(line_index as u32, utf16_column(marker_char)),
+        lsp_types::Position::new(line_index as u32, utf16_column((marker_char + 1).min(chars.len()))),
+    );
+    (cursor, range)
 }
 
 fn format_query_error(

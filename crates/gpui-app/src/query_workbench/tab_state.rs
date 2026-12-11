@@ -4,7 +4,7 @@ use db_pro_core::domain::sql_syntax::{SqlLintRuleConfig, SqlSyntaxDialect};
 use db_pro_core::domain::transaction_control::TransactionControl;
 use db_pro_protocol::{RequestId, UiQueryExecutionOutput};
 use gpui_kit::component::{
-    input::{EditorState, RangeDecorationCollection, TabSize},
+    input::{language_config::LanguageConfig, set_language_config, EditorState, RangeDecorationCollection, TabSize},
     resizable::ResizableState,
     table::TableState,
     ActiveTheme as _,
@@ -31,7 +31,13 @@ pub(super) struct QueryTab {
     pub(super) editor: Entity<EditorState>,
     pub(super) completion: Rc<SqlCompletionProvider>,
     _keyboard: Subscription,
+    _editor_observation: Subscription,
     pub(super) lint_decorations: RangeDecorationCollection,
+    pub(super) statement_decorations: RangeDecorationCollection,
+    pub(super) statement_highlight_key: Option<(usize, u64, bool)>,
+    pub(super) text_version: u64,
+    pub(super) pending_editor_jump: Option<(usize, usize, String)>,
+    pub(super) clear_diagnostic_pending: bool,
     pub(super) lint_issues: Vec<SqlLintIssue>,
     pub(super) lint_counts: (usize, usize, usize),
     pub(super) snippet: Option<SnippetSession>,
@@ -41,6 +47,7 @@ pub(super) struct QueryTab {
     pub(super) query_parameters: QueryParameters,
     pub(super) query_schema: QuerySchema,
     pub(super) running_request: Option<RequestId>,
+    pub(super) running_text_version: Option<u64>,
     pub(super) running_query_origin: Option<super::query_origin::QueryOrigin>,
     pub(super) output: Option<Rc<UiQueryExecutionOutput>>,
     pub(super) output_request: Option<RequestId>,
@@ -85,7 +92,13 @@ impl QueryTab {
         let lint_decorations = editor.update(cx, |state, cx| {
             state.create_range_decorations_collection(Vec::new(), cx)
         });
+        let statement_decorations =
+            editor.update(cx, |state, cx| state.create_range_decorations_collection(Vec::new(), cx));
         let keyboard = subscribe_editor(&editor, id.clone(), window, cx);
+        let observed_id = id.clone();
+        let editor_observation = cx.observe(&editor, move |workbench, _, cx| {
+            workbench.refresh_statement_highlight(&observed_id, cx);
+        });
         let mut tab = Self {
             id,
             title,
@@ -97,7 +110,13 @@ impl QueryTab {
             editor,
             completion,
             _keyboard: keyboard,
+            _editor_observation: editor_observation,
             lint_decorations,
+            statement_decorations,
+            statement_highlight_key: None,
+            text_version: 0,
+            pending_editor_jump: None,
+            clear_diagnostic_pending: false,
             lint_issues: Vec::new(),
             lint_counts: (0, 0, 0),
             snippet: None,
@@ -107,6 +126,7 @@ impl QueryTab {
             query_parameters: QueryParameters::default(),
             query_schema: QuerySchema::default(),
             running_request: None,
+            running_text_version: None,
             running_query_origin: None,
             output: None,
             output_request: None,
@@ -149,6 +169,7 @@ impl QueryTab {
         self.suppress_change_hooks = false;
         self.last_known_sql = sql.to_owned();
         self.clean_sql = sql.to_owned();
+        self.on_text_changed(cx);
         self.refresh_lint(cx);
     }
 
@@ -164,6 +185,18 @@ impl QueryTab {
         apply_sql_lint_decorations(&self.lint_decorations, &built, cx);
         self.lint_counts = built.severity_counts();
         self.lint_issues = built.issues;
+    }
+
+    pub(super) fn on_text_changed(&mut self, cx: &mut App) {
+        self.text_version = self.text_version.wrapping_add(1);
+        self.pending_editor_jump = None;
+        self.clear_diagnostic_pending = false;
+        self.statement_highlight_key = None;
+        self.editor.update(cx, |editor, _| {
+            if let Some(diagnostics) = editor.diagnostics_mut() {
+                diagnostics.clear();
+            }
+        });
     }
 
     pub(super) fn sync_editor_settings(&mut self, cx: &mut App) {
@@ -226,6 +259,14 @@ fn configured_tab_width(cx: &App) -> u8 {
     cx.try_global::<AppSettings>()
         .map_or(2, |settings| settings.0.tab_width)
         .clamp(1, 8)
+}
+
+/// Registers bracket matching and auto-closing pairs (skipped inside strings and
+/// comments) for every SQL editor language. Language configs are app-global.
+pub(crate) fn register_sql_editor_languages(cx: &mut App) {
+    for dialect in [SqlSyntaxDialect::Generic, SqlSyntaxDialect::Postgres, SqlSyntaxDialect::SQLite] {
+        set_language_config(dialect_language_name(dialect), LanguageConfig::default(), cx);
+    }
 }
 
 fn dialect_language_name(dialect: SqlSyntaxDialect) -> &'static str {

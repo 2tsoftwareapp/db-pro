@@ -3,7 +3,7 @@ use db_pro_core::domain::sql_syntax::SqlLintSeverity;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants, DropdownButton},
-    input::Editor,
+    input::{Editor, Input},
     label::Label,
     menu::{PopupMenu, PopupMenuItem},
     popover::Popover,
@@ -15,8 +15,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, Anchor, AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    Styled as _, Window,
+    div, px, Anchor, AnyElement, Context, InteractiveElement as _, IntoElement, KeyDownEvent,
+    MouseButton, ParentElement as _, Render, Styled as _, Window,
 };
 
 use super::cell_inspector_view::{export_inspector_bytes_dialog, render_value_inspector_dialog, ValueInspectorEvent};
@@ -463,6 +463,7 @@ fn query_editor_height(window: &Window, has_parameters: bool) -> f32 {
 
 impl Render for QueryWorkbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.apply_pending_editor_location(window, cx);
         self.ensure_sidebar_filter(window, cx);
         self.open_loaded_ddl(window, cx);
         let driver = self.connection.driver.clone();
@@ -474,6 +475,7 @@ impl Render for QueryWorkbench {
         let inspector = self.render_value_inspector_overlay(cx);
         let peek_structure = self.render_peek_structure_overlay(cx);
         let vgroup_dialog = self.render_vgroup_dialog_overlay(cx);
+        let go_to_line = self.render_go_to_line_overlay(cx);
 
         div()
             .relative()
@@ -484,10 +486,72 @@ impl Render for QueryWorkbench {
             .children(inspector)
             .children(peek_structure)
             .children(vgroup_dialog)
+            .children(go_to_line)
     }
 }
 
 impl QueryWorkbench {
+    fn render_go_to_line_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let input = self.go_to_line_input.as_ref()?.clone();
+        let error = self.go_to_line_error.clone();
+        let card = div()
+            .id("go-to-line-dialog")
+            .w(px(360.))
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p_4()
+            .rounded(tokens::radius_md())
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().popover)
+            .text_color(cx.theme().popover_foreground)
+            .shadow_lg()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(Label::new("Go to Line").text_size(tokens::text_ui()))
+            .child(Input::new(&input))
+            .when_some(error, |card, error| {
+                card.child(Label::new(error).text_color(cx.theme().danger))
+            })
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .child(
+                        Button::new("go-to-line-cancel")
+                            .secondary()
+                            .label("Cancel")
+                            .on_click(cx.listener(|this, _, _, cx| this.close_go_to_line(cx))),
+                    )
+                    .child(
+                        Button::new("go-to-line-submit")
+                            .primary()
+                            .label("Go")
+                            .on_click(cx.listener(|this, _, window, cx| this.confirm_go_to_line(window, cx))),
+                    ),
+            );
+        Some(
+            div()
+                .id("go-to-line-backdrop")
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(cx.theme().background.opacity(0.62))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.close_go_to_line(cx)))
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                    if event.keystroke.key == "escape" {
+                        this.close_go_to_line(cx);
+                        cx.stop_propagation();
+                    }
+                }))
+                .child(card)
+                .into_any_element(),
+        )
+    }
+
     fn render_active_surface(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if self.table_preview.is_some() {
             self.render_table_data_preview(window, cx).into_any_element()

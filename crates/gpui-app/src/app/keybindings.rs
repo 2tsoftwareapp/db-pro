@@ -1,4 +1,4 @@
-//! 15-command keybinding catalog, chord parser, conflict detection, and shell dispatcher.
+//! Rebindable command catalog, chord parser, conflict detection, and shell dispatcher.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,7 +13,7 @@ pub(crate) struct KeybindingCommand {
 }
 
 /// 28-command keybinding catalog covering navigation, zoom, query workbench, tabs, settings, and sections.
-const CATALOG: [KeybindingCommand; 28] = [
+const CATALOG: [KeybindingCommand; 36] = [
     KeybindingCommand {
         id: "palette.quick_open",
         title: "Quick Open",
@@ -141,6 +141,54 @@ const CATALOG: [KeybindingCommand; 28] = [
         workspace_only: true,
     },
     KeybindingCommand {
+        id: "editor.block_comment",
+        title: "Toggle Block Comment",
+        default_shortcut: "mod+shift+/",
+        workspace_only: true,
+    },
+    KeybindingCommand {
+        id: "editor.duplicate",
+        title: "Duplicate Line or Selection",
+        default_shortcut: "mod+d",
+        workspace_only: true,
+    },
+    KeybindingCommand {
+        id: "editor.duplicate_alt",
+        title: "Duplicate Line or Selection (alternate)",
+        default_shortcut: "mod+alt+down",
+        workspace_only: true,
+    },
+    KeybindingCommand {
+        id: "editor.move_line_up",
+        title: "Move Line Up",
+        default_shortcut: "alt+up",
+        workspace_only: true,
+    },
+    KeybindingCommand {
+        id: "editor.move_line_down",
+        title: "Move Line Down",
+        default_shortcut: "alt+down",
+        workspace_only: true,
+    },
+    KeybindingCommand {
+        id: "editor.go_to_line",
+        title: "Go to Line",
+        default_shortcut: "mod+l",
+        workspace_only: true,
+    },
+    KeybindingCommand {
+        id: "editor.uppercase",
+        title: "Uppercase Selection",
+        default_shortcut: "mod+shift+x",
+        workspace_only: true,
+    },
+    KeybindingCommand {
+        id: "editor.lowercase",
+        title: "Lowercase Selection",
+        default_shortcut: "mod+shift+y",
+        workspace_only: true,
+    },
+    KeybindingCommand {
         id: "section.query",
         title: "Go to Query",
         default_shortcut: "mod+1",
@@ -193,6 +241,13 @@ pub(crate) enum WorkbenchIntent {
     SaveQueryAs,
     FocusResults,
     ToggleComment,
+    ToggleBlockComment,
+    Duplicate,
+    MoveLineUp,
+    MoveLineDown,
+    GoToLine,
+    Uppercase,
+    Lowercase,
     OpenTable {
         schema: Option<String>,
         name: Option<String>,

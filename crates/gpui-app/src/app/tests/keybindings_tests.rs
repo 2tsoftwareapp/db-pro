@@ -1,13 +1,21 @@
 use super::*;
 
 #[test]
-fn catalog_has_all_28_commands() {
+fn catalog_has_all_36_commands() {
     let catalog = default_keybinding_catalog();
-    assert_eq!(catalog.len(), 28);
+    assert_eq!(catalog.len(), 36);
     assert_eq!(find_command("view.zoom_in").unwrap().default_shortcut, "mod+=");
     assert_eq!(find_command("view.zoom_out").unwrap().default_shortcut, "mod+-");
     assert_eq!(find_command("view.zoom_reset").unwrap().default_shortcut, "mod+0");
     assert_eq!(find_command("editor.comment").unwrap().default_shortcut, "mod+/");
+    assert_eq!(find_command("editor.block_comment").unwrap().default_shortcut, "mod+shift+/");
+    assert_eq!(find_command("editor.duplicate").unwrap().default_shortcut, "mod+d");
+    assert_eq!(find_command("editor.duplicate_alt").unwrap().default_shortcut, "mod+alt+down");
+    assert_eq!(find_command("editor.move_line_up").unwrap().default_shortcut, "alt+up");
+    assert_eq!(find_command("editor.move_line_down").unwrap().default_shortcut, "alt+down");
+    assert_eq!(find_command("editor.go_to_line").unwrap().default_shortcut, "mod+l");
+    assert_eq!(find_command("editor.uppercase").unwrap().default_shortcut, "mod+shift+x");
+    assert_eq!(find_command("editor.lowercase").unwrap().default_shortcut, "mod+shift+y");
     assert_eq!(find_command("settings.open").unwrap().default_shortcut, "mod+,");
     assert_eq!(find_command("query.close").unwrap().default_shortcut, "mod+w");
     assert_eq!(find_command("section.query").unwrap().default_shortcut, "mod+1");

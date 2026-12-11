@@ -40,6 +40,7 @@ impl QueryWorkbench {
         let tab = &mut self.tabs[index];
         tab.suppress_change_hooks = false;
         tab.last_known_sql = sql.to_owned();
+        tab.on_text_changed(cx);
         tab.refresh_lint(cx);
         cx.notify();
         true

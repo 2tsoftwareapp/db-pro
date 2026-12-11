@@ -1,8 +1,10 @@
-use gpui_kit::component::input::{EditorState, InputEvent};
+use gpui_kit::component::input::{EditorState, InputEvent, InputState, Position, RangeDecoration, RangeDecorationStyle};
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::gpui::Subscription;
-use gpui_kit::{App, Context, Entity, KeyDownEvent, Window};
+use gpui_kit::{App, AppContext as _, Context, Entity, KeyDownEvent, Window};
 
 use super::comment::apply_toggle_comment;
+use super::driver_type;
 use super::snippet_session::{apply_mirror_replacements, insert_snippet, SnippetMove, SnippetSession};
 use super::QueryWorkbench;
 
@@ -80,7 +82,122 @@ impl QueryWorkbench {
         } else {
             tab.last_known_sql = current_sql;
         }
+        tab.on_text_changed(cx);
         tab.refresh_lint(cx);
+        cx.notify();
+    }
+
+    pub(super) fn refresh_statement_highlight(&mut self, tab_id: &str, cx: &mut App) {
+        let Some(index) = self.tab_index(tab_id) else {
+            return;
+        };
+        let tab = &mut self.tabs[index];
+        let editor = tab.editor.clone();
+        let state = editor.read(cx);
+        let cursor = state.cursor();
+        let selected = !state.selected_range().is_empty();
+        let key = (cursor, tab.text_version, selected);
+        if tab.statement_highlight_key == Some(key) {
+            return;
+        }
+        tab.statement_highlight_key = Some(key);
+        let range = if selected {
+            None
+        } else {
+            let text = state.value().to_string();
+            driver_type(&self.connection.driver)
+                .filter(|driver| *driver != db_pro_core::domain::connection::DriverType::MongoDb)
+                .and_then(|driver| db_pro_core::domain::safety::statement_range_at_byte_offset(&text, driver, cursor))
+        };
+        let decorations = range
+            .filter(|range| range.start < range.end)
+            .map(|range| {
+                vec![RangeDecoration::new(range)
+                    .with_style(RangeDecorationStyle::Fill)
+                    .with_color(cx.theme().primary.opacity(0.12))]
+            })
+            .unwrap_or_default();
+        tab.statement_decorations.set(decorations, cx);
+    }
+
+    pub(super) fn apply_editor_action(
+        &mut self,
+        transform: impl FnOnce(&str, std::ops::Range<usize>) -> (String, std::ops::Range<usize>),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let editor = self.active_tab().editor.clone();
+        let (text, selection) = {
+            let state = editor.read(cx);
+            (state.value().to_string(), state.selected_range())
+        };
+        let (updated, selection) = transform(&text, selection);
+        if updated == text {
+            return;
+        }
+
+        self.active_tab_mut().suppress_change_hooks = true;
+        editor.update(cx, |state, cx| {
+            state.set_selected_range(0..text.len(), cx);
+            state.replace(updated.clone(), window, cx);
+            state.set_selected_range(selection, cx);
+        });
+        let tab = self.active_tab_mut();
+        tab.suppress_change_hooks = false;
+        tab.snippet = None;
+        tab.last_known_sql = updated;
+        tab.on_text_changed(cx);
+        tab.refresh_lint(cx);
+        cx.notify();
+    }
+
+    pub(super) fn open_go_to_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Line number"));
+        let subscription = cx.subscribe_in(
+            &input,
+            window,
+            |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::PressEnter { .. } => this.confirm_go_to_line(window, cx),
+                InputEvent::Change => {
+                    this.go_to_line_error = None;
+                    cx.notify();
+                }
+                _ => {}
+            },
+        );
+        input.update(cx, |input, cx| input.focus(window, cx));
+        self.go_to_line_input = Some(input);
+        self.go_to_line_error = None;
+        self._go_to_line_subscription = Some(subscription);
+        cx.notify();
+    }
+
+    pub(super) fn confirm_go_to_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(input) = self.go_to_line_input.as_ref() else {
+            return;
+        };
+        let line = input.read(cx).value().trim().parse::<usize>().ok();
+        let editor = self.active_tab().editor.clone();
+        let line_count = editor.read(cx).value().matches('\n').count() + 1;
+        let Some(line) = line.filter(|line| (1..=line_count).contains(line)) else {
+            self.go_to_line_error = Some(format!("Enter a line from 1 to {line_count}."));
+            cx.notify();
+            return;
+        };
+        editor.update(cx, |state, cx| {
+            state.set_cursor_position(Position::new((line - 1) as u32, 0), window, cx);
+            state.focus(window, cx);
+        });
+        self.go_to_line_input = None;
+        self.go_to_line_error = None;
+        self._go_to_line_subscription = None;
+        cx.notify();
+    }
+
+    pub(super) fn close_go_to_line(&mut self, cx: &mut Context<Self>) {
+        self.go_to_line_input = None;
+        self.go_to_line_error = None;
+        self._go_to_line_subscription = None;
         cx.notify();
     }
 
@@ -152,6 +269,7 @@ impl QueryWorkbench {
         self.schema_diagram_focus = None;
 
         let tab = self.active_tab_mut();
+        let editor = tab.editor.clone();
         tab.suppress_change_hooks = true;
         let session = tab
             .editor
@@ -159,8 +277,9 @@ impl QueryWorkbench {
         tab.suppress_change_hooks = false;
         tab.snippet = session;
         tab.last_known_sql = tab.editor.read(cx).value().to_string();
+        tab.on_text_changed(cx);
         tab.refresh_lint(cx);
-        tab.editor.update(cx, |editor, cx| editor.focus(window, cx));
+        editor.update(cx, |editor, cx| editor.focus(window, cx));
         cx.notify();
     }
 
@@ -173,6 +292,7 @@ impl QueryWorkbench {
         if changed {
             tab.snippet = None;
             tab.last_known_sql = tab.editor.read(cx).value().to_string();
+            tab.on_text_changed(cx);
             tab.refresh_lint(cx);
             cx.notify();
         }

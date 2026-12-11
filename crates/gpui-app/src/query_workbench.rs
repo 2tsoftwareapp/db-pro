@@ -26,6 +26,7 @@ mod cell_inspector_view;
 mod comment;
 mod completion;
 mod document;
+mod editor_actions;
 mod execution_events;
 mod explain_view;
 pub(crate) mod export;
@@ -79,6 +80,7 @@ mod view;
 use parameters::QueryParameters;
 use query_origin::QueryOrigin;
 use schema::QuerySchema;
+pub(crate) use tab_state::register_sql_editor_languages;
 use tab_state::QueryTab;
 
 const DEFAULT_SIDEBAR_WIDTH: f32 = 236.;
@@ -180,6 +182,9 @@ pub(crate) struct QueryWorkbench {
     schema_diagram_error: Option<String>,
     schema_diagram_show_minimap: bool,
     schema_diagram_expanded_tables: HashSet<String>,
+    go_to_line_input: Option<Entity<InputState>>,
+    go_to_line_error: Option<String>,
+    _go_to_line_subscription: Option<Subscription>,
 }
 
 impl QueryWorkbench {
@@ -279,6 +284,9 @@ impl QueryWorkbench {
             schema_diagram_error: None,
             schema_diagram_show_minimap: true,
             schema_diagram_expanded_tables: HashSet::new(),
+            go_to_line_input: None,
+            go_to_line_error: None,
+            _go_to_line_subscription: None,
         };
         if workbench.connection.driver != "MongoDB" {
             workbench.reload_saved_queries();
@@ -372,6 +380,9 @@ impl QueryWorkbench {
     }
 
     fn run_sql_text(&mut self, origin: QueryOrigin, cx: &App) {
+        let tab = self.active_tab_mut();
+        tab.pending_editor_jump = None;
+        tab.clear_diagnostic_pending = true;
         if !self.check_run_guards() {
             return;
         }
@@ -447,6 +458,7 @@ impl QueryWorkbench {
                 self.clear_output();
                 let tab = self.active_tab_mut();
                 tab.running_request = Some(request_id);
+                tab.running_text_version = Some(tab.text_version);
                 tab.running_query_origin = Some(query.origin);
                 tab.pending_transaction = (!transaction.is_empty()).then_some((request_id, transaction));
                 tab.error = None;
@@ -694,6 +706,37 @@ impl QueryWorkbench {
             WorkbenchIntent::SaveQueryAs => self.open_save_as_prompt(window, cx),
             WorkbenchIntent::FocusResults => self.focus_active_results(window, cx),
             WorkbenchIntent::ToggleComment => self.toggle_comment_active_tab(window, cx),
+            WorkbenchIntent::ToggleBlockComment => self.apply_editor_action(
+                |text, selection| editor_actions::toggle_block_comment(text, selection),
+                window,
+                cx,
+            ),
+            WorkbenchIntent::Duplicate => self.apply_editor_action(
+                |text, selection| editor_actions::duplicate(text, selection),
+                window,
+                cx,
+            ),
+            WorkbenchIntent::MoveLineUp => self.apply_editor_action(
+                |text, selection| editor_actions::move_lines(text, selection, false),
+                window,
+                cx,
+            ),
+            WorkbenchIntent::MoveLineDown => self.apply_editor_action(
+                |text, selection| editor_actions::move_lines(text, selection, true),
+                window,
+                cx,
+            ),
+            WorkbenchIntent::GoToLine => self.open_go_to_line(window, cx),
+            WorkbenchIntent::Uppercase => self.apply_editor_action(
+                |text, selection| editor_actions::change_case(text, selection, true),
+                window,
+                cx,
+            ),
+            WorkbenchIntent::Lowercase => self.apply_editor_action(
+                |text, selection| editor_actions::change_case(text, selection, false),
+                window,
+                cx,
+            ),
             WorkbenchIntent::OpenTable {
                 schema: Some(schema),
                 name: Some(name),
