@@ -1,14 +1,70 @@
 use db_pro_protocol::UiCommand;
-use gpui_kit::App;
+use gpui_kit::{App, Context};
 
 use super::QueryWorkbench;
 
 mod insertion;
 
 impl QueryWorkbench {
-    pub(super) fn select_table_preview_cell(&mut self, row: usize, column: usize) {
-        if let Some(preview) = &mut self.table_preview {
+    pub(super) fn duplicate_selected_table_preview_row(
+        &mut self,
+        window: &mut gpui_kit::Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(preview) = &mut self.table_preview else {
+            return;
+        };
+        let Some((row, _)) = preview.edit.selected_cell() else {
+            return;
+        };
+        let (Some(result), Some(info)) = (preview.result.clone(), preview.table_info.clone()) else {
+            return;
+        };
+        if let Err(error) = preview.edit.open_duplicate_form(row, &result, &info, window, cx) {
+            preview.edit.error = Some(error);
+        }
+    }
+
+    pub(super) fn select_table_preview_cell(&mut self, row: usize, column: usize, cx: &mut Context<Self>) {
+        let table = if let Some(preview) = &mut self.table_preview {
             preview.edit.select_cell(row, column);
+            preview.selection.select_cell(row, column, false, false);
+            preview.record_view_row = row;
+            preview
+                .table_state
+                .clone()
+                .map(|table| (table, preview.selection.clone()))
+        } else {
+            None
+        };
+        if let Some((table, selection)) = table {
+            table.update(cx, |table, cx| {
+                table.delegate_mut().set_selection(selection);
+                table.refresh(cx);
+            });
+        }
+    }
+
+    pub(super) fn select_table_preview_row(&mut self, row: usize, cx: &mut Context<Self>) {
+        let table = if let Some(preview) = &mut self.table_preview {
+            let columns = preview.result.as_ref().map_or(0, |result| result.columns.len());
+            preview.selection.select_row(row, columns, false, false);
+            preview.record_view_row = row;
+            if columns > 0 {
+                preview.edit.select_cell(row, 0);
+            }
+            preview
+                .table_state
+                .clone()
+                .map(|table| (table, preview.selection.clone()))
+        } else {
+            None
+        };
+        if let Some((table, selection)) = table {
+            table.update(cx, |table, cx| {
+                table.delegate_mut().set_selection(selection);
+                table.refresh(cx);
+            });
         }
     }
 
@@ -26,6 +82,7 @@ impl QueryWorkbench {
                 return;
             }
             preview.edit.begin_edit(row, column);
+            preview.table_state = None;
         }
     }
 
@@ -52,6 +109,7 @@ impl QueryWorkbench {
             return;
         }
         preview.edit.begin_edit(row, column);
+        preview.table_state = None;
     }
 
     pub(super) fn stage_table_preview_cell_edit(&mut self, cx: &App) {

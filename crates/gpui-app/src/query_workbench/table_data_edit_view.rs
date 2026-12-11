@@ -3,9 +3,7 @@ use gpui_kit::{div, Context, IntoElement, ParentElement as _, Styled as _, Windo
 use super::{table_data_preview::TableDataPreview, QueryWorkbench};
 
 mod actions;
-mod binary_editor;
 pub(super) mod insertion;
-mod row_controls;
 mod staged_changes;
 mod status;
 
@@ -31,26 +29,19 @@ pub(super) fn render_controls(
         && !preview.edit.outcome_unknown
         && !preview.edit.conflict_requires_discard
         && !preview.edit.is_pending();
-    let row_controls_visible = preview.edit.editing_cell().map_or_else(
-        || preview.edit.selected_cell().is_some(),
-        |_| preview.edit.input_editor().is_some() || preview.edit.binary_editor().is_some(),
-    );
     let mut controls = div().flex().flex_col().gap_2();
 
-    if !insert_form_open && row_controls_visible {
-        controls = controls.child(row_controls::render(preview, read_only, request_pending, cx));
-    }
+    let _ = (read_only, request_pending);
     if let Some(form) = insert_form {
         controls = controls.child(insertion::render(form, !mutation_allowed || request_pending, cx));
     }
 
-    if preview.edit.staged_count() > 0 {
-        controls = controls.child(staged_changes::render(
-            preview,
-            !mutation_allowed || request_pending || insert_form_open || delete_confirmation_open,
-            cx,
-        ));
-    }
+    let _ = insert_form_open;
+    controls = controls.child(staged_changes::render(
+        preview,
+        !mutation_allowed || request_pending || insert_form_open || delete_confirmation_open,
+        cx,
+    ));
     if delete_confirmation_open {
         controls = controls.child(actions::render_delete_confirmation(
             &format!("{}.{}", preview.schema, preview.table),

@@ -2,18 +2,18 @@ use std::collections::HashSet;
 
 use db_pro_protocol::{UiSchemaColumn, UiTableSummary};
 use gpui_kit::component::{
+    ActiveTheme as _, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants},
     label::Label,
-    ActiveTheme as _, Sizable as _, StyledExt as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, StatefulInteractiveElement as _,
-    Styled as _,
+    Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, StatefulInteractiveElement as _,
+    Styled as _, div, px,
 };
 
 use super::super::QueryWorkbench;
-use super::layout::{DiagramLayout, TableNode, NODE_WIDTH};
+use super::layout::{DiagramLayout, NODE_WIDTH, TableNode};
 
 const MAX_VISIBLE_COLUMNS: usize = 5;
 
@@ -138,7 +138,7 @@ impl QueryWorkbench {
             .child(
                 Button::new(format!("diagram-view-rows-{schema}-{name}"))
                     .secondary()
-                    .xsmall()
+                    .small()
                     .label("View rows")
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_table_preview(schema.clone(), name.clone(), window, cx);

@@ -44,7 +44,6 @@ pub(super) fn render_table_data_filter(
         .child(
             div().w(px(145.)).flex_shrink_0().child(
                 Select::new(selector)
-                    .small()
                     .placeholder("Column")
                     .accessibility_label("Column to filter")
                     .w_full(),
@@ -53,7 +52,6 @@ pub(super) fn render_table_data_filter(
         .child(
             div().w(px(108.)).flex_shrink_0().child(
                 Select::new(filter.operator_selector())
-                    .small()
                     .placeholder("Operator")
                     .accessibility_label("Filter operator")
                     .w_full(),
@@ -61,19 +59,13 @@ pub(super) fn render_table_data_filter(
         );
 
     if needs_value {
-        builder_row = builder_row.child(
-            div()
-                .w(px(180.))
-                .flex_shrink_0()
-                .child(Input::new(filter.input()).small()),
-        );
+        builder_row = builder_row.child(div().w(px(180.)).flex_shrink_0().child(Input::new(filter.input())));
     }
 
     builder_row = builder_row
         .child(
             Button::new("apply-table-filter")
                 .primary()
-                .small()
                 .icon(LucideIcon::Plus)
                 .label("Add")
                 .disabled(request_pending || !filter.can_apply(cx))
@@ -85,7 +77,6 @@ pub(super) fn render_table_data_filter(
         .child(
             Button::new("clear-table-filter")
                 .ghost()
-                .small()
                 .label("Clear")
                 .disabled(request_pending || !can_clear)
                 .on_click(cx.listener(|this, _, window, cx| {

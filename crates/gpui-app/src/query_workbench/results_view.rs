@@ -3,28 +3,28 @@
 use crate::app::tokens;
 use std::rc::Rc;
 
+use super::QueryWorkbench;
 use super::cell_inspector_view::{
-    render_record_inspector_drawer, RecordInspectorEvent, RecordInspectorInput, ValueInspectorState,
+    RecordInspectorEvent, RecordInspectorInput, ValueInspectorState, render_record_inspector_drawer,
 };
 use super::export::{copy_cell_to_clipboard, copy_row_to_clipboard};
 use super::result_sort::sorted_order;
-use super::QueryWorkbench;
 use crate::app::notifications::FeedbackLevel;
 use db_pro_protocol::{UiCell, UiQueryExecutionOutput, UiQueryResult, UiStatementOutput};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
+    ActiveTheme as _, Sizable as _,
     button::{Button, ButtonVariants},
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyTitle},
     input::Input,
     label::Label,
     table::{Column, ColumnSort, DataTable, TableDelegate, TableEvent, TableState},
     tag::Tag,
-    ActiveTheme as _, Sizable as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, App, AppContext as _, Context, Focusable as _, IntoElement, ParentElement as _, Styled as _,
-    Window,
+    AnyElement, App, AppContext as _, Context, Focusable as _, IntoElement, ParentElement as _, Styled as _, Window,
+    div, px,
 };
 
 impl QueryWorkbench {
@@ -281,7 +281,7 @@ impl QueryWorkbench {
                     .child(Label::new(summary_text).text_color(cx.theme().muted_foreground)),
             )
             .when(statement.result_set.is_some() && !self.chart.visible, |row| {
-                row.child(div().w(px(190.)).child(Input::new(&self.result_filter).small()))
+                row.child(div().w(px(190.)).child(Input::new(&self.result_filter)))
             });
 
         let mut right = div().flex().items_center().gap_1p5();
@@ -299,7 +299,6 @@ impl QueryWorkbench {
                 .child(
                     Button::new("toggle-chart")
                         .ghost()
-                        .small()
                         .icon(chart_icon)
                         .label(chart_label)
                         .on_click(cx.listener(|this, _, _, cx| {

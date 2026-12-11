@@ -5,13 +5,13 @@ use std::rc::Rc;
 use db_pro_protocol::{RequestId, UiCommand, UiEvent};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
+    Disableable as _,
     button::{Button, ButtonVariants},
-    Disableable as _, Sizable as _,
 };
 use gpui_kit::{AnyElement, App, Context, IntoElement as _, Window};
 
-use super::explain_view::{render_explain_panel, ExplainPanelActions};
-use super::{driver_type, QueryWorkbench};
+use super::explain_view::{ExplainPanelActions, render_explain_panel};
+use super::{QueryWorkbench, driver_type};
 
 const CHANNEL_CLOSED: &str = "Runtime command channel is closed";
 
@@ -155,7 +155,6 @@ impl QueryWorkbench {
             .is_some_and(|explain| explain.request.is_some());
         Button::new("explain-query")
             .ghost()
-            .small()
             .icon(LucideIcon::ListTree)
             .label(if busy { "Explaining…" } else { "Explain" })
             .disabled(busy || self.active_tab().running_request.is_some())

@@ -18,6 +18,10 @@ use identity::{editable_column, row_key};
 use insertion::{InsertChange, InsertRowForm};
 use values::{format_cell_preview, CellEditorHint};
 
+#[cfg(test)]
+#[path = "tests/table_data_edit_tests.rs"]
+mod tests;
+
 pub(super) struct StagedDiffEntry {
     pub(super) row_label: String,
     pub(super) column: String,
@@ -40,6 +44,7 @@ struct CellChange {
     value: UiCell,
 }
 
+#[derive(Clone)]
 struct RowChange {
     key: RowKey,
     cells: Vec<CellChange>,
@@ -99,12 +104,6 @@ impl TableDataEdit {
 
     pub(super) fn date_picker(&self) -> Option<&Entity<DatePickerState>> {
         self.date_picker.as_ref()
-    }
-
-    pub(super) fn set_editor_text(&self, value: String, window: &mut Window, cx: &mut Context<QueryWorkbench>) {
-        if let Some(CellEditor::Text(editor)) = &self.editor {
-            editor.update(cx, |input, cx| input.set_value(value, window, cx));
-        }
     }
 
     pub(super) fn selected_cell(&self) -> Option<(usize, usize)> {
@@ -196,7 +195,7 @@ impl TableDataEdit {
             .ok()
             .and_then(|key| self.staged_value(&key, result.columns[column].name.as_str()))
             .unwrap_or_else(|| original.clone());
-        if !values::supports(&column_info.data_type) {
+        if column_info.enum_labels.is_empty() && !values::supports(&column_info.data_type) {
             self.error = Some(format!("Editing {} values is not supported yet", column_info.data_type));
             self.editing_cell = None;
             return;
@@ -209,7 +208,11 @@ impl TableDataEdit {
                 return;
             }
         };
-        let hint = values::editor_hint(&column_info.data_type, &raw);
+        let hint = if column_info.enum_labels.is_empty() {
+            values::editor_hint(&column_info.data_type, &raw)
+        } else {
+            CellEditorHint::Enum
+        };
         let editor = if binary {
             let editor = cx.new(|cx| {
                 TextareaState::new(window, cx)
@@ -279,7 +282,11 @@ impl TableDataEdit {
         raw: &str,
     ) -> Result<(), String> {
         let column_info = editable_column(result, info, row, column)?;
-        let value = values::parse_update_value(raw, &column_info.data_type)?;
+        let value = if column_info.enum_labels.is_empty() {
+            values::parse_update_value(raw, &column_info.data_type)?
+        } else {
+            values::enum_value(raw, &column_info.enum_labels)?
+        };
         self.stage_cell_value(result, info, row, column, value)
     }
 
@@ -295,6 +302,26 @@ impl TableDataEdit {
             return Err(format!("{} is NOT NULL", column_info.name));
         }
         self.stage_cell_value(result, info, row, column, UiCell::Null)
+    }
+
+    pub(super) fn stage_pasted_cells(
+        &mut self,
+        result: &UiQueryResult,
+        info: &UiTableInfo,
+        row: usize,
+        column: usize,
+        values: &[Vec<String>],
+    ) -> Result<(), String> {
+        let staged_before = self.staged.clone();
+        for (row_offset, pasted_row) in values.iter().enumerate() {
+            for (column_offset, value) in pasted_row.iter().enumerate() {
+                if let Err(error) = self.stage_edit(result, info, row + row_offset, column + column_offset, value) {
+                    self.staged = staged_before;
+                    return Err(error);
+                }
+            }
+        }
+        Ok(())
     }
 
     fn stage_cell_value(

@@ -1,7 +1,7 @@
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
+    Disableable as _,
     button::{Button, ButtonVariants},
-    Disableable as _, Sizable as _,
 };
 use gpui_kit::{Context, IntoElement, Window};
 
@@ -16,7 +16,6 @@ impl QueryWorkbench {
         };
         Button::new("format-query")
             .ghost()
-            .small()
             .icon(LucideIcon::WandSparkles)
             .label("Format")
             .tooltip(tooltip)

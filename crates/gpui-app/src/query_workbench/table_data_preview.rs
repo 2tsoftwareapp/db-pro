@@ -3,10 +3,11 @@ use gpui_kit::component::{
     input::{InputEvent, InputState},
     table::TableState,
 };
-use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Window};
+use gpui_kit::{App, AppContext as _, ClipboardItem, Context, Entity, Subscription, Window};
 
 use super::cell_inspector_view::ValueInspectorState;
 use super::export::{copy_cell_to_clipboard, copy_row_to_clipboard};
+use super::table_data_grid::GridSelection;
 use super::table_data_profile_view::{create_profile_table_state, TableProfileTable};
 use super::{table_data_filter::TableDataFilterState, table_data_table::TableDataRows, QueryWorkbench};
 use crate::app::notifications::FeedbackLevel;
@@ -15,16 +16,18 @@ use crate::app::notifications::FeedbackLevel;
 pub(super) enum TablePreviewMode {
     #[default]
     Data,
+    Record,
     Profile,
     Structure,
 }
 
 impl TablePreviewMode {
-    pub(super) const ALL: [Self; 3] = [Self::Data, Self::Profile, Self::Structure];
+    pub(super) const ALL: [Self; 4] = [Self::Data, Self::Record, Self::Profile, Self::Structure];
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            Self::Data => "Data",
+            Self::Data => "Grid",
+            Self::Record => "Record",
             Self::Profile => "Profile",
             Self::Structure => "Structure",
         }
@@ -51,7 +54,9 @@ pub(super) struct TableDataPreview {
     pub(super) table_info_error: Option<String>,
     pub(super) mode: TablePreviewMode,
     pub(super) record_inspector_row: Option<usize>,
+    pub(super) record_view_row: usize,
     pub(super) edit: super::table_data_edit::TableDataEdit,
+    pub(super) selection: GridSelection,
     pub(super) table_subscription: Option<Subscription>,
 }
 
@@ -90,7 +95,9 @@ impl TableDataPreview {
             table_info_error: None,
             mode: TablePreviewMode::Data,
             record_inspector_row: None,
+            record_view_row: 0,
             edit: super::table_data_edit::TableDataEdit::new(),
+            selection: GridSelection::default(),
             table_subscription: None,
         }
     }
@@ -185,6 +192,9 @@ impl QueryWorkbench {
 
     pub(super) fn set_table_preview_mode(&mut self, mode: TablePreviewMode) {
         if let Some(preview) = &mut self.table_preview {
+            if mode == TablePreviewMode::Record {
+                preview.record_view_row = preview.edit.selected_cell().map_or(0, |(row, _)| row);
+            }
             preview.mode = mode;
         }
     }
@@ -201,6 +211,7 @@ impl QueryWorkbench {
             });
         }
         preview.edit.reset_selection();
+        preview.selection.clear();
         preview.record_inspector_row = None;
     }
 
@@ -255,6 +266,79 @@ impl QueryWorkbench {
         copy_row_to_clipboard(col_count, &cells, cx);
         self.push_toast(FeedbackLevel::Info, "Copied", "Copied row as TSV to clipboard.");
         cx.notify();
+    }
+
+    pub(super) fn copy_table_preview_selection(&self, include_headers: bool, cx: &mut App) {
+        let Some(preview) = self.table_preview.as_ref() else {
+            return;
+        };
+        let result = preview
+            .table_state
+            .as_ref()
+            .map(|table| table.read(cx).delegate().result())
+            .or(preview.result.as_ref());
+        let Some(result) = result else {
+            return;
+        };
+        let mut coordinates = preview.selection.coordinates(result.columns.len());
+        if coordinates.is_empty() {
+            if let Some((row, column)) = preview.edit.selected_cell() {
+                coordinates.push((row, column));
+            }
+        }
+        let Some((min_row, max_row, min_column, max_column)) = coordinate_bounds(&coordinates) else {
+            return;
+        };
+        let mut rows = Vec::new();
+        if include_headers {
+            rows.push(
+                (min_column..=max_column)
+                    .map(|column| result.columns[column].name.clone())
+                    .collect::<Vec<_>>(),
+            );
+        }
+        for row_index in min_row..=max_row {
+            rows.push(
+                (min_column..=max_column)
+                    .map(|column_index| {
+                        if !preview.selection.is_empty() && !preview.selection.contains(row_index, column_index) {
+                            String::new()
+                        } else {
+                            result
+                                .rows
+                                .get(row_index)
+                                .and_then(|row| row.get(column_index))
+                                .map_or_else(String::new, preview_cell_text)
+                        }
+                    })
+                    .collect(),
+            );
+        }
+        cx.write_to_clipboard(ClipboardItem::new_string(super::table_data_grid::encode_tsv(&rows)));
+    }
+
+    pub(super) fn paste_table_preview_cells(&mut self, text: &str) {
+        let values = super::table_data_grid::parse_tsv(text);
+        if values.is_empty() {
+            return;
+        }
+        let Some(preview) = &mut self.table_preview else {
+            return;
+        };
+        let Some((row, column)) = preview.edit.selected_cell() else {
+            return;
+        };
+        let (Some(result), Some(info)) = (preview.result.as_ref(), preview.table_info.as_ref()) else {
+            preview.edit.error = Some("Table data or structure is still loading".to_owned());
+            return;
+        };
+        match preview.edit.stage_pasted_cells(result, info, row, column, &values) {
+            Ok(()) => {
+                preview.table_state = None;
+                preview.edit.error = None;
+            }
+            Err(error) => preview.edit.error = Some(error),
+        }
     }
 
     fn selected_preview_cell_data(
@@ -347,6 +431,7 @@ impl QueryWorkbench {
         preview.table_subscription = None;
         preview.record_inspector_row = None;
         preview.edit.reset_selection();
+        preview.selection.clear();
         match self.bridge.send(command) {
             Ok(()) => preview.request_id = Some(request_id),
             Err(_) => {
@@ -506,6 +591,16 @@ pub(super) fn ensure_table_state(
         .as_ref()
         .map(|info| preview.edit.staged_cell_coords(&result, info))
         .unwrap_or_default();
+    let deleted_rows = preview
+        .table_info
+        .as_ref()
+        .map(|info| {
+            (0..result.rows.len())
+                .filter(|row| preview.edit.is_row_delete_staged(&result, info, *row))
+                .collect()
+        })
+        .unwrap_or_default();
+    let inserted_rows = preview.edit.staged_insert_rows(&result.columns);
     if let Some(info) = preview.table_info.as_ref() {
         preview.edit.overlay(&mut result, info);
     }
@@ -513,10 +608,27 @@ pub(super) fn ensure_table_state(
     let quick_filter = preview.quick_filter.read(cx).value().to_string();
     let table_info = preview.table_info.clone();
     let table = cx.new(|cx| {
-        let mut delegate = TableDataRows::new(result, sort, workbench.clone(), table_info.as_ref(), staged_cells);
+        let selection = preview.selection.clone();
+        let mut delegate = TableDataRows::new(super::table_data_table::TableDataRowsParams {
+            result,
+            sort,
+            workbench: workbench.clone(),
+            table_info: table_info.as_ref(),
+            staged_cells,
+            deleted_rows,
+            inserted_rows,
+            selection,
+            editing_cell: preview.edit.editing_cell(),
+            editor: preview.edit.input_editor().cloned(),
+            binary_editor: preview.edit.binary_editor().cloned(),
+            editor_hint: preview.edit.editor_hint(),
+            date_picker: preview.edit.date_picker().cloned(),
+            editing_invalid: preview.edit.error.is_some(),
+        });
         delegate.set_filter(&quick_filter);
         TableState::new(delegate, window, cx)
             .cell_selectable(true)
+            .row_header(false)
             .col_resizable(true)
     });
     let table_for_events = table.clone();
@@ -532,24 +644,62 @@ fn handle_preview_table_event(
     workbench: &gpui_kit::WeakEntity<QueryWorkbench>,
     cx: &mut App,
 ) {
-    let (display_row, column, is_double_click) = match event {
+    let context_target = match event {
+        gpui_kit::component::table::TableEvent::RightClickedCell(row, column) => Some((*row, Some(*column))),
+        gpui_kit::component::table::TableEvent::RightClickedRow(Some(row)) => Some((*row, None)),
+        _ => None,
+    };
+    if let Some((display_row, display_column)) = context_target {
+        let actual_row = table.read(cx).delegate().actual_row_index(display_row);
+        if let Some(actual_row) = actual_row {
+            table.update(cx, |table, cx| table.set_right_clicked_row(Some(display_row), cx));
+            let workbench = workbench.clone();
+            cx.defer(move |cx| {
+                if let Some(workbench) = workbench.upgrade() {
+                    workbench.update(cx, |workbench, cx| {
+                        if let Some(data_column) = display_column.and_then(|column| column.checked_sub(1)) {
+                            workbench.select_table_preview_cell(actual_row, data_column, cx);
+                        } else {
+                            workbench.select_table_preview_row(actual_row, cx);
+                        }
+                    });
+                }
+            });
+        }
+        return;
+    }
+    let (display_row, display_column, is_double_click) = match event {
         gpui_kit::component::table::TableEvent::SelectCell(row, col) => (*row, *col, false),
         gpui_kit::component::table::TableEvent::DoubleClickedCell(row, col) => (*row, *col, true),
+        gpui_kit::component::table::TableEvent::SelectRow(row) => (*row, 0, false),
         _ => return,
     };
-    let actual_row = table
-        .read(cx)
-        .delegate()
-        .actual_row_index(display_row)
-        .unwrap_or(display_row);
+    let (actual_row, column) = {
+        let table = table.read(cx);
+        let delegate = table.delegate();
+        let Some(actual_row) = delegate.actual_row_index(display_row) else {
+            return;
+        };
+        if display_column == 0 {
+            (actual_row, None)
+        } else {
+            (actual_row, Some(display_column - 1))
+        }
+    };
     let workbench = workbench.clone();
     cx.defer(move |cx| {
         if let Some(workbench) = workbench.upgrade() {
             workbench.update(cx, |workbench, cx| {
                 if is_double_click {
-                    workbench.begin_table_preview_cell_edit_at(actual_row, column);
+                    if let Some(column) = column {
+                        workbench.begin_table_preview_cell_edit_at(actual_row, column);
+                    }
                 } else {
-                    workbench.select_table_preview_cell(actual_row, column);
+                    if let Some(column) = column {
+                        workbench.select_table_preview_cell(actual_row, column, cx);
+                    } else {
+                        workbench.select_table_preview_row(actual_row, cx);
+                    }
                     if let Some(preview) = &mut workbench.table_preview {
                         if preview.record_inspector_row.is_some() {
                             preview.record_inspector_row = Some(actual_row);
@@ -560,4 +710,30 @@ fn handle_preview_table_event(
             });
         }
     });
+}
+
+fn coordinate_bounds(coordinates: &[(usize, usize)]) -> Option<(usize, usize, usize, usize)> {
+    let first = *coordinates.first()?;
+    Some(coordinates.iter().fold(
+        (first.0, first.0, first.1, first.1),
+        |(min_row, max_row, min_column, max_column), (row, column)| {
+            (
+                min_row.min(*row),
+                max_row.max(*row),
+                min_column.min(*column),
+                max_column.max(*column),
+            )
+        },
+    ))
+}
+
+pub(super) fn preview_cell_text(cell: &db_pro_protocol::UiCell) -> String {
+    match cell {
+        db_pro_protocol::UiCell::Null => "NULL".to_owned(),
+        db_pro_protocol::UiCell::Boolean(value) => value.to_string(),
+        db_pro_protocol::UiCell::Number(value)
+        | db_pro_protocol::UiCell::Text(value)
+        | db_pro_protocol::UiCell::Json(value)
+        | db_pro_protocol::UiCell::Bytes(value) => value.clone(),
+    }
 }

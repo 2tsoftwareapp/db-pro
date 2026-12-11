@@ -98,7 +98,7 @@ fn render_editing_cell(
                 .font_semibold()
                 .child(Label::new(label)),
         )
-        .child(div().w(px(240.)).child(Input::new(editor).small()));
+        .child(div().w(px(240.)).child(Input::new(editor)));
 
     if let Some(picker) = preview.edit.date_picker() {
         let is_datetime = hint == CellEditorHint::DateTime;
@@ -380,7 +380,6 @@ fn render_selected_actions(
         .child(
             Button::new("toggle-delete-selected-table-row")
                 .secondary()
-                .small()
                 .label(if delete_staged { "Undo delete" } else { "Stage delete" })
                 .disabled(!row_writable || request_pending || preview.edit.delete_confirmation_open())
                 .on_click(cx.listener(|this, _, _, cx| {

@@ -103,6 +103,8 @@ pub(crate) enum CaptureState {
     SavedTasks,
     Settings,
     Palette,
+    TablePreviewEditing,
+    TablePreviewRecord,
 }
 
 impl CaptureState {
@@ -115,6 +117,8 @@ impl CaptureState {
             "query_sidebar_empty" | "query-sidebar-empty" => Some(Self::QuerySidebarEmpty),
             "query_chart" | "query-chart" => Some(Self::QueryChart),
             "table_preview" | "table-preview" => Some(Self::TablePreview),
+            "table_preview_editing" | "table-preview-editing" => Some(Self::TablePreviewEditing),
+            "table_preview_record" | "table-preview-record" => Some(Self::TablePreviewRecord),
             "er_diagram" | "er-diagram" => Some(Self::ErDiagram),
             "saved_tasks" | "saved-tasks" | "tasks" => Some(Self::SavedTasks),
             "settings" => Some(Self::Settings),
@@ -357,6 +361,16 @@ impl MigrationShell {
                     .active_workspace()
                     .is_some_and(|ws| ws.query.read(cx).has_table_preview_data());
                 if ready {
+                    if let Some(workspace) = self.active_workspace() {
+                        workspace.query.update(cx, |workbench, cx| {
+                            workbench.set_capture_table_preview_state(
+                                state == CaptureState::TablePreviewEditing,
+                                state == CaptureState::TablePreviewRecord,
+                                window,
+                                cx,
+                            );
+                        });
+                    }
                     self.start_capture_settle(cx);
                 }
             }
@@ -454,7 +468,7 @@ impl MigrationShell {
                 });
                 self.start_capture_settle(cx);
             }
-            CaptureState::TablePreview => {
+            CaptureState::TablePreview | CaptureState::TablePreviewEditing | CaptureState::TablePreviewRecord => {
                 query.update(cx, |workbench, cx| {
                     workbench.open_capture_table_preview(("main", "orders"), window, cx);
                 });

@@ -6,6 +6,7 @@ use db_pro_core::domain::chart_engine::{
 };
 use db_pro_protocol::UiQueryResult;
 use gpui_kit::component::{
+    ActiveTheme as _, Sizable as _, StyledExt as _, Theme,
     button::{Button, ButtonVariants},
     chart::{AreaChart, BarChart, LineChart, PieChart},
     label::Label,
@@ -13,17 +14,16 @@ use gpui_kit::component::{
     select::{Select, SelectState},
     tab::{Tab, TabBar},
     tag::Tag,
-    ActiveTheme as _, Sizable as _, StyledExt as _, Theme,
 };
 use gpui_kit::{
-    div, px, AnyElement, App, Context, Entity, Hsla, IntoElement as _, ParentElement as _, Pixels, Styled as _, Window,
+    AnyElement, App, Context, Entity, Hsla, IntoElement as _, ParentElement as _, Pixels, Styled as _, Window, div, px,
 };
 
 use super::multi_series::{render_multi_series_chart, wrap_with_series_legend};
-use super::scatter::{format_compact_number, ScatterPlot};
+use super::scatter::{ScatterPlot, format_compact_number};
 use super::{
-    disambiguate_labels, numeric_columns, project_result, series_color, series_index_map, series_palette, tick_stride,
-    ALL_AGGREGATIONS, ALL_KINDS,
+    ALL_AGGREGATIONS, ALL_KINDS, disambiguate_labels, numeric_columns, project_result, series_color, series_index_map,
+    series_palette, tick_stride,
 };
 use crate::query_workbench::QueryWorkbench;
 
@@ -140,7 +140,6 @@ impl QueryWorkbench {
                 .child(
                     Button::new("chart-cycle-sort")
                         .secondary()
-                        .xsmall()
                         .label(self.chart.sort_mode.label())
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.chart.sort_mode = this.chart.sort_mode.next();
@@ -150,7 +149,6 @@ impl QueryWorkbench {
                 .child(
                     Button::new("chart-cycle-limit")
                         .secondary()
-                        .xsmall()
                         .label(self.chart.limit.label())
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.chart.limit = this.chart.limit.next();
@@ -179,7 +177,7 @@ fn labeled_select(
                 .text_color(cx.theme().muted_foreground)
                 .child(label),
         )
-        .child(div().w(width).child(Select::new(selector).xsmall()))
+        .child(div().w(width).child(Select::new(selector)))
         .into_any_element()
 }
 
@@ -251,7 +249,7 @@ fn cycle_button(
     label: String,
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Button {
-    Button::new(id).secondary().xsmall().label(label).on_click(on_click)
+    Button::new(id).secondary().small().label(label).on_click(on_click)
 }
 
 fn apply_chart_transform(projection: &mut ChartProjection, sort_mode: super::ChartSortMode, limit: super::ChartLimit) {

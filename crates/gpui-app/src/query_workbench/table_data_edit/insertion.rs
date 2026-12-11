@@ -11,6 +11,18 @@ pub(super) struct InsertChange {
     values: Vec<UiCell>,
 }
 
+impl InsertChange {
+    pub(super) fn preview_row(&self, columns: &[db_pro_protocol::UiColumn]) -> Vec<UiCell> {
+        let mut row = vec![UiCell::Null; columns.len()];
+        for ((name, _), value) in self.columns.iter().zip(self.data_types.iter()).zip(self.values.iter()) {
+            if let Some(index) = columns.iter().position(|column| column.name == *name) {
+                row[index] = value.clone();
+            }
+        }
+        row
+    }
+}
+
 pub(in crate::query_workbench) struct InsertRowForm {
     fields: Vec<InsertField>,
 }
@@ -29,6 +41,72 @@ enum InsertValueMode {
 }
 
 impl TableDataEdit {
+    pub(in crate::query_workbench) fn open_duplicate_form(
+        &mut self,
+        row: usize,
+        result: &db_pro_protocol::UiQueryResult,
+        info: &db_pro_protocol::UiTableInfo,
+        window: &mut Window,
+        cx: &mut Context<super::QueryWorkbench>,
+    ) -> Result<(), String> {
+        if self.insert_form.is_some() || self.editing_cell.is_some() {
+            return Err("Finish the current edit before duplicating a row".to_owned());
+        }
+        let source = result
+            .rows
+            .get(row)
+            .ok_or_else(|| "The selected row is no longer available".to_owned())?;
+        let mut form = InsertRowForm::new(&info.columns, window, cx);
+        for field in &mut form.fields {
+            let is_auto_key = field.column.is_generated || field.column.is_identity;
+            let has_default_key = field.column.default.is_some();
+            if is_auto_key || (field.column.is_primary_key && has_default_key) {
+                field.mode = InsertValueMode::Default;
+                continue;
+            }
+            let value = if field.column.is_primary_key {
+                String::new()
+            } else {
+                let index = result
+                    .columns
+                    .iter()
+                    .position(|column| column.name == field.column.name)
+                    .ok_or_else(|| format!("Column {} is missing from the loaded row", field.column.name))?;
+                values::editor_text(
+                    source
+                        .get(index)
+                        .ok_or_else(|| format!("Column {} has no row value", field.column.name))?,
+                )?
+            };
+            field.input.update(cx, |input, cx| input.set_value(value, window, cx));
+        }
+        self.error = None;
+        self.insert_form = Some(form);
+        Ok(())
+    }
+
+    pub(in crate::query_workbench) fn staged_insert_rows(
+        &self,
+        columns: &[db_pro_protocol::UiColumn],
+    ) -> Vec<Vec<UiCell>> {
+        self.staged_inserts
+            .iter()
+            .map(|insert| insert.preview_row(columns))
+            .collect()
+    }
+
+    #[cfg(debug_assertions)]
+    pub(in crate::query_workbench) fn stage_capture_insert(&mut self, columns: &[UiTableColumn], values: &[UiCell]) {
+        if columns.len() != values.len() {
+            return;
+        }
+        self.staged_inserts.push(InsertChange {
+            columns: columns.iter().map(|column| column.name.clone()).collect(),
+            data_types: columns.iter().map(|column| column.data_type.clone()).collect(),
+            values: values.to_vec(),
+        });
+    }
+
     pub(in crate::query_workbench) fn open_insert_form(
         &mut self,
         columns: &[UiTableColumn],

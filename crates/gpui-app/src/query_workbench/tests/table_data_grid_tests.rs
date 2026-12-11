@@ -1,0 +1,75 @@
+use super::*;
+
+#[test]
+fn shift_selection_selects_a_rectangular_range_from_the_anchor() {
+    let mut selection = GridSelection::default();
+    selection.select_cell(1, 1, false, false);
+    selection.select_cell(3, 2, true, false);
+
+    assert_eq!(
+        selection.coordinates(4),
+        vec![(1, 1), (1, 2), (2, 1), (2, 2), (3, 1), (3, 2)]
+    );
+}
+
+#[test]
+fn control_selection_toggles_cells_and_rows() {
+    let mut selection = GridSelection::default();
+    selection.select_cell(0, 0, false, false);
+    selection.select_cell(1, 1, false, true);
+    selection.select_cell(0, 0, false, true);
+    assert_eq!(selection.coordinates(2), vec![(1, 1)]);
+
+    selection.select_row(3, 2, false, false);
+    selection.select_row(5, 2, false, true);
+    assert_eq!(selection.coordinates(2), vec![(3, 0), (3, 1), (5, 0), (5, 1)]);
+}
+
+#[test]
+fn select_all_includes_every_cell_and_empty_ranges_are_safe() {
+    let mut selection = GridSelection::default();
+    selection.select_all(2, 3);
+    assert_eq!(selection.coordinates(3).len(), 6);
+    selection.select_all(0, 3);
+    assert!(selection.is_empty());
+}
+
+#[test]
+fn record_navigation_clamps_and_reports_one_based_rows() {
+    assert_eq!(RecordNavigation::new(0, 3).previous(), None);
+    let navigation = RecordNavigation::new(1, 3);
+    assert_eq!(navigation.label(), "Row 2 of 3");
+    assert_eq!(navigation.first(), Some(0));
+    assert_eq!(navigation.previous(), Some(0));
+    assert_eq!(navigation.next(), Some(2));
+    assert_eq!(navigation.last(), Some(2));
+    assert_eq!(RecordNavigation::new(2, 3).next(), None);
+    assert_eq!(RecordNavigation::new(8, 0).label(), "Row 0 of 0");
+    assert_eq!(RecordNavigation::new(8, 3).row(), 2);
+}
+
+#[test]
+fn keyboard_navigation_moves_between_cells_and_wraps_for_tab() {
+    assert_eq!(navigate_cell(0, 1, 2, 2, CellMove::Right), None);
+    assert_eq!(navigate_cell(0, 1, 2, 2, CellMove::Next), Some((1, 0)));
+    assert_eq!(navigate_cell(1, 0, 2, 2, CellMove::Previous), Some((0, 1)));
+    assert_eq!(navigate_cell(0, 0, 2, 2, CellMove::Up), None);
+    assert_eq!(navigate_cell(2, 0, 2, 2, CellMove::Next), None);
+}
+
+#[test]
+fn tsv_round_trip_preserves_tabs_quotes_and_newlines() {
+    let rows = vec![
+        vec!["plain".to_owned(), "tab\tvalue".to_owned()],
+        vec!["quote \"value\"".to_owned(), "line\nbreak".to_owned()],
+    ];
+    assert_eq!(parse_tsv(&encode_tsv(&rows)), rows);
+    assert_eq!(
+        parse_tsv("a\tb\r\nc\td\r\n"),
+        vec![
+            vec![String::from("a"), String::from("b")],
+            vec![String::from("c"), String::from("d")],
+        ]
+    );
+    assert_eq!(parse_tsv("a\t"), vec![vec![String::from("a"), String::new()]]);
+}

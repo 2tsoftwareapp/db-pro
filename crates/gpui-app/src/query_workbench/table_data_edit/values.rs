@@ -286,6 +286,7 @@ fn is_decimal_type(kind: &str) -> bool {
 pub(in crate::query_workbench) enum CellEditorHint {
     #[default]
     Plain,
+    Enum,
     Boolean,
     Date,
     DateTime,
@@ -324,6 +325,14 @@ pub(in crate::query_workbench) fn editor_hint(data_type: &str, current_raw: &str
         }
     }
     CellEditorHint::Plain
+}
+
+pub(super) fn enum_value(raw: &str, labels: &[String]) -> Result<UiCell, String> {
+    if labels.iter().any(|label| label == raw) {
+        Ok(UiCell::Text(raw.to_owned()))
+    } else {
+        Err(format!("Choose one of the {} allowed values", labels.len()))
+    }
 }
 
 fn looks_like_iso_date(value: &str) -> bool {

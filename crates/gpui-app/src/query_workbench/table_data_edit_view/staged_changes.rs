@@ -14,20 +14,9 @@ pub(super) fn render(
     apply_disabled: bool,
     cx: &mut Context<QueryWorkbench>,
 ) -> impl IntoElement {
-    let staged_cell_count = preview.edit.staged_cell_count();
     let staged_delete_count = preview.edit.staged_delete_count();
     let staged_insert_count = preview.edit.staged_insert_count();
     let total = preview.edit.staged_count();
-    let mut summary = Vec::new();
-    if staged_cell_count > 0 {
-        summary.push(format!("{staged_cell_count} cell edit(s)"));
-    }
-    if staged_insert_count > 0 {
-        summary.push(format!("{staged_insert_count} insert(s)"));
-    }
-    if staged_delete_count > 0 {
-        summary.push(format!("{staged_delete_count} delete(s)"));
-    }
     let review_open = preview.edit.review_open;
 
     let bar = div()
@@ -36,32 +25,25 @@ pub(super) fn render(
         .items_center()
         .justify_between()
         .gap_2()
-        .px_2p5()
-        .py_1p5()
-        .rounded(tokens::radius_sm())
+        .px_2()
+        .py_1()
+        .min_h(px(36.))
+        .border_t_1()
+        .border_color(cx.theme().border)
         .bg(cx.theme().secondary)
-        .border_1()
-        .border_color(if staged_delete_count > 0 {
-            cx.theme().danger.alpha(0.5)
-        } else {
-            cx.theme().primary.alpha(0.4)
-        })
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(div().w(px(7.)).h(px(7.)).rounded_full().bg(if staged_delete_count > 0 {
-                    cx.theme().danger
-                } else {
-                    cx.theme().warning
-                }))
+                .child(
+                    div()
+                        .text_size(tokens::text_body())
+                        .font_semibold()
+                        .child(Label::new(format!("{total}"))),
+                )
                 .child(div().text_size(tokens::text_badge()).font_semibold().child(
-                    Label::new(format!("Pending: {}", summary.join(" · "))).text_color(if staged_delete_count > 0 {
-                        cx.theme().danger
-                    } else {
-                        cx.theme().foreground
-                    }),
+                    Label::new(if total == 1 { "change" } else { "changes" }).text_color(cx.theme().foreground),
                 )),
         )
         .child(
@@ -73,7 +55,7 @@ pub(super) fn render(
                     Button::new("toggle-staged-diff-review")
                         .ghost()
                         .small()
-                        .label(if review_open { "Hide diff" } else { "Review changes" })
+                        .label(if review_open { "Hide review" } else { "Review" })
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Some(preview) = &mut this.table_preview {
                                 preview.edit.review_open = !preview.edit.review_open;
@@ -84,10 +66,10 @@ pub(super) fn render(
                 .child(
                     Button::new("discard-table-cell-edits")
                         .secondary()
-                        .small()
                         .label("Discard")
                         .disabled(
-                            preview.edit.is_pending()
+                            total == 0
+                                || preview.edit.is_pending()
                                 || (preview.edit.outcome_unknown && !preview.edit.refreshed_after_unknown),
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -98,8 +80,7 @@ pub(super) fn render(
                 .child(
                     Button::new("apply-table-cell-edits")
                         .primary()
-                        .small()
-                        .label(format!("Apply {total} change(s)"))
+                        .label("Apply (Ctrl+S)")
                         .disabled(apply_disabled)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.apply_table_preview_edits();

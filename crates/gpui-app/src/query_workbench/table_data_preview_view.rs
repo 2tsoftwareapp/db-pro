@@ -3,9 +3,11 @@ use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     alert::Alert,
     button::{Button, ButtonVariants},
+    date_picker::DatePicker,
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
-    input::Input,
+    input::{Input, Textarea},
     label::Label,
+    scroll::ScrollableElement as _,
     spinner::Spinner,
     tab::{Tab, TabBar},
     table::DataTable,
@@ -18,6 +20,7 @@ use gpui_kit::{
 };
 
 use super::cell_inspector_view::{render_record_inspector_drawer, RecordInspectorEvent, RecordInspectorInput};
+use super::table_data_grid::{navigate_cell, CellMove, RecordNavigation};
 use super::table_data_preview::TablePreviewMode;
 use super::table_data_profile_view::render_table_profile_view;
 use super::{
@@ -71,7 +74,7 @@ impl QueryWorkbench {
                     .child(render_table_structure(preview, cx))
                     .into_any_element()
             }
-            TablePreviewMode::Data => self.render_preview_data_body(header, cx),
+            TablePreviewMode::Data | TablePreviewMode::Record => self.render_preview_data_body(header, cx),
         };
         div()
             .flex()
@@ -79,8 +82,8 @@ impl QueryWorkbench {
             .flex_1()
             .min_h(px(0.))
             .w_full()
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                if event.keystroke.key.eq_ignore_ascii_case("escape") && this.handle_table_preview_escape() {
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if this.handle_table_preview_key(event, window, cx) {
                     cx.stop_propagation();
                     cx.notify();
                 }
@@ -97,6 +100,10 @@ impl QueryWorkbench {
         let Some(preview) = self.table_preview.as_mut() else {
             return false;
         };
+        if preview.edit.editing_cell().is_some() {
+            preview.edit.cancel_edit();
+            return true;
+        }
         if preview.record_inspector_row.take().is_some() {
             return true;
         }
@@ -106,6 +113,147 @@ impl QueryWorkbench {
         }
         if preview.edit.editing_cell().is_none() && preview.edit.staged_count() == 0 {
             self.close_table_preview();
+            return true;
+        }
+        false
+    }
+
+    fn handle_table_preview_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let key = event.keystroke.key.as_str();
+        let modifiers = &event.keystroke.modifiers;
+        let primary = if cfg!(target_os = "macos") {
+            modifiers.platform && !modifiers.control
+        } else {
+            modifiers.control && !modifiers.platform
+        };
+        let editing = self
+            .table_preview
+            .as_ref()
+            .is_some_and(|preview| preview.edit.editing_cell().is_some());
+
+        if key.eq_ignore_ascii_case("escape") {
+            return self.handle_table_preview_escape();
+        }
+        if primary && key.eq_ignore_ascii_case("c") {
+            self.copy_table_preview_selection(modifiers.shift, cx);
+            return true;
+        }
+        if primary && key.eq_ignore_ascii_case("v") {
+            if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                self.paste_table_preview_cells(&text);
+            }
+            return true;
+        }
+        if primary && key.eq_ignore_ascii_case("a") {
+            if let Some(preview) = &mut self.table_preview {
+                let (rows, columns) = preview
+                    .result
+                    .as_ref()
+                    .map_or((0, 0), |result| (result.rows.len(), result.columns.len()));
+                preview.selection.select_all(rows, columns);
+                if rows > 0 && columns > 0 {
+                    preview.edit.select_cell(0, 0);
+                }
+                preview.table_state = None;
+            }
+            return true;
+        }
+        if primary && key.eq_ignore_ascii_case("s") {
+            self.apply_table_preview_edits();
+            return true;
+        }
+        if primary && modifiers.shift && key.eq_ignore_ascii_case("n") {
+            if let Some(preview) = &mut self.table_preview {
+                if let Some((row, column)) = preview.edit.selected_cell() {
+                    preview.edit.begin_edit(row, column);
+                    self.stage_table_preview_cell_as_null();
+                }
+            }
+            return true;
+        }
+        if primary && modifiers.shift && key.eq_ignore_ascii_case("r") {
+            if let Some(preview) = &mut self.table_preview {
+                let mode = if preview.mode == TablePreviewMode::Record {
+                    TablePreviewMode::Data
+                } else {
+                    TablePreviewMode::Record
+                };
+                self.set_table_preview_mode(mode);
+            }
+            return true;
+        }
+        if modifiers.shift && key.eq_ignore_ascii_case("enter") {
+            if let Some((row, column)) = self
+                .table_preview
+                .as_ref()
+                .and_then(|preview| preview.edit.editing_cell().or_else(|| preview.edit.selected_cell()))
+            {
+                self.open_table_preview_cell_inspector(row, column, window, cx);
+            }
+            return true;
+        }
+        if !editing && modifiers.shift {
+            let movement = match key.to_ascii_lowercase().as_str() {
+                "up" => Some(CellMove::Up),
+                "down" => Some(CellMove::Down),
+                "left" => Some(CellMove::Left),
+                "right" => Some(CellMove::Right),
+                _ => None,
+            };
+            if let (Some(movement), Some(preview)) = (movement, self.table_preview.as_mut()) {
+                if let Some((row, column)) = preview.edit.selected_cell() {
+                    let row_count = preview.result.as_ref().map_or(0, |result| result.rows.len());
+                    let column_count = preview.result.as_ref().map_or(0, |result| result.columns.len());
+                    if let Some((row, column)) = navigate_cell(row, column, row_count, column_count, movement) {
+                        preview.selection.select_cell(row, column, true, false);
+                        preview.edit.select_cell(row, column);
+                        preview.record_view_row = row;
+                        preview.table_state = None;
+                    }
+                }
+                return true;
+            }
+        }
+        if editing && key.eq_ignore_ascii_case("enter") {
+            self.stage_table_preview_cell_edit(cx);
+            return true;
+        }
+        if editing && key.eq_ignore_ascii_case("tab") {
+            let next = self
+                .table_preview
+                .as_ref()
+                .and_then(|preview| preview.edit.editing_cell());
+            self.stage_table_preview_cell_edit(cx);
+            if let Some((row, column)) = next {
+                let columns = self
+                    .table_preview
+                    .as_ref()
+                    .and_then(|preview| preview.result.as_ref())
+                    .map_or(0, |r| r.columns.len());
+                let rows = self
+                    .table_preview
+                    .as_ref()
+                    .and_then(|preview| preview.result.as_ref())
+                    .map_or(0, |r| r.rows.len());
+                let movement = if modifiers.shift {
+                    CellMove::Previous
+                } else {
+                    CellMove::Next
+                };
+                if let Some(next) = navigate_cell(row, column, rows, columns, movement) {
+                    self.select_table_preview_cell(next.0, next.1, cx);
+                    self.begin_table_preview_cell_edit();
+                }
+            }
+            return true;
+        }
+        if !editing && key.eq_ignore_ascii_case("delete") {
+            self.toggle_table_preview_selected_row_delete();
+            return true;
+        }
+        if !editing && (key.eq_ignore_ascii_case("enter") || key.eq_ignore_ascii_case("f2")) {
+            self.begin_table_preview_cell_edit();
+            let _ = window;
             return true;
         }
         false
@@ -121,9 +269,11 @@ impl QueryWorkbench {
             cx,
         );
         let status = preview_status(preview, cx);
-        let content = self.preview_content(preview, cx);
-        let edit_controls = render_controls(preview, self.connection.readonly, preview.request_id.is_some(), cx);
-
+        let content = if preview.mode == TablePreviewMode::Record {
+            self.render_record_view(preview, cx)
+        } else {
+            self.preview_content(preview, cx)
+        };
         let colors = cx.theme().colors;
         div()
             .flex()
@@ -131,17 +281,7 @@ impl QueryWorkbench {
             .flex_1()
             .min_h(px(0.))
             .child(header)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1p5()
-                    .px_2()
-                    .py_1p5()
-                    .child(filter_bar)
-                    .child(edit_controls),
-            )
-            .child(content)
+            .child(div().flex().flex_col().gap_1p5().px_2().py_1p5().child(filter_bar))
             .child(
                 div()
                     .px_2()
@@ -150,6 +290,13 @@ impl QueryWorkbench {
                     .border_color(colors.border)
                     .child(status),
             )
+            .child(content)
+            .child(render_controls(
+                preview,
+                self.connection.readonly,
+                preview.request_id.is_some(),
+                cx,
+            ))
             .into_any_element()
     }
 
@@ -183,6 +330,296 @@ impl QueryWorkbench {
             .w_full()
             .child(grid)
             .children(drawer)
+            .into_any_element()
+    }
+
+    fn render_record_view(&self, preview: &table_data_preview::TableDataPreview, cx: &mut Context<Self>) -> AnyElement {
+        let result = preview
+            .table_state
+            .as_ref()
+            .map(|table| table.read(cx).delegate().result())
+            .or(preview.result.as_ref());
+        let Some(result) = result else {
+            return centered_message("No table data loaded.", cx.theme().muted_foreground).into_any_element();
+        };
+        if result.rows.is_empty() {
+            return render_empty_preview(!preview.filter.applied().is_empty(), cx);
+        }
+        let nav = RecordNavigation::new(preview.record_view_row, result.rows.len());
+        let staged_cells = preview
+            .table_info
+            .as_ref()
+            .map(|info| preview.edit.staged_cell_coords(result, info))
+            .unwrap_or_default();
+        let row_index = nav.row();
+        let Some(row) = result.rows.get(row_index) else {
+            return centered_message("The selected row is no longer available.", cx.theme().muted_foreground)
+                .into_any_element();
+        };
+        let navigation = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap_2()
+            .py_2()
+            .child(
+                Button::new("record-first")
+                    .secondary()
+                    .label("First")
+                    .disabled(nav.first().is_none_or(|target| target == row_index))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(target) = this.table_preview.as_ref().and_then(|preview| {
+                            preview.result.as_ref().and_then(|result| {
+                                RecordNavigation::new(preview.record_view_row, result.rows.len()).first()
+                            })
+                        }) {
+                            this.select_table_preview_row(target, cx);
+                            cx.notify();
+                        }
+                    })),
+            )
+            .child(
+                Button::new("record-previous")
+                    .secondary()
+                    .icon(LucideIcon::ChevronLeft)
+                    .label("Prev")
+                    .disabled(nav.previous().is_none())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(target) = this.table_preview.as_ref().and_then(|preview| {
+                            preview.result.as_ref().and_then(|result| {
+                                RecordNavigation::new(preview.record_view_row, result.rows.len()).previous()
+                            })
+                        }) {
+                            this.select_table_preview_row(target, cx);
+                            cx.notify();
+                        }
+                    })),
+            )
+            .child(
+                div()
+                    .text_size(tokens::text_body())
+                    .font_semibold()
+                    .child(Label::new(nav.label())),
+            )
+            .child(
+                Button::new("record-next")
+                    .secondary()
+                    .icon(LucideIcon::ChevronRight)
+                    .label("Next")
+                    .disabled(nav.next().is_none())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(target) = this.table_preview.as_ref().and_then(|preview| {
+                            preview.result.as_ref().and_then(|result| {
+                                RecordNavigation::new(preview.record_view_row, result.rows.len()).next()
+                            })
+                        }) {
+                            this.select_table_preview_row(target, cx);
+                            cx.notify();
+                        }
+                    })),
+            )
+            .child(
+                Button::new("record-last")
+                    .secondary()
+                    .label("Last")
+                    .disabled(nav.last().is_none_or(|target| target == row_index))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(target) = this.table_preview.as_ref().and_then(|preview| {
+                            preview.result.as_ref().and_then(|result| {
+                                RecordNavigation::new(preview.record_view_row, result.rows.len()).last()
+                            })
+                        }) {
+                            this.select_table_preview_row(target, cx);
+                            cx.notify();
+                        }
+                    })),
+            );
+        let mut fields = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.))
+            .overflow_y_scrollbar()
+            .border_t_1()
+            .border_color(cx.theme().border);
+        for (column_index, (column, cell)) in result.columns.iter().zip(row).enumerate() {
+            let is_pk = preview
+                .table_info
+                .as_ref()
+                .and_then(|info| info.primary_key.as_ref())
+                .is_some_and(|columns| columns.contains(&column.name));
+            let is_fk = preview.table_info.as_ref().is_some_and(|info| {
+                info.foreign_keys
+                    .iter()
+                    .any(|foreign_key| foreign_key.from_columns.contains(&column.name))
+            });
+            let mut field_type = div().flex().items_center().gap_1().text_size(tokens::text_caption());
+            if is_pk {
+                field_type = field_type.child(Label::new("PK").text_color(cx.theme().accent));
+            }
+            if is_fk {
+                field_type = field_type.child(Label::new("FK").text_color(cx.theme().accent));
+            }
+            if column.nullable {
+                field_type = field_type.child(Label::new("NULL").text_color(cx.theme().muted_foreground));
+            }
+            let cell_value = if *cell == db_pro_protocol::UiCell::Null {
+                div()
+                    .italic()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(Label::new("NULL").text_color(cx.theme().muted_foreground))
+                    .into_any_element()
+            } else {
+                div()
+                    .child(Label::new(table_data_preview::preview_cell_text(cell)))
+                    .into_any_element()
+            };
+            let value = if preview.edit.editing_cell() == Some((row_index, column_index)) {
+                if let Some(editor) = preview.edit.input_editor() {
+                    match preview.edit.editor_hint() {
+                        super::table_data_edit::values::CellEditorHint::Boolean => {
+                            let true_editor = editor.clone();
+                            let false_editor = editor.clone();
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    Button::new(format!("record-bool-true-{column_index}"))
+                                        .secondary()
+                                        .small()
+                                        .label("true")
+                                        .on_click(cx.listener(move |_, _, window, cx| {
+                                            true_editor.update(cx, |input, cx| input.set_value("true", window, cx));
+                                        })),
+                                )
+                                .child(
+                                    Button::new(format!("record-bool-false-{column_index}"))
+                                        .secondary()
+                                        .small()
+                                        .label("false")
+                                        .on_click(cx.listener(move |_, _, window, cx| {
+                                            false_editor.update(cx, |input, cx| input.set_value("false", window, cx));
+                                        })),
+                                )
+                                .into_any_element()
+                        }
+                        super::table_data_edit::values::CellEditorHint::Enum => {
+                            let labels = preview
+                                .table_info
+                                .as_ref()
+                                .and_then(|info| info.columns.get(column_index))
+                                .map(|column| column.enum_labels.as_slice())
+                                .unwrap_or_default();
+                            let mut choices = div().flex().items_center().gap_1().overflow_x_hidden();
+                            for (choice_index, label) in labels.iter().enumerate() {
+                                let editor = editor.clone();
+                                let label_value = label.clone();
+                                choices = choices.child(
+                                    Button::new(format!("record-enum-{column_index}-{choice_index}"))
+                                        .secondary()
+                                        .small()
+                                        .label(label.clone())
+                                        .on_click(cx.listener(move |_, _, window, cx| {
+                                            editor.update(cx, |input, cx| {
+                                                input.set_value(label_value.clone(), window, cx)
+                                            });
+                                        })),
+                                );
+                            }
+                            choices.into_any_element()
+                        }
+                        super::table_data_edit::values::CellEditorHint::Date
+                        | super::table_data_edit::values::CellEditorHint::DateTime => {
+                            let is_datetime =
+                                preview.edit.editor_hint() == super::table_data_edit::values::CellEditorHint::DateTime;
+                            let mut editor_row = div().flex().items_center().gap_1().child(Input::new(editor).w_full());
+                            if let Some(picker) = preview.edit.date_picker() {
+                                editor_row = editor_row.child(DatePicker::new(picker).small());
+                            }
+                            let editor = editor.clone();
+                            editor_row = editor_row.child(
+                                Button::new(format!("record-date-now-{column_index}"))
+                                    .secondary()
+                                    .small()
+                                    .label(if is_datetime { "Now" } else { "Today" })
+                                    .on_click(cx.listener(move |_, _, window, cx| {
+                                        let value = if is_datetime {
+                                            super::table_data_edit::values::now_iso_timestamp()
+                                        } else {
+                                            super::table_data_edit::values::today_iso_date()
+                                        };
+                                        editor.update(cx, |input, cx| input.set_value(value, window, cx));
+                                    })),
+                            );
+                            editor_row.into_any_element()
+                        }
+                        _ => Input::new(editor).w_full().into_any_element(),
+                    }
+                } else if let Some(editor) = preview.edit.binary_editor() {
+                    Textarea::new(editor).h(px(96.)).w_full().into_any_element()
+                } else {
+                    cell_value
+                }
+            } else {
+                let value = table_data_preview::preview_cell_text(cell);
+                Button::new(format!("record-value-{row_index}-{column_index}"))
+                    .ghost()
+                    .small()
+                    .label(value)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.select_table_preview_cell(row_index, column_index, cx);
+                        cx.notify();
+                    }))
+                    .into_any_element()
+            };
+            let selected = preview.selection.contains(row_index, column_index);
+            let field = div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .px_3()
+                .py_2()
+                .min_h(px(36.))
+                .border_b_1()
+                .border_color(cx.theme().border)
+                .child(
+                    div()
+                        .w(px(220.))
+                        .flex_shrink_0()
+                        .font_semibold()
+                        .child(Label::new(column.name.clone())),
+                )
+                .child(
+                    div()
+                        .w(px(190.))
+                        .flex_shrink_0()
+                        .child(Label::new(column.data_type.clone())),
+                )
+                .child(field_type)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .when(selected, |cell| {
+                            cell.border_1()
+                                .border_color(cx.theme().accent)
+                                .bg(cx.theme().accent.alpha(0.10))
+                        })
+                        .child(value),
+                )
+                .when(staged_cells.contains(&(row_index, column_index)), |field| {
+                    field.border_l_2().border_color(cx.theme().accent)
+                });
+            fields = fields.child(field);
+        }
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.))
+            .child(navigation)
+            .child(fields)
             .into_any_element()
     }
 
@@ -238,7 +675,6 @@ impl QueryWorkbench {
             .unwrap_or(0);
         let mode_tabs = TabBar::new("table-preview-mode-tabs")
             .segmented()
-            .small()
             .selected_index(mode_index)
             .children(TablePreviewMode::ALL.into_iter().map(|m| Tab::new().label(m.label())))
             .on_click(cx.listener(|this, index: &usize, _, cx| {
@@ -418,7 +854,7 @@ fn preview_status(
                         .text_color(color)
                         .child(Label::new(label).text_color(color)),
                 )
-                .child(div().w(px(190.)).child(Input::new(&preview.quick_filter).small())),
+                .child(div().w(px(190.)).child(Input::new(&preview.quick_filter))),
         )
         .child(
             right

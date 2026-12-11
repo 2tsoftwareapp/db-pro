@@ -1,4 +1,4 @@
-use db_pro_protocol::{UiSchemaColumn, UiTableDataFilter, UiTableFilterOperator};
+use db_pro_protocol::{UiCell, UiSchemaColumn, UiTableDataFilter, UiTableFilterOperator};
 use gpui_kit::component::{input::InputState, searchable_list::SearchableVec, select::SelectState};
 use gpui_kit::{App, AppContext as _, Context, Entity, Window};
 
@@ -166,6 +166,42 @@ impl TableDataFilterState {
 }
 
 impl QueryWorkbench {
+    pub(super) fn filter_table_preview_by_selected_value(&mut self) {
+        let Some(preview) = &mut self.table_preview else {
+            return;
+        };
+        let Some((row, column)) = preview.edit.selected_cell() else {
+            return;
+        };
+        let Some(column_meta) = preview.result.as_ref().and_then(|result| result.columns.get(column)) else {
+            return;
+        };
+        let Some(cell) = preview
+            .result
+            .as_ref()
+            .and_then(|result| result.rows.get(row))
+            .and_then(|cells| cells.get(column))
+        else {
+            return;
+        };
+        let (operator, value) = if *cell == UiCell::Null {
+            (UiTableFilterOperator::IsNull, String::new())
+        } else {
+            (
+                UiTableFilterOperator::Equals,
+                super::table_data_preview::preview_cell_text(cell),
+            )
+        };
+        preview.filter.push_applied(UiTableDataFilter {
+            column: column_meta.name.clone(),
+            data_type: column_meta.data_type.clone(),
+            operator,
+            value,
+        });
+        preview.offset = 0;
+        self.load_table_preview_page();
+    }
+
     pub(super) fn apply_table_preview_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(preview) = &mut self.table_preview else {
             return;

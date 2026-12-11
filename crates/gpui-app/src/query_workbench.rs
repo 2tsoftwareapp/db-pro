@@ -64,6 +64,7 @@ mod table_data_edit_actions;
 mod table_data_edit_view;
 mod table_data_filter;
 mod table_data_filter_view;
+mod table_data_grid;
 mod table_data_preview;
 mod table_data_preview_view;
 mod table_data_profile_view;
@@ -716,6 +717,42 @@ impl QueryWorkbench {
         cx: &mut Context<Self>,
     ) {
         self.open_table_preview(target.0.to_owned(), target.1.to_owned(), window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn set_capture_table_preview_state(
+        &mut self,
+        editing: bool,
+        record: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(preview) = &mut self.table_preview else {
+            return;
+        };
+        if record {
+            preview.mode = table_data_preview::TablePreviewMode::Record;
+            preview.record_view_row = 0;
+        } else if editing {
+            let (Some(result), Some(info)) = (preview.result.clone(), preview.table_info.clone()) else {
+                return;
+            };
+            let _ = preview.edit.stage_edit(&result, &info, 0, 2, "processing");
+            if result.rows.len() > 1 {
+                let _ = preview.edit.toggle_row_delete(&result, &info, 1);
+            }
+            if let Some(row) = result.rows.first() {
+                let mut duplicate = row.clone();
+                if let Some(id) = duplicate.first_mut() {
+                    *id = db_pro_protocol::UiCell::Number("111".to_owned());
+                }
+                preview.edit.stage_capture_insert(&info.columns, &duplicate);
+            }
+            preview.mode = table_data_preview::TablePreviewMode::Data;
+            preview.edit.begin_edit(0, 1);
+            preview.edit.prepare_editor(&result, Some(&info), window, cx);
+        }
+        preview.table_state = None;
         cx.notify();
     }
 

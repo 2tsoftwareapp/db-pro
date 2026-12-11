@@ -4,17 +4,17 @@ use crate::app::tokens;
 use std::rc::Rc;
 
 use gpui_kit::component::{
+    ActiveTheme as _, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants},
     input::Textarea,
     label::Label,
     scroll::ScrollableElement as _,
     tab::{Tab, TabBar},
     tag::Tag,
-    ActiveTheme as _, Sizable as _, StyledExt as _,
 };
 use gpui_kit::{
-    div, px, AnyElement, App, ClipboardItem, InteractiveElement as _, IntoElement as _, KeyDownEvent, MouseButton,
-    ParentElement as _, Styled as _, Window,
+    AnyElement, App, ClipboardItem, InteractiveElement as _, IntoElement as _, KeyDownEvent, MouseButton,
+    ParentElement as _, Styled as _, Window, div, px,
 };
 
 use super::codecs::{bytes_metadata, json_tree_lines, sanitize_column_name};
@@ -99,7 +99,6 @@ fn render_inspector_header(state: &ValueInspectorState, on_event: ValueInspector
         .child(
             Button::new("value-inspector-close-top")
                 .ghost()
-                .xsmall()
                 .label("Close")
                 .on_click(move |_, window, cx| on_event(ValueInspectorEvent::Close, window, cx)),
         )
@@ -223,7 +222,6 @@ fn render_inspector_footer(state: &ValueInspectorState, on_event: ValueInspector
     let mut left = div().flex().items_center().gap_2().child(
         Button::new("value-inspector-copy")
             .secondary()
-            .xsmall()
             .label("Copy to clipboard")
             .on_click(move |_, window, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()));
@@ -237,7 +235,6 @@ fn render_inspector_footer(state: &ValueInspectorState, on_event: ValueInspector
         left = left.child(
             Button::new("value-inspector-export-bytes")
                 .secondary()
-                .xsmall()
                 .label("Export bytes…")
                 .on_click(move |_, window, cx| {
                     on_export(
@@ -261,7 +258,6 @@ fn render_inspector_footer(state: &ValueInspectorState, on_event: ValueInspector
         .child(
             Button::new("value-inspector-close-footer")
                 .primary()
-                .xsmall()
                 .label("Done")
                 .on_click(move |_, window, cx| on_close(ValueInspectorEvent::Close, window, cx)),
         )

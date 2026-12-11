@@ -30,7 +30,6 @@ pub(in crate::query_workbench) fn render_add_row_button(
     };
     Button::new("open-table-preview-insert")
         .secondary()
-        .small()
         .icon(LucideIcon::Plus)
         .label("Add row")
         .tooltip(tooltip)
@@ -73,7 +72,6 @@ pub(super) fn render(form: &InsertRowForm, disabled: bool, cx: &mut Context<Quer
                 .child(
                     Button::new("stage-table-preview-insert")
                         .primary()
-                        .small()
                         .label("Stage row")
                         .disabled(disabled || form.is_empty() || !form.can_stage())
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -84,7 +82,6 @@ pub(super) fn render(form: &InsertRowForm, disabled: bool, cx: &mut Context<Quer
                 .child(
                     Button::new("cancel-table-preview-insert")
                         .secondary()
-                        .small()
                         .label("Cancel")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.cancel_table_preview_insert();
@@ -111,7 +108,7 @@ fn render_insert_fields(form: &InsertRowForm, disabled: bool, cx: &mut Context<Q
                         .child(Label::new(column.name.clone()))
                         .child(Label::new(column.data_type.clone()).text_color(cx.theme().muted_foreground)),
                 )
-                .child(div().w(px(320.)).child(Input::new(input).small()))
+                .child(div().w(px(320.)).child(Input::new(input)))
                 .child(
                     Button::new(format!("insert-column-mode-{index}"))
                         .secondary()

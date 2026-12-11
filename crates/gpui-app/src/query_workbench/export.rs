@@ -3,15 +3,15 @@
 
 use db_pro_core::application::delimited_transfer::guard_csv_field;
 use db_pro_core::application::result_export::{
-    export_result, format_clipboard_cell, format_clipboard_row, format_clipboard_rows,
-    format_clipboard_rows_with_headers, ExportCell, ExportColumn, ExportOptions,
+    ExportCell, ExportColumn, ExportOptions, export_result, format_clipboard_cell, format_clipboard_row,
+    format_clipboard_rows, format_clipboard_rows_with_headers,
 };
 pub(crate) use db_pro_core::application::result_export::{ExportFormat, ExportNullMode};
 use db_pro_protocol::{UiCell, UiColumn, UiQueryResult};
 use gpui_kit::component::{
+    Sizable as _,
     button::{Button, ButtonVariants, DropdownButton},
     menu::{PopupMenu, PopupMenuItem},
-    Sizable as _,
 };
 use gpui_kit::{AnyElement, App, ClipboardItem, Context, IntoElement as _};
 
@@ -294,11 +294,11 @@ impl QueryWorkbench {
         let view = cx.entity().downgrade();
         DropdownButton::new("export-preview-menu")
             .ghost()
-            .xsmall()
+            .small()
             .button(
                 Button::new("export-preview-csv")
                     .ghost()
-                    .xsmall()
+                    .small()
                     .label("Export CSV")
                     .on_click(cx.listener(|this, _, _, cx| this.export_table_preview_as(ExportFormat::Csv, cx))),
             )
@@ -350,11 +350,11 @@ impl QueryWorkbench {
         let view = cx.entity().downgrade();
         DropdownButton::new("export-result-menu")
             .ghost()
-            .xsmall()
+            .small()
             .button(
                 Button::new("export-result-csv")
                     .ghost()
-                    .xsmall()
+                    .small()
                     .label("Export CSV")
                     .on_click(cx.listener(|this, _, _, cx| this.export_selected_result(cx))),
             )

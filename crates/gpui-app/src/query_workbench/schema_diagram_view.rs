@@ -3,23 +3,23 @@ use std::cell::Cell;
 
 use db_pro_protocol::UiCommand;
 use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, IconName, Selectable as _, Sizable as _,
     button::{Button, ButtonVariants},
     label::Label,
     scroll::ScrollableElement as _,
-    ActiveTheme as _, Disableable as _, IconName, Selectable as _, Sizable as _,
 };
 use gpui_kit::{
-    canvas, div, point, px, quad, size, AnyElement, BorderStyle, Bounds, Context, InteractiveElement as _, IntoElement,
-    KeyDownEvent, ParentElement as _, Pixels, Styled as _, Window,
+    AnyElement, BorderStyle, Bounds, Context, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
+    Pixels, Styled as _, Window, canvas, div, point, px, quad, size,
 };
 
 use super::QueryWorkbench;
 use edges::{compute_edge_routes, render_edge_labels, render_relation_edges};
-use layout::{focused_table, DiagramLayout, CANVAS_HEIGHT, CANVAS_WIDTH, NODE_HEIGHT, NODE_WIDTH};
+use layout::{CANVAS_HEIGHT, CANVAS_WIDTH, DiagramLayout, NODE_HEIGHT, NODE_WIDTH, focused_table};
 use minimap::render_minimap;
 use relations::render_relationships;
 use table_node::NodeRenderContext;
-use zoom::{adjust_zoom, scroll_zoom, DEFAULT_ZOOM, MAX_ZOOM, MIN_ZOOM};
+use zoom::{DEFAULT_ZOOM, MAX_ZOOM, MIN_ZOOM, adjust_zoom, scroll_zoom};
 
 mod edges;
 mod layout;
@@ -182,7 +182,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("back-to-schema-overview")
                     .secondary()
-                    .xsmall()
+                    .small()
                     .icon(IconName::ArrowLeft)
                     .label("Table directory")
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -210,7 +210,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("diagram-zoom-out")
                     .secondary()
-                    .xsmall()
+                    .small()
                     .icon(IconName::Minus)
                     .accessibility_label("Zoom out")
                     .tooltip("Zoom out")
@@ -223,7 +223,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("diagram-zoom-reset")
                     .secondary()
-                    .xsmall()
+                    .small()
                     .label(format!("{:.0}%", zoom * 100.))
                     .accessibility_label("Reset zoom")
                     .tooltip("Reset zoom to 100% · Middle-drag to pan · Drag a table header to move")
@@ -235,7 +235,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("diagram-zoom-in")
                     .secondary()
-                    .xsmall()
+                    .small()
                     .icon(IconName::Plus)
                     .accessibility_label("Zoom in")
                     .tooltip("Zoom in")
@@ -255,7 +255,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("diagram-fit-view")
                     .secondary()
-                    .xsmall()
+                    .small()
                     .icon(IconName::Maximize)
                     .label("Fit view")
                     .tooltip("Fit all tables in the current viewport")
@@ -267,7 +267,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("diagram-reset-layout")
                     .secondary()
-                    .xsmall()
+                    .small()
                     .icon(IconName::RotateCw)
                     .label("Reset layout")
                     .tooltip("Reset node positions, zoom, and pan to default layout")
@@ -279,7 +279,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("diagram-toggle-minimap")
                     .ghost()
-                    .xsmall()
+                    .small()
                     .selected(self.schema_diagram_show_minimap)
                     .icon(IconName::Map)
                     .label("Minimap")
