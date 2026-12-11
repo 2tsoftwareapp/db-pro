@@ -9,6 +9,7 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
     input::{Input, InputState},
     popover::Popover,
+    tab::{Tab, TabBar},
     tag::Tag,
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
 };
@@ -51,11 +52,13 @@ impl QueryWorkbench {
             || !self.sidebar.visible_kinds.is_empty()
             || self.sidebar.sort_order != SidebarSortOrder::Default;
 
-        let bar = div()
+        let search_row = div()
             .flex()
             .items_center()
             .gap_1()
-            .children(self.render_filter_input(has_regex_err, cx))
+            .w_full()
+            .min_w(px(0.))
+            .children(self.render_filter_input(matcher.regex_error.as_deref(), has_regex_err, cx))
             .child(self.render_locate_square_button(cx))
             .child(self.render_persistent_filter_button(has_active_filter, cx));
 
@@ -63,40 +66,27 @@ impl QueryWorkbench {
             .flex()
             .flex_col()
             .gap_1()
-            .px_1p5()
+            .px_2()
             .py_1()
-            .border_b_1()
-            .border_color(cx.theme().border.opacity(0.6))
-            .child(bar)
-            .children(self.render_filter_status_strip(matcher.regex_error.as_deref(), has_active_filter, cx))
+            .child(search_row)
+            .child(self.render_search_mode_control(cx))
+            .children(self.render_filter_status_strip(has_active_filter, cx))
             .into_any_element()
     }
 
-    fn render_filter_input(&self, has_regex_err: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn render_filter_input(
+        &self,
+        regex_error: Option<&str>,
+        has_regex_err: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let (filter, _) = self.sidebar.filter.as_ref()?;
-        let is_regex = self.sidebar.search_mode == SidebarSearchMode::Regex;
         let colors = cx.theme().colors;
-        let regex_suffix = Button::new("sidebar-search-regex")
-            .ghost()
-            .xsmall()
-            .label(".*")
-            .tooltip(if is_regex {
-                "Regex search active (click to disable)"
-            } else {
-                "Use regular expression"
-            })
-            .when(is_regex, |btn| btn.text_color(colors.primary))
-            .on_click(cx.listener(|this, _, _, cx| {
-                let next = if this.sidebar.search_mode == SidebarSearchMode::Regex {
-                    SidebarSearchMode::Contains
-                } else {
-                    SidebarSearchMode::Regex
-                };
-                this.set_sidebar_search_mode(next, cx);
-            }));
         Some(
             div()
                 .flex_1()
+                .flex()
+                .flex_col()
                 .min_w(px(0.))
                 .when(has_regex_err, |el| {
                     el.rounded(tokens::radius_sm()).border_1().border_color(colors.danger)
@@ -105,18 +95,52 @@ impl QueryWorkbench {
                     this.handle_filter_input_key(event, window, cx);
                 }))
                 .child(
-                    Input::new(filter)
-                        .small()
-                        .cleanable(true)
-                        .prefix(
-                            Icon::new(LucideIcon::Search)
-                                .small()
-                                .text_color(colors.muted_foreground),
-                        )
-                        .suffix(regex_suffix),
+                    Input::new(filter).cleanable(true).prefix(
+                        Icon::new(LucideIcon::Search)
+                            .small()
+                            .text_color(colors.muted_foreground),
+                    ),
                 )
+                .when_some(regex_error, |el, error| {
+                    el.child(
+                        div()
+                            .px_1()
+                            .text_size(tokens::text_badge())
+                            .text_color(colors.danger)
+                            .truncate()
+                            .child(format!("Invalid regex: {error}")),
+                    )
+                })
                 .into_any_element(),
         )
+    }
+
+    fn render_search_mode_control(&self, cx: &mut Context<Self>) -> AnyElement {
+        let selected = match self.sidebar.search_mode {
+            SidebarSearchMode::Contains => 0,
+            SidebarSearchMode::Fuzzy => 1,
+            SidebarSearchMode::Regex => 2,
+        };
+        TabBar::new("sidebar-search-mode")
+            .segmented()
+            .w_full()
+            .min_w(px(0.))
+            .selected_index(selected)
+            .children([
+                Tab::new().label("Contains"),
+                Tab::new().label("Fuzzy"),
+                Tab::new().label("Regex"),
+            ])
+            .on_click(cx.listener(|this, index: &usize, _, cx| {
+                let mode = match index {
+                    0 => SidebarSearchMode::Contains,
+                    1 => SidebarSearchMode::Fuzzy,
+                    2 => SidebarSearchMode::Regex,
+                    _ => return,
+                };
+                this.set_sidebar_search_mode(mode, cx);
+            }))
+            .into_any_element()
     }
 
     fn handle_filter_input_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -139,6 +163,7 @@ impl QueryWorkbench {
         Button::new("sidebar-locate-btn")
             .outline()
             .small()
+            .flex_shrink_0()
             .icon(LucideIcon::LocateFixed)
             .tooltip("Locate active tab")
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -165,7 +190,7 @@ impl QueryWorkbench {
         let highlighted = active || is_open;
         let trigger = Button::new("sidebar-persistent-filter")
             .outline()
-            .small()
+            .flex_shrink_0()
             .icon(LucideIcon::SlidersHorizontal)
             .tooltip("List & filter options")
             .when(highlighted, |btn| btn.text_color(cx.theme().primary));
@@ -191,22 +216,7 @@ impl QueryWorkbench {
             .into_any_element()
     }
 
-    fn render_filter_status_strip(
-        &self,
-        regex_error: Option<&str>,
-        has_active_filter: bool,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        if let Some(err) = regex_error {
-            return Some(
-                div()
-                    .text_size(tokens::text_badge())
-                    .text_color(cx.theme().danger)
-                    .truncate()
-                    .child(format!("Invalid regex: {err}"))
-                    .into_any_element(),
-            );
-        }
+    fn render_filter_status_strip(&self, has_active_filter: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !has_active_filter {
             return None;
         }
@@ -216,11 +226,10 @@ impl QueryWorkbench {
                 .items_center()
                 .justify_between()
                 .px_1()
-                .child(Tag::info().outline().xsmall().child("Filtered"))
+                .child(Tag::info().outline().child("Filtered"))
                 .child(
                     Button::new("sidebar-persistent-filter-clear")
                         .ghost()
-                        .xsmall()
                         .label("Clear")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.clear_all_sidebar_filters(cx);
@@ -544,7 +553,6 @@ fn render_inline_patterns_editor(
                 .child(
                     Button::new("filter-dropdown-clear")
                         .ghost()
-                        .small()
                         .label("Clear")
                         .on_click(move |_, _, cx| {
                             let _ = wb_clear.update(cx, |this, cx| this.clear_all_sidebar_filters(cx));
@@ -553,7 +561,6 @@ fn render_inline_patterns_editor(
                 .child(
                     Button::new("filter-dropdown-apply")
                         .primary()
-                        .small()
                         .label("Apply")
                         .on_click(move |_, _, cx| {
                             let _ = wb_apply.update(cx, |this, cx| {
@@ -582,6 +589,6 @@ fn render_filter_field(label: &'static str, input: &Entity<InputState>, cx: &App
                 .text_color(cx.theme().muted_foreground)
                 .child(label),
         )
-        .child(Input::new(input).small())
+        .child(Input::new(input))
         .into_any_element()
 }

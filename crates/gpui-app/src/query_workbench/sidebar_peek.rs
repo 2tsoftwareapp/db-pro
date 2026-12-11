@@ -169,7 +169,7 @@ fn render_peek_header(
                 .child(
                     Button::new("peek-copy-tsv")
                         .ghost()
-                        .xsmall()
+                        .small()
                         .label("TSV")
                         .tooltip("Copy structure as TSV")
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -179,7 +179,7 @@ fn render_peek_header(
                 .child(
                     Button::new("peek-copy-md")
                         .ghost()
-                        .xsmall()
+                        .small()
                         .label("Markdown")
                         .tooltip("Copy structure as Markdown")
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -189,7 +189,7 @@ fn render_peek_header(
                 .child(
                     Button::new("peek-open-data")
                         .secondary()
-                        .xsmall()
+                        .small()
                         .label("View Data")
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.close_peek_structure(cx);
@@ -199,7 +199,7 @@ fn render_peek_header(
                 .child(
                     Button::new("peek-close")
                         .ghost()
-                        .xsmall()
+                        .small()
                         .icon(LucideIcon::X)
                         .tooltip("Close (Esc)")
                         .on_click(cx.listener(|this, _, _, cx| this.close_peek_structure(cx))),

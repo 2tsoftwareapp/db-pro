@@ -11,7 +11,7 @@ use gpui_kit::component::{
     scroll::ScrollableElement as _,
     tag::Tag,
     toolbar::Toolbar,
-    ActiveTheme as _, Selectable as _, Sizable as _,
+    ActiveTheme as _, Icon, Sizable as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -28,7 +28,7 @@ use crate::app::notifications::FeedbackLevel;
 pub(super) use super::results_view::QueryResultTable;
 
 const SQL_EDITOR_MIN_HEIGHT: f32 = 100.;
-const SQL_EDITOR_MAX_HEIGHT: f32 = 560.;
+const SQL_EDITOR_MAX_HEIGHT: f32 = 720.;
 const SQL_EDITOR_VIEWPORT_SCALE: f32 = 0.32;
 const PARAMETERIZED_EDITOR_HEIGHT_REDUCTION: f32 = 20.;
 
@@ -57,9 +57,9 @@ impl QueryWorkbench {
         if self.active_tab().running_request.is_some() {
             Button::new("cancel-query")
                 .danger()
-                .small()
                 .icon(LucideIcon::Square)
                 .label("Cancel · Esc")
+                .tooltip("Cancel query (Esc)")
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.cancel();
                     cx.notify();
@@ -67,9 +67,9 @@ impl QueryWorkbench {
         } else {
             Button::new("run-query")
                 .primary()
-                .small()
                 .icon(LucideIcon::Play)
                 .label(format!("Run · {}", super::keyboard::run_shortcut(cx)))
+                .tooltip(format!("Run query ({})", super::keyboard::run_shortcut(cx)))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.run(cx);
                     cx.notify();
@@ -80,76 +80,139 @@ impl QueryWorkbench {
     fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex()
-            .flex_wrap()
             .items_center()
             .justify_between()
             .gap_2()
             .w_full()
-            .child(self.render_primary_toolbar(cx))
-            .child(self.render_secondary_toolbar(cx))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .flex_shrink_0()
+                    .gap_1()
+                    .child(self.render_primary_toolbar(cx))
+                    .child(self.render_overflow_toolbar(cx)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .flex_shrink_0()
+                    .gap_1()
+                    .child(self.render_editor_collapse_action(cx))
+                    .child(self.render_secondary_toolbar(cx)),
+            )
     }
 
     fn render_primary_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let script_tooltip = if cfg!(target_os = "macos") {
-            "Execute entire SQL script (⌘⇧↵)"
+        Toolbar::new("query-primary-actions")
+            .content(self.render_run_action(cx))
+            .content(self.render_explain_action(cx))
+            .content(self.render_format_action(cx))
+            .into_any_element()
+    }
+
+    fn render_overflow_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let view = cx.entity().downgrade();
+        let script_label = if cfg!(target_os = "macos") {
+            "Run Script (⌘⇧↵)"
         } else {
-            "Execute entire SQL script (Ctrl+Shift+Enter)"
+            "Run Script (Ctrl+Shift+Enter)"
         };
-        let save_tooltip = if cfg!(target_os = "macos") {
+        let save_label = if cfg!(target_os = "macos") {
             "Save query (⌘S / ⌘⇧S)"
         } else {
             "Save query (Ctrl+S / Ctrl+Shift+S)"
         };
-        Toolbar::new("query-primary-actions")
-            .content(self.render_run_action(cx))
-            .content(
-                Button::new("run-script")
+        DropdownButton::new("query-overflow-menu")
+            .ghost()
+            .small()
+            .button(
+                Button::new("query-overflow-button")
                     .ghost()
                     .small()
-                    .icon(LucideIcon::ScrollText)
-                    .label("Run Script")
-                    .tooltip(script_tooltip)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.run_script(cx);
-                        cx.notify();
-                    })),
+                    .icon(LucideIcon::Ellipsis)
+                    .tooltip("More query actions"),
             )
-            .content(self.render_format_action(cx))
-            .content(self.render_explain_action(cx))
-            .content(self.render_prediction_action(cx))
-            .content(self.render_snippets_action(cx))
-            .content(
-                Button::new("toolbar-save-as")
-                    .ghost()
-                    .small()
-                    .icon(LucideIcon::Save)
-                    .label("Save")
-                    .tooltip(save_tooltip)
-                    .selected(self.save_as_open)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.save_as_open = !this.save_as_open;
-                        if this.save_as_open {
-                            this.saved_query_name.update(cx, |input, cx| input.focus(window, cx));
+            .dropdown_menu(move |mut menu: PopupMenu, window, cx| {
+                let script_view = view.clone();
+                menu = menu.item(PopupMenuItem::new(script_label).icon(LucideIcon::ScrollText).on_click(
+                    move |_, _, cx| {
+                        let _ = script_view.update(cx, |this, cx| {
+                            this.run_script(cx);
+                            cx.notify();
+                        });
+                    },
+                ));
+                let prediction_view = view.clone();
+                menu = menu.item(PopupMenuItem::new("Suggest SQL").icon(LucideIcon::Sparkles).on_click(
+                    move |_, _, cx| {
+                        let _ = prediction_view.update(cx, |this, cx| {
+                            this.request_prediction(cx);
+                            cx.notify();
+                        });
+                    },
+                ));
+                let snippets_view = view.clone();
+                menu = menu.submenu_with_icon(
+                    Some(Icon::new(LucideIcon::Code)),
+                    "Snippets",
+                    window,
+                    cx,
+                    move |mut submenu, _, _| {
+                        for (name, template) in SQL_SNIPPETS {
+                            let snippet_view = snippets_view.clone();
+                            submenu = submenu.item(PopupMenuItem::new(name).on_click(move |_, window, cx| {
+                                let _ = snippet_view
+                                    .update(cx, |this, cx| this.insert_snippet_template(template, window, cx));
+                            }));
                         }
-                        cx.notify();
-                    })),
-            )
+                        submenu
+                    },
+                );
+                let save_view = view.clone();
+                menu = menu.item(PopupMenuItem::new(save_label).icon(LucideIcon::Save).on_click(
+                    move |_, window, cx| {
+                        let _ = save_view.update(cx, |this, cx| {
+                            this.save_as_open = !this.save_as_open;
+                            if this.save_as_open {
+                                this.saved_query_name.update(cx, |input, cx| input.focus(window, cx));
+                            }
+                            cx.notify();
+                        });
+                    },
+                ));
+                let saved_view = view.clone();
+                menu = menu.item(PopupMenuItem::new("Saved queries").icon(LucideIcon::Bookmark).on_click(
+                    move |_, _, cx| {
+                        let _ = saved_view.update(cx, |this, cx| {
+                            this.saved_queries_expanded = !this.saved_queries_expanded;
+                            cx.notify();
+                        });
+                    },
+                ));
+                let history_view = view.clone();
+                menu.item(
+                    PopupMenuItem::new("History")
+                        .icon(LucideIcon::Clock)
+                        .on_click(move |_, _, cx| {
+                            let _ = history_view.update(cx, |this, cx| {
+                                this.query_history_expanded = !this.query_history_expanded;
+                                cx.notify();
+                            });
+                        }),
+                )
+            })
             .into_any_element()
     }
 
     fn render_secondary_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let saved_count = self.saved_queries.as_ref().map_or(0, Vec::len);
         let env_label = self.connection.environment.as_label();
         let env_tag = match env_label.to_ascii_lowercase().as_str() {
             "production" => Tag::danger().outline().xsmall().child("PROD"),
             "staging" => Tag::warning().outline().xsmall().child("STG"),
             "development" => Tag::success().outline().xsmall().child("DEV"),
             _ => Tag::secondary().outline().xsmall().child(env_label.to_owned()),
-        };
-        let saved_label = if saved_count > 0 {
-            format!("Saved ({saved_count})")
-        } else {
-            "Saved".to_owned()
         };
         div()
             .flex()
@@ -161,57 +224,25 @@ impl QueryWorkbench {
                 row.child(Tag::warning().outline().xsmall().child("TX OPEN"))
             })
             .child(self.render_lint_badge(cx))
-            .child(
-                Button::new("toolbar-toggle-saved")
-                    .ghost()
-                    .small()
-                    .icon(LucideIcon::Bookmark)
-                    .label(saved_label)
-                    .selected(self.saved_queries_expanded)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.saved_queries_expanded = !this.saved_queries_expanded;
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("toolbar-toggle-history")
-                    .ghost()
-                    .small()
-                    .icon(LucideIcon::Clock)
-                    .label("History")
-                    .selected(self.query_history_expanded)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.query_history_expanded = !this.query_history_expanded;
-                        cx.notify();
-                    })),
-            )
             .into_any_element()
     }
 
-    fn render_snippets_action(&self, cx: &mut Context<Self>) -> AnyElement {
-        let view = cx.entity().downgrade();
-        DropdownButton::new("sql-snippets-menu")
+    fn render_editor_collapse_action(&self, cx: &mut Context<Self>) -> AnyElement {
+        let collapsed = self.active_tab().editor_collapsed;
+        Button::new("toggle-query-editor")
             .ghost()
             .small()
-            .button(
-                Button::new("insert-default-snippet")
-                    .ghost()
-                    .small()
-                    .icon(LucideIcon::Code)
-                    .label("Snippets")
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.insert_snippet_template(SQL_SNIPPETS[0].1, window, cx);
-                    })),
-            )
-            .dropdown_menu(move |mut menu: PopupMenu, _, _| {
-                for (name, template) in SQL_SNIPPETS {
-                    let view = view.clone();
-                    menu = menu.item(PopupMenuItem::new(name).on_click(move |_, window, cx| {
-                        let _ = view.update(cx, |this, cx| this.insert_snippet_template(template, window, cx));
-                    }));
-                }
-                menu
+            .icon(if collapsed {
+                LucideIcon::ChevronDown
+            } else {
+                LucideIcon::ChevronUp
             })
+            .tooltip(if collapsed { "Expand editor" } else { "Collapse editor" })
+            .on_click(cx.listener(|this, _, _, cx| {
+                let collapsed = this.active_tab().editor_collapsed;
+                this.active_tab_mut().editor_collapsed = !collapsed;
+                cx.notify();
+            }))
             .into_any_element()
     }
 
@@ -249,7 +280,6 @@ impl QueryWorkbench {
             .trigger(
                 Button::new("sql-lint-badge")
                     .ghost()
-                    .small()
                     .icon(icon)
                     .label(label)
                     .text_color(color),
@@ -277,7 +307,6 @@ impl QueryWorkbench {
             .child(
                 Button::new("close-save-bar")
                     .ghost()
-                    .small()
                     .icon(LucideIcon::X)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.save_as_open = false;
@@ -315,7 +344,6 @@ impl QueryWorkbench {
                     .child(
                         Button::new("confirm-destructive-query")
                             .danger()
-                            .small()
                             .label("Run destructive SQL")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.confirm_destructive();
@@ -325,7 +353,6 @@ impl QueryWorkbench {
                     .child(
                         Button::new("cancel-destructive-query")
                             .secondary()
-                            .small()
                             .label("Cancel")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.active_tab_mut().destructive_confirmation = None;
@@ -356,7 +383,11 @@ impl QueryWorkbench {
         tab.query_schema.ensure_table_selector(window, cx);
         tab.completion
             .update(tab.query_schema.summary.clone(), tab.query_schema.selected(cx));
-        query_editor_height(window, !tab.query_parameters.discovered().is_empty())
+        if tab.editor_collapsed {
+            32.
+        } else {
+            query_editor_height(window, !tab.query_parameters.discovered().is_empty())
+        }
     }
 }
 
@@ -556,12 +587,29 @@ impl QueryWorkbench {
     ) -> impl IntoElement {
         div().flex_1().min_h(px(0.)).w_full().child(
             v_resizable("query-editor-results")
-                .with_state(&self.editor_resizable)
+                .with_state(&self.active_tab().editor_resizable)
                 .child(
                     resizable_panel()
                         .size(px(editor_height))
-                        .size_range(px(SQL_EDITOR_MIN_HEIGHT)..px(SQL_EDITOR_MAX_HEIGHT))
-                        .child(self.render_query_editor(cx)),
+                        .size_range(
+                            px(if self.active_tab().editor_collapsed {
+                                32.
+                            } else {
+                                SQL_EDITOR_MIN_HEIGHT
+                            })..px(SQL_EDITOR_MAX_HEIGHT),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .w_full()
+                                .min_w(px(0.))
+                                .h_full()
+                                .when(!self.active_tab().editor_collapsed, |panel| {
+                                    panel.child(self.render_query_editor(cx))
+                                }),
+                        ),
                 )
                 .child(
                     resizable_panel().size_range(px(140.)..px(900.)).child(

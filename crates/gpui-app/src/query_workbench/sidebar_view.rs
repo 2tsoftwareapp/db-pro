@@ -28,14 +28,15 @@ use db_pro_core::application::table_sql_templates::TableSqlTemplateKind;
 use super::sidebar_filter::{SidebarQueryMatcher, SidebarSearchMode};
 use super::sidebar_filter_view::PersistentFilterDialogState;
 use super::sidebar_model::{
-    build_rows_filtered, build_unified_explorer_rows, group_by_schema, sidebar_key_effect, SidebarCursor, SidebarKey,
-    SidebarKeyEffect, SidebarRow, SidebarRowQuery, SidebarSortOrder, TableSectionKind, UnifiedExplorerOptions,
+    build_rows_filtered, build_unified_explorer_rows, group_by_schema, is_open_preview_click, sidebar_key_effect,
+    SidebarCursor, SidebarKey, SidebarKeyEffect, SidebarRow, SidebarRowQuery, SidebarSortOrder, TableSectionKind,
+    UnifiedExplorerOptions,
 };
 use super::sidebar_objects::{render_sidebar_object_group_row, render_sidebar_object_item_row, ObjectKind};
 use super::sidebar_rows::{
     render_sidebar_column_row, render_sidebar_fk_row, render_sidebar_index_row, render_sidebar_schema_row,
     render_sidebar_table_entry, render_sidebar_table_section_row, render_sidebar_trigger_row, row_height_for,
-    sub_row_height_for, wrap_tree_row_with_guides, ColumnRowState, SchemaRowState, TableRowState, TableSectionRowState,
+    wrap_tree_row_with_guides, ColumnRowState, SchemaRowState, TableRowState, TableSectionRowState,
 };
 use super::sidebar_selection::{format_batch_table_names, split_table_id, SidebarSelection};
 use super::sidebar_vgroups::VirtualGroupDialogState;
@@ -61,6 +62,7 @@ pub(super) struct SchemaSidebar {
     pub(super) table_scroll: VirtualListScrollHandle,
     /// Keyboard cursor in the table tree; table rows also drive the table selector.
     cursor: Option<SidebarCursor>,
+    pub(super) hovered_table: Option<String>,
     pub(super) tree_focus: FocusHandle,
     /// Open schema groups; `None` until the user toggles one, so the default follows the schema
     /// selector.
@@ -123,6 +125,7 @@ impl SchemaSidebar {
             expanded_table_sections: HashSet::new(),
             table_scroll: VirtualListScrollHandle::new(),
             cursor: None,
+            hovered_table: None,
             tree_focus: cx.focus_handle(),
             expanded_schemas: None,
             pinned_tables,
@@ -146,6 +149,7 @@ struct TableListRenderContext {
     summary: Rc<UiSchemaSummary>,
     rows: Vec<SidebarRow>,
     selected: Option<String>,
+    hovered_table: Option<String>,
     selection: SidebarSelection,
     expanded: HashSet<String>,
     expanded_groups: HashSet<ObjectKind>,
@@ -226,8 +230,8 @@ impl QueryWorkbench {
             .flex_col()
             .gap_1()
             .pb_1()
-            .border_b_1()
-            .border_color(colors.border.opacity(0.6))
+            .bg(colors.secondary.opacity(0.32))
+            .rounded(tokens::radius_sm())
             .child(title_row)
             .when(self.schema_control_visible(), |header| {
                 header.child(div().px_1p5().child(self.render_schema_control(cx)))
@@ -271,15 +275,17 @@ impl QueryWorkbench {
                     .icon(LucideIcon::RefreshCw)
                     .tooltip(if loading { "Loading schema…" } else { "Reload schema" })
                     .disabled(loading)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let bridge = this.bridge.clone();
-                        let connection = this.connection.clone();
-                        this.active_tab_mut().query_schema.reload(&bridge, &connection);
-                        cx.notify();
-                    })),
+                    .on_click(cx.listener(|this, _, _, cx| this.reload_sidebar_schema(cx))),
             )
             .child(self.render_schema_overview_action(cx))
             .into_any_element()
+    }
+
+    fn reload_sidebar_schema(&mut self, cx: &mut Context<Self>) {
+        let bridge = self.bridge.clone();
+        let connection = self.connection.clone();
+        self.active_tab_mut().query_schema.reload(&bridge, &connection);
+        cx.notify();
     }
 
     pub(super) fn sidebar_filter_text(&self, cx: &Context<Self>) -> String {
@@ -299,11 +305,10 @@ impl QueryWorkbench {
         };
         let rows = self.sidebar_rows(&summary, cx);
         if rows.is_empty() {
-            return render_empty_table_list(summary.table_details.is_empty());
+            return render_empty_table_list(summary.table_details.is_empty(), cx);
         }
-        let density = self.sidebar.preferences.density;
         let sticky_schema = self.sticky_schema_header(&rows, cx);
-        let sizes = Rc::new(rows.iter().map(|row| row_size(row, density)).collect::<Vec<_>>());
+        let sizes = Rc::new(rows.iter().map(row_size).collect::<Vec<_>>());
         let list_ctx = Rc::new(TableListRenderContext {
             summary,
             grouped: rows.iter().any(|r| matches!(r, SidebarRow::Schema { .. })),
@@ -313,6 +318,7 @@ impl QueryWorkbench {
                 .query_schema
                 .selected_table(cx)
                 .map(|table| format!("{}.{}", table.schema, table.name)),
+            hovered_table: self.sidebar.hovered_table.clone(),
             selection: self.sidebar.selection.clone(),
             expanded: self.sidebar.expanded_tables.clone(),
             expanded_groups: self.sidebar.expanded_groups.clone(),
@@ -350,7 +356,7 @@ impl QueryWorkbench {
             if let SidebarRow::Schema { name, table_count } = row {
                 current = Some((name.as_str(), *table_count));
             }
-            y += f32::from(row_size(row, density).height);
+            y += f32::from(row_size(row).height);
             if y >= scrolled_y {
                 break;
             }
@@ -420,7 +426,7 @@ impl QueryWorkbench {
                 .child(
                     Button::new("sidebar-selection-clear")
                         .ghost()
-                        .xsmall()
+                        .small()
                         .label("Clear")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.sidebar.selection.clear();
@@ -447,7 +453,9 @@ impl QueryWorkbench {
     pub(super) fn click_sidebar_table(
         &mut self,
         table_id: &str,
+        (schema, name): (&str, &str),
         modifiers: Modifiers,
+        click_count: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -470,7 +478,12 @@ impl QueryWorkbench {
         }
         self.sidebar.selection.select_single(table_id);
         self.select_sidebar_table(table_id, window, cx);
+        // The first click of a double-click expanded/collapsed the row; toggling again here
+        // restores it before the preview opens.
         self.toggle_sidebar_table_expanded(table_id, cx);
+        if is_open_preview_click(click_count, modifiers) {
+            self.open_table_preview(schema.to_owned(), name.to_owned(), window, cx);
+        }
     }
 
     fn handle_sidebar_tree_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -830,7 +843,7 @@ impl QueryWorkbench {
                 .child(
                     Button::new("retry-schema")
                         .ghost()
-                        .xsmall()
+                        .small()
                         .label("Retry")
                         .on_click(cx.listener(|this, _, _, cx| {
                             let bridge = this.bridge.clone();
@@ -882,22 +895,20 @@ impl QueryWorkbench {
     }
 }
 
-fn row_size(row: &SidebarRow, density: SidebarDensity) -> gpui_kit::Size<gpui_kit::Pixels> {
+fn row_size(row: &SidebarRow) -> gpui_kit::Size<gpui_kit::Pixels> {
     let height = match row {
-        SidebarRow::ObjectGroup { .. } | SidebarRow::Schema { .. } | SidebarRow::Table { .. } => {
-            row_height_for(density)
-        }
+        SidebarRow::ObjectGroup { .. } | SidebarRow::Schema { .. } | SidebarRow::Table { .. } => ROW_HEIGHT,
         SidebarRow::ObjectItem { .. }
         | SidebarRow::TableSection { .. }
         | SidebarRow::Column { .. }
         | SidebarRow::Index { .. }
         | SidebarRow::ForeignKey { .. }
-        | SidebarRow::Trigger { .. } => sub_row_height_for(density),
+        | SidebarRow::Trigger { .. } => COLUMN_ROW_HEIGHT,
     };
     size(px(0.), px(height))
 }
 
-fn render_empty_table_list(no_tables: bool) -> AnyElement {
+fn render_empty_table_list(no_tables: bool, cx: &mut Context<QueryWorkbench>) -> AnyElement {
     let message = if no_tables {
         "No tables found"
     } else {
@@ -912,7 +923,18 @@ fn render_empty_table_list(no_tables: bool) -> AnyElement {
                         .child(Icon::new(LucideIcon::Table)),
                 )
                 .title(EmptyTitle::new().child(message))
-                .description(EmptyDescription::new().child("Try another filter or reload the schema.")),
+                .description(EmptyDescription::new().child(if no_tables {
+                    "Reload the schema to check for tables."
+                } else {
+                    "Try another filter or reload the schema."
+                })),
+        )
+        .child(
+            Button::new("empty-reload-schema")
+                .secondary()
+                .small()
+                .label("Reload")
+                .on_click(cx.listener(|this, _, _, cx| this.reload_sidebar_schema(cx))),
         )
         .into_any_element()
 }
@@ -978,6 +1000,7 @@ fn render_virtual_table_row(
                         key: id.clone(),
                         is_selected: list.selection.contains(id)
                             || (!list.selection.is_multi() && list.selected.as_deref() == Some(id.as_str())),
+                        is_hovered: list.hovered_table.as_deref() == Some(id.as_str()),
                         is_expanded: list.expanded.contains(id),
                         highlight_spans: spans.as_deref(),
                         preferences: &list.preferences,

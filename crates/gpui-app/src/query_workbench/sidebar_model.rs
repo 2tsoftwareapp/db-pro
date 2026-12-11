@@ -8,12 +8,16 @@ use db_pro_core::application::table_sql_templates::table_mutation_capabilities;
 use db_pro_core::domain::connection::DriverType;
 use db_pro_core::domain::history::SidebarTableNameFilter;
 use db_pro_protocol::{UiSchemaColumn, UiSchemaIndex, UiSchemaSummary, UiTableSummary, UiTriggerSummary};
-use gpui_kit::assets::IconName;
+use gpui_kit::{assets::IconName, Modifiers};
 
 #[cfg(test)]
 use super::sidebar_filter::SidebarSearchMode;
 use super::sidebar_filter::{passes_persistent_table_filter, SidebarQueryMatcher};
 use super::sidebar_objects::ObjectKind;
+
+pub(super) fn is_open_preview_click(click_count: usize, modifiers: Modifiers) -> bool {
+    click_count >= 2 || modifiers.alt
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ColumnBadge {

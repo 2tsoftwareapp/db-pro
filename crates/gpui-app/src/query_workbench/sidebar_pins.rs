@@ -15,6 +15,7 @@ use gpui_kit::{
 
 use super::sidebar_model::{locate_table_in_sql, toggle_pinned_table, SidebarCursor, SidebarRow};
 use super::sidebar_objects::ObjectKind;
+use super::sidebar_rows::spaced_uppercase;
 use super::{QueryWorkbench, WorkbenchEvent};
 use crate::app::notifications::FeedbackLevel;
 use crate::app::theme::{object_kind_color, ObjectKindToken};
@@ -66,9 +67,11 @@ impl QueryWorkbench {
             .flex()
             .flex_col()
             .gap_0p5()
-            .pb_1()
-            .border_b_1()
-            .border_color(cx.theme().border)
+            .mx_1()
+            .px_1()
+            .py_1()
+            .rounded(tokens::radius_sm())
+            .bg(cx.theme().secondary.opacity(0.32))
             .child(self.render_pinned_header(collapsed, available.len(), cx));
         if !collapsed {
             for (key, schema, name) in available {
@@ -87,7 +90,7 @@ impl QueryWorkbench {
             .px_1p5()
             .py_0p5()
             .rounded(tokens::radius_xs())
-            .text_size(tokens::text_badge())
+            .text_size(tokens::text_caption())
             .font_semibold()
             .text_color(cx.theme().muted_foreground)
             .cursor_pointer()
@@ -110,7 +113,7 @@ impl QueryWorkbench {
                         .xsmall(),
                     )
                     .child(Icon::new(LucideIcon::Pin).xsmall())
-                    .child("Pinned"),
+                    .child(spaced_uppercase("Pinned")),
             )
             .child(count.to_string())
             .into_any_element()

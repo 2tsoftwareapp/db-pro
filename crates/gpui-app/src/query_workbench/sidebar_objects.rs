@@ -12,8 +12,8 @@ use gpui_kit::{
 };
 
 use super::sidebar_menu::{with_sidebar_menu, SidebarMenuItem};
-use super::sidebar_model::{object_icon, SidebarCursor, SidebarMenuTarget};
-use super::sidebar_rows::{row_height_for, sub_row_height_for};
+use super::sidebar_model::{is_open_preview_click, object_icon, SidebarCursor, SidebarMenuTarget};
+use super::sidebar_rows::{row_height_for, selection_bar, spaced_uppercase, sub_row_height_for};
 use super::QueryWorkbench;
 use crate::app::theme::{object_kind_color, ObjectKindToken};
 use crate::app::tokens;
@@ -99,8 +99,15 @@ pub(super) fn render_sidebar_object_group_row(
         .font_semibold()
         .text_color(colors.foreground)
         .cursor_pointer()
-        .when(is_cursor, |row| row.bg(colors.list_active))
-        .hover(|row| row.bg(colors.secondary_hover))
+        .when(is_cursor, |row| row.bg(colors.primary.opacity(0.12)))
+        .hover(|row| {
+            row.bg(if is_cursor {
+                colors.primary.opacity(0.12)
+            } else {
+                colors.secondary_hover
+            })
+        })
+        .when(is_cursor, |row| row.child(selection_bar(cx)))
         .on_click(cx.listener(move |this, _, window, cx| {
             this.place_sidebar_cursor(SidebarCursor::ObjectGroup(kind), window, cx);
             this.toggle_sidebar_object_group(kind, cx);
@@ -114,7 +121,7 @@ pub(super) fn render_sidebar_object_group_row(
                 .gap_1p5()
                 .flex_1()
                 .min_w(px(0.))
-                .child(div().truncate().child(kind.label()))
+                .child(div().truncate().child(spaced_uppercase(kind.label())))
                 .child(
                     div()
                         .flex_shrink_0()
@@ -144,6 +151,11 @@ pub(super) fn render_sidebar_object_item_row(
         column: None,
         definition: Some(definition.clone()),
     };
+    // Only views are data-bearing here; functions and triggers have no rows to browse.
+    let preview_target = match kind {
+        ObjectKind::Views => summary.views.get(index).map(|v| (v.schema.clone(), v.name.clone())),
+        _ => None,
+    };
     let colors = cx.theme().colors;
     let row = div()
         .id(format!("sidebar-obj-{}-{index}", kind.label().to_ascii_lowercase()))
@@ -156,10 +168,24 @@ pub(super) fn render_sidebar_object_item_row(
         .rounded(tokens::radius_sm())
         .text_size(tokens::text_caption())
         .cursor_pointer()
-        .when(is_cursor, |row| row.bg(colors.list_active))
-        .hover(|row| row.bg(colors.secondary_hover))
-        .on_click(cx.listener(move |this, _, window, cx| {
+        .when(is_cursor, |row| row.bg(colors.primary.opacity(0.12)))
+        .hover(|row| {
+            row.bg(if is_cursor {
+                colors.primary.opacity(0.12)
+            } else {
+                colors.secondary_hover
+            })
+        })
+        .when(is_cursor, |row| row.child(selection_bar(cx)))
+        .on_click(cx.listener(move |this, event: &gpui_kit::ClickEvent, window, cx| {
             this.place_sidebar_cursor(cursor.clone(), window, cx);
+            if let Some((schema, name)) = &preview_target {
+                if is_open_preview_click(event.click_count(), event.modifiers()) {
+                    this.open_table_preview(schema.clone(), name.clone(), window, cx);
+                    cx.notify();
+                    return;
+                }
+            }
             if definition.trim().is_empty() {
                 this.active_tab_mut().error = Some("The database returned no definition.".to_owned());
                 cx.notify();

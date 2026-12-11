@@ -51,18 +51,12 @@ pub(super) fn wrap_tree_row_with_guides(depth: usize, row: AnyElement, cx: &Cont
         .into_any_element()
 }
 
-pub(super) fn row_height_for(density: SidebarDensity) -> f32 {
-    match density {
-        SidebarDensity::Normal => ROW_HEIGHT,
-        SidebarDensity::Compact => 24.,
-    }
+pub(super) fn row_height_for(_density: SidebarDensity) -> f32 {
+    ROW_HEIGHT
 }
 
-pub(super) fn sub_row_height_for(density: SidebarDensity) -> f32 {
-    match density {
-        SidebarDensity::Normal => COLUMN_ROW_HEIGHT,
-        SidebarDensity::Compact => 20.,
-    }
+pub(super) fn sub_row_height_for(_density: SidebarDensity) -> f32 {
+    COLUMN_ROW_HEIGHT
 }
 
 pub(super) struct SchemaRowState<'a> {
@@ -77,6 +71,7 @@ pub(super) struct TableRowState<'a> {
     pub(super) table: &'a UiTableSummary,
     pub(super) key: String,
     pub(super) is_selected: bool,
+    pub(super) is_hovered: bool,
     pub(super) is_expanded: bool,
     pub(super) highlight_spans: Option<&'a [(usize, usize)]>,
     pub(super) preferences: &'a SidebarPreferences,
@@ -90,6 +85,25 @@ pub(super) struct ColumnRowState<'a> {
     pub(super) is_cursor: bool,
     pub(super) highlight_spans: Option<&'a [(usize, usize)]>,
     pub(super) density: SidebarDensity,
+}
+
+pub(super) fn selection_bar(cx: &Context<QueryWorkbench>) -> AnyElement {
+    div()
+        .absolute()
+        .left_0()
+        .top_0()
+        .bottom_0()
+        .w(px(2.))
+        .bg(cx.theme().primary)
+        .into_any_element()
+}
+
+pub(super) fn spaced_uppercase(text: &str) -> String {
+    text.to_ascii_uppercase()
+        .chars()
+        .map(|ch| ch.to_string())
+        .collect::<Vec<_>>()
+        .join("\u{2009}")
 }
 
 pub(super) fn render_sidebar_schema_row(state: SchemaRowState<'_>, cx: &mut Context<QueryWorkbench>) -> AnyElement {
@@ -109,8 +123,15 @@ pub(super) fn render_sidebar_schema_row(state: SchemaRowState<'_>, cx: &mut Cont
         .font_semibold()
         .text_color(colors.muted_foreground)
         .cursor_pointer()
-        .when(state.is_cursor, |row| row.bg(colors.list_active))
-        .hover(|row| row.bg(colors.secondary_hover))
+        .when(state.is_cursor, |row| row.bg(colors.primary.opacity(0.12)))
+        .hover(|row| {
+            row.bg(if state.is_cursor {
+                colors.primary.opacity(0.12)
+            } else {
+                colors.secondary_hover
+            })
+        })
+        .when(state.is_cursor, |row| row.child(selection_bar(cx)))
         .on_click(cx.listener(move |this, _, window, cx| {
             this.place_sidebar_cursor(cursor.clone(), window, cx);
             if let Some(summary) = this.active_tab().query_schema.summary.clone() {
@@ -148,6 +169,9 @@ pub(super) fn render_sidebar_table_entry(state: TableRowState<'_>, cx: &mut Cont
     };
     let preview_schema = table.schema.clone();
     let preview_name = table.name.clone();
+    let click_schema = table.schema.clone();
+    let click_name = table.name.clone();
+    let hover_key = key.clone();
     let colors = cx.theme().colors;
     let chevron = if state.is_expanded {
         LucideIcon::ChevronDown
@@ -167,11 +191,33 @@ pub(super) fn render_sidebar_table_entry(state: TableRowState<'_>, cx: &mut Cont
         .text_size(tokens::text_caption())
         .font_medium()
         .cursor_pointer()
-        .when(state.is_selected, |row| row.bg(colors.list_active))
-        .hover(|row| row.bg(colors.secondary_hover))
-        .on_click(cx.listener(move |this, event: &gpui_kit::ClickEvent, window, cx| {
-            this.click_sidebar_table(&select_key, event.modifiers(), window, cx);
+        .when(state.is_selected, |row| row.bg(colors.primary.opacity(0.12)))
+        .hover(|row| {
+            row.bg(if state.is_selected {
+                colors.primary.opacity(0.12)
+            } else {
+                colors.secondary_hover
+            })
+        })
+        .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+            if *hovered {
+                this.sidebar.hovered_table = Some(hover_key.clone());
+            } else if this.sidebar.hovered_table.as_deref() == Some(hover_key.as_str()) {
+                this.sidebar.hovered_table = None;
+            }
+            cx.notify();
         }))
+        .on_click(cx.listener(move |this, event: &gpui_kit::ClickEvent, window, cx| {
+            this.click_sidebar_table(
+                &select_key,
+                (&click_schema, &click_name),
+                event.modifiers(),
+                event.click_count(),
+                window,
+                cx,
+            );
+        }))
+        .when(state.is_selected, |row| row.child(selection_bar(cx)))
         .child(Icon::new(chevron).xsmall().text_color(colors.muted_foreground))
         .child(
             Icon::new(object_icon(ObjectKind::Tables))
@@ -188,8 +234,10 @@ pub(super) fn render_sidebar_table_entry(state: TableRowState<'_>, cx: &mut Cont
             colors.primary.opacity(0.22),
             colors.foreground,
         )))
-        .children(render_table_count_meta(table, state.preferences.info_mode, cx))
-        .when(state.is_selected, |row| {
+        .when(state.is_selected || state.is_hovered, |row| {
+            row.children(render_table_count_meta(table, state.preferences.info_mode, cx))
+        })
+        .when(state.is_selected || state.is_hovered, |row| {
             row.child(render_table_preview_button(&key, preview_schema, preview_name, cx))
         });
 
@@ -581,24 +629,27 @@ pub(super) fn render_sidebar_table_section_row(
         .px_1p5()
         .rounded(tokens::radius_sm())
         .text_size(tokens::text_badge())
-        .text_color(if dimmed {
-            colors.muted_foreground.opacity(0.6)
-        } else {
-            colors.muted_foreground
-        })
+        .text_color(colors.muted_foreground)
         .cursor_pointer()
-        .when(state.is_cursor, |row| row.bg(colors.list_active))
-        .hover(|row| row.bg(colors.secondary_hover))
+        .when(state.is_cursor, |row| row.bg(colors.primary.opacity(0.12)))
+        .hover(|row| {
+            row.bg(if state.is_cursor {
+                colors.primary.opacity(0.12)
+            } else {
+                colors.secondary_hover
+            })
+        })
+        .when(state.is_cursor, |row| row.child(selection_bar(cx)))
         .on_click(cx.listener(move |this, _, window, cx| {
             this.place_sidebar_cursor(cursor.clone(), window, cx);
             this.toggle_sidebar_table_section(&table_id, section, cx);
         }))
         .child(Icon::new(chevron).xsmall().text_color(colors.muted_foreground))
-        .child(Icon::new(icon).xsmall().text_color(if dimmed {
-            colors.muted_foreground.opacity(0.55)
-        } else {
-            icon_color
-        }))
+        .child(
+            Icon::new(icon)
+                .xsmall()
+                .text_color(if dimmed { colors.muted_foreground } else { icon_color }),
+        )
         .child(
             div()
                 .flex()
@@ -611,7 +662,7 @@ pub(super) fn render_sidebar_table_section_row(
                     div()
                         .flex_shrink_0()
                         .text_size(px(10.))
-                        .text_color(colors.muted_foreground.opacity(if dimmed { 0.55 } else { 0.85 }))
+                        .text_color(colors.muted_foreground)
                         .child(state.count.to_string()),
                 ),
         )
@@ -636,6 +687,13 @@ fn sub_row_shell(
         .rounded(tokens::radius_sm())
         .text_size(tokens::text_badge())
         .cursor_pointer()
-        .when(is_cursor, |row| row.bg(cx.theme().colors.list_active))
-        .hover(|row| row.bg(cx.theme().colors.secondary_hover))
+        .when(is_cursor, |row| row.bg(cx.theme().primary.opacity(0.12)))
+        .hover(|row| {
+            row.bg(if is_cursor {
+                cx.theme().primary.opacity(0.12)
+            } else {
+                cx.theme().secondary_hover
+            })
+        })
+        .when(is_cursor, |row| row.child(selection_bar(cx)))
 }

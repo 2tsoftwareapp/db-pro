@@ -5,6 +5,7 @@ use db_pro_core::domain::transaction_control::TransactionControl;
 use db_pro_protocol::{RequestId, UiQueryExecutionOutput};
 use gpui_kit::component::{
     input::{EditorState, RangeDecorationCollection, TabSize},
+    resizable::ResizableState,
     table::TableState,
     ActiveTheme as _,
 };
@@ -22,6 +23,9 @@ use crate::app::preferences::AppSettings;
 pub(super) struct QueryTab {
     pub(super) id: String,
     pub(super) title: String,
+    pub(super) pinned: bool,
+    pub(super) editor_collapsed: bool,
+    pub(super) editor_resizable: Entity<ResizableState>,
     pub(super) driver: String,
     clean_sql: String,
     pub(super) editor: Entity<EditorState>,
@@ -60,6 +64,7 @@ impl QueryTab {
         cx: &mut Context<super::QueryWorkbench>,
     ) -> Self {
         let tab_width = configured_tab_width(cx);
+        let editor_resizable = cx.new(|_| ResizableState::default());
         let dialect = SqlSyntaxDialect::Generic;
         let completion = Rc::new(SqlCompletionProvider::default());
         let editor_completion = completion.clone();
@@ -83,6 +88,9 @@ impl QueryTab {
         let mut tab = Self {
             id,
             title,
+            pinned: false,
+            editor_collapsed: false,
+            editor_resizable,
             driver: String::new(),
             clean_sql: sql.to_owned(),
             editor,

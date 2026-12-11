@@ -2,11 +2,10 @@
 
 use crate::app::tokens;
 use db_pro_protocol::{AiSqlContext, RequestId, UiCommand, UiEvent, UiSchemaSummary};
-use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     label::Label,
-    ActiveTheme as _, Disableable as _, Sizable as _,
+    ActiveTheme as _,
 };
 use gpui_kit::{div, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, Window};
 
@@ -133,7 +132,7 @@ impl QueryWorkbench {
     }
 
     /// Nothing leaves the machine until the egress note has been confirmed.
-    fn request_prediction(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn request_prediction(&mut self, cx: &mut Context<Self>) {
         if self.prediction.pending.is_some() {
             return;
         }
@@ -239,19 +238,6 @@ impl QueryWorkbench {
             self.prediction.error = Some("The query changed; ask for a new suggestion.".to_owned());
         }
         cx.notify();
-    }
-
-    pub(super) fn render_prediction_action(&self, cx: &mut Context<Self>) -> AnyElement {
-        let busy = self.prediction.pending.is_some();
-        Button::new("suggest-sql")
-            .ghost()
-            .small()
-            .icon(LucideIcon::Sparkles)
-            .label(if busy { "Suggesting…" } else { "Suggest" })
-            .tooltip(EGRESS_NOTE)
-            .disabled(busy)
-            .on_click(cx.listener(|this, _, _, cx| this.request_prediction(cx)))
-            .into_any_element()
     }
 
     /// Nothing is shown until a suggestion was asked for.

@@ -129,13 +129,7 @@ impl QueryWorkbench {
             .map(|t| format!("{}.{}", t.schema, t.name))
             .collect();
 
-        let mut section = div()
-            .flex()
-            .flex_col()
-            .gap_0p5()
-            .pb_1()
-            .border_b_1()
-            .border_color(cx.theme().border);
+        let mut section = div().flex().flex_col().gap_0p5().pb_1();
         for group in &self.sidebar.vgroups.groups {
             let member_ids: Vec<&String> = group.tables.iter().filter(|id| valid_ids.contains(*id)).collect();
             let expanded = self.sidebar.expanded_vgroups.contains(&group.id);
@@ -291,12 +285,11 @@ impl QueryWorkbench {
         div()
             .flex()
             .items_center()
-            .gap_1p5()
-            .child(div().flex_1().child(Input::new(&input).xsmall()))
+            .gap_2()
+            .child(div().flex_1().child(Input::new(&input)))
             .child(
                 Button::new("vgroup-create-and-move")
                     .primary()
-                    .xsmall()
                     .label("Create & Move")
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let name = create_input.read(cx).value().to_string();
@@ -320,7 +313,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("vgroup-remove-membership")
                     .ghost()
-                    .xsmall()
+                    .small()
                     .label("Remove from Group")
                     .on_click(cx.listener(move |this, _, _, cx| {
                         remove_tables_from_groups(&mut this.sidebar.vgroups, &targets);
@@ -331,7 +324,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("vgroup-toggle-enabled")
                     .secondary()
-                    .xsmall()
+                    .small()
                     .label(if self.sidebar.vgroups.enabled {
                         "Hide Groups"
                     } else {
@@ -359,7 +352,6 @@ impl QueryWorkbench {
             .child(
                 Button::new("vgroup-dialog-close")
                     .ghost()
-                    .xsmall()
                     .icon(LucideIcon::X)
                     .on_click(cx.listener(|this, _, _, cx| this.close_vgroup_dialog(cx))),
             )
@@ -417,7 +409,7 @@ impl QueryWorkbench {
                     .child(
                         Button::new(format!("vgroup-assign-{}", group.id))
                             .secondary()
-                            .xsmall()
+                            .small()
                             .label("Move Here")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 assign_tables_to_group(&mut this.sidebar.vgroups, &assign_id, &assign_targets);
