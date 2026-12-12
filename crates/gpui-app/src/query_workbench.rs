@@ -15,7 +15,7 @@ use db_pro_protocol::{
 };
 use gpui_kit::{
     component::{
-        input::{InputEvent, InputState},
+        input::InputState,
         resizable::{ResizablePanelEvent, ResizableState},
     },
     px, App, AppContext as _, Context, Entity, EventEmitter, Subscription, Window,
@@ -133,7 +133,6 @@ pub(crate) struct QueryWorkbench {
     bridge: TaskBridgeSender,
     connection: UiConnectionSummary,
     auto_commit: bool,
-    output_tab: OutputTab,
     tabs: Vec<QueryTab>,
     active_tab_index: usize,
     close_confirmation: Option<String>,
@@ -190,8 +189,6 @@ pub(crate) struct QueryWorkbench {
     record_inspector_row: Option<usize>,
     save_as_open: bool,
     lint_popover_open: bool,
-    result_filter: Entity<InputState>,
-    _result_filter_sub: Subscription,
     pending_notifications: Vec<(FeedbackLevel, String, String)>,
     last_observed_outcomes: HashMap<String, String>,
     schema_diagram_focus: Option<(String, String)>,
@@ -228,20 +225,11 @@ impl QueryWorkbench {
                 }
             }
         });
-        let result_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter visible rows…"));
-        let result_filter_sub = cx.subscribe(&result_filter, |this, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.sync_result_filter(cx);
-                cx.notify();
-            }
-        });
-
         let sidebar = sidebar_view::SchemaSidebar::new(&connection.id, cx);
         let mut workbench = Self {
             bridge,
             connection,
             auto_commit: true,
-            output_tab: OutputTab::Results,
             tabs: vec![first_tab],
             active_tab_index: 0,
             close_confirmation: None,
@@ -294,8 +282,6 @@ impl QueryWorkbench {
             record_inspector_row: None,
             save_as_open: false,
             lint_popover_open: false,
-            result_filter,
-            _result_filter_sub: result_filter_sub,
             pending_notifications: Vec::new(),
             last_observed_outcomes: HashMap::new(),
             schema_overview_filter: cx
@@ -439,6 +425,12 @@ impl QueryWorkbench {
         };
         let mut query = query;
         query.schema = self.active_tab().query_schema.selected(cx);
+        if let Some(message) = script_bind_error(query.origin.is_script, query.params.len()) {
+            let tab = self.active_tab_mut();
+            tab.error = Some(message.to_owned());
+            tab.status = "Query not run".to_owned();
+            return;
+        }
         if classify_script_safety_for_driver(&query.origin.sql, driver) == Some(StatementSafety::Destructive) {
             let tab = self.active_tab_mut();
             tab.destructive_confirmation = Some(query);
@@ -1047,3 +1039,11 @@ pub(super) fn supports_manual_transactions(driver: DriverType) -> bool {
         DriverType::Postgres | DriverType::SQLite | DriverType::Mysql | DriverType::SqlServer
     )
 }
+
+fn script_bind_error(is_script: bool, bind_count: usize) -> Option<&'static str> {
+    (is_script && bind_count > 0).then_some("Run Script cannot bind parameters. Use Run on one statement at a time.")
+}
+
+#[cfg(test)]
+#[path = "tests/query_workbench_tests.rs"]
+mod tests;

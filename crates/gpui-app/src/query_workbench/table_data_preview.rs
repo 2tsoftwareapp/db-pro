@@ -7,6 +7,7 @@ use gpui_kit::{App, AppContext as _, ClipboardItem, Context, Entity, Subscriptio
 
 use super::cell_inspector_view::ValueInspectorState;
 use super::export::{copy_cell_to_clipboard, copy_row_to_clipboard};
+use super::results_view::row_matches_filter;
 use super::table_data_grid::GridSelection;
 use super::table_data_profile_view::{create_profile_table_state, TableProfileTable};
 use super::{table_data_filter::TableDataFilterState, table_data_table::TableDataRows, QueryWorkbench};
@@ -101,6 +102,30 @@ impl TableDataPreview {
             table_subscription: None,
         }
     }
+}
+
+pub(super) fn visible_preview_rows(preview: &TableDataPreview, cx: &App) -> Vec<usize> {
+    if let Some(table) = &preview.table_state {
+        let delegate = table.read(cx).delegate();
+        return (0..delegate.visible_rows_count())
+            .filter_map(|row| delegate.actual_row_index(row))
+            .collect();
+    }
+    let query = preview.quick_filter.read(cx).value().trim().to_ascii_lowercase();
+    preview
+        .result
+        .as_ref()
+        .map_or_else(Vec::new, |result| filtered_preview_indices(result, &query))
+}
+
+fn filtered_preview_indices(result: &UiQueryResult, query: &str) -> Vec<usize> {
+    result
+        .rows
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| query.is_empty() || row_matches_filter(row, query))
+        .map(|(index, _)| index)
+        .collect()
 }
 
 impl QueryWorkbench {
@@ -214,6 +239,7 @@ impl QueryWorkbench {
         preview.edit.reset_selection();
         preview.selection.clear();
         preview.record_inspector_row = None;
+        preview.record_view_row = visible_preview_rows(preview, cx).first().copied().unwrap_or(0);
     }
 
     pub(super) fn open_table_preview_cell_inspector(
@@ -290,6 +316,9 @@ impl QueryWorkbench {
         let Some((min_row, max_row, min_column, max_column)) = coordinate_bounds(&coordinates) else {
             return;
         };
+        let visible_rows = visible_preview_rows(preview, cx)
+            .into_iter()
+            .collect::<std::collections::HashSet<_>>();
         let mut rows = Vec::new();
         if include_headers {
             rows.push(
@@ -299,6 +328,9 @@ impl QueryWorkbench {
             );
         }
         for row_index in min_row..=max_row {
+            if !visible_rows.contains(&row_index) {
+                continue;
+            }
             rows.push(
                 (min_column..=max_column)
                     .map(|column_index| {
@@ -569,6 +601,10 @@ impl QueryWorkbench {
         true
     }
 }
+
+#[cfg(test)]
+#[path = "tests/table_data_preview_tests.rs"]
+mod tests;
 
 pub(super) fn ensure_table_state(
     preview: &mut TableDataPreview,

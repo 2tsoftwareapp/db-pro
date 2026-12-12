@@ -324,7 +324,13 @@ impl QueryWorkbench {
             .and_then(|table| table.read(cx).delegate().visible_rows_snapshot())
             .or_else(|| {
                 let result = self.active_result_set()?;
-                let filter = self.result_filter.read(cx).value().trim().to_ascii_lowercase();
+                let filter = self
+                    .active_tab()
+                    .result_filter
+                    .read(cx)
+                    .value()
+                    .trim()
+                    .to_ascii_lowercase();
                 let rows = if filter.is_empty() {
                     result.rows.clone()
                 } else {

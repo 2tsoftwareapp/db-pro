@@ -255,9 +255,9 @@ impl QueryWorkbench {
                     .ghost()
                     .small()
                     .icon(if all_collapsed {
-                        LucideIcon::ChevronsUpDown
+                        LucideIcon::ChevronDown
                     } else {
-                        LucideIcon::ChevronsDownUp
+                        LucideIcon::ChevronUp
                     })
                     .tooltip(if all_collapsed { "Expand all" } else { "Collapse all" })
                     .disabled(loading)

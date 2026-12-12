@@ -13,11 +13,11 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, WeakEntity,
-    Window,
+    div, px, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, TextAlign,
+    WeakEntity, Window,
 };
 
-use super::results_view::{render_typed_grid_cell, row_matches_filter};
+use super::results_view::{is_numeric_column, render_typed_grid_cell, row_matches_filter};
 use super::table_data_grid::GridSelection;
 use super::QueryWorkbench;
 
@@ -211,6 +211,9 @@ impl TableDelegate for TableDataRows {
         };
         let mut column = Column::new(format!("column-{index}"), label).sort(sort);
         column.width = px(180.);
+        if is_numeric_column(&self.result.columns[index - 1].data_type) {
+            column.align = TextAlign::Right;
+        }
         column
     }
 

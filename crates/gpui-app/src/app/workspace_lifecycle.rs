@@ -14,7 +14,7 @@ impl MigrationShell {
         self.request_close_workspace(connection_id, cx);
     }
 
-    fn request_close_workspace(&mut self, connection_id: String, cx: &mut Context<Self>) {
+    pub(super) fn request_close_workspace(&mut self, connection_id: String, cx: &mut Context<Self>) {
         let Some(query) = self
             .workspaces
             .iter()

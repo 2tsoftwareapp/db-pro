@@ -19,7 +19,7 @@ use gpui_kit::{
     div,
     gpui::prelude::FluentBuilder as _,
     px, AnyElement, App, AppContext as _, Context, Focusable as _, IntoElement, ParentElement as _, Styled as _,
-    Window,
+    TextAlign, Window,
 };
 
 use super::{
@@ -49,7 +49,7 @@ impl QueryWorkbench {
         if !has_result {
             return;
         }
-        let filter_text = self.result_filter.read(cx).value().to_string();
+        let filter_text = self.active_tab().result_filter.read(cx).value().to_string();
         let table = cx.new(|cx| {
             let mut delegate = QueryResultTable::new(output, result_index);
             delegate.set_filter(&filter_text);
@@ -95,18 +95,21 @@ impl QueryWorkbench {
         }
     }
 
-    pub(super) fn sync_result_filter(&mut self, cx: &mut Context<Self>) {
-        let filter_text = self.result_filter.read(cx).value().to_string();
-        for tab in &mut self.tabs {
-            if let Some(table) = tab.result_table.clone() {
-                table.update(cx, |table, cx| {
-                    table.delegate_mut().set_filter(&filter_text);
-                    table.refresh(cx);
-                });
-                tab.selected_cell = None;
-            }
+    pub(super) fn sync_result_filter(&mut self, tab_id: &str, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == tab_id) else {
+            return;
+        };
+        let filter_text = tab.result_filter.read(cx).value().to_string();
+        if let Some(table) = tab.result_table.clone() {
+            table.update(cx, |table, cx| {
+                table.delegate_mut().set_filter(&filter_text);
+                table.refresh(cx);
+            });
+            tab.selected_cell = None;
         }
-        self.record_inspector_row = None;
+        if self.active_tab().id == tab_id {
+            self.record_inspector_row = None;
+        }
     }
 
     pub(super) fn open_result_cell_inspector(
@@ -201,19 +204,19 @@ impl QueryWorkbench {
         if let Some(plan) = self.render_plan(cx) {
             return plan;
         }
-        let selected = usize::from(matches!(self.output_tab, super::OutputTab::Messages));
+        let selected = usize::from(matches!(self.active_tab().output_tab, super::OutputTab::Messages));
         let tabs = TabBar::new("query-output-tabs")
             .selected_index(selected)
             .children([Tab::new().label("Results"), Tab::new().label("Messages")])
             .on_click(cx.listener(|this, index: &usize, _, cx| {
-                this.output_tab = if *index == 1 {
+                this.active_tab_mut().output_tab = if *index == 1 {
                     super::OutputTab::Messages
                 } else {
                     super::OutputTab::Results
                 };
                 cx.notify();
             }));
-        let content = if matches!(self.output_tab, super::OutputTab::Messages) {
+        let content = if matches!(self.active_tab().output_tab, super::OutputTab::Messages) {
             self.render_messages(cx)
         } else if let Some((_, output, _)) = self.active_result_data() {
             let tab_output = self.active_tab().output.clone().unwrap_or(output.clone());
@@ -400,7 +403,7 @@ impl QueryWorkbench {
                     .child(Label::new(summary_text).text_color(cx.theme().muted_foreground)),
             )
             .when(statement.result_set.is_some() && !self.chart.visible, |row| {
-                row.child(div().w(px(190.)).child(Input::new(&self.result_filter)))
+                row.child(div().w(px(190.)).child(Input::new(&self.active_tab().result_filter)))
             });
 
         let mut right = div().flex().items_center().gap_1p5();
@@ -864,11 +867,15 @@ impl TableDelegate for QueryResultTable {
         let Some(column) = self.result().and_then(|result| result.columns.get(col_ix)) else {
             return Column::new(format!("column-{col_ix}"), "Column");
         };
+        let numeric = is_numeric_column(&column.data_type);
         let mut column = Column::new(
             format!("column-{col_ix}"),
             format!("{} · {}", column.name, column.data_type),
         );
         column.width = px(180.);
+        if numeric {
+            column.align = TextAlign::Right;
+        }
         column.sort(match self.sort {
             Some((sorted, descending)) if sorted == col_ix => {
                 if descending {
@@ -915,6 +922,38 @@ impl TableDelegate for QueryResultTable {
             .map(Into::into)
     }
 }
+
+pub(super) fn is_numeric_column(data_type: &str) -> bool {
+    let name = data_type.trim().split(['(', ' ']).next().unwrap_or_default();
+    matches!(
+        name.to_ascii_uppercase().as_str(),
+        "INT"
+            | "INT2"
+            | "INT4"
+            | "INT8"
+            | "INTEGER"
+            | "BIGINT"
+            | "SMALLINT"
+            | "TINYINT"
+            | "MEDIUMINT"
+            | "SERIAL"
+            | "BIGSERIAL"
+            | "SMALLSERIAL"
+            | "REAL"
+            | "FLOAT"
+            | "FLOAT4"
+            | "FLOAT8"
+            | "DOUBLE"
+            | "DECIMAL"
+            | "NUMERIC"
+            | "NUMBER"
+            | "MONEY"
+    )
+}
+
+#[cfg(test)]
+#[path = "tests/results_view_tests.rs"]
+mod tests;
 
 pub(super) fn render_typed_grid_cell(cell: &UiCell, cx: &App) -> AnyElement {
     let base = div()

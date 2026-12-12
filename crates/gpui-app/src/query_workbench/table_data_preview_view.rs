@@ -32,6 +32,27 @@ use super::{
 };
 use crate::app::notifications::FeedbackLevel;
 
+#[derive(Debug, PartialEq, Eq)]
+enum RecordConstraint {
+    PrimaryKey,
+    ForeignKey,
+    NotNull,
+}
+
+fn record_constraints(is_pk: bool, is_fk: bool, nullable: bool) -> Vec<RecordConstraint> {
+    let mut constraints = Vec::new();
+    if is_pk {
+        constraints.push(RecordConstraint::PrimaryKey);
+    }
+    if is_fk {
+        constraints.push(RecordConstraint::ForeignKey);
+    }
+    if !nullable {
+        constraints.push(RecordConstraint::NotNull);
+    }
+    constraints
+}
+
 impl QueryWorkbench {
     pub(super) fn render_table_data_preview(
         &mut self,
@@ -146,15 +167,23 @@ impl QueryWorkbench {
         }
         if primary && key.eq_ignore_ascii_case("a") {
             if let Some(preview) = &mut self.table_preview {
-                let (rows, columns) = preview
-                    .result
-                    .as_ref()
-                    .map_or((0, 0), |result| (result.rows.len(), result.columns.len()));
-                preview.selection.select_all(rows, columns);
-                if rows > 0 && columns > 0 {
-                    preview.edit.select_cell(0, 0);
+                let columns = preview.result.as_ref().map_or(0, |result| result.columns.len());
+                let visible_rows = table_data_preview::visible_preview_rows(preview, cx);
+                if preview.quick_filter.read(cx).value().trim().is_empty() {
+                    preview.selection.select_all(visible_rows.len(), columns);
+                } else {
+                    preview.selection.select_visible_rows(&visible_rows, columns);
                 }
-                preview.table_state = None;
+                if let Some(&row) = visible_rows.first().filter(|_| columns > 0) {
+                    preview.edit.select_cell(row, 0);
+                }
+                if let Some(table) = &preview.table_state {
+                    let selection = preview.selection.clone();
+                    table.update(cx, |table, cx| {
+                        table.delegate_mut().set_selection(selection);
+                        table.refresh(cx);
+                    });
+                }
             }
             return true;
         }
@@ -334,6 +363,12 @@ impl QueryWorkbench {
     }
 
     fn render_record_view(&self, preview: &table_data_preview::TableDataPreview, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(error) = &preview.error {
+            return render_preview_error(error);
+        }
+        if preview.request_id.is_some() {
+            return centered_loading_preview(cx).into_any_element();
+        }
         let result = preview
             .table_state
             .as_ref()
@@ -342,98 +377,107 @@ impl QueryWorkbench {
         let Some(result) = result else {
             return centered_message("No table data loaded.", cx.theme().muted_foreground).into_any_element();
         };
-        if result.rows.is_empty() {
-            return render_empty_preview(!preview.filter.applied().is_empty(), cx);
+        let visible_rows = table_data_preview::visible_preview_rows(preview, cx);
+        if visible_rows.is_empty() {
+            return render_empty_preview(
+                !preview.filter.applied().is_empty() || !preview.quick_filter.read(cx).value().trim().is_empty(),
+                cx,
+            );
         }
-        let nav = RecordNavigation::new(preview.record_view_row, result.rows.len());
+        let display_row = visible_rows
+            .iter()
+            .position(|&row| row == preview.record_view_row)
+            .unwrap_or(0);
+        let nav = RecordNavigation::new(display_row, visible_rows.len());
         let staged_cells = preview
             .table_info
             .as_ref()
             .map(|info| preview.edit.staged_cell_coords(result, info))
             .unwrap_or_default();
-        let row_index = nav.row();
+        let row_index = visible_rows[nav.row()];
         let Some(row) = result.rows.get(row_index) else {
             return centered_message("The selected row is no longer available.", cx.theme().muted_foreground)
                 .into_any_element();
         };
-        let navigation = div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .gap_2()
-            .py_2()
-            .child(
-                Button::new("record-first")
-                    .secondary()
-                    .label("First")
-                    .disabled(nav.first().is_none_or(|target| target == row_index))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(target) = this.table_preview.as_ref().and_then(|preview| {
-                            preview.result.as_ref().and_then(|result| {
-                                RecordNavigation::new(preview.record_view_row, result.rows.len()).first()
-                            })
-                        }) {
-                            this.select_table_preview_row(target, cx);
-                            cx.notify();
-                        }
-                    })),
-            )
-            .child(
-                Button::new("record-previous")
-                    .secondary()
-                    .icon(LucideIcon::ChevronLeft)
-                    .label("Prev")
-                    .disabled(nav.previous().is_none())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(target) = this.table_preview.as_ref().and_then(|preview| {
-                            preview.result.as_ref().and_then(|result| {
-                                RecordNavigation::new(preview.record_view_row, result.rows.len()).previous()
-                            })
-                        }) {
-                            this.select_table_preview_row(target, cx);
-                            cx.notify();
-                        }
-                    })),
-            )
-            .child(
-                div()
-                    .text_size(tokens::text_body())
-                    .font_semibold()
-                    .child(Label::new(nav.label())),
-            )
-            .child(
-                Button::new("record-next")
-                    .secondary()
-                    .icon(LucideIcon::ChevronRight)
-                    .label("Next")
-                    .disabled(nav.next().is_none())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(target) = this.table_preview.as_ref().and_then(|preview| {
-                            preview.result.as_ref().and_then(|result| {
-                                RecordNavigation::new(preview.record_view_row, result.rows.len()).next()
-                            })
-                        }) {
-                            this.select_table_preview_row(target, cx);
-                            cx.notify();
-                        }
-                    })),
-            )
-            .child(
-                Button::new("record-last")
-                    .secondary()
-                    .label("Last")
-                    .disabled(nav.last().is_none_or(|target| target == row_index))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(target) = this.table_preview.as_ref().and_then(|preview| {
-                            preview.result.as_ref().and_then(|result| {
-                                RecordNavigation::new(preview.record_view_row, result.rows.len()).last()
-                            })
-                        }) {
-                            this.select_table_preview_row(target, cx);
-                            cx.notify();
-                        }
-                    })),
-            );
+        let navigation =
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap_1()
+                .py_1()
+                .child(
+                    Button::new("record-first")
+                        .secondary()
+                        .label("First")
+                        .disabled(nav.first().is_none_or(|target| target == display_row))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(target) = this.table_preview.as_ref().and_then(|preview| {
+                                table_data_preview::visible_preview_rows(preview, cx).first().copied()
+                            }) {
+                                this.select_table_preview_row(target, cx);
+                                cx.notify();
+                            }
+                        })),
+                )
+                .child(
+                    Button::new("record-previous")
+                        .secondary()
+                        .icon(LucideIcon::ChevronLeft)
+                        .label("Prev")
+                        .disabled(nav.previous().is_none())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(target) = this.table_preview.as_ref().and_then(|preview| {
+                                let rows = table_data_preview::visible_preview_rows(preview, cx);
+                                let display = rows.iter().position(|&row| row == preview.record_view_row).unwrap_or(0);
+                                RecordNavigation::new(display, rows.len())
+                                    .previous()
+                                    .and_then(|row| rows.get(row).copied())
+                            }) {
+                                this.select_table_preview_row(target, cx);
+                                cx.notify();
+                            }
+                        })),
+                )
+                .child(
+                    div()
+                        .text_size(tokens::text_body())
+                        .font_semibold()
+                        .child(Label::new(nav.label())),
+                )
+                .child(
+                    Button::new("record-next")
+                        .secondary()
+                        .icon(LucideIcon::ChevronRight)
+                        .label("Next")
+                        .disabled(nav.next().is_none())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(target) = this.table_preview.as_ref().and_then(|preview| {
+                                let rows = table_data_preview::visible_preview_rows(preview, cx);
+                                let display = rows.iter().position(|&row| row == preview.record_view_row).unwrap_or(0);
+                                RecordNavigation::new(display, rows.len())
+                                    .next()
+                                    .and_then(|row| rows.get(row).copied())
+                            }) {
+                                this.select_table_preview_row(target, cx);
+                                cx.notify();
+                            }
+                        })),
+                )
+                .child(
+                    Button::new("record-last")
+                        .secondary()
+                        .label("Last")
+                        .disabled(nav.last().is_none_or(|target| target == display_row))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(target) = this.table_preview.as_ref().and_then(|preview| {
+                                table_data_preview::visible_preview_rows(preview, cx).last().copied()
+                            }) {
+                                this.select_table_preview_row(target, cx);
+                                cx.notify();
+                            }
+                        })),
+                );
         let mut fields = div()
             .flex()
             .flex_col()
@@ -453,15 +497,26 @@ impl QueryWorkbench {
                     .iter()
                     .any(|foreign_key| foreign_key.from_columns.contains(&column.name))
             });
-            let mut field_type = div().flex().items_center().gap_1().text_size(tokens::text_caption());
-            if is_pk {
-                field_type = field_type.child(Label::new("PK").text_color(cx.theme().accent));
-            }
-            if is_fk {
-                field_type = field_type.child(Label::new("FK").text_color(cx.theme().accent));
-            }
-            if column.nullable {
-                field_type = field_type.child(Label::new("NULL").text_color(cx.theme().muted_foreground));
+            let mut field_type = div()
+                .w(px(160.))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .gap_1()
+                .text_size(tokens::text_badge());
+            for constraint in record_constraints(is_pk, is_fk, column.nullable) {
+                let (label, foreground, background) = match constraint {
+                    RecordConstraint::PrimaryKey => ("PK", cx.theme().warning_foreground, cx.theme().warning),
+                    RecordConstraint::ForeignKey => ("FK", cx.theme().accent_foreground, cx.theme().accent),
+                    RecordConstraint::NotNull => ("NOT NULL", cx.theme().secondary_foreground, cx.theme().secondary),
+                };
+                field_type = field_type.child(
+                    div()
+                        .px_1()
+                        .rounded(tokens::radius_xs())
+                        .bg(background)
+                        .child(Label::new(label).text_color(foreground)),
+                );
             }
             let cell_value = if *cell == db_pro_protocol::UiCell::Null {
                 div()
@@ -562,11 +617,11 @@ impl QueryWorkbench {
                     cell_value
                 }
             } else {
-                let value = table_data_preview::preview_cell_text(cell);
                 Button::new(format!("record-value-{row_index}-{column_index}"))
                     .ghost()
                     .small()
-                    .label(value)
+                    .w_full()
+                    .child(div().w_full().flex().justify_start().child(cell_value))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.select_table_preview_cell(row_index, column_index, cx);
                         cx.notify();
@@ -585,14 +640,14 @@ impl QueryWorkbench {
                 .border_color(cx.theme().border)
                 .child(
                     div()
-                        .w(px(220.))
+                        .w(px(180.))
                         .flex_shrink_0()
                         .font_semibold()
                         .child(Label::new(column.name.clone())),
                 )
                 .child(
                     div()
-                        .w(px(190.))
+                        .w(px(130.))
                         .flex_shrink_0()
                         .child(Label::new(column.data_type.clone())),
                 )
@@ -619,6 +674,22 @@ impl QueryWorkbench {
             .flex_1()
             .min_h(px(0.))
             .child(navigation)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .px_3()
+                    .py_1()
+                    .text_size(tokens::text_badge())
+                    .text_color(cx.theme().muted_foreground)
+                    .border_t_1()
+                    .border_color(cx.theme().border)
+                    .child(div().w(px(180.)).flex_shrink_0().child("Field"))
+                    .child(div().w(px(130.)).flex_shrink_0().child("Type"))
+                    .child(div().w(px(160.)).flex_shrink_0().child("Constraints"))
+                    .child(div().flex_1().child("Value")),
+            )
             .child(fields)
             .into_any_element()
     }
@@ -847,30 +918,42 @@ fn preview_status(
         )
         .child(
             right
-                .child(
-                    Button::new("previous-table-page")
-                        .secondary()
-                        .small()
-                        .icon(LucideIcon::ChevronLeft)
-                        .label("Previous")
-                        .disabled(!previous_enabled)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.previous_table_preview_page();
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    Button::new("next-table-page")
-                        .secondary()
-                        .small()
-                        .icon(LucideIcon::ChevronRight)
-                        .label("Next")
-                        .disabled(!next_enabled)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.next_table_preview_page();
-                            cx.notify();
-                        })),
-                ),
+                .when(preview.total_rows > preview.page_size as u64, |right| {
+                    right.child(
+                        div()
+                            .text_size(tokens::text_badge())
+                            .text_color(cx.theme().muted_foreground)
+                            .child("Page"),
+                    )
+                })
+                .when(preview.total_rows > preview.page_size as u64, |right| {
+                    right.child(
+                        Button::new("previous-table-page")
+                            .secondary()
+                            .small()
+                            .icon(LucideIcon::ChevronLeft)
+                            .label("Previous")
+                            .disabled(!previous_enabled)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.previous_table_preview_page();
+                                cx.notify();
+                            })),
+                    )
+                })
+                .when(preview.total_rows > preview.page_size as u64, |right| {
+                    right.child(
+                        Button::new("next-table-page")
+                            .secondary()
+                            .small()
+                            .icon(LucideIcon::ChevronRight)
+                            .label("Next")
+                            .disabled(!next_enabled)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.next_table_preview_page();
+                                cx.notify();
+                            })),
+                    )
+                }),
         )
 }
 
@@ -949,3 +1032,7 @@ fn preview_state(content: gpui_kit::AnyElement) -> gpui_kit::AnyElement {
         .child(content)
         .into_any_element()
 }
+
+#[cfg(test)]
+#[path = "tests/table_data_preview_view_tests.rs"]
+mod tests;

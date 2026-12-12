@@ -34,8 +34,7 @@ impl MigrationShell {
                 .disabled(pending_disconnect)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
-                    this.select_workspace(&close_id);
-                    this.request_close_active_workspace(cx);
+                    this.request_close_workspace(close_id.clone(), cx);
                     cx.notify();
                 }));
             Tab::new()
@@ -62,22 +61,13 @@ impl MigrationShell {
     }
 
     pub(super) fn render_workspace_feedback(&self, cx: &mut Context<Self>) -> AnyElement {
-        let active_id = self.active_workspace_id.as_deref();
-        if let Some((_, connection_id)) = &self.pending_disconnect {
-            if active_id == Some(connection_id.as_str()) {
-                return self.render_workspace_message("Disconnecting connection…", cx.theme().muted_foreground);
-            }
+        if self.pending_disconnect.is_some() {
+            return self.render_workspace_message("Disconnecting connection…", cx.theme().muted_foreground);
         }
-        if let Some((connection_id, message)) = &self.workspace_close_error {
-            if active_id == Some(connection_id.as_str()) {
-                return self.render_close_notice(message, cx.theme().danger, false, cx);
-            }
+        if let Some((_, message)) = &self.workspace_close_error {
+            return self.render_close_notice(message, cx.theme().danger, false, cx);
         }
-        if self
-            .workspace_close_when_done
-            .as_deref()
-            .is_some_and(|id| active_id == Some(id))
-        {
+        if self.workspace_close_when_done.is_some() {
             return self.render_close_notice(
                 "This connection will close once the current work finishes.",
                 cx.theme().muted_foreground,
@@ -89,16 +79,11 @@ impl MigrationShell {
         if let Some(message) = self
             .workspace_close_blocked
             .as_deref()
-            .filter(|id| active_id == Some(*id))
             .and_then(|id| self.close_blocker(id, cx))
         {
             return self.render_close_notice(message, cx.theme().warning, true, cx);
         }
-        let Some(connection_id) = self
-            .workspace_close_confirmation
-            .as_deref()
-            .filter(|connection_id| active_id == Some(*connection_id))
-        else {
+        let Some(connection_id) = self.workspace_close_confirmation.as_deref() else {
             return div().into_any_element();
         };
         self.render_close_confirmation(connection_id, cx)

@@ -82,6 +82,13 @@ impl FeedbackLog {
         self.record_with_timestamp(level, title, detail, timestamp);
     }
 
+    fn push_read(&mut self, level: FeedbackLevel, title: impl Into<String>, detail: impl Into<String>) {
+        self.push(level, title, detail);
+        if let Some(entry) = self.entries.front_mut() {
+            entry.unread = false;
+        }
+    }
+
     pub(crate) fn record_with_timestamp(
         &mut self,
         level: FeedbackLevel,
@@ -158,7 +165,11 @@ impl FeedbackState {
 
     /// Records a routine success in the log & status bar without popping a floating toast.
     pub(crate) fn record_success(&mut self, title: impl Into<String>, message: impl Into<String>) {
-        self.log.push(FeedbackLevel::Success, title, message);
+        if self.popover_open {
+            self.log.push_read(FeedbackLevel::Success, title, message);
+        } else {
+            self.log.push(FeedbackLevel::Success, title, message);
+        }
     }
 
     pub(crate) fn notify_error(&mut self, title: impl Into<String>, message: impl Into<String>) {
@@ -176,7 +187,11 @@ impl FeedbackState {
     pub(crate) fn push_toast(&mut self, level: FeedbackLevel, title: impl Into<String>, message: impl Into<String>) {
         let title = title.into();
         let message = message.into();
-        self.log.push(level, title.clone(), message.clone());
+        if self.popover_open {
+            self.log.push_read(level, title.clone(), message.clone());
+        } else {
+            self.log.push(level, title.clone(), message.clone());
+        }
         self.pending_toasts.push(QueuedToast { level, title, message });
     }
 

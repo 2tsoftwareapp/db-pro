@@ -46,3 +46,15 @@ fn feedback_state_queues_toasts_and_marks_read_on_popover_open() {
     state.set_popover_open(true);
     assert_eq!(state.unread_count(), 0);
 }
+
+#[test]
+fn feedback_arriving_while_popover_is_open_is_read() {
+    let mut state = FeedbackState::default();
+    state.set_popover_open(true);
+    state.notify_warning("Conflict", "Row changed");
+    state.record_success("Saved", "Connection saved");
+
+    assert_eq!(state.unread_count(), 0);
+    assert_eq!(state.snapshot_entries().len(), 2);
+    assert!(state.snapshot_entries().iter().all(|entry| !entry.unread));
+}

@@ -73,6 +73,13 @@ impl GridSelection {
         }
     }
 
+    pub(super) fn select_visible_rows(&mut self, rows: &[usize], column_count: usize) {
+        self.clear();
+        for &row in rows {
+            self.select_row(row, column_count, false, true);
+        }
+    }
+
     pub(super) fn clear(&mut self) {
         *self = Self::default();
     }

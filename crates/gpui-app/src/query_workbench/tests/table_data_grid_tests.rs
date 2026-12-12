@@ -35,6 +35,14 @@ fn select_all_includes_every_cell_and_empty_ranges_are_safe() {
 }
 
 #[test]
+fn select_visible_rows_skips_filtered_out_rows() {
+    let mut selection = GridSelection::default();
+    selection.select_visible_rows(&[1, 3], 2);
+    assert_eq!(selection.coordinates(2), vec![(1, 0), (1, 1), (3, 0), (3, 1)]);
+    assert!(!selection.contains(2, 0));
+}
+
+#[test]
 fn record_navigation_clamps_and_reports_one_based_rows() {
     assert_eq!(RecordNavigation::new(0, 3).previous(), None);
     let navigation = RecordNavigation::new(1, 3);

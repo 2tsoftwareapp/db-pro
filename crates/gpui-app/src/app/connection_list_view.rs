@@ -10,6 +10,7 @@ use gpui_kit::component::{
     input::{Input, InputEvent, InputState},
     label::Label,
     scroll::ScrollableElement as _,
+    spinner::Spinner,
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
@@ -36,6 +37,7 @@ const DRIVER_FILTERS: [(&str, &str); 5] = [
 ];
 
 const ENV_FILTERS: [&str; 3] = ["Development", "Staging", "Production"];
+const DRIVER_BADGE_WIDTH: f32 = 88.0;
 
 #[derive(Default)]
 pub(super) struct ConnectionFilter {
@@ -389,6 +391,18 @@ impl MigrationShell {
             .when(self.connections.as_ref().is_some_and(Vec::is_empty), |this| {
                 this.child(self.render_empty_connections(cx))
             })
+            .when(self.connections.is_none() && self.error.is_none(), |this| {
+                this.child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .gap_2()
+                        .child(Spinner::new().small().color(cx.theme().primary))
+                        .child(Label::new("Loading connections…")),
+                )
+            })
             .child(rows)
             .into_any_element()
     }
@@ -638,7 +652,9 @@ impl MigrationShell {
 
 fn render_driver_badge(driver: &str, color: gpui_kit::Hsla, cx: &Context<MigrationShell>) -> AnyElement {
     div()
-        .w(px(44.))
+        .w(px(DRIVER_BADGE_WIDTH))
+        .flex_shrink_0()
+        .px_2()
         .h(px(36.))
         .rounded(cx.theme().radius)
         .bg(cx.theme().secondary)

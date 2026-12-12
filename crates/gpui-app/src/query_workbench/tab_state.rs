@@ -8,7 +8,7 @@ use db_pro_protocol::{RequestId, UiQueryExecutionOutput};
 use gpui_kit::{
     component::{
         input::{
-            language_config::LanguageConfig, set_language_config, EditorState, GoToDefinition,
+            language_config::LanguageConfig, set_language_config, EditorState, GoToDefinition, InputEvent, InputState,
             RangeDecorationCollection, TabSize,
         },
         resizable::ResizableState,
@@ -69,6 +69,9 @@ pub(super) struct QueryTab {
     pub(super) result_table_key: Option<(RequestId, usize)>,
     pub(super) result_table_sub: Option<Subscription>,
     pub(super) selected_cell: Option<(usize, usize)>,
+    pub(super) output_tab: super::OutputTab,
+    pub(super) result_filter: Entity<InputState>,
+    _result_filter_sub: Subscription,
     pub(super) error: Option<String>,
     pub(super) status: String,
     pub(super) destructive_confirmation: Option<PendingQuery>,
@@ -148,6 +151,14 @@ impl QueryTab {
             state.create_range_decorations_collection(Vec::new(), cx)
         });
         let keyboard = subscribe_editor(&editor, id.clone(), window, cx);
+        let result_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter visible rows…"));
+        let filter_tab_id = id.clone();
+        let result_filter_sub = cx.subscribe(&result_filter, move |workbench, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                workbench.sync_result_filter(&filter_tab_id, cx);
+                cx.notify();
+            }
+        });
         let observed_id = id.clone();
         let editor_observation = cx.observe(&editor, move |workbench, _, cx| {
             workbench.refresh_statement_highlight(&observed_id, cx);
@@ -189,6 +200,9 @@ impl QueryTab {
             result_table_key: None,
             result_table_sub: None,
             selected_cell: None,
+            output_tab: super::OutputTab::Results,
+            result_filter,
+            _result_filter_sub: result_filter_sub,
             error: None,
             status: "Ready".to_owned(),
             destructive_confirmation: None,
