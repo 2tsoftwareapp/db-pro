@@ -5675,3 +5675,12 @@
 
 ### 6. Tổng kết
 Đã tách phần render controls của table preview thành các module nhỏ, giữ thứ tự và điều kiện của các nút. Chỉ chạy formatter và kiểm tra whitespace; chưa build hay xem UI runtime theo yêu cầu giảm tải.
+
+## Header refinement handoff — 2026-12-12
+
+- Exact source SHA: `e137e6302a8e298fc6a6beb28b700131d2807855`; task state: Review; PR state: n/a (local main).
+- Scope: GPUI workspace header, connection tab menu, notification popover, deterministic captures, and five locale messages. No provider contract or egui change.
+- Verification: 188 GPUI bin tests passed; debug build passed; targeted formatter and diff checks passed; Light/Dark runtime captures and empty/Error filter inspected. macOS capped the requested 1920×1080 capture at 1440×870 logical points.
+- Self-review: P0 0, P1 0, P2 1 (hover/focus visual evidence pending). Independent verdict: n/a. Other working tree changes remain untouched.
+
+Tổng kết bằng tiếng Việt: Đã bỏ menu chọn kết nối lặp lại, làm rõ header và nhóm lại thông báo. Đã kiểm tra bằng test, build và ảnh GPUI Light/Dark; chưa có ảnh hover/focus.

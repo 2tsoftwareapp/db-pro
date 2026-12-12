@@ -1087,3 +1087,9 @@ SQLite, 1280x800 Light: F5 ran, Ctrl+Shift+F formatted, Ctrl+S saved the named q
 ## 2026-12-04: export, backup and maintenance task runs
 
 Clippy (-D warnings), 25 tests and build of db-pro-gpui passed. Runtime: only the task list for the three kinds was seen (SQLite); none of the three was run.
+
+## GPUI workspace header — 2026-12-12
+
+Source SHA: `e137e6302a8e298fc6a6beb28b700131d2807855`. Removed the always-visible connection tab dropdown, clarified the Connections action and search label, and separated notification title, filters, and actions. The Errors filter now has its own empty message in all five locales.
+
+`cargo +1.100.1 test -p db-pro-gpui --bin db-pro-gpui -q`: 188 passed. `cargo +1.100.1 build -p db-pro-gpui -q`: passed. Targeted rustfmt and `git diff --check`: passed. GPUI captures were inspected in Light/Dark at 1280×800 and wider requested sizes, plus 960×700; notification populated, empty, and Errors-filter states were inspected at 1280×800. Files: `/tmp/dbpro_gpui_header_{light,dark}_{1280,1440,1920}.png`, `/tmp/dbpro_gpui_header_dark_960.png`, `/tmp/dbpro_gpui_notifications_{light,dark}_1280.png`, `/tmp/dbpro_gpui_notifications_{empty,errors}_{light,dark}_1280.png`. macOS capped requested 1920×1080 capture at 1440×870 logical points. Hover and keyboard focus were not visually captured.
