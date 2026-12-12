@@ -581,8 +581,8 @@ impl QueryWorkbench {
     }
 
     fn filtered_statement_summary(&self, statement: &UiStatementOutput, cx: &App) -> String {
-        let is_current_truncated_result = self.active_tab().selected_pinned_result.is_none()
-            && self.active_tab().query_result_truncated;
+        let is_current_truncated_result =
+            self.active_tab().selected_pinned_result.is_none() && self.active_tab().query_result_truncated;
         let base = statement.result_set.as_ref().map_or_else(
             || statement_summary(statement),
             |result| super::fetch::result_summary(result, is_current_truncated_result),

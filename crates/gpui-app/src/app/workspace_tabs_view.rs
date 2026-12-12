@@ -73,7 +73,11 @@ impl MigrationShell {
                 return self.render_close_notice(message, cx.theme().danger, false, cx);
             }
         }
-        if self.workspace_close_when_done.as_deref().is_some_and(|id| active_id == Some(id)) {
+        if self
+            .workspace_close_when_done
+            .as_deref()
+            .is_some_and(|id| active_id == Some(id))
+        {
             return self.render_close_notice(
                 "This connection will close once the current work finishes.",
                 cx.theme().muted_foreground,

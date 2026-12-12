@@ -2,18 +2,18 @@ use std::collections::HashSet;
 
 use db_pro_protocol::{UiSchemaColumn, UiTableSummary};
 use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants},
     label::Label,
+    ActiveTheme as _, Sizable as _, StyledExt as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, StatefulInteractiveElement as _,
-    Styled as _, div, px,
+    div, px, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, StatefulInteractiveElement as _,
+    Styled as _,
 };
 
 use super::super::QueryWorkbench;
-use super::layout::{DiagramLayout, NODE_WIDTH, TableNode};
+use super::layout::{DiagramLayout, TableNode, NODE_WIDTH};
 
 const MAX_VISIBLE_COLUMNS: usize = 5;
 

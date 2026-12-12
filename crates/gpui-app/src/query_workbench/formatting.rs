@@ -1,7 +1,7 @@
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
-    Disableable as _,
     button::{Button, ButtonVariants},
+    Disableable as _,
 };
 use gpui_kit::{Context, IntoElement, Window};
 

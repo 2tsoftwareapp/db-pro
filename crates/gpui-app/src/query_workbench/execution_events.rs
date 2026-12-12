@@ -68,10 +68,7 @@ impl QueryWorkbench {
             .map_or(0, |start| start.elapsed().as_millis() as u64);
         if let UiEvent::QueryMultiCompleted { output, .. } = event {
             self.append_messages(index, output, query_origin.as_ref());
-        } else if let UiEvent::QueryCompleted {
-            result, messages, ..
-        } = event
-        {
+        } else if let UiEvent::QueryCompleted { result, messages, .. } = event {
             let has_result_set = !result.columns.is_empty();
             let output = UiQueryExecutionOutput {
                 statements: vec![UiStatementOutput {

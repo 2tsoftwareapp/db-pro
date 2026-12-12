@@ -6,8 +6,7 @@ use crate::domain::history::{QueryHistory, QueryHistoryStatus, SavedQuery, Saved
 use crate::domain::query::{QueryParam, QueryResult, QueryResultPage};
 use crate::domain::run_config::RunConfig;
 use crate::domain::safety::{
-    classify_statement_safety_for_driver, validate_against_policy_for_driver, ConnectionSafetyPolicy,
-    StatementSafety,
+    classify_statement_safety_for_driver, validate_against_policy_for_driver, ConnectionSafetyPolicy, StatementSafety,
 };
 use crate::ports::{
     ConnectionRepository, DbConnector, ExecutionRevocation, IntrospectionCache, NewQueryHistory,
@@ -207,13 +206,14 @@ impl QueryService {
 
         let started = std::time::Instant::now();
         let row_limit = max_rows.filter(|_| {
-            matches!(classify_statement_safety_for_driver(sql, driver), Some(StatementSafety::Read))
+            matches!(
+                classify_statement_safety_for_driver(sql, driver),
+                Some(StatementSafety::Read)
+            )
         });
-        let outcome = super::query_schema::with_query_schema(
-            schema,
-            self.connector.query_page(&handle, sql, params, row_limit),
-        )
-        .await;
+        let outcome =
+            super::query_schema::with_query_schema(schema, self.connector.query_page(&handle, sql, params, row_limit))
+                .await;
         let page = match outcome {
             Ok(page) => {
                 if let Err(error) = page.result.validate() {

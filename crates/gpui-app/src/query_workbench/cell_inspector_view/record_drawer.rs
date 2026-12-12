@@ -5,14 +5,14 @@ use std::rc::Rc;
 
 use db_pro_protocol::{UiCell, UiColumn};
 use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants},
     scroll::ScrollableElement as _,
     tag::Tag,
+    ActiveTheme as _, Sizable as _, StyledExt as _,
 };
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, InteractiveElement as _, IntoElement as _, ParentElement as _, Styled as _, Window,
-    div, px,
+    div, px, AnyElement, App, ClipboardItem, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    Styled as _, Window,
 };
 
 use super::codecs::cell_raw_text;

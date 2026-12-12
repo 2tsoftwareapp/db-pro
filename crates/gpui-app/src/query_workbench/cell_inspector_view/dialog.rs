@@ -4,17 +4,17 @@ use crate::app::tokens;
 use std::rc::Rc;
 
 use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants},
     input::Textarea,
     label::Label,
     scroll::ScrollableElement as _,
     tab::{Tab, TabBar},
     tag::Tag,
+    ActiveTheme as _, Sizable as _, StyledExt as _,
 };
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, InteractiveElement as _, IntoElement as _, KeyDownEvent, MouseButton,
-    ParentElement as _, Styled as _, Window, div, px,
+    div, px, AnyElement, App, ClipboardItem, InteractiveElement as _, IntoElement as _, KeyDownEvent, MouseButton,
+    ParentElement as _, Styled as _, Window,
 };
 
 use super::codecs::{bytes_metadata, json_tree_lines, sanitize_column_name};

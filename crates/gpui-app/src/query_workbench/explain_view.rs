@@ -4,19 +4,19 @@ use crate::app::tokens;
 use std::rc::Rc;
 
 use db_pro_core::domain::explain_plan::{
-    MAX_EXPLAIN_PLAN_DEPTH, MAX_EXPLAIN_PLAN_NODES, PLAN_TRUNCATION_MESSAGE, PlanFinding, PlanFindingSeverity,
-    QueryPlan, QueryPlanNode, parse_postgres_explain_str, parse_sqlite_explain_str,
+    parse_postgres_explain_str, parse_sqlite_explain_str, PlanFinding, PlanFindingSeverity, QueryPlan, QueryPlanNode,
+    MAX_EXPLAIN_PLAN_DEPTH, MAX_EXPLAIN_PLAN_NODES, PLAN_TRUNCATION_MESSAGE,
 };
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Selectable as _, Sizable as _, Theme,
     button::{Button, ButtonVariants as _},
     label::Label,
     scroll::ScrollableElement as _,
     tag::Tag,
+    ActiveTheme as _, Icon, Selectable as _, Sizable as _, Theme,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
-use gpui_kit::{AnyElement, App, Hsla, IntoElement as _, ParentElement as _, Styled as _, Window, div, px};
+use gpui_kit::{div, px, AnyElement, App, Hsla, IntoElement as _, ParentElement as _, Styled as _, Window};
 
 const EXPLAIN_ROW_INDENT: f32 = 18.0;
 const EXPLAIN_FINDING_INDENT_OFFSET: f32 = 20.0;

@@ -63,7 +63,11 @@ pub(super) fn move_lines(text: &str, selection: Range<usize>, down: bool) -> (St
     let block_end = starts.get(end_line + 1).copied().unwrap_or(text.len());
 
     if down {
-        let Some(next_end) = starts.get(end_line + 2).copied().or_else(|| (block_end < text.len()).then_some(text.len())) else {
+        let Some(next_end) = starts
+            .get(end_line + 2)
+            .copied()
+            .or_else(|| (block_end < text.len()).then_some(text.len()))
+        else {
             return (text.to_owned(), selection);
         };
         if block_end >= text.len() {
@@ -131,7 +135,10 @@ pub(super) fn tab_completes_word(text: &str, cursor: usize) -> bool {
     let Some(before) = text.get(..cursor) else {
         return false;
     };
-    let after_word = before.chars().next_back().is_some_and(|ch| ch.is_alphanumeric() || ch == '_');
+    let after_word = before
+        .chars()
+        .next_back()
+        .is_some_and(|ch| ch.is_alphanumeric() || ch == '_');
     let rest_of_line = text[cursor..].split('\n').next().unwrap_or_default();
     after_word && rest_of_line.trim().is_empty()
 }

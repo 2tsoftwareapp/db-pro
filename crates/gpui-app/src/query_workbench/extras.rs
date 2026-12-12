@@ -5,13 +5,13 @@ use std::rc::Rc;
 use db_pro_protocol::{RequestId, UiCommand, UiEvent};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
-    Disableable as _,
     button::{Button, ButtonVariants},
+    Disableable as _,
 };
 use gpui_kit::{AnyElement, App, Context, IntoElement as _, Window};
 
-use super::explain_view::{ExplainPanelActions, render_explain_panel};
-use super::{QueryWorkbench, driver_type};
+use super::explain_view::{render_explain_panel, ExplainPanelActions};
+use super::{driver_type, QueryWorkbench};
 
 const CHANNEL_CLOSED: &str = "Runtime command channel is closed";
 

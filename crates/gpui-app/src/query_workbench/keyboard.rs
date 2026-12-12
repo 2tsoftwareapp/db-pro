@@ -1,4 +1,6 @@
-use gpui_kit::component::input::{EditorState, Enter, InputEvent, InputState, Position, RangeDecoration, RangeDecorationStyle};
+use gpui_kit::component::input::{
+    EditorState, Enter, InputEvent, InputState, Position, RangeDecoration, RangeDecorationStyle,
+};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::gpui::Subscription;
 use gpui_kit::{App, AppContext as _, Context, Entity, KeyDownEvent, Window};
@@ -128,10 +130,18 @@ impl QueryWorkbench {
         let (editor, completion) = (tab.editor.clone(), tab.completion.clone());
         editor.update(cx, |editor, cx| {
             if editor.completion_menu_state().open {
-                return editor.route_overlay_action(Box::new(Enter { secondary: false, shift: false }), window, cx);
+                return editor.route_overlay_action(
+                    Box::new(Enter {
+                        secondary: false,
+                        shift: false,
+                    }),
+                    window,
+                    cx,
+                );
             }
             let text = editor.value().to_string();
-            let cursor = editor.cursor();            if !editor.selected_range().is_empty() || !super::editor_actions::tab_completes_word(&text, cursor) {
+            let cursor = editor.cursor();
+            if !editor.selected_range().is_empty() || !super::editor_actions::tab_completes_word(&text, cursor) {
                 return false;
             }
             if !completion.complete(&text, cursor, true).is_empty() {
@@ -174,18 +184,14 @@ impl QueryWorkbench {
 
     pub(super) fn open_go_to_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Line number"));
-        let subscription = cx.subscribe_in(
-            &input,
-            window,
-            |this, _, event: &InputEvent, window, cx| match event {
-                InputEvent::PressEnter { .. } => this.confirm_go_to_line(window, cx),
-                InputEvent::Change => {
-                    this.go_to_line_error = None;
-                    cx.notify();
-                }
-                _ => {}
-            },
-        );
+        let subscription = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| match event {
+            InputEvent::PressEnter { .. } => this.confirm_go_to_line(window, cx),
+            InputEvent::Change => {
+                this.go_to_line_error = None;
+                cx.notify();
+            }
+            _ => {}
+        });
         input.update(cx, |input, cx| input.focus(window, cx));
         self.go_to_line_input = Some(input);
         self.go_to_line_error = None;

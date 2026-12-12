@@ -15,8 +15,7 @@ use gpui_kit::{
         searchable_list::SearchableVec,
         select::{SelectEvent, SelectState},
         table::TableState,
-        IndexPath,
-        ActiveTheme as _,
+        ActiveTheme as _, IndexPath,
     },
     gpui::{KeyBinding, Subscription},
     App, AppContext as _, Context, Entity, Window,
@@ -27,10 +26,9 @@ use super::{
     highlighter::{apply_sql_lint_decorations, build_sql_lint_decorations, sql_highlighter_factory, SqlLintIssue},
     keyboard::subscribe_editor,
     result_state::QueryMessage,
-    SqlDefinitionProvider, SqlHoverProvider,
     snippet_session::SnippetSession,
     view::QueryResultTable,
-    PendingQuery, QueryParameters, QuerySchema,
+    PendingQuery, QueryParameters, QuerySchema, SqlDefinitionProvider, SqlHoverProvider,
 };
 use crate::app::preferences::AppSettings;
 
@@ -103,8 +101,7 @@ impl QueryTab {
     ) -> Self {
         let tab_width = configured_tab_width(cx);
         let editor_resizable = cx.new(|_| ResizableState::default());
-        let (row_limit_selector, row_limit_subscription) =
-            new_row_limit_selector(&id, Some(200), window, cx);
+        let (row_limit_selector, row_limit_subscription) = new_row_limit_selector(&id, Some(200), window, cx);
         let dialect = SqlSyntaxDialect::Generic;
         let completion = Rc::new(SqlCompletionProvider::default());
         let editor_completion = completion.clone();
@@ -341,23 +338,20 @@ fn new_row_limit_selector(
         .map(|limit| limit.map_or_else(|| "No limit".to_owned(), |value| value.to_string()))
         .collect();
     let selected = super::fetch::row_limit_index(limit);
-    let selector = cx.new(|cx| {
-        SelectState::new(
-            SearchableVec::new(options),
-            Some(IndexPath::new(selected)),
-            window,
-            cx,
-        )
-    });
+    let selector =
+        cx.new(|cx| SelectState::new(SearchableVec::new(options), Some(IndexPath::new(selected)), window, cx));
     let observed_tab_id = tab_id.to_owned();
-    let subscription = cx.subscribe(&selector, move |workbench, state, _: &SelectEvent<SearchableVec<String>>, cx| {
-        let selected = state.read(cx).selected_index(cx).map(|path| path.row).unwrap_or(1);
-        let limit = super::fetch::ROW_LIMIT_OPTIONS.get(selected).copied().flatten();
-        if let Some(tab) = workbench.tabs.iter_mut().find(|tab| tab.id == observed_tab_id) {
-            tab.query_row_limit = limit;
-        }
-        cx.notify();
-    });
+    let subscription = cx.subscribe(
+        &selector,
+        move |workbench, state, _: &SelectEvent<SearchableVec<String>>, cx| {
+            let selected = state.read(cx).selected_index(cx).map(|path| path.row).unwrap_or(1);
+            let limit = super::fetch::ROW_LIMIT_OPTIONS.get(selected).copied().flatten();
+            if let Some(tab) = workbench.tabs.iter_mut().find(|tab| tab.id == observed_tab_id) {
+                tab.query_row_limit = limit;
+            }
+            cx.notify();
+        },
+    );
     (selector, subscription)
 }
 

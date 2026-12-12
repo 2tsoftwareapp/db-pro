@@ -45,13 +45,22 @@ fn table_resolution_supports_qualified_names_and_existing_alias_extraction() {
     let sql = "SELECT o.id FROM public.orders AS o";
     let alias_offset = sql.find("orders AS").unwrap() + 1;
     let target = resolve_table_target(sql, alias_offset, None, &schema).unwrap();
-    assert_eq!(target, TableTarget { schema: "public".to_owned(), name: "orders".to_owned() });
+    assert_eq!(
+        target,
+        TableTarget {
+            schema: "public".to_owned(),
+            name: "orders".to_owned()
+        }
+    );
 
     let alias_sql = "SELECT o.id FROM public.orders AS o";
     let alias_offset = alias_sql.rfind("o").unwrap();
     assert_eq!(
         resolve_table_target(alias_sql, alias_offset, None, &schema),
-        Some(TableTarget { schema: "public".to_owned(), name: "orders".to_owned() })
+        Some(TableTarget {
+            schema: "public".to_owned(),
+            name: "orders".to_owned()
+        })
     );
 }
 
@@ -60,7 +69,10 @@ fn hover_contains_kind_columns_and_truncation_count() {
     let schema = catalog();
     let markdown = table_hover_markdown(
         &schema,
-        &TableTarget { schema: "public".to_owned(), name: "orders".to_owned() },
+        &TableTarget {
+            schema: "public".to_owned(),
+            name: "orders".to_owned(),
+        },
     )
     .unwrap();
     assert!(markdown.starts_with("**Table**"));
@@ -74,23 +86,25 @@ fn hover_for_view_shows_kind_and_name_without_unavailable_columns() {
     let sql = "SELECT * FROM recent_orders";
     let schema = catalog();
     let target = resolve_table_target(sql, sql.find("recent_orders").unwrap() + 1, None, &schema).unwrap();
-    let markdown = table_hover_markdown(
-        &schema,
-        &target,
-    )
-    .unwrap();
+    let markdown = table_hover_markdown(&schema, &target).unwrap();
     assert_eq!(markdown, "**View**\n\n`public.recent_orders`");
 }
 
 #[test]
 fn unknown_identifiers_do_not_resolve_to_tables() {
     let source = "SELECT missing_table";
-    assert_eq!(resolve_table_target(source, source.find("missing_table").unwrap() + 1, None, &catalog()), None);
+    assert_eq!(
+        resolve_table_target(source, source.find("missing_table").unwrap() + 1, None, &catalog()),
+        None
+    );
 }
 
 #[test]
 fn table_definition_uri_round_trips_arbitrary_identifiers() {
-    let target = TableTarget { schema: "odd/schema".to_owned(), name: "table name".to_owned() };
+    let target = TableTarget {
+        schema: "odd/schema".to_owned(),
+        name: "table name".to_owned(),
+    };
     assert_eq!(table_target_from_uri(&table_target_uri(&target)), Some(target));
     assert_eq!(decode_component(&encode_component("orders")), Some("orders".to_owned()));
 }

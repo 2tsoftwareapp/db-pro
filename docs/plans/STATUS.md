@@ -3,6 +3,7 @@
 Canonical lifecycle: `BACKLOG → PLANNING → IMPLEMENTING → REVIEW → RUNTIME_VERIFY → COMPLETED`.
 
 - [MongoDB provider](active/mongodb-provider/PLAN.md): `RUNTIME_VERIFY` — document contract and both native UI paths implemented; live standard URI and auth pass, SRV and document-workbench visual evidence pending.
+- [Provider core contract](active/provider-core-contract/PLAN.md): `RUNTIME_VERIFY` — the composite now delegates SQL dialect rules to each connected provider; focused tests pass, live provider mutation evidence is pending.
 
 - [Scrollbar sidebar](active/sidebar-scrollbars/PLAN.md): `IMPLEMENTING` — core opt-in, theme và gutter đã sửa; đang kiểm chứng native runtime.
 

@@ -15,8 +15,7 @@ pub(super) fn classify_statement(sql: &str, driver: DriverType) -> StatementClas
 }
 
 fn is_row_producing_mutation(keyword: &str, sql: &str, driver: DriverType) -> bool {
-    matches!(keyword, "INSERT" | "UPDATE" | "DELETE" | "MERGE")
-        && has_top_level_sql_keyword(sql, "RETURNING", driver)
+    matches!(keyword, "INSERT" | "UPDATE" | "DELETE" | "MERGE") && has_top_level_sql_keyword(sql, "RETURNING", driver)
 }
 
 /// Keywords whose statement returns a result set on every supported driver.

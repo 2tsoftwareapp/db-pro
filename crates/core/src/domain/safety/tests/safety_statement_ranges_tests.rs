@@ -7,8 +7,14 @@ use crate::domain::{
 fn statement_at_cursor_uses_utf8_byte_offsets_and_preceding_blank_gap() {
     let sql = "SELECT 'café';\n\nSELECT 2";
     let second = sql.find("SELECT 2").unwrap();
-    assert_eq!(statement_range_at_byte_offset(sql, DriverType::Postgres, second), Some(second..sql.len()));
-    assert_eq!(statement_range_at_byte_offset(sql, DriverType::Postgres, second - 1), Some(0..14));
+    assert_eq!(
+        statement_range_at_byte_offset(sql, DriverType::Postgres, second),
+        Some(second..sql.len())
+    );
+    assert_eq!(
+        statement_range_at_byte_offset(sql, DriverType::Postgres, second - 1),
+        Some(0..14)
+    );
 }
 
 #[test]
@@ -36,7 +42,10 @@ fn sqlite_lexer_handles_backticks_brackets_and_non_nested_comments() {
 fn mysql_lexer_handles_backticks_hash_comments_and_non_nested_comments() {
     let sql = "SELECT `a;b`; # note; here\nSELECT 2; SELECT 1 /* outer /* inner */; SELECT 3";
     assert_eq!(split_statements_for_driver(sql, DriverType::Mysql).len(), 4);
-    assert_eq!(split_statements_for_driver("SELECT $x$; SELECT 2", DriverType::Mysql).len(), 2);
+    assert_eq!(
+        split_statements_for_driver("SELECT $x$; SELECT 2", DriverType::Mysql).len(),
+        2
+    );
 }
 
 #[test]

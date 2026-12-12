@@ -1,8 +1,38 @@
 //! Tests for `../connector.rs` (moved out of the source file).
-use super::dialect_for;
+use super::CompositeConnector;
 use db_pro_core::application::sql_builder::{build_select, FilterOp, SortClause, SortDir, TableFilter};
-use db_pro_core::domain::connection::DriverType;
+use db_pro_core::domain::connection::{ConnectionConfig, ConnectionHandle, DriverType};
 use db_pro_core::domain::query::CellValue;
+use db_pro_core::ports::{DbConnector, SqlDialect};
+
+fn dialect_for(driver: DriverType) -> Box<dyn SqlDialect> {
+    let handle = ConnectionHandle(0);
+    match driver {
+        DriverType::Postgres => super::PostgresConnector::new().dialect(&handle).unwrap(),
+        DriverType::SQLite => super::SQLiteConnector::new().dialect(&handle).unwrap(),
+        DriverType::Mysql => super::MySqlConnector::new().dialect(&handle).unwrap(),
+        DriverType::SqlServer => super::SqlServerConnector::new().dialect(&handle).unwrap(),
+        DriverType::Oracle => super::OracleConnector::new().dialect(&handle).unwrap(),
+        DriverType::MongoDb => panic!("MongoDB has no SQL dialect"),
+    }
+}
+
+#[tokio::test]
+async fn composite_uses_the_connected_providers_dialect() {
+    let connector = CompositeConnector::new();
+    let config = ConnectionConfig {
+        driver: DriverType::SQLite,
+        database: ":memory:".into(),
+        ..ConnectionConfig::default()
+    };
+    let handle = connector.connect(&config, "").await.unwrap();
+    let dialect = connector.dialect(&handle).unwrap();
+    assert_eq!(
+        dialect.update_value_matches("\"payload\"", "?", "JSON"),
+        "json(\"payload\") = json(?)"
+    );
+    connector.disconnect(&handle).await.unwrap();
+}
 
 fn like_name() -> Vec<TableFilter> {
     vec![TableFilter {

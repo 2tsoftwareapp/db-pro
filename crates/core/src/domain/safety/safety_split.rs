@@ -156,8 +156,14 @@ impl BlockSplitter {
 
 pub(super) fn oracle_slash_line_end(sql: &str, slash: usize) -> Option<usize> {
     let bytes = sql.as_bytes();
-    let line_start = bytes[..slash].iter().rposition(|byte| *byte == b'\n').map_or(0, |i| i + 1);
-    let line_end = bytes[slash..].iter().position(|byte| *byte == b'\n').map_or(bytes.len(), |i| slash + i);
+    let line_start = bytes[..slash]
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(0, |i| i + 1);
+    let line_end = bytes[slash..]
+        .iter()
+        .position(|byte| *byte == b'\n')
+        .map_or(bytes.len(), |i| slash + i);
     if !bytes[line_start..slash].iter().all(u8::is_ascii_whitespace)
         || bytes.get(slash) != Some(&b'/')
         || !bytes[slash + 1..line_end].iter().all(u8::is_ascii_whitespace)
@@ -170,7 +176,9 @@ pub(super) fn oracle_slash_line_end(sql: &str, slash: usize) -> Option<usize> {
 
 fn starts_with_oracle_block(statement: &str, backslash_escapes: bool) -> bool {
     let first = leading_word(statement, DriverType::Oracle, backslash_escapes);
-    first.as_deref().is_some_and(|word| word.eq_ignore_ascii_case("BEGIN") || word.eq_ignore_ascii_case("DECLARE"))
+    first
+        .as_deref()
+        .is_some_and(|word| word.eq_ignore_ascii_case("BEGIN") || word.eq_ignore_ascii_case("DECLARE"))
 }
 
 /// Cheap prefix test, so non-`CREATE` statements never pay for tokenization.

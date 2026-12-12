@@ -1,12 +1,12 @@
 use crate::app::tokens;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _,
     button::{Button, ButtonVariants},
     label::Label,
     select::Select,
+    ActiveTheme as _, Sizable as _,
 };
-use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, div};
+use gpui_kit::{div, Context, IntoElement, ParentElement as _, Styled as _};
 
 use super::QueryWorkbench;
 

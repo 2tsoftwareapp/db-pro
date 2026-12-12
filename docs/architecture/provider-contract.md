@@ -9,7 +9,7 @@
 - Connector port: `crates/core/src/ports/db_connector.rs` (`DbConnector`), `crates/core/src/ports/dialect.rs` (`SqlDialect`)
 - Capability model: `crates/core/src/domain/capabilities.rs` (`DatabaseCapabilities`)
 - Registry and dispatch: `crates/infrastructure/src/connector.rs` (`CompositeConnector`)
-- Providers: `crates/infrastructure/src/{postgres,sqlite,mysql}/`
+- Providers: `crates/infrastructure/src/{postgres,sqlite,mysql,sqlserver,oracle}/`
 - Value contract: `docs/release/provider-value-contract.md`
 - Conformance suite: `crates/infrastructure/tests/provider_contract_conformance.rs`
 
@@ -43,12 +43,20 @@ The composite is the only dispatch point for connections:
 | `connect(config, password)` | factory for `config.driver` builds the connector; the handle records the driver |
 | `test_connection` | the factory's own `test_connection` |
 | `query` / `execute` / `cancel` / `execute_batch` / `execute_transaction` / `execute_parameterized_transaction` / `introspect` / `explain` | cloned connector for that handle |
-| `dialect(handle)` | per-driver `SqlDialect` (PostgreSQL `$n`, SQLite/MySQL `?`) |
+| `dialect(handle)` | the connector that owns the active handle supplies its `SqlDialect` (PostgreSQL `$n`, SQLite/MySQL `?`) |
 | `capabilities(config)` | the factory's capability set, falling back to `DatabaseCapabilities::for_driver` |
 
 `DriverType` is a closed enum, so provider registration is a compile-time act: adding an engine
 means a new enum variant, a factory, a connector implementation, a capability set and a UI
 capability entry. There is no dynamic plugin loading, and none is required.
+
+`DbConnector` and `ProviderFactory` are the shared DB Pro interface. A provider owns its SQL
+dialect, value mapping and protocol behavior; `CompositeConnector` must forward calls to that
+provider rather than keep a second implementation of its rules. The `vendor/` directory holds
+patched third-party source when required (including `oracle-rs`), not the provider interface.
+PostgreSQL, SQLite and MySQL use their upstream driver dependencies through the same interface.
+MongoDB is not registered: its document operations need an explicit contract and capabilities
+before it can be added, rather than pretending to implement SQL-specific methods.
 
 ## The capability model
 

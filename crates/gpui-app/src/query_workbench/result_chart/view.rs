@@ -6,7 +6,6 @@ use db_pro_core::domain::chart_engine::{
 };
 use db_pro_protocol::UiQueryResult;
 use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _, StyledExt as _, Theme,
     button::{Button, ButtonVariants},
     chart::{AreaChart, BarChart, LineChart, PieChart},
     label::Label,
@@ -14,16 +13,17 @@ use gpui_kit::component::{
     select::{Select, SelectState},
     tab::{Tab, TabBar},
     tag::Tag,
+    ActiveTheme as _, Sizable as _, StyledExt as _, Theme,
 };
 use gpui_kit::{
-    AnyElement, App, Context, Entity, Hsla, IntoElement as _, ParentElement as _, Pixels, Styled as _, Window, div, px,
+    div, px, AnyElement, App, Context, Entity, Hsla, IntoElement as _, ParentElement as _, Pixels, Styled as _, Window,
 };
 
 use super::multi_series::{render_multi_series_chart, wrap_with_series_legend};
-use super::scatter::{ScatterPlot, format_compact_number};
+use super::scatter::{format_compact_number, ScatterPlot};
 use super::{
-    ALL_AGGREGATIONS, ALL_KINDS, disambiguate_labels, numeric_columns, project_result, series_color, series_index_map,
-    series_palette, tick_stride,
+    disambiguate_labels, numeric_columns, project_result, series_color, series_index_map, series_palette, tick_stride,
+    ALL_AGGREGATIONS, ALL_KINDS,
 };
 use crate::query_workbench::QueryWorkbench;
 

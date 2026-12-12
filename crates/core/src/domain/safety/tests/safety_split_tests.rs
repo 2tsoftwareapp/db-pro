@@ -3,8 +3,16 @@ use super::*;
 
 #[test]
 fn create_prefix_detection_is_ascii_and_bounded() {
-    assert!(starts_with_create_keyword("  create trigger x", DriverType::Postgres, false));
-    assert!(starts_with_create_keyword("CREATE TABLE t ()", DriverType::Postgres, false));
+    assert!(starts_with_create_keyword(
+        "  create trigger x",
+        DriverType::Postgres,
+        false
+    ));
+    assert!(starts_with_create_keyword(
+        "CREATE TABLE t ()",
+        DriverType::Postgres,
+        false
+    ));
     assert!(!starts_with_create_keyword("CREAT", DriverType::Postgres, false));
     assert!(!starts_with_create_keyword("SELECT 1", DriverType::Postgres, false));
 }

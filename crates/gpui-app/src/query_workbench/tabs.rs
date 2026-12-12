@@ -125,11 +125,17 @@ impl QueryWorkbench {
         self.active_tab_index = previous_index;
     }
 
+    /// Closes the table on screen if there is one, otherwise the active query tab.
     pub(crate) fn request_close_active_tab(&mut self, window: &mut gpui_kit::Window, cx: &mut gpui_kit::Context<Self>) {
         if let Some(table_key) = self.active_table_key() {
             self.close_table_tab(&table_key);
             return;
         }
+        self.request_close_query_tab(window, cx);
+    }
+
+    /// Closes the selected query tab even while a table tab is in front.
+    pub(super) fn request_close_query_tab(&mut self, window: &mut gpui_kit::Window, cx: &mut gpui_kit::Context<Self>) {
         let (id, running, transaction, dirty) = {
             let tab = self.active_tab();
             (

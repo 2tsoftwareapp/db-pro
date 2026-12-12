@@ -67,7 +67,9 @@ impl QueryWorkbench {
             return;
         }
         let tab_id = self.active_tab().id.clone();
-        let task = cx.background_executor().spawn(async move { read_sql_file(&path).map(|sql| (path, sql)) });
+        let task = cx
+            .background_executor()
+            .spawn(async move { read_sql_file(&path).map(|sql| (path, sql)) });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| match result {
@@ -108,7 +110,9 @@ impl QueryWorkbench {
         let tab_id = self.active_tab().id.clone();
         let sql = self.active_tab().editor.read(cx).value().to_string();
         let save_sql = sql.clone();
-        let task = cx.background_executor().spawn(async move { write_bound_sql_file(&path, &save_sql) });
+        let task = cx
+            .background_executor()
+            .spawn(async move { write_bound_sql_file(&path, &save_sql) });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
@@ -167,4 +171,3 @@ impl QueryWorkbench {
         }
     }
 }
-

@@ -258,11 +258,13 @@ impl QueryWorkbench {
                     },
                 ));
                 let open_file_view = view.clone();
-                menu = menu.item(PopupMenuItem::new("Open SQL file…").icon(LucideIcon::FolderOpen).on_click(
-                    move |_, window, cx| {
-                        let _ = open_file_view.update(cx, |this, cx| this.open_sql_file_dialog(window, cx));
-                    },
-                ));
+                menu = menu.item(
+                    PopupMenuItem::new("Open SQL file…")
+                        .icon(LucideIcon::FolderOpen)
+                        .on_click(move |_, window, cx| {
+                            let _ = open_file_view.update(cx, |this, cx| this.open_sql_file_dialog(window, cx));
+                        }),
+                );
                 let save_file_view = view.clone();
                 menu = menu.item(PopupMenuItem::new("Save SQL file").icon(LucideIcon::Save).on_click(
                     move |_, window, cx| {
@@ -270,11 +272,13 @@ impl QueryWorkbench {
                     },
                 ));
                 let save_file_as_view = view.clone();
-                menu = menu.item(PopupMenuItem::new("Save As file…").icon(LucideIcon::FileOutput).on_click(
-                    move |_, window, cx| {
-                        let _ = save_file_as_view.update(cx, |this, cx| this.save_sql_file_as(window, cx));
-                    },
-                ));
+                menu = menu.item(
+                    PopupMenuItem::new("Save As file…")
+                        .icon(LucideIcon::FileOutput)
+                        .on_click(move |_, window, cx| {
+                            let _ = save_file_as_view.update(cx, |this, cx| this.save_sql_file_as(window, cx));
+                        }),
+                );
                 let saved_view = view.clone();
                 menu = menu.item(PopupMenuItem::new("Saved queries").icon(LucideIcon::Bookmark).on_click(
                     move |_, _, cx| {

@@ -71,7 +71,12 @@ async fn setup_fixture() -> (SQLiteConnector, db_pro_core::domain::connection::C
 async fn sqlite_query_page_fetches_one_extra_row_to_report_truncation() {
     let (connector, handle) = setup_fixture().await;
     let page = connector
-        .query_page(&handle, "SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT 3", &[], Some(2))
+        .query_page(
+            &handle,
+            "SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT 3",
+            &[],
+            Some(2),
+        )
         .await
         .expect("bounded SQLite query should succeed");
 

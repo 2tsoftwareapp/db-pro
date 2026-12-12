@@ -90,7 +90,9 @@ pub(super) fn matching_parenthesis_end(sql: &str, driver: DriverType) -> Option<
     let mut depth = 0;
     let mut index = 0;
     while index < bytes.len() {
-        if let Some(end) = special_token_end_for_driver(bytes, index, driver, super::backslash_escapes_for_driver(driver)) {
+        if let Some(end) =
+            special_token_end_for_driver(bytes, index, driver, super::backslash_escapes_for_driver(driver))
+        {
             index = end;
             continue;
         }

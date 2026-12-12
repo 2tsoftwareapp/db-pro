@@ -3,13 +3,9 @@ use std::rc::Rc;
 use db_pro_protocol::UiSchemaSummary;
 use gpui_kit::component::input::{DefinitionProvider, HoverProvider, Rope};
 use gpui_kit::{App, Result, Task, Window};
-use lsp_types::{
-    Hover, HoverContents, LocationLink, MarkupContent, MarkupKind, Position, Range, Uri,
-};
+use lsp_types::{Hover, HoverContents, LocationLink, MarkupContent, MarkupKind, Position, Range, Uri};
 
-use super::completion::{
-    current_statement_slice, floor_char_boundary, resolve_table_ref, SqlCompletionProvider,
-};
+use super::completion::{current_statement_slice, floor_char_boundary, resolve_table_ref, SqlCompletionProvider};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct TableTarget {
@@ -57,7 +53,11 @@ pub(super) fn resolve_table_target(
     let qualifier = before
         .trim_end()
         .strip_suffix('.')
-        .and_then(|before_dot| before_dot.rsplit(|ch: char| !(ch.is_alphanumeric() || ch == '_' || ch == '$')).next())
+        .and_then(|before_dot| {
+            before_dot
+                .rsplit(|ch: char| !(ch.is_alphanumeric() || ch == '_' || ch == '$'))
+                .next()
+        })
         .filter(|name| !name.is_empty());
     resolve_object(schema, qualifier, &ident, active_schema)
 }
@@ -75,7 +75,10 @@ fn resolve_object(
             table.name.eq_ignore_ascii_case(object_name)
                 && schema_name.is_none_or(|name| table.schema.eq_ignore_ascii_case(name))
         })
-        .map(|table| TableTarget { schema: table.schema.clone(), name: table.name.clone() })
+        .map(|table| TableTarget {
+            schema: table.schema.clone(),
+            name: table.name.clone(),
+        })
         .chain(
             catalog
                 .views
@@ -84,7 +87,10 @@ fn resolve_object(
                     view.name.eq_ignore_ascii_case(object_name)
                         && schema_name.is_none_or(|name| view.schema.eq_ignore_ascii_case(name))
                 })
-                .map(|view| TableTarget { schema: view.schema.clone(), name: view.name.clone() }),
+                .map(|view| TableTarget {
+                    schema: view.schema.clone(),
+                    name: view.name.clone(),
+                }),
         )
         .collect::<Vec<_>>();
     // The active schema wins when it has a match; otherwise any unique match does.
@@ -114,7 +120,12 @@ pub(super) fn table_hover_markdown(schema: &UiSchemaSummary, target: &TableTarge
                     flags.push("PK");
                 }
                 flags.push(if column.nullable { "NULL" } else { "NOT NULL" });
-                markdown.push_str(&format!("\n| `{}` | `{}` | {} |", column.name, column.data_type, flags.join(", ")));
+                markdown.push_str(&format!(
+                    "\n| `{}` | `{}` | {} |",
+                    column.name,
+                    column.data_type,
+                    flags.join(", ")
+                ));
             }
             if table.columns.len() > 25 {
                 markdown.push_str(&format!("\n\n…{} more", table.columns.len() - 25));
@@ -130,14 +141,21 @@ pub(super) fn table_hover_markdown(schema: &UiSchemaSummary, target: &TableTarge
 }
 
 pub(super) fn table_target_uri(target: &TableTarget) -> Uri {
-    format!("dbpro://table/{}/{}", encode_component(&target.schema), encode_component(&target.name))
-        .parse()
-        .expect("fixed dbpro URI scheme is valid")
+    format!(
+        "dbpro://table/{}/{}",
+        encode_component(&target.schema),
+        encode_component(&target.name)
+    )
+    .parse()
+    .expect("fixed dbpro URI scheme is valid")
 }
 
 pub(super) fn table_target_from_uri(uri: &Uri) -> Option<TableTarget> {
     let mut segments = uri.as_str().strip_prefix("dbpro://table/")?.split('/');
-    Some(TableTarget { schema: decode_component(segments.next()?)?, name: decode_component(segments.next()?)? })
+    Some(TableTarget {
+        schema: decode_component(segments.next()?)?,
+        name: decode_component(segments.next()?)?,
+    })
 }
 
 fn encode_component(value: &str) -> String {
@@ -170,7 +188,10 @@ impl HoverProvider for SqlHoverProvider {
     fn hover(&self, text: &Rope, offset: usize, _: &mut Window, _: &mut App) -> Task<Result<Option<Hover>>> {
         let markdown = self.completion.hover_at(&text.to_string(), offset);
         Task::ready(Ok(markdown.map(|value| Hover {
-            contents: HoverContents::Markup(MarkupContent { kind: MarkupKind::Markdown, value }),
+            contents: HoverContents::Markup(MarkupContent {
+                kind: MarkupKind::Markdown,
+                value,
+            }),
             range: None,
         })))
     }
@@ -188,13 +209,7 @@ impl SqlDefinitionProvider {
 }
 
 impl DefinitionProvider for SqlDefinitionProvider {
-    fn definitions(
-        &self,
-        text: &Rope,
-        offset: usize,
-        _: &mut Window,
-        _: &mut App,
-    ) -> Task<Result<Vec<LocationLink>>> {
+    fn definitions(&self, text: &Rope, offset: usize, _: &mut Window, _: &mut App) -> Task<Result<Vec<LocationLink>>> {
         let links = self
             .completion
             .table_target_at(&text.to_string(), offset)

@@ -118,7 +118,9 @@ async fn execute_success() {
     registry.register(conn_id, ConnectionHandle(1));
 
     let mut connector = MockDbConnector::new();
-    connector.expect_query_page().returning(|_, _, _, _| page(Ok(test_result())));
+    connector
+        .expect_query_page()
+        .returning(|_, _, _, _| page(Ok(test_result())));
 
     let mut history = MockQueryHistoryRepository::new();
     history.expect_save().returning(|_| Ok(()));
@@ -253,7 +255,9 @@ async fn execute_trailing_semicolon_ok() {
     registry.register(conn_id, ConnectionHandle(1));
 
     let mut connector = MockDbConnector::new();
-    connector.expect_query_page().returning(|_, _, _, _| page(Ok(test_result())));
+    connector
+        .expect_query_page()
+        .returning(|_, _, _, _| page(Ok(test_result())));
 
     let mut history = MockQueryHistoryRepository::new();
     history.expect_save().returning(|_| Ok(()));
@@ -278,7 +282,9 @@ async fn execute_semicolon_in_string_ok() {
     registry.register(conn_id, ConnectionHandle(1));
 
     let mut connector = MockDbConnector::new();
-    connector.expect_query_page().returning(|_, _, _, _| page(Ok(test_result())));
+    connector
+        .expect_query_page()
+        .returning(|_, _, _, _| page(Ok(test_result())));
 
     let mut history = MockQueryHistoryRepository::new();
     history.expect_save().returning(|_| Ok(()));
@@ -303,7 +309,9 @@ async fn execute_history_save_failure_non_fatal() {
     registry.register(conn_id, ConnectionHandle(1));
 
     let mut connector = MockDbConnector::new();
-    connector.expect_query_page().returning(|_, _, _, _| page(Ok(test_result())));
+    connector
+        .expect_query_page()
+        .returning(|_, _, _, _| page(Ok(test_result())));
 
     let mut history = MockQueryHistoryRepository::new();
     history

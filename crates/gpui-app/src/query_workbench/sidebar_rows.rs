@@ -148,7 +148,11 @@ pub(super) fn render_sidebar_schema_row(state: SchemaRowState<'_>, cx: &mut Cont
             })
             .xsmall(),
         )
-        .child(Icon::new(LucideIcon::Database).size(OBJECT_ICON_SIZE).text_color(cx.theme().warning))
+        .child(
+            Icon::new(LucideIcon::Database)
+                .size(OBJECT_ICON_SIZE)
+                .text_color(cx.theme().warning),
+        )
         .child(div().flex_1().min_w(px(0.)).truncate().child(state.name.to_owned()))
         .child(
             div()
@@ -565,7 +569,11 @@ pub(super) fn render_sidebar_trigger_row(
             .gap_1()
             .min_w(px(0.))
             .flex_1()
-            .child(Icon::new(LucideIcon::Zap).size(OBJECT_ICON_SIZE).text_color(trigger_color))
+            .child(
+                Icon::new(LucideIcon::Zap)
+                    .size(OBJECT_ICON_SIZE)
+                    .text_color(trigger_color),
+            )
             .child(
                 div()
                     .truncate()
@@ -609,7 +617,10 @@ pub(super) fn render_sidebar_table_section_row(
         LucideIcon::ChevronRight
     };
     let (icon, icon_color) = match section {
-        TableSectionKind::Columns => (LucideIcon::Columns3, object_kind_color(ObjectKindToken::Column, cx.theme())),
+        TableSectionKind::Columns => (
+            LucideIcon::Columns3,
+            object_kind_color(ObjectKindToken::Column, cx.theme()),
+        ),
         TableSectionKind::Indexes => (
             LucideIcon::ArrowDownWideNarrow,
             object_kind_color(ObjectKindToken::Index, cx.theme()),
@@ -647,11 +658,11 @@ pub(super) fn render_sidebar_table_section_row(
             this.toggle_sidebar_table_section(&table_id, section, cx);
         }))
         .child(Icon::new(chevron).xsmall().text_color(colors.muted_foreground))
-        .child(
-            Icon::new(icon)
-                .size(OBJECT_ICON_SIZE)
-                .text_color(if dimmed { icon_color.opacity(0.7) } else { icon_color }),
-        )
+        .child(Icon::new(icon).size(OBJECT_ICON_SIZE).text_color(if dimmed {
+            icon_color.opacity(0.7)
+        } else {
+            icon_color
+        }))
         .child(
             div()
                 .flex()

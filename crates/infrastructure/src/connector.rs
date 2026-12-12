@@ -14,7 +14,7 @@ use crate::mysql::connector::MySqlConnector;
 use crate::oracle::connector::OracleConnector;
 use crate::postgres::connector::PostgresConnector;
 use crate::sqlite::connector::SQLiteConnector;
-use crate::sqlserver::connector::{SqlServerConnector, SqlServerDialect};
+use crate::sqlserver::connector::SqlServerConnector;
 
 // ---------------------------------------------------------------------------
 // Provider factories — one per driver, registered at startup
@@ -117,45 +117,6 @@ impl ProviderFactory for OracleFactory {
 
     async fn test_connection(&self, config: &ConnectionConfig, password: &str) -> Result<(), DbError> {
         OracleConnector::new().test_connection(config, password).await
-    }
-}
-
-// ---------------------------------------------------------------------------
-// SqlDialect implementations
-// ---------------------------------------------------------------------------
-
-struct PostgresDialect;
-impl db_pro_core::ports::SqlDialect for PostgresDialect {
-    fn placeholder(&self, index: usize) -> String {
-        format!("${index}")
-    }
-    fn quote_identifier(&self, name: &str) -> String {
-        let escaped = name.replace('"', "\"\"");
-        format!("\"{escaped}\"")
-    }
-}
-
-struct SqliteDialect;
-impl db_pro_core::ports::SqlDialect for SqliteDialect {
-    fn placeholder(&self, _index: usize) -> String {
-        "?".to_string()
-    }
-    fn quote_identifier(&self, name: &str) -> String {
-        let escaped = name.replace('"', "\"\"");
-        format!("\"{escaped}\"")
-    }
-}
-
-struct MySqlDialect;
-impl db_pro_core::ports::SqlDialect for MySqlDialect {
-    fn placeholder(&self, _index: usize) -> String {
-        "?".to_string()
-    }
-    fn quote_identifier(&self, name: &str) -> String {
-        format!("`{}`", name.replace('`', "``"))
-    }
-    fn text_like(&self, column: &str, placeholder: &str) -> String {
-        format!("CAST({column} AS CHAR) LIKE {placeholder}")
     }
 }
 
@@ -612,26 +573,8 @@ impl DbConnector for CompositeConnector {
         &self,
         handle: &db_pro_core::domain::connection::ConnectionHandle,
     ) -> Result<Box<dyn db_pro_core::ports::SqlDialect>, DbError> {
-        let guard = self.connections.read().unwrap_or_else(|e| e.into_inner());
-        let conn = guard
-            .get(&handle.0)
-            .ok_or_else(|| DbError::ConnectionFailed(format!("unknown connection handle {}", handle.0)))?;
-        if conn.driver == db_pro_core::domain::connection::DriverType::MongoDb {
-            return Err(DbError::Unsupported("MongoDB has no SQL dialect".into()));
-        }
-        Ok(dialect_for(conn.driver))
-    }
-}
-
-fn dialect_for(driver: db_pro_core::domain::connection::DriverType) -> Box<dyn db_pro_core::ports::SqlDialect> {
-    use db_pro_core::domain::connection::DriverType;
-    match driver {
-        DriverType::Postgres => Box::new(PostgresDialect),
-        DriverType::SQLite => Box::new(SqliteDialect),
-        DriverType::Mysql => Box::new(MySqlDialect),
-        DriverType::SqlServer => Box::new(SqlServerDialect),
-        DriverType::Oracle => Box::new(crate::oracle::connector::OracleDialect),
-        DriverType::MongoDb => unreachable!("document connections are rejected before SQL dialect selection"),
+        let (connector, inner) = self.clone_connection(handle)?;
+        connector.dialect(&inner)
     }
 }
 

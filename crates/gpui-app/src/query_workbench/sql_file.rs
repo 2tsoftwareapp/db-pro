@@ -15,7 +15,9 @@ impl SqlFileBinding {
     }
 
     pub(super) fn restore(path: Option<&str>) -> Self {
-        Self { path: path.map(PathBuf::from) }
+        Self {
+            path: path.map(PathBuf::from),
+        }
     }
 
     pub(super) fn saved_path(&self) -> Option<String> {
@@ -24,11 +26,16 @@ impl SqlFileBinding {
 }
 
 pub(super) fn sql_file_title(path: &Path) -> String {
-    path.file_name().and_then(|name| name.to_str()).unwrap_or("SQL file").to_owned()
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("SQL file")
+        .to_owned()
 }
 
 pub(super) fn is_sql_path(path: &Path) -> bool {
-    path.extension().and_then(|extension| extension.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("sql"))
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("sql"))
 }
 
 pub(super) fn decode_sql_file(bytes: Vec<u8>) -> Result<String, String> {

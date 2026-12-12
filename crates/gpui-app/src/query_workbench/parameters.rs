@@ -98,7 +98,10 @@ impl QueryParameters {
     }
 }
 
-fn pending_query(prepared: db_pro_core::domain::query::sql_parameters::PreparedSql, origin: QueryOrigin) -> PendingQuery {
+fn pending_query(
+    prepared: db_pro_core::domain::query::sql_parameters::PreparedSql,
+    origin: QueryOrigin,
+) -> PendingQuery {
     PendingQuery {
         sql: prepared.sql,
         origin,

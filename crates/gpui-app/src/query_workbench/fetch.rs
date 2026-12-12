@@ -48,10 +48,7 @@ impl super::QueryWorkbench {
             .and_then(|output| output.statements.get(tab.selected_statement))
             .and_then(|statement| statement.result_set.as_ref())
             .map_or(0, |result| result.rows.len());
-        let next_limit = super::fetch::next_row_limit(
-            rows,
-            Some(tab.fetch_page_size.unwrap_or(200)),
-        );
+        let next_limit = super::fetch::next_row_limit(rows, Some(tab.fetch_page_size.unwrap_or(200)));
         if let Some(max_rows) = next_limit {
             self.dispatch_fetch_query(Some(max_rows));
         }

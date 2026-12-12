@@ -383,7 +383,6 @@ pub(crate) fn object_kind_color(kind: ObjectKindToken, theme: &Theme) -> Hsla {
     }
 }
 
-
 /// Icon color for an activity-rail section: one hue per section so the rail reads at a
 /// glance. Hues repeat only across the work and infrastructure halves.
 pub(super) fn rail_icon_color(section: WorkspaceSection, theme: &Theme) -> Hsla {

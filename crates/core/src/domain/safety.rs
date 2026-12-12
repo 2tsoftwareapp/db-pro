@@ -431,9 +431,7 @@ fn classify_explain_safety(sql: &str, driver: DriverType) -> Option<StatementSaf
     if remainder.starts_with('(') {
         let end = matching_parenthesis_end(remainder, driver)?;
         let options = &remainder[1..end - 1];
-        if !contains_sql_keyword(options, "ANALYZE", driver)
-            && !contains_sql_keyword(options, "ANALYSE", driver)
-        {
+        if !contains_sql_keyword(options, "ANALYZE", driver) && !contains_sql_keyword(options, "ANALYSE", driver) {
             return Some(StatementSafety::Read);
         }
         remainder = remainder[end..].trim_start();
@@ -583,10 +581,7 @@ fn compact_clause(clause: &str, driver: DriverType) -> String {
 fn strip_outer_parentheses(text: &str, driver: DriverType) -> &str {
     let mut text = text.trim();
     loop {
-        if text.starts_with('(')
-            && text.ends_with(')')
-            && matching_parenthesis_end(text, driver) == Some(text.len())
-        {
+        if text.starts_with('(') && text.ends_with(')') && matching_parenthesis_end(text, driver) == Some(text.len()) {
             text = text[1..text.len() - 1].trim();
         } else {
             return text;

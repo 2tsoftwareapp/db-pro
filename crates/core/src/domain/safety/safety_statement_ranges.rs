@@ -6,10 +6,7 @@ use super::backslash_escapes_for_driver;
 use super::safety_lexer::{comment_end_for_driver, special_token_end_for_driver};
 use super::safety_split::{oracle_slash_line_end, BlockSplitter, StatementBodyTerminator};
 
-pub(super) fn raw_statement_ranges(
-    sql: &str,
-    driver: DriverType,
-) -> (Vec<Range<usize>>, Vec<StatementBodyTerminator>) {
+pub(super) fn raw_statement_ranges(sql: &str, driver: DriverType) -> (Vec<Range<usize>>, Vec<StatementBodyTerminator>) {
     let mut ranges = Vec::new();
     let mut body_terminators = Vec::new();
     let backslash_escapes = backslash_escapes_for_driver(driver);

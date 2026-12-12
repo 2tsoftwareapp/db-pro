@@ -11,8 +11,8 @@ use catalog::{
     MAX_COMPLETIONS,
 };
 use lexical::{
-    dot_qualifier, floor_char_boundary as floor_char_boundary_inner, identifier_prefix_start,
-    is_in_string_or_comment, last_word,
+    dot_qualifier, floor_char_boundary as floor_char_boundary_inner, identifier_prefix_start, is_in_string_or_comment,
+    last_word,
 };
 
 mod catalog;
@@ -120,7 +120,11 @@ impl SqlCompletionProvider {
         items
     }
 
-    pub(super) fn table_target_at(&self, source: &str, offset: usize) -> Option<super::sql_editor_features::TableTarget> {
+    pub(super) fn table_target_at(
+        &self,
+        source: &str,
+        offset: usize,
+    ) -> Option<super::sql_editor_features::TableTarget> {
         let catalog = self.catalog.borrow();
         super::sql_editor_features::resolve_table_target(
             source,

@@ -88,16 +88,17 @@ pub(super) fn extract_statement_refs(statement: &str) -> StatementRefs {
     StatementRefs { aliases, ctes }
 }
 
-pub(super) fn resolve_table_ref(
-    statement: &str,
-    identifier: &str,
-) -> Option<(Option<String>, String)> {
+pub(super) fn resolve_table_ref(statement: &str, identifier: &str) -> Option<(Option<String>, String)> {
     let refs = extract_statement_refs(statement);
     let target = refs
         .aliases
         .iter()
         .find(|alias| alias.alias.eq_ignore_ascii_case(identifier))
-        .or_else(|| refs.aliases.iter().find(|alias| alias.table.eq_ignore_ascii_case(identifier)))?;
+        .or_else(|| {
+            refs.aliases
+                .iter()
+                .find(|alias| alias.table.eq_ignore_ascii_case(identifier))
+        })?;
     Some((target.schema.clone(), target.table.clone()))
 }
 
