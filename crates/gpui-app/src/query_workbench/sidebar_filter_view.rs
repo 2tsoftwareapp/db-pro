@@ -162,7 +162,6 @@ impl QueryWorkbench {
         let loading = self.active_tab().query_schema.request_id.is_some();
         Button::new("sidebar-locate-btn")
             .outline()
-            .small()
             .flex_shrink_0()
             .icon(LucideIcon::LocateFixed)
             .tooltip("Locate active tab")

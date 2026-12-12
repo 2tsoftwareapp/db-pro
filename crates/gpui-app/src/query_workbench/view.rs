@@ -161,7 +161,6 @@ impl QueryWorkbench {
             .when(in_transaction, |row| {
                 row.child(
                     Button::new("query-commit")
-                        .small()
                         .primary()
                         .label("Commit")
                         .disabled(transaction_busy)
@@ -173,7 +172,6 @@ impl QueryWorkbench {
                 )
                 .child(
                     Button::new("query-rollback")
-                        .small()
                         .secondary()
                         .label("Rollback")
                         .disabled(transaction_busy)
@@ -201,11 +199,9 @@ impl QueryWorkbench {
         };
         DropdownButton::new("query-overflow-menu")
             .ghost()
-            .small()
             .button(
                 Button::new("query-overflow-button")
                     .ghost()
-                    .small()
                     .icon(LucideIcon::Ellipsis)
                     .tooltip("More query actions"),
             )
@@ -328,7 +324,6 @@ impl QueryWorkbench {
         let collapsed = self.active_tab().editor_collapsed;
         Button::new("toggle-query-editor")
             .ghost()
-            .small()
             .icon(if collapsed {
                 LucideIcon::ChevronDown
             } else {
