@@ -414,7 +414,6 @@ impl QueryWorkbench {
                 .child(
                     Button::new("fetch-next-query-page")
                         .secondary()
-                        .small()
                         .label("Fetch next page")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.fetch_next_page();
@@ -424,7 +423,6 @@ impl QueryWorkbench {
                 .child(
                     Button::new("fetch-all-query-rows")
                         .secondary()
-                        .small()
                         .label("Fetch all")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.request_fetch_all();
@@ -436,7 +434,6 @@ impl QueryWorkbench {
             right = right.child(
                 Button::new("unpin-query-result")
                     .ghost()
-                    .small()
                     .icon(LucideIcon::PinOff)
                     .label("Unpin")
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -456,7 +453,6 @@ impl QueryWorkbench {
             right = right.child(
                 Button::new("pin-query-result")
                     .ghost()
-                    .small()
                     .icon(LucideIcon::Pin)
                     .label(if already_pinned { "Pinned" } else { "Pin" })
                     .disabled(
@@ -538,7 +534,6 @@ impl QueryWorkbench {
             .child(
                 Button::new("result-copy-cell")
                     .ghost()
-                    .small()
                     .icon(LucideIcon::Copy)
                     .label("Cell")
                     .tooltip("Copy selected cell")
@@ -547,7 +542,6 @@ impl QueryWorkbench {
             .child(
                 Button::new("result-copy-row")
                     .ghost()
-                    .small()
                     .label("Row")
                     .tooltip("Copy selected row (TSV)")
                     .on_click(cx.listener(|this, _, _, cx| this.copy_selected_result_row(cx))),
@@ -555,7 +549,6 @@ impl QueryWorkbench {
             .child(
                 Button::new("result-inspect-cell")
                     .ghost()
-                    .small()
                     .icon(LucideIcon::Maximize2)
                     .label("Inspect")
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -565,7 +558,6 @@ impl QueryWorkbench {
             .child(
                 Button::new("result-toggle-record")
                     .ghost()
-                    .small()
                     .icon(LucideIcon::PanelRight)
                     .label("Record")
                     .on_click(cx.listener(move |this, _, _, cx| {

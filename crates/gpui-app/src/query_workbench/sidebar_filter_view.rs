@@ -125,11 +125,16 @@ impl QueryWorkbench {
             .segmented()
             .w_full()
             .min_w(px(0.))
+            .max_width(px(90.))
             .selected_index(selected)
             .children([
-                Tab::new().label("Contains"),
-                Tab::new().label("Fuzzy"),
-                Tab::new().label("Regex"),
+                Tab::new()
+                    .label("Text")
+                    .aria_label("Contains text")
+                    .flex_1()
+                    .min_w(px(0.)),
+                Tab::new().label("Fuzzy").flex_1().min_w(px(0.)),
+                Tab::new().label("Regex").flex_1().min_w(px(0.)),
             ])
             .on_click(cx.listener(|this, index: &usize, _, cx| {
                 let mode = match index {

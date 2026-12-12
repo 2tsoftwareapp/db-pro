@@ -350,11 +350,9 @@ impl QueryWorkbench {
         let view = cx.entity().downgrade();
         DropdownButton::new("export-result-menu")
             .ghost()
-            .small()
             .button(
                 Button::new("export-result-csv")
                     .ghost()
-                    .small()
                     .label("Export CSV")
                     .on_click(cx.listener(|this, _, _, cx| this.export_selected_result(cx))),
             )

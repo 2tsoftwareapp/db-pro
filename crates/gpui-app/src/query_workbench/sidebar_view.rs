@@ -241,20 +241,28 @@ impl QueryWorkbench {
 
     fn render_sidebar_header_actions(&self, cx: &mut Context<Self>) -> AnyElement {
         let loading = self.active_tab().query_schema.request_id.is_some();
+        let all_collapsed = self.sidebar.expanded_tables.is_empty()
+            && self.sidebar.expanded_table_sections.is_empty()
+            && self.sidebar.expanded_groups.len() == 1
+            && self.sidebar.expanded_groups.contains(&ObjectKind::Tables);
         div()
             .flex()
             .items_center()
             .gap_0p5()
             .flex_shrink_0()
             .child(
-                Button::new("collapse-all-sidebar")
+                Button::new("toggle-all-sidebar")
                     .ghost()
                     .small()
-                    .icon(LucideIcon::ChevronsDownUp)
-                    .tooltip("Collapse all")
+                    .icon(if all_collapsed {
+                        LucideIcon::ChevronsUpDown
+                    } else {
+                        LucideIcon::ChevronsDownUp
+                    })
+                    .tooltip(if all_collapsed { "Expand all" } else { "Collapse all" })
                     .disabled(loading)
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.collapse_all_sidebar_nodes(cx);
+                        this.toggle_all_sidebar_nodes(cx);
                     })),
             )
             .child(
@@ -695,11 +703,25 @@ impl QueryWorkbench {
         )
     }
 
-    pub(super) fn collapse_all_sidebar_nodes(&mut self, cx: &mut Context<Self>) {
-        self.sidebar.expanded_tables.clear();
-        self.sidebar.expanded_table_sections.clear();
-        self.sidebar.collapsed_table_sections.clear();
-        self.sidebar.expanded_groups.retain(|kind| *kind == ObjectKind::Tables);
+    pub(super) fn toggle_all_sidebar_nodes(&mut self, cx: &mut Context<Self>) {
+        let all_collapsed = self.sidebar.expanded_tables.is_empty()
+            && self.sidebar.expanded_table_sections.is_empty()
+            && self.sidebar.expanded_groups.len() == 1
+            && self.sidebar.expanded_groups.contains(&ObjectKind::Tables);
+        if all_collapsed {
+            self.sidebar.expanded_tables = self.visible_sidebar_table_ids(cx).into_iter().collect();
+            self.sidebar.expanded_groups.extend([
+                ObjectKind::Tables,
+                ObjectKind::Views,
+                ObjectKind::Functions,
+                ObjectKind::Triggers,
+            ]);
+        } else {
+            self.sidebar.expanded_tables.clear();
+            self.sidebar.expanded_table_sections.clear();
+            self.sidebar.collapsed_table_sections.clear();
+            self.sidebar.expanded_groups.retain(|kind| *kind == ObjectKind::Tables);
+        }
         cx.notify();
     }
 
