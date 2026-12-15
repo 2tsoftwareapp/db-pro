@@ -9,7 +9,8 @@ const TUNNEL_READY_TIMEOUT: Duration = Duration::from_secs(10);
 const TUNNEL_READY_RETRY: Duration = Duration::from_millis(50);
 const SSH_TEST_TIMEOUT: Duration = Duration::from_secs(10);
 
-#[derive(Debug, Clone)]
+// `Debug` deliberately omitted: `password` would print in plaintext.
+#[derive(Clone)]
 pub struct SshTunnelConfig {
     pub host: String,
     pub port: u16,

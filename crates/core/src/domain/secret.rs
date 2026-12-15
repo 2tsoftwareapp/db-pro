@@ -11,7 +11,10 @@ use serde::{Deserialize, Serialize};
 /// - error messages
 ///
 /// The secret is referenced by a `secret_ref` key in the `SecretStore` (e.g. OS keychain).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// `Debug` is deliberately not derived: a `{:?}` format would print plaintext
+/// credentials into whatever log or error string consumed it.
+#[derive(Clone, Serialize, Deserialize)]
 pub struct ConnectionSecret {
     /// Database password.
     pub password: Option<String>,
