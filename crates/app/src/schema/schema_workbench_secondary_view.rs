@@ -18,6 +18,7 @@ pub(super) struct SchemaWorkbenchSecondaryContext<'a> {
 pub(super) enum SchemaWorkbenchSecondaryAction {
     GenerateMarkdown,
     GenerateHtml,
+    GenerateErDiagram,
     OpenDocsAsQuery(String),
     OpenSqlAsQuery(String),
     ClearHistory,
@@ -98,6 +99,16 @@ pub(super) fn draw_docs_export(
             .clicked()
         {
             action = Some(SchemaWorkbenchSecondaryAction::GenerateHtml);
+        }
+        if Button::new(context.theme)
+            .text("Generate ER diagram")
+            .size(ButtonSize::Sm)
+            .variant(ButtonVariant::Secondary)
+            .tooltip("Mermaid erDiagram — renders in Markdown viewers and exports to PNG/SVG/PDF via mermaid-cli")
+            .show(ui)
+            .clicked()
+        {
+            action = Some(SchemaWorkbenchSecondaryAction::GenerateErDiagram);
         }
         if Button::new(context.theme)
             .text("Open as query")

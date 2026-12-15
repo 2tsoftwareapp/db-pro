@@ -512,6 +512,11 @@ impl DbProApp {
                     md.replace('&', "&amp;").replace('<', "&lt;")
                 );
             }
+            schema_workbench_secondary_view::SchemaWorkbenchSecondaryAction::GenerateErDiagram => {
+                self.schema.workbench.docs_format_html = false;
+                self.schema.workbench.docs_markdown =
+                    format!("```mermaid\n{}```", self.export_er_diagram_mermaid());
+            }
             schema_workbench_secondary_view::SchemaWorkbenchSecondaryAction::OpenDocsAsQuery(body) => {
                 self.new_query_document();
                 if let Some(doc) = self.query.session.documents.last_mut() {
@@ -653,6 +658,44 @@ impl DbProApp {
             });
         }
         edges
+    }
+
+    /// Mermaid `erDiagram` for the loaded schema (#634). The core renderer
+    /// consumes an `IntrospectResult`, so the UI summary is folded back into
+    /// one — each `UiSchemaForeignKey` carries no from-side, it is implied by
+    /// the table that owns it.
+    pub(crate) fn export_er_diagram_mermaid(&self) -> String {
+        use db_pro_core::domain::schema::{Column, ForeignKey, IntrospectResult, Table};
+        let mut schema = IntrospectResult::empty();
+        for table in &self.schema.explorer.schema.table_details {
+            schema.tables.push(Table {
+                name: table.name.clone(),
+                schema: table.schema.clone(),
+                row_count: table.row_count,
+            });
+            schema.columns.extend(table.columns.iter().map(|col| Column {
+                name: col.name.clone(),
+                data_type: col.data_type.clone(),
+                nullable: col.nullable,
+                is_primary_key: col.is_primary_key,
+                table_name: table.name.clone(),
+                schema: table.schema.clone(),
+                ..Default::default()
+            }));
+            schema
+                .foreign_keys
+                .extend(table.foreign_keys.iter().map(|fk| ForeignKey {
+                    name: fk.name.clone(),
+                    from_table: table.name.clone(),
+                    from_columns: fk.from_columns.clone(),
+                    to_table: fk.to_table.clone(),
+                    to_columns: fk.to_columns.clone(),
+                    schema: table.schema.clone(),
+                    to_schema: fk.to_schema.clone(),
+                    ..Default::default()
+                }));
+        }
+        db_pro_core::application::schema_docs::export_schema_mermaid_er(&schema)
     }
 
     pub(crate) fn export_schema_docs_markdown(&self) -> String {

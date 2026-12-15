@@ -86,6 +86,67 @@ td,th{{border:1px solid #ccc;padding:0.35rem 0.6rem}}</style></head><body><pre>{
     )
 }
 
+/// Render the schema's tables and foreign keys as a Mermaid `erDiagram`
+/// block (#634). Mermaid is plain text: it renders inside Markdown viewers,
+/// GitHub, and `mermaid-cli`, which can turn it into PNG/SVG/PDF without the
+/// app needing a raster pipeline.
+pub fn export_schema_mermaid_er(schema: &IntrospectResult) -> String {
+    let mut out = String::from("erDiagram\n");
+    for fk in &schema.foreign_keys {
+        out.push_str(&format!(
+            "    {} ||--o{{ {} : \"{}\"\n",
+            entity_id(&fk.to_schema, &fk.to_table),
+            entity_id(&fk.schema, &fk.from_table),
+            fk.name.replace('"', "'"),
+        ));
+    }
+    for table in &schema.tables {
+        out.push_str(&format!("    {} {{\n", entity_id(&table.schema, &table.name)));
+        for col in schema
+            .columns
+            .iter()
+            .filter(|c| c.schema == table.schema && c.table_name == table.name)
+        {
+            let mut keys = String::new();
+            if col.is_primary_key {
+                keys.push_str(" PK");
+            }
+            if schema.foreign_keys.iter().any(|fk| {
+                fk.schema == col.schema
+                    && fk.from_table == col.table_name
+                    && fk.from_columns.iter().any(|fc| fc == &col.name)
+            }) {
+                keys.push_str(" FK");
+            }
+            out.push_str(&format!(
+                "    {} {}{}\n",
+                mermaid_word(&col.data_type),
+                mermaid_word(&col.name),
+                keys,
+            ));
+        }
+        out.push_str("    }\n");
+    }
+    out
+}
+
+/// Mermaid entity/attribute identifiers are bare words; fold anything else
+/// into `_` so unusual identifiers still produce a parseable diagram.
+fn mermaid_word(value: &str) -> String {
+    let mut word: String = value
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    if word.chars().next().is_none_or(|c| c.is_ascii_digit()) {
+        word.insert(0, '_');
+    }
+    word
+}
+
+fn entity_id(schema: &str, name: &str) -> String {
+    format!("{}__{}", mermaid_word(schema), mermaid_word(name))
+}
+
 pub fn collect_dependency_edges(schema: &IntrospectResult) -> Vec<ObjectDependencyEdge> {
     let mut edges = Vec::new();
     for fk in &schema.foreign_keys {
@@ -138,3 +199,7 @@ pub fn collect_dependency_edges(schema: &IntrospectResult) -> Vec<ObjectDependen
 fn html_escape(input: &str) -> String {
     input.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
+
+#[cfg(test)]
+#[path = "tests/schema_docs_tests.rs"]
+mod tests;
