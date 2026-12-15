@@ -9,6 +9,9 @@ pub(super) async fn execute(
     config: ConnectionConfig,
     password: Option<&str>,
 ) -> Result<(), DbError> {
+    // Serialized with create/delete on the same service: the secret-store and
+    // repo writes below must not interleave with another mutation (#632).
+    let _write_guard = service.write_ops.lock().await;
     let password = password.map(|password| password_for_driver(&config, password));
     let request = UpdateRequest { id, config, password };
     let mut update = PreparedUpdate::load(service, request).await?;

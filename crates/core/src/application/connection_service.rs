@@ -17,6 +17,11 @@ pub struct ConnectionService {
     registry: Arc<ConnectionRegistry>,
     introspection_cache: Option<Box<dyn IntrospectionCache>>,
     pending_disconnects: Mutex<HashMap<ConnectionId, Vec<ConnectionHandle>>>,
+    /// Serializes every mutation that spans the secret store and the connection
+    /// repository. Without it, two concurrent updates (or an update racing a
+    /// delete) could interleave secret writes with `repo.save` and leave the
+    /// stored secret belonging to a different saved config (#632).
+    pub(super) write_ops: tokio::sync::Mutex<()>,
 }
 
 impl ConnectionService {
@@ -33,6 +38,7 @@ impl ConnectionService {
             registry,
             introspection_cache: None,
             pending_disconnects: Mutex::new(HashMap::new()),
+            write_ops: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -78,6 +84,7 @@ impl ConnectionService {
 
     // cc-scan:allow COMPLEXITY,LONG_FUNCTION — classifier/dispatch ladder — one case per branch
     pub async fn create(&self, config: ConnectionConfig, password: &str) -> Result<Connection, DbError> {
+        let _write_guard = self.write_ops.lock().await;
         validate_config(&config)?;
         let password = password_for_driver(&config, password);
 
@@ -167,6 +174,7 @@ impl ConnectionService {
     }
 
     pub async fn delete(&self, id: &ConnectionId) -> Result<(), DbError> {
+        let _write_guard = self.write_ops.lock().await;
         if self.registry.is_active(id) || self.has_pending_disconnects(id).await {
             self.disconnect(id).await?;
         }
