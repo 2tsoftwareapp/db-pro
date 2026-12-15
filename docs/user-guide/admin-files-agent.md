@@ -306,6 +306,7 @@ With no API key configured, the provider badge reads **Offline draft** / **Previ
 Click the gear (**Agent settings (API key)**) in the panel header:
 
 - Paste a key (`gsk_…` for Groq, `sk-…` for OpenAI — the provider is auto-detected from the prefix) → **Save key** or `Ctrl/Cmd+Enter`. **Forget key** removes it. Keys go to the secret store, never plain text on disk.
+- The secret store is the OS keyring in release builds (encrypted-file fallback is development/CI-only). Prefer the panel over environment variables: `GROQ_API_KEY`/`OPENAI_API_KEY` work as a fallback when no key is stored, but environment variables are readable by other processes under the same user — treat them as development-only too. Keys are sent only as an HTTPS `Authorization: Bearer` header to the configured endpoint and are redacted from diagnostics (`Debug` shows `[redacted]`).
 - The disclosure states exactly what leaves the machine: *your prompts, the SQL they reference, the schema names and types around them, and up to 20 sample result rows (50 columns, 256 chars per cell) when the agent runs a query. Your database and SSH connections are the app's only other outbound connections.*
 - **Auto-run read-only queries in Agent mode** checkbox mirrors Settings → AI Providers.
 
