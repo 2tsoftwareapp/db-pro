@@ -16,6 +16,9 @@ pub const MAX_AGENT_TOOL_OUTPUT_CHARS: usize = 8_000;
 pub const MAX_AGENT_HISTORY_MESSAGES: usize = 10;
 pub const MAX_AGENT_HISTORY_CHARS: usize = 16_000;
 pub const MAX_AGENT_TOOL_STEPS: usize = 10;
+/// Cost control for external LLM providers (#630): one Agent session may
+/// trigger at most this many provider completions across all of its runs.
+pub const MAX_AGENT_PROVIDER_CALLS_PER_SESSION: usize = 50;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct AgentSessionId(Uuid);

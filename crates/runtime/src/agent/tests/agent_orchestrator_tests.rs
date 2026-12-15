@@ -1469,3 +1469,35 @@ async fn rejected_confirmation_does_not_require_a_document_snapshot() {
         AgentWorkflowEvent::Completed { .. } | AgentWorkflowEvent::Failed { .. }
     )));
 }
+
+#[tokio::test]
+async fn provider_call_budget_blocks_calls_past_session_cap() {
+    let budget = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(
+        MAX_AGENT_PROVIDER_CALLS_PER_SESSION,
+    ));
+    let mut orchestrator = orchestrator(vec![vec![AgentProviderEvent::Completed]]);
+    orchestrator.set_provider_call_budget(budget);
+
+    let events = orchestrator.run().await;
+    assert!(events.iter().any(|event| matches!(
+        event,
+        AgentWorkflowEvent::Failed { message, .. } if message.contains("provider call limit")
+    )));
+    assert!(!events
+        .iter()
+        .any(|event| matches!(event, AgentWorkflowEvent::Completed { .. })));
+}
+
+#[tokio::test]
+async fn provider_call_budget_allows_calls_up_to_session_cap() {
+    let budget = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(
+        MAX_AGENT_PROVIDER_CALLS_PER_SESSION - 1,
+    ));
+    let mut orchestrator = orchestrator(vec![vec![AgentProviderEvent::Completed]]);
+    orchestrator.set_provider_call_budget(budget);
+
+    let events = orchestrator.run().await;
+    assert!(events
+        .iter()
+        .any(|event| matches!(event, AgentWorkflowEvent::Completed { .. })));
+}

@@ -335,6 +335,10 @@ The agent pauses on gated actions:
 
 **Reject** declines. Read-only queries auto-run only if you enabled auto-run.
 
+Two extra safeguards sit behind the dialog (#630): the agent re-classifies the SQL at approval time, so if the statement grew more dangerous than what was previewed (e.g. previewed as mutation, now destructive) the approval is refused and a stricter confirmation is required instead; and the approval is bound to the exact request hash, SQL fingerprint, document version, and connection target — editing the document or switching the connection invalidates it.
+
+**Cost controls:** each run is capped at 10 tool steps and 10 retained history messages, and one Agent session may trigger at most **50 provider calls** across all of its runs. When the session cap is reached the run fails with *"Agent provider call limit reached"* — start a new Agent session (clear the conversation or open a new query tab) to continue.
+
 ### 6.6 Composer
 
 Bottom input: type a request and submit (or **Stop** a running generation). Agent sessions are per query document — switching tabs keeps each document's conversation.

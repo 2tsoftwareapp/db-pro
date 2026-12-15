@@ -1,7 +1,10 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
 use db_pro_core::domain::agent::{
-    AgentTool, AgentToolCall, AgentToolInput, AgentToolOutput, AgentToolRequest, MAX_AGENT_TOOL_STEPS,
+    AgentTool, AgentToolCall, AgentToolInput, AgentToolOutput, AgentToolRequest,
+    MAX_AGENT_PROVIDER_CALLS_PER_SESSION, MAX_AGENT_TOOL_STEPS,
 };
 use db_pro_core::domain::agent_context::AgentContext;
 use db_pro_core::domain::agent_workflow::{
@@ -43,6 +46,9 @@ pub struct AgentRunOrchestrator {
     completed_tool_calls: HashMap<String, CachedToolExecution>,
     tool_steps: usize,
     pending_tool: Option<PendingToolCall>,
+    /// Shared per-session counter capping external LLM calls across runs of
+    /// one Agent session (#630). `None` leaves the run uncapped (tests).
+    provider_call_budget: Option<Arc<AtomicUsize>>,
 }
 
 impl AgentRunOrchestrator {
@@ -81,7 +87,13 @@ impl AgentRunOrchestrator {
             completed_tool_calls: HashMap::new(),
             tool_steps: 0,
             pending_tool: None,
+            provider_call_budget: None,
         })
+    }
+
+    /// Attach the shared per-session provider-call budget (#630).
+    pub fn set_provider_call_budget(&mut self, budget: Arc<AtomicUsize>) {
+        self.provider_call_budget = Some(budget);
     }
 
     pub fn run_id(&self) -> Result<db_pro_core::domain::agent::AgentRunId, AgentToolError> {
@@ -304,6 +316,17 @@ impl AgentRunOrchestrator {
             let Ok(run_id) = self.run_id() else {
                 return emitted;
             };
+            if let Some(budget) = &self.provider_call_budget {
+                if budget.fetch_add(1, Ordering::SeqCst) >= MAX_AGENT_PROVIDER_CALLS_PER_SESSION {
+                    emitted.push(self.fail_run(
+                        run_id,
+                        format!(
+                            "Agent provider call limit reached ({MAX_AGENT_PROVIDER_CALLS_PER_SESSION} per session); start a new Agent session to continue."
+                        ),
+                    ));
+                    return emitted;
+                }
+            }
             let provider_events = match self.provider.complete(self.provider_request.clone()).await {
                 Ok(events) => events,
                 Err(error) => {

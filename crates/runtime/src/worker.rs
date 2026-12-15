@@ -760,6 +760,9 @@ type ConnectionTestCancelMap = Arc<Mutex<HashMap<RuntimeRequestId, oneshot::Send
 type PredictionCancelMap = Arc<Mutex<HashMap<RuntimeRequestId, oneshot::Sender<()>>>>;
 type PredictionCooldown = Arc<Mutex<Option<std::time::Instant>>>;
 type AgentRunMap = Arc<Mutex<HashMap<AgentRunId, AgentRunOrchestrator>>>;
+/// Per-session external-LLM call counters shared by every run of a session,
+/// so the provider-call cap survives across runs (#630).
+type AgentProviderCallMap = Arc<Mutex<HashMap<db_pro_core::domain::agent::AgentSessionId, Arc<std::sync::atomic::AtomicUsize>>>>;
 
 #[derive(Clone)]
 struct AgentTargetGenerationEntry {
@@ -1111,6 +1114,7 @@ pub fn spawn_worker(
     let prediction_cancellations: PredictionCancelMap = Arc::new(Mutex::new(HashMap::new()));
     let prediction_cooldown: PredictionCooldown = Arc::new(Mutex::new(None));
     let agent_runs: AgentRunMap = Arc::new(Mutex::new(HashMap::new()));
+    let agent_provider_calls: AgentProviderCallMap = Arc::new(Mutex::new(HashMap::new()));
     let agent_cancellations: AgentCancellationMap = Arc::new(Mutex::new(HashMap::new()));
     let agent_target_generations: AgentTargetGenerationMap = Arc::new(Mutex::new(HashMap::new()));
     let mut agent_start_requests: HashMap<RuntimeRequestId, AgentRunId> = HashMap::new();
@@ -1713,7 +1717,7 @@ pub fn spawn_worker(
                     if let Some(handle) = current_connection_handle(&runtime, initial_connection_id.as_deref()) {
                         let _ = target_generation.pin_or_validate(handle);
                     }
-                    let orchestrator = AgentRunOrchestrator::new(
+                    let mut orchestrator = AgentRunOrchestrator::new(
                         Box::new(provider),
                         Box::new(AgentToolExecutor::new_with_target_generation(
                             Arc::clone(&runtime),
@@ -1724,6 +1728,15 @@ pub fn spawn_worker(
                         prompt,
                         context,
                     );
+                    if let Ok(orchestrator) = orchestrator.as_mut() {
+                        let provider_call_budget = agent_provider_calls
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                            .entry(orchestrator.workflow().session().id)
+                            .or_default()
+                            .clone();
+                        orchestrator.set_provider_call_budget(provider_call_budget);
+                    }
                     let Ok(mut orchestrator) = orchestrator else {
                         let _ = event_tx
                             .send(RuntimeEvent::AgentFailed {
