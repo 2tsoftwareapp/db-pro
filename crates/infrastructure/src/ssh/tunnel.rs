@@ -76,6 +76,13 @@ impl SshTunnel {
             "-o",
             "ServerAliveCountMax=3",
         ]);
+        if config.password.is_none() {
+            // Key auth: the spawned process has no way to answer an interactive
+            // prompt (key passphrase, unknown host key). Fail fast instead of
+            // blocking on stdin until the ready-timeout kills it — same rule
+            // `build_test_command` already applies.
+            command.args(["-o", "BatchMode=yes"]);
+        }
         if !config.private_key_path.is_empty() {
             command.args(["-i", &config.private_key_path]);
         }

@@ -117,6 +117,36 @@ fn key_tunnel_preserves_identity_and_forward_target() {
 }
 
 #[test]
+fn key_tunnel_start_command_uses_batch_mode() {
+    let config = SshTunnelConfig {
+        host: "bastion.example".into(),
+        port: 22,
+        user: "deploy".into(),
+        private_key_path: "/tmp/key".into(),
+        password: None,
+    };
+    let command = SshTunnel::build_start_command(&config, "database.internal", 5432, 15432);
+    let args: Vec<_> = command.as_std().get_args().collect();
+    assert!(args
+        .windows(2)
+        .any(|pair| pair == [OsStr::new("-o"), OsStr::new("BatchMode=yes")]));
+}
+
+#[test]
+fn password_tunnel_start_command_omits_batch_mode() {
+    let config = SshTunnelConfig {
+        host: "bastion.example".into(),
+        port: 22,
+        user: "deploy".into(),
+        private_key_path: String::new(),
+        password: Some("secret-value".into()),
+    };
+    let command = SshTunnel::build_start_command(&config, "database.internal", 5432, 15432);
+    let args: Vec<_> = command.as_std().get_args().collect();
+    assert!(!args.iter().any(|arg| *arg == OsStr::new("BatchMode=yes")));
+}
+
+#[test]
 fn start_command_terminates_options_before_the_ssh_target() {
     let config = SshTunnelConfig {
         host: "bastion.example".into(),
