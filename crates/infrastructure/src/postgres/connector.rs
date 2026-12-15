@@ -1103,6 +1103,13 @@ impl DbConnector for PostgresConnector {
     async fn disconnect(&self, handle: &ConnectionHandle) -> Result<(), DbError> {
         let entry = self.pools.write().await.remove(&handle.0);
         if let Some(entry) = entry {
+            // `open_session` holds checked-out pool connections for tabs with an
+            // open transaction, and `Pool::close` waits for every checked-out
+            // connection to be returned. Awaiting close while the map is still
+            // alive inside `entry` would wait on connections the map itself is
+            // holding — disconnect could never finish (#633). Releasing the
+            // slot first returns/discards them so close can complete.
+            drop(entry.open_session);
             entry.pool.close().await;
         }
         Ok(())

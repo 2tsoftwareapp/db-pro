@@ -971,6 +971,10 @@ impl DbConnector for MySqlConnector {
 
     async fn disconnect(&self, handle: &ConnectionHandle) -> Result<(), DbError> {
         if let Some(entry) = self.pools.write().await.remove(&handle.0) {
+            // Release open-transaction sessions before close: `Pool::close`
+            // waits for checked-out connections, and the session map itself
+            // holds them — awaiting first could never finish (#633).
+            drop(entry.open_session);
             entry.pool.close().await;
         }
         Ok(())
