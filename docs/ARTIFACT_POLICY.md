@@ -58,6 +58,13 @@ Mẫu gitignore: `docs/plans/_template/runs.gitignore` → copy vào `runs/.giti
 - **Lossless** (git LFS, `pngcrush`/tương đương) — không đổi pixel, không bỏ viewport.
 - **Dedup / thay thế** — chỉ khi plan có **manifest** (path, logical size, theme, surface) chứng minh artifact mới vẫn đáp **cùng** gate VERIFICATION; owner cập nhật VERIFICATION + disposition trong FINDINGS.
 
+Chạy `scripts/check-docs-size.sh` sau khi stage tài liệu. Script chặn blob mới hoặc
+đã thay đổi trong `docs/` nếu lớn hơn 1 MB (1.000.000 byte). Với PNG, MP4 hoặc
+evidence lớn khác, dùng nén lossless, lưu ở kho artifact có quyền truy cập phù hợp
+và ghi link trong `VERIFICATION.md`, hoặc dùng Git LFS cho từng đường dẫn mới khi
+repo đã bật LFS. Áp dụng LFS dần theo từng file mới để giữ nguyên checkout của
+evidence hiện có. Giữ đủ viewport, theme và state mà plan yêu cầu.
+
 **Không làm:** xóa 1920×1080 (hoặc chỉ giữ một viewport) như chiến lược mặc định; không archive `_archive/` hàng loạt không có disposition per plan.
 
 ## 6. Local only (không git)

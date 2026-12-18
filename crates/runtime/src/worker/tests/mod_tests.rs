@@ -1,7 +1,15 @@
-//! Tests for `../worker.rs` (moved out of the source file).
+//! Tests for the runtime worker and its command handlers.
 use std::time::Duration;
 
-use super::*;
+use db_pro_core::domain::agent::{AgentDocumentSnapshot, AgentMode, AgentSession, AgentToolOutput};
+use db_pro_core::domain::agent_context::AgentContext as StructuredAgentContext;
+use db_pro_core::domain::agent_workflow::{AgentExecutionContext, AgentWorkflow};
+use tokio_util::sync::CancellationToken;
+
+use super::{agent_lifecycle::*, connection::await_test_or_cancel, prediction::prediction_backoff, *};
+use crate::{
+    agent_executor::AgentConnectionTargetGeneration, AgentRunOrchestrator, AgentWorkflowEvent, CodexProviderError,
+};
 
 #[tokio::test]
 async fn cancelling_connection_test_drops_the_active_future() {
@@ -858,17 +866,26 @@ async fn connection_invalidation_removes_pending_runs_and_returns_terminal_event
 
 #[test]
 fn stop_signals_connection_backend_before_cancelling_agent_task() {
-    let source = include_str!("../worker.rs");
+    let source = include_str!("../agent.rs");
+    let handler = source
+        .split_once("async fn cancel_agent_workflow(")
+        .expect("cancel command handler")
+        .1
+        .split_once("async fn stop_active_agent_run(")
+        .expect("active run cancellation")
+        .0;
+    assert!(handler.contains("self.stop_active_agent_run(run_id, cancellation, mutation_state).await"));
+    assert!(!handler.contains("cancellation.token.cancel()"));
     let start = source
-        .find("RuntimeCommand::CancelAgentWorkflow { request_id, run_id } =>")
-        .expect("cancel command handler");
+        .find("async fn stop_active_agent_run(")
+        .expect("active run cancellation");
     let end = source[start..]
-        .find("RuntimeCommand::RequestSqlPrediction")
+        .find("async fn forget_agent(")
         .map(|offset| start + offset)
         .expect("next command handler");
     let body = &source[start..end];
     let backend_cancel = body
-        .find("cancel_agent_connection_backend(&runtime, &connection_id).await")
+        .find("cancel_agent_connection_backend(&self.runtime, &connection_id).await")
         .expect("backend cancellation is awaited in the worker");
     let token_cancel = body
         .find("cancellation.token.cancel()")
@@ -1027,16 +1044,12 @@ fn connection_invalidation_reports_backend_cancel_failure_as_unknown_outcome() {
 
 #[test]
 fn connection_invalidation_signals_backend_before_removing_agent_tasks() {
-    let source = include_str!("../worker.rs")
+    let source = include_str!("../connection.rs")
         .chars()
         .filter(|character| !character.is_whitespace())
         .collect::<String>();
     let mut offset = 0;
-    for command in [
-        "RuntimeCommand::UpdateConnection",
-        "RuntimeCommand::DeleteConnection",
-        "RuntimeCommand::Disconnect",
-    ] {
+    for command in ["fnupdate_connection(", "fndelete_connection(", "fndisconnect("] {
         let start = source[offset..]
             .find(command)
             .map(|index| offset + index)
@@ -1046,7 +1059,7 @@ fn connection_invalidation_signals_backend_before_removing_agent_tasks() {
             .map(|index| start + index)
             .unwrap_or_else(|| panic!("{command} revokes agent generations"));
         let backend_cancel = source[start..]
-            .find("cancel_agent_connection_backend(&runtime,&connection_id).await")
+            .find("cancel_agent_connection_backend(&self.runtime,&connection_id).await")
             .map(|index| start + index)
             .unwrap_or_else(|| panic!("{command} awaits backend cancellation"));
         let invalidate = source[start..]
@@ -1063,10 +1076,11 @@ fn connection_invalidation_signals_backend_before_removing_agent_tasks() {
 
 mod change_journal {
     use super::*;
+    use db_pro_core::application::table_data_service::TableDataMutation;
     use db_pro_core::domain::{
         change_journal::{AuditFormat, ChangeCommand as Cmd, ChangeEvent, ChangeJournalEntry},
         connection::{ConnectionConfig, ConnectionEnvironment, ConnectionId, DriverType},
-        query::QueryParam,
+        query::{CellValue, QueryParam},
     };
     use db_pro_core::ports::{DbConnector, DocumentAction, DocumentResponse};
 

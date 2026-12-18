@@ -86,11 +86,14 @@ These are planned, not shipped. Do not treat them as current capabilities. Detai
 
 ## UI direction
 
-The product UI is **100% native Rust (`eframe` + `egui`)**:
+The shipped default desktop app is **`db-pro-native` (`eframe` + `egui`)**.
 
 - `crates/ui` (`db-pro-ui`) — shell, views, `DbProApp` composition root, feature state, task bridge, theme
 - `crates/native-app` (`db-pro-native`) — the shipped desktop binary
 - `crates/runtime` (`db-pro-runtime`) — bootstrap, services, worker/event bridge
+- `crates/gpui-app` (`db-pro-gpui`) — parallel GPUI Kit migration shell. It uses the
+  shared runtime, and the [GPUI migration plan](docs/plans/active/gpui-kit-migration/)
+  tracks the product flows and verification required before it ships as the default.
 
 ## Architecture
 
@@ -128,6 +131,7 @@ applies.
 | `db-pro-ui` | `crates/ui` | Reusable egui components, editor, query/grid primitives, theme and typed UI protocol |
 | `db-pro-app` | `crates/app` | Product shell, feature views, `DbProApp` composition root and application state |
 | `db-pro-native` | `crates/native-app` | The shipped native desktop binary |
+| `db-pro-gpui` | `crates/gpui-app` | Parallel GPUI Kit migration shell |
 
 **Tech stack:** Pure Rust, `eframe`/`egui`, native GL rendering, `sqlx`/PostgreSQL,
 `rusqlite`/SQLite (bundled), `keyring`, AES-GCM/Argon2, Criterion benchmarks; CI on
@@ -288,6 +292,7 @@ crates/                     Rust workspace
   ui/                       Reusable egui components, editor, grid, theme
   app/                      Product shell, feature views and application state
   native-app/               db-pro-native binary and UI/runtime translation
+  gpui-app/                 db-pro-gpui migration shell
 docs/
   architecture/             System contracts, decisions and rendering research
   design/                   Design references, HTML mockups and Stitch exports
