@@ -63,6 +63,14 @@ pub trait MonitoringPort: Send + Sync {
         limit: usize,
     ) -> Result<StatStatementsSnapshot, DbError>;
 
+    /// Plan one SELECT or review the PostgreSQL index inventory. Never run DDL.
+    async fn index_advisor(
+        &self,
+        handle: &ConnectionHandle,
+        target: crate::domain::monitoring::AdvisorTarget,
+        sql: &str,
+    ) -> Result<crate::domain::index_advisor::AdvisorReport, DbError>;
+
     /// Reset `pg_stat_statements` counters. Caller must enforce admin confirmation.
     async fn reset_stat_statements(&self, handle: &ConnectionHandle) -> Result<(), DbError>;
 }

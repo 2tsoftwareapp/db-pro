@@ -515,8 +515,8 @@ async fn execute_query_returns_a_row_from_a_sqlite_file() {
     command_tx
         .send(RuntimeCommand::ExecuteQuery {
             request_id: RuntimeRequestId(4),
-            connection_id,
-            sql: "SELECT name FROM products".to_owned(),
+            connection_id: connection_id.clone(),
+            sql: "SELECT name FROM products WHERE name='keyboard'".to_owned(),
             params: Vec::new(),
             max_rows: None,
             schema: None,
@@ -538,6 +538,32 @@ async fn execute_query_returns_a_row_from_a_sqlite_file() {
         }
         other => panic!("read-only query did not complete: {other:?}"),
     }
+    use db_pro_core::domain::monitoring::{AdvisorTarget, StatStatementSort};
+    command_tx
+        .send(RuntimeCommand::MonitoringSnapshot {
+            request_id: RuntimeRequestId(5),
+            connection_id: connection_id.clone(),
+            sort: StatStatementSort::Advisor(AdvisorTarget::LatestSqliteSelect),
+        })
+        .await
+        .unwrap();
+    let event = tokio::time::timeout(Duration::from_secs(5), event_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let RuntimeEvent::MonitoringSnapshotLoaded {
+        request_id,
+        connection_id: response_id,
+        snapshot,
+    } = event
+    else {
+        panic!("advisor failed: {event:?}");
+    };
+    assert_eq!(request_id, RuntimeRequestId(5));
+    assert_eq!(response_id, connection_id);
+    let report = snapshot.local.unwrap().advisor.unwrap();
+    assert_eq!(report.recommendations.len(), 1, "{report:?}");
+    assert!(!report.fingerprint.contains("keyboard"));
     drop(command_tx);
     std::fs::remove_dir_all(&data_dir).expect("temporary runtime data should be removed");
 }

@@ -1,3 +1,4 @@
+pub mod advisor;
 pub mod connection_string;
 pub mod connector;
 pub mod cross_connection;

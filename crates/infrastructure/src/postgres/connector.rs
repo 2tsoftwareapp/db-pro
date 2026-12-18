@@ -971,6 +971,9 @@ impl PostgresConnector {
             return Err(DbError::QueryFailed("multi-statement execution is disabled".into()));
         }
 
+        if !analyze && super::advisor::requested() {
+            return with_query_timeout(timeout, super::advisor::explain(&pool, sql)).await;
+        }
         let explain_sql = if analyze {
             format!("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {sql}")
         } else {

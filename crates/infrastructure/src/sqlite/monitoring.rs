@@ -61,6 +61,7 @@ impl MonitoringPort for SqliteMonitoringPort {
         };
 
         Ok(Some(LocalMonitorState {
+            advisor: None,
             journal_mode,
             page_count,
             page_size,
@@ -140,6 +141,15 @@ impl MonitoringPort for SqliteMonitoringPort {
                 .await?;
         }
         Ok(())
+    }
+
+    async fn index_advisor(
+        &self,
+        handle: &ConnectionHandle,
+        _target: db_pro_core::domain::monitoring::AdvisorTarget,
+        sql: &str,
+    ) -> Result<db_pro_core::domain::index_advisor::AdvisorReport, DbError> {
+        super::advisor::analyze(self.connector.as_ref(), handle, sql).await
     }
 
     async fn stat_statements(

@@ -109,6 +109,7 @@ async fn sqlite_snapshot_uses_local_state_not_fake_sessions() {
     sqlite.expect_list_sessions().times(0);
     sqlite.expect_local_state().returning(|_| {
         Ok(Some(LocalMonitorState {
+            advisor: None,
             journal_mode: Some("wal".into()),
             page_count: Some(10),
             page_size: Some(4096),

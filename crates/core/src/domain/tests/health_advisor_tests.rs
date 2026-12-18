@@ -68,6 +68,7 @@ fn blocking_lock_and_saturation_and_dead_tuples() {
         waiting_ms: Some(500),
     });
     snap.server = Some(ServerSummary {
+        advisor: None,
         version: None,
         current_database: Some("db".into()),
         max_connections: Some(100),

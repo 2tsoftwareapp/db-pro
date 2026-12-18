@@ -346,8 +346,48 @@ fn parse_postgres_node(
         shared_hit_blocks: json_f64(obj.get("Shared Hit Blocks")),
         shared_read_blocks: json_f64(obj.get("Shared Read Blocks")),
         children,
-        findings: Vec::new(),
+        findings: postgres_observations(value),
     })
+}
+
+fn postgres_observations(value: &Value) -> Vec<PlanFinding> {
+    let mut observations = Vec::new();
+    let mut warn = |code: &str, message: String| {
+        observations.push(PlanFinding {
+            code: code.into(),
+            message,
+            severity: PlanFindingSeverity::Warning,
+        })
+    };
+    if value["Sort Method"]
+        .as_str()
+        .is_some_and(|method| method.starts_with("external"))
+        || value["Sort Space Type"] == "Disk"
+    {
+        warn("plan.sort-spill", "Sort spilled to disk".into());
+    }
+    if let Some(actual) = value["Actual Rows"].as_f64() {
+        let removed = value["Rows Removed by Filter"].as_f64().unwrap_or_default();
+        if removed >= 1000. && removed >= actual {
+            warn(
+                "plan.filter-loss",
+                format!(
+                    "Filter removed {removed:.0} rows ({:.0}%) on {}",
+                    100. * removed / (removed + actual),
+                    value["Relation Name"].as_str().unwrap_or("plan node")
+                ),
+            );
+        }
+        if let Some(planned) = value["Plan Rows"].as_f64().filter(|&planned| {
+            value["Node Type"] == "Nested Loop" && actual.max(planned) >= 10. * actual.min(planned).max(1.)
+        }) {
+            warn(
+                "plan.loop-mismatch",
+                format!("Nested Loop estimated {planned:.0} rows, returned {actual:.0} per loop"),
+            );
+        }
+    }
+    observations
 }
 
 fn json_string(value: Option<&Value>) -> Option<String> {
@@ -423,7 +463,13 @@ fn apply_node_heuristics(
     truncated: &mut bool,
 ) {
     *nodes_seen += 1;
-    node.findings.clear();
+    // Keep observations that only exist in the original JSON across heuristic runs.
+    node.findings.retain(|finding| {
+        matches!(
+            finding.code.as_str(),
+            "plan.sort-spill" | "plan.filter-loss" | "plan.loop-mismatch"
+        )
+    });
     let lower = node.node_type.to_ascii_lowercase();
 
     if lower.contains("seq scan") {

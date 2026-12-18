@@ -1,6 +1,9 @@
 //! Monitoring surface composition and intent collection.
 use super::*;
 
+#[path = "monitoring_advisor_view.rs"]
+mod advisor;
+
 #[derive(Debug)]
 pub(super) enum MonitoringSurfaceAction {
     Refresh,
@@ -52,6 +55,13 @@ impl MonitoringSurfaceContext<'_> {
     fn draw_snapshot(&mut self, ui: &mut egui::Ui) -> Vec<MonitoringSurfaceAction> {
         let mut actions = Vec::new();
 
+        if self.connected {
+            if let Some(target) = advisor::draw(ui, self.theme, self.driver, self.state) {
+                actions.push(MonitoringSurfaceAction::Workload(
+                    monitoring_workload_view::MonitoringWorkloadAction::Advise(target),
+                ));
+            }
+        }
         let Some(snapshot) = self.state.monitoring_snapshot.as_ref() else {
             if self.connected {
                 ui.label(

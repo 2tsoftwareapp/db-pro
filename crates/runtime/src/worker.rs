@@ -2630,9 +2630,16 @@ pub fn spawn_worker(
                     sort,
                 } => {
                     let monitoring_api = runtime.monitoring_api();
+                    let queries = runtime.query_api();
                     let event_tx = event_tx.clone();
                     tokio::spawn(async move {
-                        let event = match monitoring_api.snapshot(&connection_id, sort).await {
+                        let result = match sort {
+                            db_pro_core::domain::monitoring::StatStatementSort::Advisor(target) => {
+                                monitoring_api.advisor_snapshot(&connection_id, target, &queries).await
+                            }
+                            _ => monitoring_api.snapshot(&connection_id, sort).await,
+                        };
+                        let event = match result {
                             Ok(snapshot) => RuntimeEvent::MonitoringSnapshotLoaded {
                                 request_id,
                                 connection_id,

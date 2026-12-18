@@ -9,6 +9,7 @@ const WORKLOAD_STATEMENT_CAP: usize = 40;
 pub(super) enum MonitoringWorkloadAction {
     SortChanged(db_pro_core::domain::monitoring::StatStatementSort),
     ResetStatistics,
+    Advise(db_pro_core::domain::monitoring::AdvisorTarget),
     OpenSql(String),
 }
 
@@ -89,6 +90,7 @@ impl MonitoringWorkloadContext<'_> {
                 StatStatementSort::TotalTime,
                 StatStatementSort::MeanTime,
                 StatStatementSort::Calls,
+                StatStatementSort::SharedReads,
                 StatStatementSort::Rows,
             ] {
                 if Button::new(self.theme)
@@ -175,6 +177,20 @@ impl MonitoringWorkloadContext<'_> {
                     statement.query.clone()
                 };
                 ui.label(RichText::new(short).monospace().small().color(self.theme.text_primary));
+                if let (Some(queryid), Some(userid), Some(dbid)) = (statement.queryid, statement.userid, statement.dbid)
+                {
+                    if Button::new(self.theme)
+                        .text("Review indexes")
+                        .size(ButtonSize::Sm)
+                        .variant(ButtonVariant::Secondary)
+                        .show(ui)
+                        .clicked()
+                    {
+                        actions.push(MonitoringWorkloadAction::Advise(
+                            db_pro_core::domain::monitoring::AdvisorTarget::Statement { queryid, userid, dbid },
+                        ));
+                    }
+                }
                 if Button::new(self.theme)
                     .icon(Icon::FileCode2)
                     .text("Open SQL")

@@ -180,11 +180,15 @@ fn scan_string(bytes: &[u8], start: usize, dialect: SqlSyntaxDialect) -> (SqlSyn
 fn scan_quoted_identifier(bytes: &[u8], start: usize, open: u8) -> SqlSyntaxToken {
     let close = if open == b'[' { b']' } else { open };
     let mut i = start + 1;
-    while i < bytes.len() && bytes[i] != close {
+    while i < bytes.len() {
+        let current = bytes[i];
         i += 1;
-    }
-    if i < bytes.len() {
-        i += 1;
+        if current == close {
+            if open == b'[' || bytes.get(i) != Some(&close) {
+                break;
+            }
+            i += 1;
+        }
     }
     SqlSyntaxToken {
         range: (start, i),

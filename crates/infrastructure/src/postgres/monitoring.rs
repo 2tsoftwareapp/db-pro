@@ -308,6 +308,7 @@ impl MonitoringPort for PostgresMonitoringPort {
         };
         let cells = &row.0;
         Ok(Some(ServerSummary {
+            advisor: None,
             version: cells.first().and_then(cell_text),
             current_database: cells.get(1).and_then(cell_text),
             max_connections: cells.get(2).and_then(cell_i64).map(|v| v.max(0) as u64),
@@ -350,6 +351,15 @@ impl MonitoringPort for PostgresMonitoringPort {
         Ok(())
     }
 
+    async fn index_advisor(
+        &self,
+        handle: &ConnectionHandle,
+        target: db_pro_core::domain::monitoring::AdvisorTarget,
+        _sql: &str,
+    ) -> Result<db_pro_core::domain::index_advisor::AdvisorReport, DbError> {
+        super::advisor::analyze(self.connector.as_ref(), handle, target).await
+    }
+
     async fn stat_statements(
         &self,
         handle: &ConnectionHandle,
@@ -384,9 +394,10 @@ impl MonitoringPort for PostgresMonitoringPort {
         }
 
         let order = match sort {
-            StatStatementSort::TotalTime => "s.total_exec_time DESC NULLS LAST",
+            StatStatementSort::TotalTime | StatStatementSort::Advisor(_) => "s.total_exec_time DESC NULLS LAST",
             StatStatementSort::MeanTime => "s.mean_exec_time DESC NULLS LAST",
             StatStatementSort::Calls => "s.calls DESC NULLS LAST",
+            StatStatementSort::SharedReads => "s.shared_blks_read DESC NULLS LAST",
             StatStatementSort::Rows => "s.rows DESC NULLS LAST",
         };
         let limit = limit.clamp(1, 500);
@@ -455,9 +466,10 @@ ORDER BY {}
 LIMIT {limit}
 "#,
                     match sort {
-                        StatStatementSort::TotalTime => "s.total_time DESC NULLS LAST",
+                        StatStatementSort::TotalTime | StatStatementSort::Advisor(_) => "s.total_time DESC NULLS LAST",
                         StatStatementSort::MeanTime => "s.mean_time DESC NULLS LAST",
                         StatStatementSort::Calls => "s.calls DESC NULLS LAST",
+                        StatStatementSort::SharedReads => "s.shared_blks_read DESC NULLS LAST",
                         StatStatementSort::Rows => "s.rows DESC NULLS LAST",
                     }
                 );
@@ -508,6 +520,7 @@ LIMIT {limit}
             });
         }
 
+        let statements = db_pro_core::domain::index_advisor::rank_workload(&statements, sort);
         Ok(StatStatementsSnapshot {
             extension_present: true,
             extension_version,
