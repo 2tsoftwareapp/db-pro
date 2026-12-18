@@ -211,6 +211,76 @@ pub fn mask_transfer_batch(
         .collect()
 }
 
+/// Subset recipes are separate from legacy preview rules, whose hash is not SHA-256.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CloneMask {
+    Fake,
+    Hash,
+    Null,
+    Keep,
+}
+
+fn looks_like_phone(value: &str) -> bool {
+    let digits = value.bytes().filter(u8::is_ascii_digit).count();
+    (9..=15).contains(&digits) && value.chars().all(|c| c.is_ascii_digit() || "+ ()-.".contains(c))
+}
+
+pub(crate) fn detect_clone_mask<'a>(name: &str, data_type: &str, samples: impl Iterator<Item = &'a str>) -> CloneMask {
+    let hint = format!("{name} {data_type}")
+        .to_ascii_lowercase()
+        .replace(['_', '-', ' '], "");
+    if [
+        "nationalid",
+        "cccd",
+        "ssn",
+        "token",
+        "secret",
+        "apikey",
+        "password",
+        "birth",
+        "dob",
+    ]
+    .iter()
+    .any(|word| hint.contains(word))
+    {
+        return CloneMask::Hash;
+    }
+    if ["email", "phone", "mobile", "name", "address", "street"]
+        .iter()
+        .any(|word| hint.contains(word))
+        || samples.into_iter().any(|s| s.contains('@') || looks_like_phone(s))
+    {
+        return CloneMask::Fake;
+    }
+    CloneMask::Keep
+}
+
+/// The value alone determines the format so aliases on either side of a join agree.
+pub(crate) fn clone_pseudonym(value: &str, salt: &str, strategy: CloneMask) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::new()
+        .chain_update((salt.len() as u64).to_be_bytes())
+        .chain_update(salt.as_bytes())
+        .chain_update(value.as_bytes())
+        .finalize();
+    let hash = hex::encode(digest);
+    if strategy == CloneMask::Hash {
+        return hash;
+    }
+    if value.contains('@') {
+        return format!("user-{}@example.invalid", &hash[..24]);
+    }
+    if looks_like_phone(value) {
+        let digits = digest[..12]
+            .iter()
+            .map(|byte| char::from(b'0' + byte % 10))
+            .collect::<String>();
+        return format!("+000{digits}");
+    }
+    format!("Person {}", &hash[..24])
+}
+
 #[cfg(test)]
 #[path = "tests/masking_tests.rs"]
 mod tests;

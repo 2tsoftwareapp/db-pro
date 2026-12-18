@@ -24,6 +24,7 @@ pub mod schema_docs;
 pub mod schema_service;
 pub mod sql_builder;
 mod sql_policy;
+pub mod subset_clone_service;
 pub mod table_copy;
 pub mod table_data_service;
 pub mod table_sql_templates;

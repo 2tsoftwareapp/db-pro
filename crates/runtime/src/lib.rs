@@ -8,6 +8,7 @@ mod data_dir;
 mod schema_diagram_layout_api;
 mod schema_diagram_layout_worker;
 mod secret_status;
+mod subset_clone;
 mod worker;
 
 pub use agent::{AgentContext, AgentDraft, CodexProvider, CodexProviderError, SqlPredictionContext};

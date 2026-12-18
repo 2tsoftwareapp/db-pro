@@ -9,14 +9,16 @@ mod mutation;
 #[path = "sql_builder/read.rs"]
 mod read;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub struct TableFilter {
     pub column: String,
     pub op: FilterOp,
     pub value: CellValue,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum FilterOp {
     Eq,
     Neq,
@@ -29,13 +31,15 @@ pub enum FilterOp {
     IsNotNull,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub struct SortClause {
     pub column: String,
     pub direction: SortDir,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum SortDir {
     Asc,
     Desc,

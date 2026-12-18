@@ -1,8 +1,10 @@
 use async_trait::async_trait;
+use db_pro_core::application::subset_clone_service::MaskedSubset;
 use db_pro_core::domain::connection::{ConnectionConfig, ConnectionHandle};
 use db_pro_core::domain::error::DbError;
 use db_pro_core::domain::query::{QueryParam, QueryResult};
 use db_pro_core::domain::schema::IntrospectResult;
+use db_pro_core::domain::subset_clone::SubsetRequest;
 use db_pro_core::ports::{
     DbConnector, ExecutionRevocation, ParameterizedTransactionStatement, SqlDialect, TransactionFailure,
     TransactionFailureOutcome, TransactionFailurePhase, TransactionStatementResult,
@@ -1476,6 +1478,36 @@ impl DbConnector for PostgresConnector {
             });
         }
         Ok(results)
+    }
+
+    async fn extract_subset(&self, handle: &ConnectionHandle, request: SubsetRequest) -> Result<MaskedSubset, DbError> {
+        let pool = self
+            .get_pool(handle)
+            .await
+            .ok_or_else(|| DbError::ConnectionFailed("handle not found".into()))?;
+        let timeout = self.query_timeout(handle).await?;
+        with_query_timeout(timeout, async {
+            let catalog = super::introspect::run_introspection(&pool).await?;
+            let mut service = db_pro_core::application::subset_clone_service::SubsetCloneService::new(
+                catalog,
+                db_pro_core::domain::connection::DriverType::Postgres,
+                request,
+            )?;
+            let mut tx = pool.begin().await.map_err(crate::error::from_sqlx)?;
+            sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                .execute(&mut *tx)
+                .await
+                .map_err(crate::error::from_sqlx)?;
+            while let Some((sql, params)) = service.next_query()? {
+                let mut args = sqlx::postgres::PgArguments::default();
+                let types = super::query_mapper::bind_params_with_types(&params, &mut args)?;
+                let cap = db_pro_core::domain::subset_clone::MAX_ROWS as u64 + 1;
+                service.accept(fetch_typed_query(&mut tx, &sql, args, &types, cap).await?)?;
+            }
+            tx.commit().await.map_err(crate::error::from_sqlx)?;
+            service.finish()
+        })
+        .await
     }
 
     async fn introspect(&self, handle: &ConnectionHandle) -> Result<IntrospectResult, DbError> {

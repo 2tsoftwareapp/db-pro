@@ -1,7 +1,9 @@
 use async_trait::async_trait;
+use db_pro_core::application::subset_clone_service::MaskedSubset;
 use db_pro_core::domain::capabilities::DatabaseCapabilities;
 use db_pro_core::domain::connection::ConnectionConfig;
 use db_pro_core::domain::error::DbError;
+use db_pro_core::domain::subset_clone::SubsetRequest;
 use db_pro_core::ports::{
     DbConnector, DocumentConnectionConfig, DocumentConnector, DocumentNamespace, DocumentRecord, DocumentUpdateOutcome,
     ExecutionRevocation, FindDocuments, ProviderFactory, UpdateDocument,
@@ -534,6 +536,15 @@ impl DbConnector for CompositeConnector {
     ) -> Result<(), DbError> {
         let (connector, inner) = self.clone_connection(handle)?;
         connector.validate_atomic_write_target(&inner, table).await
+    }
+
+    async fn extract_subset(
+        &self,
+        handle: &db_pro_core::domain::connection::ConnectionHandle,
+        request: SubsetRequest,
+    ) -> Result<MaskedSubset, DbError> {
+        let (connector, inner) = self.clone_connection(handle)?;
+        connector.extract_subset(&inner, request).await
     }
 
     async fn introspect(

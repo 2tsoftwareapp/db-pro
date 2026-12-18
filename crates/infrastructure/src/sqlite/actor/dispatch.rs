@@ -44,6 +44,11 @@ impl SqliteActor {
                 let result = dispatch_guarded(self, |actor| actor.handle_execute_statement_param(&sql, &params));
                 let _ = responder.send(map_revoked_sqlite_error(result, revocation));
             }
+            SqliteCommand::ExtractSubset { request, responder } => {
+                let _ = responder.send(dispatch_guarded(self, |actor| {
+                    super::super::subset_clone::extract(&actor.conn, *request)
+                }));
+            }
             SqliteCommand::Introspect { responder } => {
                 let _ = responder.send(dispatch_guarded(self, Self::handle_introspect));
             }

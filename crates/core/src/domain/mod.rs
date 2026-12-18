@@ -34,6 +34,7 @@ pub mod schema;
 pub mod secret;
 pub mod sql_dialect;
 pub mod sql_syntax;
+pub mod subset_clone;
 pub mod synthetic_data;
 pub mod transaction_control;
 pub mod transfer;

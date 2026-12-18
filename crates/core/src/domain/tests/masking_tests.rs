@@ -119,3 +119,40 @@ fn suggestions_are_hints_only() {
     let cols = vec!["id".into(), "email".into(), "created_at".into()];
     assert_eq!(suggest_sensitive_columns(&cols), vec!["email".to_owned()]);
 }
+
+#[test]
+fn subset_clone_masks_sensitive_names_types_and_observed_values() {
+    for name in [
+        "full_name",
+        "name",
+        "cccd",
+        "ssn",
+        "national_id",
+        "api_key",
+        "address",
+        "secret",
+        "token",
+    ] {
+        assert_ne!(detect_clone_mask(name, "text", std::iter::empty()), CloneMask::Keep);
+    }
+    assert_eq!(
+        detect_clone_mask("contact", "email", std::iter::empty()),
+        CloneMask::Fake
+    );
+    assert_eq!(
+        detect_clone_mask("contact", "text", ["", "+1 234 555 1234"].into_iter()),
+        CloneMask::Fake
+    );
+    assert_eq!(
+        detect_clone_mask("contact", "text", ["a@example.org"].into_iter()),
+        CloneMask::Fake
+    );
+    assert_eq!(
+        detect_clone_mask("total", "integer", std::iter::empty()),
+        CloneMask::Keep
+    );
+    let digest = clone_pseudonym("abc", "project", CloneMask::Hash);
+    assert_eq!(digest.len(), 64);
+    assert_ne!(digest, clone_pseudonym("abc", "other", CloneMask::Hash));
+    assert_ne!(digest, clone_pseudonym("def", "project", CloneMask::Hash));
+}
