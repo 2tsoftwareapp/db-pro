@@ -58,8 +58,10 @@ pub struct RelationSizeStat {
     pub n_dead_tup: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ServerSummary {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub advisor: Option<Box<super::index_advisor::AdvisorReport>>,
     pub version: Option<String>,
     pub current_database: Option<String>,
     pub max_connections: Option<u64>,
@@ -68,8 +70,10 @@ pub struct ServerSummary {
 }
 
 /// SQLite (and other local engines) expose file/pragma state instead of server sessions.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct LocalMonitorState {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub advisor: Option<Box<super::index_advisor::AdvisorReport>>,
     pub journal_mode: Option<String>,
     pub page_count: Option<u64>,
     pub page_size: Option<u64>,
@@ -96,6 +100,14 @@ impl MaintenanceAction {
     }
 }
 
+/// Explicit one-shot requests. Background polling only uses ordinary sort keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AdvisorTarget {
+    Statement { queryid: i64, userid: i64, dbid: i64 },
+    Inventory,
+    LatestSqliteSelect,
+}
+
 /// Sort key for `pg_stat_statements` workload rows (#251).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -103,6 +115,8 @@ pub enum StatStatementSort {
     #[default]
     TotalTime,
     MeanTime,
+    SharedReads,
+    Advisor(AdvisorTarget),
     Calls,
     Rows,
 }
@@ -112,6 +126,8 @@ impl StatStatementSort {
         match self {
             Self::TotalTime => "total time",
             Self::MeanTime => "mean time",
+            Self::Advisor(_) => "index advisor",
+            Self::SharedReads => "shared reads",
             Self::Calls => "calls",
             Self::Rows => "rows",
         }
@@ -119,7 +135,7 @@ impl StatStatementSort {
 }
 
 /// One normalized statement from `pg_stat_statements` (#251).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct StatStatement {
     pub queryid: Option<i64>,
     pub userid: Option<i64>,

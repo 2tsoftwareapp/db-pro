@@ -15,6 +15,9 @@ pub(super) fn monitoring_poll_repaint_delay(
 }
 
 pub(super) struct MonitoringState {
+    pub(super) advisor: Option<Box<db_pro_core::domain::index_advisor::AdvisorReport>>,
+    pub(super) advisor_started: Option<std::time::Instant>,
+    pub(super) drop_review: Option<usize>,
     pub(super) monitoring_snapshot: Option<db_pro_core::domain::monitoring::MonitoringSnapshot>,
     pub(super) monitoring_error: Option<String>,
     pub(super) monitoring_poll: bool,
@@ -39,6 +42,10 @@ pub(super) struct MonitoringState {
 
 impl MonitoringState {
     pub(crate) fn reset_connection_scope(&mut self) {
+        self.advisor = None;
+        self.advisor_started = None;
+        self.drop_review = None;
+        self.monitoring_snapshot_request = None;
         self.monitoring_snapshot = None;
         self.monitoring_error = None;
         self.monitoring_last_poll = None;
@@ -51,6 +58,9 @@ impl MonitoringState {
 impl Default for MonitoringState {
     fn default() -> Self {
         Self {
+            advisor: None,
+            advisor_started: None,
+            drop_review: None,
             monitoring_snapshot: None,
             monitoring_error: None,
             monitoring_poll: true,

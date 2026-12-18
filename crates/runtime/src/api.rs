@@ -1162,6 +1162,34 @@ pub struct MonitoringApi {
 }
 
 impl MonitoringApi {
+    pub async fn advisor_snapshot(
+        &self,
+        connection_id: &str,
+        target: db_pro_core::domain::monitoring::AdvisorTarget,
+        queries: &QueryApi,
+    ) -> Result<MonitoringSnapshot, DbErrorDto> {
+        use db_pro_core::domain::{connection::DriverType, history::QueryHistoryStatus, monitoring::AdvisorTarget};
+        let id = parse_connection_id(connection_id)?;
+        let sql = if target == AdvisorTarget::LatestSqliteSelect {
+            queries
+                .history(connection_id, 50)
+                .await?
+                .into_iter()
+                .find(|row| {
+                    row.connection_id == id
+                        && row.status == QueryHistoryStatus::Success
+                        && db_pro_core::domain::index_advisor::validate_select(&row.sql, DriverType::SQLite).is_ok()
+                })
+                .map(|row| row.sql)
+        } else {
+            None
+        };
+        self.service
+            .advisor_snapshot(&id, target, sql.as_deref())
+            .await
+            .map_err(Into::into)
+    }
+
     pub(crate) fn new(service: Arc<MonitoringService>) -> Self {
         Self { service }
     }

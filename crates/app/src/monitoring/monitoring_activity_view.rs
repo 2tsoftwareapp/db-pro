@@ -19,6 +19,7 @@ pub(super) struct MonitoringActivityContext<'a, 'bridge> {
 
 impl MonitoringActivityContext<'_, '_> {
     pub(super) fn draw(&mut self, ui: &mut egui::Ui) -> Vec<MonitoringActivityEffect> {
+        self.receive_advisor();
         section_label(ui, "MONITOR", self.theme);
         ui.add_space(SPACE_SM);
 
@@ -58,6 +59,27 @@ impl MonitoringActivityContext<'_, '_> {
         .draw(ui.ctx());
         self.apply_monitoring_confirmation_actions(confirmation_actions);
         effects
+    }
+
+    fn receive_advisor(&mut self) {
+        let Some(start) = self.state.advisor_started else {
+            return;
+        };
+        let report = self.state.monitoring_snapshot.as_mut().and_then(|snapshot| {
+            snapshot
+                .server
+                .as_mut()
+                .and_then(|s| s.advisor.take())
+                .or_else(|| snapshot.local.as_mut().and_then(|s| s.advisor.take()))
+        });
+        if let Some(report) = report {
+            self.state.advisor = Some(report);
+            self.state.advisor_started = None;
+        } else if start.elapsed() >= std::time::Duration::from_secs(60) {
+            self.state.monitoring_snapshot_request = None;
+            self.state.advisor_started = None;
+            self.state.monitoring_error = Some("Index analysis timed out. Refresh and try again.".into());
+        }
     }
 
     fn request_monitoring_poll_if_due(&mut self) {
@@ -185,6 +207,19 @@ impl MonitoringActivityContext<'_, '_> {
         effects: &mut Vec<MonitoringActivityEffect>,
     ) {
         match action {
+            monitoring_workload_view::MonitoringWorkloadAction::Advise(target) => {
+                let Some(id) = self.connection_id else {
+                    return;
+                };
+                let request = self.command_dispatcher.next_request_id();
+                if self.dispatch(UiCommand::index_advisor(request, id.to_owned(), target)) {
+                    self.state.monitoring_snapshot_request = Some((request.0, id.to_owned()));
+                    self.state.advisor_started = Some(std::time::Instant::now());
+                    self.state.monitoring_last_poll = self.state.advisor_started;
+                    self.state.advisor = None;
+                    self.state.drop_review = None;
+                }
+            }
             monitoring_workload_view::MonitoringWorkloadAction::SortChanged(sort) => {
                 self.state.monitoring_stat_sort = sort;
                 self.request_monitoring_workload();
@@ -222,16 +257,15 @@ impl MonitoringActivityContext<'_, '_> {
             return;
         };
         let request_id = self.command_dispatcher.next_request_id();
-        if self.dispatch(workload_command(
-            self.state,
-            request_id,
-            connection_id.to_owned(),
-        )) {
+        if self.dispatch(workload_command(self.state, request_id, connection_id.to_owned())) {
             self.state.monitoring_workload_request = Some((request_id.0, connection_id.to_owned()));
         }
     }
 
     fn request_monitoring_snapshot(&mut self) {
+        if self.state.advisor_started.is_some() {
+            return;
+        }
         let Some(connection_id) = self.connection_id else {
             return;
         };
@@ -366,4 +400,3 @@ pub(super) fn monitoring_poll_remaining(
 #[cfg(test)]
 #[path = "tests/monitoring_activity_view_tests.rs"]
 mod tests;
-

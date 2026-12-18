@@ -401,3 +401,35 @@
             "prepare_frame must compute the remaining poll interval"
         );
     }
+#[test]
+fn advisor_request_survives_poll_and_clears_on_disconnect() {
+    use crate::app::monitoring_workload_view::MonitoringWorkloadAction;
+    use db_pro_core::domain::monitoring::{AdvisorTarget, StatStatementSort};
+
+    let (mut bridge, commands, _events) = crate::TaskBridge::with_channels();
+    let mut dispatcher = crate::app::command_dispatch::RuntimeCommandDispatcher::new(&mut bridge);
+    let mut state = MonitoringState::default();
+    let mut feedback = crate::app::FeedbackState::default();
+    let mut monitor = MonitoringActivityContext {
+        theme: crate::DbProTheme::default(),
+        state: &mut state,
+        connected: true,
+        driver: "SQLite",
+        connection_name: "shop",
+        connection_id: Some("shop"),
+        command_dispatcher: &mut dispatcher,
+        feedback: &mut feedback,
+    };
+    let target = AdvisorTarget::LatestSqliteSelect;
+    monitor.apply_monitoring_workload_action(MonitoringWorkloadAction::Advise(target), &mut Vec::new());
+    monitor.request_monitoring_snapshot();
+    let UiCommand::MonitoringSnapshot { request_id, connection_id, sort } = commands.try_recv().unwrap() else {
+        panic!("expected monitoring request");
+    };
+    assert_eq!(sort, StatStatementSort::Advisor(target));
+    assert_eq!(state.monitoring_snapshot_request, Some((request_id.0, connection_id)));
+    assert!(commands.try_recv().is_err());
+    state.reset_connection_scope();
+    assert!(state.advisor_started.is_none());
+    assert!(state.monitoring_snapshot_request.is_none());
+}

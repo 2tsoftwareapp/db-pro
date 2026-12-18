@@ -67,6 +67,48 @@ impl MonitoringService {
         monitoring_snapshot::execute(self, connection_id, sort).await
     }
 
+    pub async fn advisor_snapshot(
+        &self,
+        connection_id: &ConnectionId,
+        target: crate::domain::monitoring::AdvisorTarget,
+        sqlite_sql: Option<&str>,
+    ) -> Result<MonitoringSnapshot, DbError> {
+        use crate::domain::monitoring::{AdvisorTarget, StatStatementSort};
+        let driver = self.driver(connection_id).await?;
+        let handle = self.active_handle(connection_id)?;
+        let port = self.port_for(driver)?;
+        let mut snapshot = self.snapshot(connection_id, StatStatementSort::TotalTime).await?;
+        if self.active_handle(connection_id)? != handle {
+            return Err(DbError::ConnectionFailed("Connection changed during analysis".into()));
+        }
+        let result = match (target, driver) {
+            (AdvisorTarget::LatestSqliteSelect, DriverType::SQLite) => match sqlite_sql {
+                Some(sql) => port.index_advisor(&handle, target, sql).await,
+                None => Err(DbError::Validation(
+                    "Run a SELECT on this SQLite connection first".into(),
+                )),
+            },
+            (AdvisorTarget::Inventory | AdvisorTarget::Statement { .. }, DriverType::Postgres) => {
+                port.index_advisor(&handle, target, "").await
+            }
+            _ => {
+                return Err(DbError::Unsupported(
+                    "Advisor request does not match this provider".into(),
+                ))
+            }
+        };
+        let report = result.unwrap_or_else(|err| crate::domain::index_advisor::AdvisorReport {
+            error: Some(err.to_string()),
+            ..Default::default()
+        });
+        if driver == DriverType::Postgres {
+            snapshot.server.get_or_insert_with(Default::default).advisor = Some(Box::new(report));
+        } else {
+            snapshot.local.get_or_insert_with(Default::default).advisor = Some(Box::new(report));
+        }
+        Ok(snapshot)
+    }
+
     /// Load a sorted/bounded `pg_stat_statements` slice (#251).
     pub async fn stat_statements(
         &self,

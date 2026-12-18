@@ -18,6 +18,7 @@ pub mod extension;
 pub mod fdw;
 pub mod health_advisor;
 pub mod history;
+pub mod index_advisor;
 pub mod masking;
 pub mod migration;
 pub mod monitoring;

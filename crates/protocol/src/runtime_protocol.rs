@@ -2,6 +2,20 @@
 
 use super::*;
 
+impl UiCommand {
+    pub fn index_advisor(
+        request_id: RequestId,
+        connection_id: String,
+        target: db_pro_core::domain::monitoring::AdvisorTarget,
+    ) -> Self {
+        Self::MonitoringSnapshot {
+            request_id,
+            connection_id,
+            sort: db_pro_core::domain::monitoring::StatStatementSort::Advisor(target),
+        }
+    }
+}
+
 /// Typed UI command protocol. `PartialEq` only: bound query parameters carry
 /// `f64` (`QueryParam::Float64`), so the enum cannot be `Eq`.
 #[derive(Debug, Clone, PartialEq)]
@@ -263,6 +277,7 @@ pub enum UiCommand {
         input_path: String,
         custom_format: bool,
     },
+    /// Advisor targets use the same request/connection guard as ordinary snapshots.
     MonitoringSnapshot {
         request_id: RequestId,
         connection_id: String,
@@ -575,6 +590,7 @@ pub enum UiEvent {
         output_path: String,
         size_bytes: u64,
     },
+    /// Includes a provider-specific advisor report only for an explicit request.
     MonitoringSnapshotLoaded {
         request_id: RequestId,
         connection_id: String,
