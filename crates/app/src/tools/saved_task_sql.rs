@@ -1,4 +1,5 @@
 use db_pro_core::domain::connection::DriverType;
+use db_pro_core::domain::sql_dialect::quote_qualified_sql_name;
 
 const MAX_QUALIFIED_IDENTIFIER_PARTS: usize = 3;
 
@@ -90,7 +91,7 @@ fn parse_driver(label: &str) -> Result<DriverType, String> {
     match label.trim().to_ascii_lowercase().as_str() {
         "postgres" | "postgresql" => Ok(DriverType::Postgres),
         "sqlite" => Ok(DriverType::SQLite),
-        "mysql" => Ok(DriverType::Mysql),
+        "mysql" | "mariadb" => Ok(DriverType::Mysql),
         "sql server" | "sqlserver" | "mssql" => Ok(DriverType::SqlServer),
         _ => Err(format!("unsupported database driver: {label}")),
     }
@@ -113,20 +114,7 @@ fn quote_qualified_identifier(driver: DriverType, raw: &str) -> Result<String, S
         return Err("identifier contains a control character".to_owned());
     }
 
-    Ok(parts
-        .into_iter()
-        .map(|part| quote_identifier_part(driver, part))
-        .collect::<Vec<_>>()
-        .join("."))
-}
-
-fn quote_identifier_part(driver: DriverType, part: &str) -> String {
-    match driver {
-        DriverType::Mysql => format!("`{}`", part.replace('`', "``")),
-        DriverType::SqlServer => format!("[{}]", part.replace(']', "]]")),
-        DriverType::Oracle => format!("\"{}\"", part.replace('"', "\"\"")),
-        DriverType::Postgres | DriverType::SQLite | DriverType::MongoDb => format!("\"{}\"", part.replace('"', "\"\"")),
-    }
+    Ok(quote_qualified_sql_name(driver, &parts))
 }
 
 fn format_optional_target(operation: &str, target: Option<&str>) -> String {

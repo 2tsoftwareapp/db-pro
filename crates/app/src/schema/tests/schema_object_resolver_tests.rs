@@ -12,7 +12,7 @@
             ..UiSchemaSummary::default()
         };
 
-        let details = resolve_schema_object(&schema, &SchemaObjectSelection::View("order\"summary".into()))
+        let details = resolve_schema_object(DriverType::Postgres, &schema, &SchemaObjectSelection::View("order\"summary".into()))
             .expect("view should resolve");
 
         assert_eq!(details.kind, "VIEW");
@@ -41,6 +41,7 @@
         };
 
         let details = resolve_schema_object(
+            DriverType::Postgres,
             &schema,
             &SchemaObjectSelection::Function {
                 name: "calculate".into(),
@@ -59,6 +60,7 @@
     #[test]
     fn missing_selection_returns_none() {
         assert!(resolve_schema_object(
+            DriverType::Postgres,
             &UiSchemaSummary::default(),
             &SchemaObjectSelection::Trigger("missing".into())
         )

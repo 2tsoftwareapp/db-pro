@@ -4,6 +4,7 @@ impl DbProApp {
     pub(super) fn draw_workspace_tabs(&mut self, ui: &mut egui::Ui) {
         let actions = {
             let mut context = workspace_tabs_surface_view::WorkspaceTabsViewContext::new(
+                db_pro_core::application::driver_dialect::driver_type_from_name(self.active_driver()),
                 self.theme,
                 &self.workspace,
                 &self.query,

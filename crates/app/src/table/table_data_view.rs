@@ -1,6 +1,7 @@
 // cc-scan:allow-file HUGE_FUNCTION,LONG_FUNCTION,HARD_COMPLEXITY,COMPLEXITY,DEEP_NESTING
 // cc-scan:allow-file HARD_PARAMS,TOO_MANY_PARAMS,DUPLICATE_BLOCK
 // egui painter/view file: fns are linear layout code; branches are per-state paint variants.
+use db_pro_core::application::driver_dialect::driver_type_from_name;
 use super::*;
 
 pub(super) struct TableDataTarget {
@@ -62,6 +63,7 @@ impl DbProApp {
         let total_known = self.table.data_query.total_rows.is_some();
         let total_rows = self.table.data_query.total_rows.unwrap_or(result.row_count);
         let sql_prefix = table_data_toolbar_surface_view::select_prefix(
+            driver_type_from_name(self.active_driver()),
             self.schema.explorer.selected_schema.as_deref(),
             table_name,
         );
@@ -170,6 +172,7 @@ impl DbProApp {
     ) {
         let action = {
             let mut context = table_data_toolbar_surface_view::TableDataToolbarContext {
+                driver: driver_type_from_name(self.active_driver()),
                 theme: self.theme,
                 table_name,
                 sql_prefix,
@@ -208,6 +211,7 @@ impl DbProApp {
     ) {
         let action = {
             let mut context = table_data_toolbar_surface_view::TableDataToolbarContext {
+                driver: driver_type_from_name(self.active_driver()),
                 theme: self.theme,
                 table_name,
                 sql_prefix,

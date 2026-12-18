@@ -32,6 +32,7 @@ pub mod safety;
 pub mod saved_task;
 pub mod schema;
 pub mod secret;
+pub mod sql_dialect;
 pub mod sql_syntax;
 pub mod synthetic_data;
 pub mod transaction_control;

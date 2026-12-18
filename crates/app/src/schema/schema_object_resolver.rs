@@ -1,5 +1,6 @@
 //! Pure schema-object read-model resolution for the object workspace.
 
+use db_pro_core::domain::connection::DriverType;
 use super::*;
 use lucide_icons::Icon;
 
@@ -14,6 +15,7 @@ pub(super) struct SchemaObjectDetails {
 }
 
 pub(super) fn resolve_schema_object(
+    driver: DriverType,
     schema: &UiSchemaSummary,
     selection: &SchemaObjectSelection,
 ) -> Option<SchemaObjectDetails> {
@@ -27,10 +29,7 @@ pub(super) fn resolve_schema_object(
                 schema: view.schema.clone(),
                 definition: view.definition,
                 metadata: None,
-                query: format!(
-                    "SELECT *\nFROM {}\nLIMIT 100;",
-                    result_grid_export::qualified_sql_name(&view.schema, &view.name)
-                ),
+                query: result_grid_export::select_table_snippet(driver, &view.schema, &view.name, 100),
             })
         }
         SchemaObjectSelection::Trigger(name) => {

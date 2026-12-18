@@ -1,6 +1,8 @@
 // cc-scan:allow-file HUGE_FUNCTION,LONG_FUNCTION,HARD_COMPLEXITY,COMPLEXITY,DEEP_NESTING
 // cc-scan:allow-file HARD_PARAMS,TOO_MANY_PARAMS,DUPLICATE_BLOCK
 // egui painter/view file: fns are linear layout code; branches are per-state paint variants.
+use db_pro_core::domain::connection::DriverType;
+use db_pro_core::domain::sql_dialect::quote_sql_identifier;
 use super::*;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,6 +23,7 @@ pub(super) enum WorkspaceTabsAction {
 }
 
 pub(super) struct WorkspaceTabsViewContext<'a> {
+    driver: DriverType,
     pub(super) theme: DbProTheme,
     pub(super) workspace: &'a WorkspaceFeatureState,
     pub(super) query: &'a QueryFeatureState,
@@ -32,6 +35,7 @@ pub(super) struct WorkspaceTabsViewContext<'a> {
 
 impl<'a> WorkspaceTabsViewContext<'a> {
     pub(super) fn new(
+        driver: DriverType,
         theme: DbProTheme,
         workspace: &'a WorkspaceFeatureState,
         query: &'a QueryFeatureState,
@@ -39,6 +43,7 @@ impl<'a> WorkspaceTabsViewContext<'a> {
         table: &'a TableEditorState,
     ) -> Self {
         Self {
+            driver,
             theme,
             workspace,
             query,
@@ -490,7 +495,7 @@ impl<'a> WorkspaceTabsViewContext<'a> {
                     {
                         let select_sql = format!(
                             "SELECT * FROM {} LIMIT 100;",
-                            result_grid_export::quote_sql_identifier(&table_name)
+                            quote_sql_identifier(self.driver, &table_name)
                         );
                         ui.output_mut(|o| o.commands.push(egui::OutputCommand::CopyText(select_sql)));
                         *close_menu = true;

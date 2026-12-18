@@ -87,7 +87,10 @@ pub fn validate_sql_ident(name: &str) -> Result<(), String> {
 
 pub fn quote_ident(name: &str) -> Result<String, String> {
     validate_sql_ident(name)?;
-    Ok(format!("\"{}\"", name.replace('"', "\"\"")))
+    Ok(super::sql_dialect::quote_sql_identifier(
+        super::connection::DriverType::Postgres,
+        name,
+    ))
 }
 
 pub fn preview_drop_server(name: &str, cascade: bool) -> Result<String, String> {

@@ -3,26 +3,8 @@
 use super::*;
 use db_pro_core::application::driver_dialect::driver_type_from_name;
 use db_pro_core::application::DelimitedSafety;
-use db_pro_core::application::DriverDialect;
 use db_pro_core::domain::connection::DriverType;
-use db_pro_core::ports::SqlDialect;
-
-pub(crate) fn quote_sql_identifier(identifier: &str) -> String {
-    format!("\"{}\"", identifier.replace('"', "\"\""))
-}
-
-/// `schema.name` with every part ANSI-quoted for generated SQL (Postgres and SQLite share `"`
-/// quoting). Quoting each part keeps dotted identifiers — e.g. an AdventureWorks-style table
-/// literally named `HumanResources.Department` inside schema `main` — from being reparsed by
-/// the engine as extra qualification parts.
-pub(crate) fn qualified_sql_name(schema: &str, name: &str) -> String {
-    let name = quote_sql_identifier(name);
-    if schema.is_empty() {
-        name
-    } else {
-        format!("{}.{}", quote_sql_identifier(schema), name)
-    }
-}
+use db_pro_core::domain::sql_dialect::{qualified_sql_name, quote_sql_identifier};
 
 /// Row-limited `SELECT *` snippet in the syntax the driver actually accepts (#260).
 /// SQL Server has no `LIMIT` clause and fails on it; T-SQL needs `SELECT TOP (n)`.
@@ -30,8 +12,8 @@ pub(crate) fn qualified_sql_name(schema: &str, name: &str) -> String {
 ///
 /// Same per-driver dispatch shape as `tools::saved_task_sql::build_export_query`, which
 /// already emits `TOP` for SQL Server.
-pub(crate) fn select_top_snippet(driver: &str, from: &str, limit: u32) -> String {
-    match driver_type_from_name(driver) {
+pub(crate) fn select_top_snippet(driver: DriverType, from: &str, limit: u32) -> String {
+    match driver {
         DriverType::SqlServer => format!("SELECT TOP ({limit}) *\nFROM {from};"),
         DriverType::Oracle => format!("SELECT *\nFROM {from}\nFETCH FIRST {limit} ROWS ONLY;"),
         DriverType::MongoDb => "/* MongoDB document connections have no SQL snippet */".into(),
@@ -39,6 +21,11 @@ pub(crate) fn select_top_snippet(driver: &str, from: &str, limit: u32) -> String
             format!("SELECT *\nFROM {from}\nLIMIT {limit};")
         }
     }
+}
+
+pub(crate) fn select_table_snippet(driver: DriverType, schema: &str, table: &str, limit: u32) -> String {
+    let from = qualified_sql_name(driver, schema, table);
+    select_top_snippet(driver, &from, limit)
 }
 
 /// True when `value` is a bare-printable SQL numeric literal (#590).
@@ -231,12 +218,11 @@ pub(super) fn format_result_sql_insert(result: &UiQueryResult, table: &str, driv
     // #538: identifiers and literals must match the connection's dialect — MySQL rejects ANSI
     // quotes, SQL Server rejects backticks, and MySQL treats an unescaped backslash as an
     // escape introducer.
-    let dialect = DriverDialect::from_name(driver);
     let driver_type = driver_type_from_name(driver);
     let cols = result
         .columns
         .iter()
-        .map(|column| dialect.quote_identifier(&column.name))
+        .map(|column| quote_sql_identifier(driver_type, &column.name))
         .collect::<Vec<_>>()
         .join(", ");
     let mut output = String::new();
@@ -244,7 +230,7 @@ pub(super) fn format_result_sql_insert(result: &UiQueryResult, table: &str, driv
     for chunk in result.rows.chunks(BATCH) {
         output.push_str(&format!(
             "INSERT INTO {} ({cols}) VALUES\n",
-            dialect.quote_identifier(table)
+            quote_sql_identifier(driver_type, table)
         ));
         for (index, row) in chunk.iter().enumerate() {
             let values = row
@@ -269,14 +255,14 @@ pub(super) fn format_result_sql_insert(result: &UiQueryResult, table: &str, driv
 /// PostgreSQL `COPY … FROM stdin` script. The export dialog only offers this format for
 /// PostgreSQL, so the ANSI quoting and COPY text escaping below are intentionally PG-specific.
 pub(super) fn format_result_copy(result: &UiQueryResult, table: &str, driver: &str) -> String {
-    let dialect = DriverDialect::from_name(driver);
+    let driver_type = driver_type_from_name(driver);
     let cols = result
         .columns
         .iter()
-        .map(|column| dialect.quote_identifier(&column.name))
+        .map(|column| quote_sql_identifier(driver_type, &column.name))
         .collect::<Vec<_>>()
         .join(", ");
-    let mut output = format!("COPY {} ({cols}) FROM stdin;\n", dialect.quote_identifier(table));
+    let mut output = format!("COPY {} ({cols}) FROM stdin;\n", quote_sql_identifier(driver_type, table));
     for row in &result.rows {
         output.push_str(&row.iter().map(format_cell_copy_field).collect::<Vec<_>>().join("\t"));
         output.push('\n');

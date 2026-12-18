@@ -3,20 +3,20 @@ use super::*;
 
 #[test]
 fn quote_sql_identifier_escapes_embedded_quotes() {
-    assert_eq!(quote_sql_identifier("customers"), "\"customers\"");
-    assert_eq!(quote_sql_identifier("we\"ird"), "\"we\"\"ird\"");
+    assert_eq!(quote_sql_identifier(DriverType::Postgres, "customers"), "\"customers\"");
+    assert_eq!(quote_sql_identifier(DriverType::Postgres, "we\"ird"), "\"we\"\"ird\"");
 }
 
 #[test]
 fn qualified_sql_name_quotes_each_part() {
-    assert_eq!(qualified_sql_name("main", "customers"), "\"main\".\"customers\"");
-    assert_eq!(qualified_sql_name("", "customers"), "\"customers\"");
+    assert_eq!(qualified_sql_name(DriverType::Postgres, "main", "customers"), "\"main\".\"customers\"");
+    assert_eq!(qualified_sql_name(DriverType::Postgres, "", "customers"), "\"customers\"");
 }
 
 #[test]
 fn qualified_sql_name_preserves_literal_dot_in_table_name() {
     assert_eq!(
-        qualified_sql_name("main", "HumanResources.Department"),
+        qualified_sql_name(DriverType::Postgres, "main", "HumanResources.Department"),
         "\"main\".\"HumanResources.Department\""
     );
 }
@@ -24,7 +24,7 @@ fn qualified_sql_name_preserves_literal_dot_in_table_name() {
 #[test]
 fn qualified_sql_name_escapes_quotes_in_both_parts() {
     assert_eq!(
-        qualified_sql_name("sch\"ema", "ta\"ble"),
+        qualified_sql_name(DriverType::Postgres, "sch\"ema", "ta\"ble"),
         "\"sch\"\"ema\".\"ta\"\"ble\""
     );
 }
@@ -33,7 +33,7 @@ fn qualified_sql_name_escapes_quotes_in_both_parts() {
 #[test]
 fn select_top_snippet_emits_limit_for_postgres_sqlite_and_mysql() {
     for driver in ["postgres", "postgresql", "sqlite", "mysql"] {
-        let snippet = select_top_snippet(driver, "\"public\".\"customers\"", 100);
+        let snippet = select_top_snippet(driver_type_from_name(driver), "\"public\".\"customers\"", 100);
         assert_eq!(
             snippet, "SELECT *\nFROM \"public\".\"customers\"\nLIMIT 100;",
             "{driver}: {snippet}"
@@ -44,7 +44,7 @@ fn select_top_snippet_emits_limit_for_postgres_sqlite_and_mysql() {
 #[test]
 fn select_top_snippet_emits_top_for_sql_server() {
     for driver in ["sqlserver", "sql server", "mssql"] {
-        let snippet = select_top_snippet(driver, "\"dbo\".\"customers\"", 100);
+        let snippet = select_top_snippet(driver_type_from_name(driver), "\"dbo\".\"customers\"", 100);
         assert_eq!(
             snippet, "SELECT TOP (100) *\nFROM \"dbo\".\"customers\";",
             "{driver}: {snippet}"
@@ -306,6 +306,15 @@ fn review_r7_raw_csv_keeps_field_and_row_boundaries() {
 
 #[test]
 fn oracle_table_snippet_uses_fetch_first() {
-    assert_eq!(select_top_snippet("Oracle", "\"APP\".\"CUSTOMERS\"", 100),
+    assert_eq!(select_top_snippet(DriverType::Oracle, "\"APP\".\"CUSTOMERS\"", 100),
         "SELECT *\nFROM \"APP\".\"CUSTOMERS\"\nFETCH FIRST 100 ROWS ONLY;");
+}
+
+
+#[test]
+fn mysql_new_query_quotes_each_target_part() {
+    assert_eq!(
+        select_table_snippet(DriverType::Mysql, "sales.db", "order`items", 100),
+        "SELECT *\nFROM `sales.db`.`order``items`\nLIMIT 100;"
+    );
 }

@@ -1,3 +1,4 @@
+use db_pro_core::application::driver_dialect::driver_type_from_name;
 use super::*;
 
 #[path = "table_profile_surface_view.rs"]
@@ -107,9 +108,9 @@ impl DbProApp {
                 context,
             ),
             Action::NewQuery => {
-                let from = result_grid_export::qualified_sql_name(schema, table_name);
                 // Dialect-correct row limit: SQL Server rejects `LIMIT` (#260).
-                let query = result_grid_export::select_top_snippet(self.active_driver(), &from, 100);
+                let driver = driver_type_from_name(self.active_driver());
+                let query = result_grid_export::select_table_snippet(driver, schema, table_name, 100);
                 self.open_query_document_with(query, None);
             }
             Action::Refresh => {

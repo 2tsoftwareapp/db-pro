@@ -19,6 +19,7 @@ pub(super) enum ExplorerSchemaObjectsAction {
 }
 
 pub(super) struct ExplorerSchemaObjectsModel {
+    pub(super) driver: db_pro_core::domain::connection::DriverType,
     pub(super) selected_table: Option<String>,
     pub(super) table_info: Option<UiTableInfo>,
     pub(super) connection_id: String,
@@ -53,6 +54,7 @@ impl<'a> ExplorerSchemaObjectsView<'a> {
         if kinds.views {
             actions.extend(
                 SchemaObjectFoldersView::new(
+                    self.model.driver,
                     self.theme,
                     &*self.explorer,
                     self.model.trigger_toggle_unavailable_reason.clone(),
@@ -66,6 +68,7 @@ impl<'a> ExplorerSchemaObjectsView<'a> {
         if kinds.functions && self.model.functions_enabled {
             actions.extend(
                 SchemaObjectFoldersView::new(
+                    self.model.driver,
                     self.theme,
                     &*self.explorer,
                     self.model.trigger_toggle_unavailable_reason.clone(),
@@ -79,6 +82,7 @@ impl<'a> ExplorerSchemaObjectsView<'a> {
         if kinds.triggers {
             actions.extend(
                 SchemaObjectFoldersView::new(
+                    self.model.driver,
                     self.theme,
                     &*self.explorer,
                     self.model.trigger_toggle_unavailable_reason.clone(),

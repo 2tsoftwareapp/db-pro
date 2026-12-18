@@ -3,6 +3,8 @@
 // egui painter/view file: fns are linear layout code; branches are per-state paint variants.
 //! Unified table-data toolbar composition and typed intents.
 
+use db_pro_core::domain::connection::DriverType;
+use db_pro_core::domain::sql_dialect::{qualified_sql_name, quote_sql_identifier};
 use super::*;
 use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::UiTableColumn;
@@ -39,6 +41,7 @@ pub(super) enum TableDataToolbarAction {
 }
 
 pub(super) struct TableDataToolbarContext<'a> {
+    pub(super) driver: DriverType,
     pub(super) theme: DbProTheme,
     pub(super) table_name: &'a str,
     pub(super) sql_prefix: &'a str,
@@ -393,7 +396,7 @@ impl TableDataToolbarContext<'_> {
             return;
         };
         if let Some((start, end)) = condition_token_range(&self.data_query.sql_condition_draft, cursor) {
-            let insertion = condition_identifier(&column.name);
+            let insertion = condition_identifier(self.driver, &column.name);
             self.data_query
                 .sql_condition_draft
                 .replace_range(start..end, &insertion);
@@ -506,7 +509,7 @@ fn condition_should_suggest_automatically(text: &str, cursor_char: usize) -> boo
             }))
 }
 
-fn condition_identifier(identifier: &str) -> String {
+fn condition_identifier(driver: DriverType, identifier: &str) -> String {
     let mut bytes = identifier.bytes();
     let simple_unquoted = bytes
         .next()
@@ -516,7 +519,7 @@ fn condition_identifier(identifier: &str) -> String {
     if simple_unquoted && !sqlparser::keywords::ALL_KEYWORDS.contains(&uppercase.as_str()) {
         identifier.to_owned()
     } else {
-        super::result_grid_export::quote_sql_identifier(identifier)
+        quote_sql_identifier(driver, identifier)
     }
 }
 
@@ -631,12 +634,8 @@ fn select_with_condition(prefix: &str, condition: &str) -> String {
     }
 }
 
-pub(super) fn select_prefix(schema: Option<&str>, table: &str) -> String {
-    let table = super::result_grid_export::quote_sql_identifier(table);
-    let qualified_table = schema
-        .filter(|schema| !schema.is_empty())
-        .map(|schema| format!("{}.{}", super::result_grid_export::quote_sql_identifier(schema), table))
-        .unwrap_or(table);
+pub(super) fn select_prefix(driver: DriverType, schema: Option<&str>, table: &str) -> String {
+    let qualified_table = qualified_sql_name(driver, schema.unwrap_or(""), table);
     format!("SELECT * FROM {qualified_table}")
 }
 

@@ -204,15 +204,11 @@ fn sanitize(name: &str) -> String {
 }
 
 pub fn quote_ident(name: &str) -> String {
-    format!("\"{}\"", name.replace('"', "\"\""))
+    super::sql_dialect::quote_sql_identifier(super::connection::DriverType::Postgres, name)
 }
 
 pub fn qualify_table(schema: &str, table: &str) -> String {
-    if schema.is_empty() {
-        quote_ident(table)
-    } else {
-        format!("{}.{}", quote_ident(schema), quote_ident(table))
-    }
+    super::sql_dialect::qualified_sql_name(super::connection::DriverType::Postgres, schema, table)
 }
 
 pub fn render_insert_sql(plan: &SyntheticPlan, rows: &[Vec<String>]) -> Result<String, String> {
