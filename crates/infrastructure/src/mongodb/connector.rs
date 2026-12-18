@@ -16,6 +16,8 @@ use mongodb::error::{Error as MongoError, ErrorKind};
 use mongodb::options::{ClientOptions, ConnectionString};
 use mongodb::Client;
 
+const MAX_JSON_DEPTH: usize = 128;
+
 #[derive(Clone)]
 struct ActiveMongoClient {
     client: Client,
@@ -331,7 +333,36 @@ async fn collect_documents(cursor: &mut mongodb::Cursor<Document>, limit: u32) -
     Ok(records)
 }
 
+fn check_json_depth(input: &str) -> Result<(), DbError> {
+    let mut depth = 0;
+    let mut in_string = false;
+    let mut bytes = input.bytes();
+
+    // Count containers before deserialization. Serde still validates JSON syntax.
+    while let Some(byte) = bytes.next() {
+        match byte {
+            b'\\' if in_string => {
+                bytes.next();
+            }
+            b'"' => in_string = !in_string,
+            _ if in_string => {}
+            b'{' | b'[' => {
+                depth += 1;
+                if depth > MAX_JSON_DEPTH {
+                    return Err(DbError::Validation(format!(
+                        "MongoDB JSON nesting exceeds the maximum depth of {MAX_JSON_DEPTH}"
+                    )));
+                }
+            }
+            b'}' | b']' if depth > 0 => depth -= 1,
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 fn parse_document(input: &str) -> Result<Document, DbError> {
+    check_json_depth(input)?;
     serde_json::from_str(input).map_err(|e| DbError::Validation(format!("invalid Extended JSON document: {e}")))
 }
 
@@ -350,6 +381,7 @@ fn encode_value(value: &Bson) -> Result<Vec<u8>, DbError> {
 }
 
 fn parse_value(input: &str) -> Result<Bson, DbError> {
+    check_json_depth(input)?;
     serde_json::from_str(input).map_err(|e| DbError::Validation(format!("invalid Extended JSON value: {e}")))
 }
 
@@ -364,6 +396,7 @@ pub fn validate_uri(uri: &str) -> Result<(), DbError> {
 }
 
 pub fn parse_read_pipeline(pipeline: &str) -> Result<Vec<Document>, DbError> {
+    check_json_depth(pipeline)?;
     let stages: Vec<Document> =
         serde_json::from_str(pipeline).map_err(|e| DbError::Validation(format!("invalid MongoDB pipeline: {e}")))?;
     if stages.is_empty() {

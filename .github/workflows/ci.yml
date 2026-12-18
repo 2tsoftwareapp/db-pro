@@ -10,6 +10,16 @@ env:
   RUSTFLAGS: "-Dwarnings"
 
 jobs:
+  security-audit:
+    name: Cargo security audit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@cargo-audit
+      - run: cargo audit
+
   rust:
     name: Rust checks
     runs-on: ubuntu-latest
