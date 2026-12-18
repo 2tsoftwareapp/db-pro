@@ -918,7 +918,7 @@ fn preview_status(
         )
         .child(
             right
-                .when(preview.total_rows > preview.page_size as u64, |right| {
+                .when(preview.total_rows > preview.page_size, |right| {
                     right.child(
                         div()
                             .text_size(tokens::text_badge())
@@ -926,7 +926,7 @@ fn preview_status(
                             .child("Page"),
                     )
                 })
-                .when(preview.total_rows > preview.page_size as u64, |right| {
+                .when(preview.total_rows > preview.page_size, |right| {
                     right.child(
                         Button::new("previous-table-page")
                             .secondary()
@@ -940,7 +940,7 @@ fn preview_status(
                             })),
                     )
                 })
-                .when(preview.total_rows > preview.page_size as u64, |right| {
+                .when(preview.total_rows > preview.page_size, |right| {
                     right.child(
                         Button::new("next-table-page")
                             .secondary()

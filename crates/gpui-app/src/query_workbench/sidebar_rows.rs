@@ -416,7 +416,7 @@ fn render_column_right(column: &UiSchemaColumn, is_pk: bool, cx: &Context<QueryW
                     .px_1()
                     .rounded(tokens::radius_xs())
                     .bg(colors.muted.opacity(0.6))
-                    .text_size(px(9.5))
+                    .text_size(tokens::text_badge())
                     .text_color(colors.muted_foreground)
                     .child("NULL"),
             )
@@ -674,7 +674,7 @@ pub(super) fn render_sidebar_table_section_row(
                 .child(
                     div()
                         .flex_shrink_0()
-                        .text_size(px(10.))
+                        .text_size(tokens::text_badge())
                         .text_color(colors.muted_foreground)
                         .child(state.count.to_string()),
                 ),

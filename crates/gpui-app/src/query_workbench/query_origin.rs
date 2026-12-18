@@ -26,6 +26,7 @@ impl QueryOrigin {
         }
     }
 
+    #[allow(clippy::wrong_self_convention)]
     pub(super) fn as_script(mut self) -> Self {
         self.is_script = true;
         self

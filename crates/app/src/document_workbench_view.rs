@@ -2,16 +2,20 @@ use db_pro_core::ports::{
     DocumentAction, DocumentFieldChange, DocumentNamespace, DocumentResponse, FindDocuments, UpdateDocument,
 };
 use db_pro_ui::components::{Button, Input, Textarea};
-use db_pro_ui::RequestId;
+use db_pro_ui::{RequestId, UiCommand};
 use eframe::egui::{self, RichText};
 
 use super::DbProApp;
 
 impl DbProApp {
-    fn send_document_action(&mut self, action: DocumentAction) {
-        let request_id = self.task_bridge.next_request_id();
-        if let Some(command) = self.document.command(request_id, action) {
-            self.dispatch_command(command);
+    pub(super) fn send_document_action(&mut self, action: DocumentAction) {
+        let request_id = self.next_request_id();
+        if let Some(connection_id) = self.document.prepare_request(request_id) {
+            self.dispatch_command(UiCommand::Document {
+                request_id,
+                connection_id,
+                action,
+            });
         }
     }
 
@@ -25,6 +29,10 @@ impl DbProApp {
         if refresh {
             self.find_documents();
         }
+    }
+
+    pub(super) fn on_document_failed(&mut self, request_id: RequestId, message: String) {
+        self.document.fail(request_id, message);
     }
 
     fn find_documents(&mut self) {

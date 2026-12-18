@@ -58,12 +58,16 @@ impl DbProApp {
         AgentContext {
             connection_name,
             driver,
-            tables: explorer_matches_query
-                .then(|| self.active_schema_table_names())
-                .unwrap_or_default(),
-            columns: explorer_matches_query
-                .then(|| self.active_schema_column_names())
-                .unwrap_or_default(),
+            tables: if explorer_matches_query {
+                self.active_schema_table_names()
+            } else {
+                Default::default()
+            },
+            columns: if explorer_matches_query {
+                self.active_schema_column_names()
+            } else {
+                Default::default()
+            },
             schema: Some(self.active_query_schema().to_owned()),
             selected_table: explorer_matches_query
                 .then(|| self.schema.explorer.selected_table.clone())

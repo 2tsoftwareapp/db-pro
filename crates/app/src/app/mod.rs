@@ -174,13 +174,7 @@ impl DbProApp {
         self.management.routine.clear_debug_probe();
         if self.active_driver().eq_ignore_ascii_case("MongoDB") {
             self.document.reset_for_connection(connection_id.clone());
-            let request_id = self.task_bridge.next_request_id();
-            if let Some(command) = self
-                .document
-                .command(request_id, db_pro_core::ports::DocumentAction::ListDatabases)
-            {
-                self.dispatch_command(command);
-            }
+            self.send_document_action(db_pro_core::ports::DocumentAction::ListDatabases);
             return;
         }
         self.request_schema_introspection(connection_id.clone(), false);

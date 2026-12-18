@@ -122,9 +122,6 @@ jobs:
             echo "DB_PRO_SSH_PASSWORD=dbpro_test"
           } >> "$GITHUB_ENV"
 
-      - name: Clean code scan
-        run: bash .skills/clean-code/scripts/clean-code-scan.sh rust --diff --ratchet --ci
-
       - name: Clean code ratchet (repo-wide)
         # --diff only sees changed files and --ratchet demotes pre-existing size
         # debt in those files to warnings, so a legacy function that grows past

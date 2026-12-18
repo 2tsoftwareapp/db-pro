@@ -95,10 +95,11 @@ impl BlockSplitter {
     /// ordinary `SELECT …;` script costs one ASCII prefix check per statement.
     pub(super) fn terminates_statement(&mut self, sql: &str, semicolon: usize, backslash_escapes: bool) -> bool {
         let statement = &sql[self.statement_start..semicolon];
-        if self.kind == SplitKind::None {
-            if self.driver == DriverType::Oracle && starts_with_oracle_block(statement, backslash_escapes) {
-                self.kind = SplitKind::OracleBlock;
-            }
+        if self.kind == SplitKind::None
+            && self.driver == DriverType::Oracle
+            && starts_with_oracle_block(statement, backslash_escapes)
+        {
+            self.kind = SplitKind::OracleBlock;
         }
         if self.kind == SplitKind::None {
             if !starts_with_create_keyword(statement, self.driver, backslash_escapes) {

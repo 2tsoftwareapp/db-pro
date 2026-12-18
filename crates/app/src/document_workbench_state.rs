@@ -1,25 +1,25 @@
-use db_pro_core::ports::{DocumentAction, DocumentRecord, DocumentResponse, DocumentUpdateOutcome};
-use db_pro_ui::{RequestId, UiCommand};
+use db_pro_core::ports::{DocumentRecord, DocumentResponse, DocumentUpdateOutcome};
+use db_pro_ui::RequestId;
 
 #[derive(Default)]
 pub(super) struct DocumentWorkbenchState {
-    pub connection_id: Option<String>,
-    pub pending_request: Option<RequestId>,
-    pub databases: Vec<String>,
-    pub database: Option<String>,
-    pub collections: Vec<String>,
-    pub collection: Option<String>,
-    pub documents: Vec<DocumentRecord>,
-    pub selected_document: Option<usize>,
-    pub filter: String,
-    pub pipeline: String,
-    pub edit_field: String,
-    pub edit_value: String,
-    pub confirm_update: bool,
-    pub aggregate_result: bool,
-    pub page: u64,
-    pub error: Option<String>,
-    pub status: Option<String>,
+    pub(super) connection_id: Option<String>,
+    pub(super) pending_request: Option<RequestId>,
+    pub(super) databases: Vec<String>,
+    pub(super) database: Option<String>,
+    pub(super) collections: Vec<String>,
+    pub(super) collection: Option<String>,
+    pub(super) documents: Vec<DocumentRecord>,
+    pub(super) selected_document: Option<usize>,
+    pub(super) filter: String,
+    pub(super) pipeline: String,
+    pub(super) edit_field: String,
+    pub(super) edit_value: String,
+    pub(super) confirm_update: bool,
+    pub(super) aggregate_result: bool,
+    pub(super) page: u64,
+    pub(super) error: Option<String>,
+    pub(super) status: Option<String>,
 }
 
 impl DocumentWorkbenchState {
@@ -27,11 +27,11 @@ impl DocumentWorkbenchState {
         *self = Self { connection_id: Some(connection_id), filter: "{}".into(), pipeline: "[{\"$match\":{}}]".into(), ..Self::default() };
     }
 
-    pub fn command(&mut self, request_id: RequestId, action: DocumentAction) -> Option<UiCommand> {
+    pub fn prepare_request(&mut self, request_id: RequestId) -> Option<String> {
         let connection_id = self.connection_id.clone()?;
         self.pending_request = Some(request_id);
         self.error = None;
-        Some(UiCommand::Document { request_id, connection_id, action })
+        Some(connection_id)
     }
 
     pub fn apply(&mut self, request_id: RequestId, connection_id: &str, response: DocumentResponse) -> bool {

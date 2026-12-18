@@ -258,7 +258,7 @@ pub(super) fn render_highlighted_text(
             row = row.child(
                 div()
                     .px(px(1.))
-                    .rounded(px(2.))
+                    .rounded(crate::app::tokens::radius_xs())
                     .bg(highlight_bg)
                     .text_color(highlight_fg)
                     .child(text[start..end].to_owned()),

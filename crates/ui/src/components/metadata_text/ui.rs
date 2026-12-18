@@ -78,7 +78,7 @@ fn truncate_to_width(text: &str, max_width: f32, mut measure: impl FnMut(&str) -
     let mut low = 0;
     let mut high = char_count;
     while low < high {
-        let middle = low + (high - low + 1) / 2;
+        let middle = low + (high - low).div_ceil(2);
         let candidate = ellipsized_prefix(text, middle);
         if measure(&candidate) <= max_width {
             low = middle;

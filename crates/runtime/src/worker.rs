@@ -762,7 +762,8 @@ type PredictionCooldown = Arc<Mutex<Option<std::time::Instant>>>;
 type AgentRunMap = Arc<Mutex<HashMap<AgentRunId, AgentRunOrchestrator>>>;
 /// Per-session external-LLM call counters shared by every run of a session,
 /// so the provider-call cap survives across runs (#630).
-type AgentProviderCallMap = Arc<Mutex<HashMap<db_pro_core::domain::agent::AgentSessionId, Arc<std::sync::atomic::AtomicUsize>>>>;
+type AgentProviderCallMap =
+    Arc<Mutex<HashMap<db_pro_core::domain::agent::AgentSessionId, Arc<std::sync::atomic::AtomicUsize>>>>;
 
 #[derive(Clone)]
 struct AgentTargetGenerationEntry {

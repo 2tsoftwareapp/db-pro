@@ -3,8 +3,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use db_pro_core::domain::agent::{
-    AgentTool, AgentToolCall, AgentToolInput, AgentToolOutput, AgentToolRequest,
-    MAX_AGENT_PROVIDER_CALLS_PER_SESSION, MAX_AGENT_TOOL_STEPS,
+    AgentTool, AgentToolCall, AgentToolInput, AgentToolOutput, AgentToolRequest, MAX_AGENT_PROVIDER_CALLS_PER_SESSION,
+    MAX_AGENT_TOOL_STEPS,
 };
 use db_pro_core::domain::agent_context::AgentContext;
 use db_pro_core::domain::agent_workflow::{

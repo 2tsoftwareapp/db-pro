@@ -376,7 +376,7 @@ impl QueryWorkbench {
     fn statement_at(&self, buffer: &str, offset: usize) -> Option<std::ops::Range<usize>> {
         match driver_type(&self.connection.driver) {
             Some(driver) if driver != DriverType::MongoDb => statement_range_at_byte_offset(buffer, driver, offset),
-            _ => (!buffer.trim().is_empty()).then(|| 0..buffer.len()),
+            _ => (!buffer.trim().is_empty()).then_some(0..buffer.len()),
         }
     }
 
@@ -859,14 +859,10 @@ impl QueryWorkbench {
             WorkbenchIntent::SaveQueryAs => self.open_save_as_prompt(window, cx),
             WorkbenchIntent::FocusResults => self.focus_active_results(window, cx),
             WorkbenchIntent::ToggleComment => self.toggle_comment_active_tab(window, cx),
-            WorkbenchIntent::ToggleBlockComment => self.apply_editor_action(
-                |text, selection| editor_actions::toggle_block_comment(text, selection),
-                window,
-                cx,
-            ),
-            WorkbenchIntent::Duplicate => {
-                self.apply_editor_action(|text, selection| editor_actions::duplicate(text, selection), window, cx)
+            WorkbenchIntent::ToggleBlockComment => {
+                self.apply_editor_action(editor_actions::toggle_block_comment, window, cx)
             }
+            WorkbenchIntent::Duplicate => self.apply_editor_action(editor_actions::duplicate, window, cx),
             WorkbenchIntent::MoveLineUp => self.apply_editor_action(
                 |text, selection| editor_actions::move_lines(text, selection, false),
                 window,
