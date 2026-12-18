@@ -73,7 +73,7 @@ pub fn qualify(dialect: &dyn SqlDialect, schema: &str, table: &str) -> String {
     }
 }
 
-fn cell_to_param(cell: &CellValue) -> QueryParam {
+pub fn cell_to_param(cell: &CellValue) -> QueryParam {
     match cell {
         CellValue::Null => QueryParam::Null,
         CellValue::Bool(value) => QueryParam::Bool(*value),

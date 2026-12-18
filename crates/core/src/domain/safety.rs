@@ -1,4 +1,7 @@
+#[path = "safety/production.rs"]
+mod production;
 use super::connection::DriverType;
+pub use production::ProductionGuard;
 use safety_cte::classify_cte_safety;
 use safety_lexer::{
     comment_end_for_driver, is_identifier_continue, is_identifier_start, matching_parenthesis_end, scan_identifier,

@@ -8,6 +8,8 @@ use super::{QueryEditorState, QueryExecutionPolicyState, QueryLibraryState, Quer
 
 #[derive(Default)]
 pub(crate) struct QueryFeatureState {
+    pub(super) changes: super::changes::Changes,
+    pub(super) document: super::document_workbench_state::DocumentWorkbenchState,
     pub(super) editor: QueryEditorState,
     pub(super) execution: QueryExecutionPolicyState,
     pub(super) library: QueryLibraryState,

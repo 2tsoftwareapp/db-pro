@@ -4,6 +4,7 @@ pub mod agent_workflow;
 pub mod audit;
 pub mod backup;
 pub mod capabilities;
+pub mod change_journal;
 pub mod chart_engine;
 pub mod cloud_presets;
 pub mod connection;

@@ -131,6 +131,9 @@ impl DbProApp {
             .active_query_connection()
             .map(|connection| connection.environment)
             .unwrap_or_default();
+        if connected && environment==db_pro_core::domain::connection::ConnectionEnvironment::Production {
+            self.production_bar(ui);
+        }
         let active_request_id = self.active_query_request_id();
         let execution_started_at = self
             .query

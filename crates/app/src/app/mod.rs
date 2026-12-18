@@ -37,7 +37,6 @@ pub struct DbProApp {
     table: TableEditorState,
     overlay: OverlayState,
     connection: ConnectionFeatureState,
-    document: document_workbench_state::DocumentWorkbenchState,
     schema: SchemaWorkspaceState,
     management: DatabaseManagementState,
     saved_tasks: SavedTaskState,
@@ -171,9 +170,10 @@ impl DbProApp {
         };
         // A fresh session can carry different server-side debug state (#252): drop the
         // cached probe so the routine workbench re-reads the catalogs on next draw.
+        self.query.changes = changes::Changes::default();
         self.management.routine.clear_debug_probe();
         if self.active_driver().eq_ignore_ascii_case("MongoDB") {
-            self.document.reset_for_connection(connection_id.clone());
+            self.query.document.reset_for_connection(connection_id.clone());
             self.send_document_action(db_pro_core::ports::DocumentAction::ListDatabases);
             return;
         }
@@ -242,12 +242,14 @@ impl DbProApp {
     pub(super) fn runtime_status(&self) -> Option<(String, egui::Color32)> {
         if self.connection.lifecycle.is_connected() && self.active_driver().eq_ignore_ascii_case("MongoDB") {
             return self
+                .query
                 .document
                 .error
                 .as_ref()
                 .map(|error| (error.clone(), self.theme.danger))
                 .or_else(|| {
-                    self.document
+                    self.query
+                        .document
                         .status
                         .as_ref()
                         .map(|status| (status.clone(), self.theme.text_secondary))

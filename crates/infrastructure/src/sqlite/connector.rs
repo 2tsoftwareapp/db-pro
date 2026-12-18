@@ -15,7 +15,7 @@ use tokio::sync::RwLock;
 
 use super::actor::SqliteHandle;
 
-struct SqliteDialect;
+pub(super) struct SqliteDialect;
 impl SqlDialect for SqliteDialect {
     fn placeholder(&self, _index: usize) -> String {
         "?".to_string()
@@ -41,6 +41,7 @@ pub struct ActorEntry {
 }
 
 pub struct SQLiteConnector {
+    pub(crate) meta_path: Option<std::path::PathBuf>,
     actors: RwLock<HashMap<u64, ActorEntry>>,
     next_id: AtomicU64,
 }
@@ -54,6 +55,7 @@ impl Default for SQLiteConnector {
 impl SQLiteConnector {
     pub fn new() -> Self {
         Self {
+            meta_path: None,
             actors: RwLock::new(HashMap::new()),
             next_id: AtomicU64::new(1),
         }
@@ -62,9 +64,22 @@ impl SQLiteConnector {
 
 #[async_trait]
 impl DbConnector for SQLiteConnector {
+    async fn change(
+        &self,
+        handle: &ConnectionHandle,
+        command: db_pro_core::domain::change_journal::ChangeCommand,
+    ) -> Result<db_pro_core::domain::change_journal::ChangeEvent, DbError> {
+        let actors = self.actors.read().await;
+        let entry = actors
+            .get(&handle.0)
+            .ok_or_else(|| DbError::ConnectionFailed("handle not found".into()))?;
+        entry.handle.change(command, entry.query_timeout_ms).await
+    }
+
     async fn connect(&self, config: &ConnectionConfig, _password: &str) -> Result<ConnectionHandle, DbError> {
         let (db_path, mode) = sqlite_target(config)?;
-        let handle = super::actor::SqliteActor::spawn_with_mode(db_path, mode)?;
+        let session = super::actor::Session::new(config, self.meta_path.as_deref())?;
+        let handle = super::actor::SqliteActor::spawn_session(db_path, mode, session)?;
         if config.readonly {
             // A read-only gate that only inspects the statement text still lets
             // a trigger, a generated column or a `RETURNING` write through, and

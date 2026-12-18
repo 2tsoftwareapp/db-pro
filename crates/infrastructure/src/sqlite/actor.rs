@@ -18,7 +18,10 @@ use super::query_mapper::{
     extract_columns_with_declared, map_row_to_cells, refine_inferred_column_types, to_rusqlite_params,
 };
 
+mod changes;
 mod dispatch;
+pub(crate) use changes::Session;
+use db_pro_core::domain::change_journal::{ChangeCommand, ChangeEvent};
 
 fn set_revocation_progress_handler(
     conn: &mut rusqlite::Connection,
@@ -57,6 +60,10 @@ fn map_revoked_sqlite_error<T>(
 // ---------------------------------------------------------------------------
 
 pub enum SqliteCommand {
+    Change {
+        command: ChangeCommand,
+        responder: oneshot::Sender<Result<ChangeEvent, DbError>>,
+    },
     Execute {
         sql: String,
         params: Vec<QueryParam>,
@@ -152,6 +159,9 @@ impl SqliteCommand {
             error: DbError::QueryCancelled,
         };
         match self {
+            Self::Change { responder, .. } => {
+                let _ = responder.send(Err(DbError::QueryCancelled));
+            }
             Self::Execute { responder, .. } => {
                 let _ = responder.send(Err(DbError::QueryCancelled));
             }
@@ -190,6 +200,9 @@ impl SqliteCommand {
 
     fn respond_error(self, error: DbError) {
         match self {
+            Self::Change { responder, .. } => {
+                let _ = responder.send(Err(error));
+            }
             Self::Execute { responder, .. } => {
                 let _ = responder.send(Err(error));
             }
@@ -228,6 +241,14 @@ pub struct SqliteHandle {
 }
 
 impl SqliteHandle {
+    pub(crate) async fn change(&self, command: ChangeCommand, timeout: u64) -> Result<ChangeEvent, DbError> {
+        let (responder, rx) = oneshot::channel();
+        self.sender
+            .send(self.work_item(SqliteCommand::Change { command, responder }))
+            .map_err(|_| DbError::ConnectionFailed("SQLite actor stopped".into()))?;
+        self.await_result(rx, timeout).await
+    }
+
     fn work_item(&self, command: SqliteCommand) -> SqliteWorkItem {
         self.work_item_with_revocation(command, None)
     }
@@ -713,6 +734,7 @@ fn open_connection(db_path: &str, mode: SqliteOpenMode) -> Result<rusqlite::Conn
 }
 
 pub struct SqliteActor {
+    session: Session,
     conn: rusqlite::Connection,
 }
 
@@ -747,6 +769,14 @@ impl SqliteActor {
     /// succeeded", and showed an empty explorer — indistinguishable from a lost
     /// database, with a stray `.db` left on disk.
     pub fn spawn_with_mode(db_path: &str, mode: SqliteOpenMode) -> Result<SqliteHandle, DbError> {
+        Self::spawn_session(db_path, mode, Session::default())
+    }
+
+    pub(crate) fn spawn_session(
+        db_path: &str,
+        mode: SqliteOpenMode,
+        session: Session,
+    ) -> Result<SqliteHandle, DbError> {
         let conn = open_connection(db_path, mode)?;
         // Two connections to the same database file would otherwise hit
         // SQLITE_BUSY immediately; wait up to 10s for a competing lock (#493).
@@ -759,7 +789,7 @@ impl SqliteActor {
         let (sender, receiver) = mpsc::channel();
 
         std::thread::spawn(move || {
-            Self { conn }.run(receiver, actor_epoch);
+            Self { conn, session }.run(receiver, actor_epoch);
         });
 
         Ok(SqliteHandle {
@@ -840,6 +870,9 @@ impl SqliteActor {
         &self,
         statements: &[ParameterizedTransactionStatement],
     ) -> Result<Vec<TransactionStatementResult>, TransactionFailure> {
+        self.session
+            .check_batch(statements.len())
+            .map_err(crate::server_changes::validation)?;
         let tx = self.conn.unchecked_transaction().map_err(|error| TransactionFailure {
             phase: TransactionFailurePhase::Begin,
             statement_index: 0,
@@ -847,14 +880,16 @@ impl SqliteActor {
             results: Vec::new(),
             error: crate::error::from_rusqlite(error),
         })?;
+        let mut entries = Vec::new();
         let mut results = Vec::with_capacity(statements.len());
         for (index, statement) in statements.iter().enumerate() {
             let params = to_rusqlite_params(&statement.params);
             let refs: Vec<&dyn rusqlite::types::ToSql> = params.iter().map(|param| param.as_ref()).collect();
-            let result = tx
-                .execute(&statement.sql, refs.as_slice())
-                .map(|affected| (affected as u64, Instant::now()))
-                .map_err(crate::error::from_rusqlite);
+            let result = self.session.observe(&tx, &statement.sql, &mut entries, || {
+                tx.execute(&statement.sql, refs.as_slice())
+                    .map(|affected| (affected as u64, Instant::now()))
+                    .map_err(crate::error::from_rusqlite)
+            });
             let affected = match result {
                 Ok((affected, _)) => affected,
                 Err(error) => {
@@ -925,6 +960,15 @@ impl SqliteActor {
                 outcome: TransactionFailureOutcome::Unknown,
                 results,
                 error: crate::error::from_rusqlite(error),
+            });
+        }
+        if let Err(error) = self.session.save(&entries) {
+            return Err(TransactionFailure {
+                phase: TransactionFailurePhase::Commit,
+                statement_index: statements.len(),
+                outcome: TransactionFailureOutcome::Unknown,
+                results,
+                error,
             });
         }
         Ok(results)
@@ -1006,6 +1050,7 @@ impl SqliteActor {
             results: Vec::new(),
             error: crate::error::from_rusqlite(error),
         })?;
+        let mut entries = Vec::new();
         let mut results = Vec::with_capacity(statements.len());
 
         for (index, (statement, is_read)) in statements.iter().zip(read_statements).enumerate() {
@@ -1043,16 +1088,18 @@ impl SqliteActor {
             }
             let transaction_active_before_statement = !tx.is_autocommit();
             let started = Instant::now();
-            let result = if *is_read {
-                query_transaction(&tx, statement, max_rows, started)
-            } else {
-                tx.execute_batch(statement)
-                    .map(|_| TransactionStatementResult::Affected {
-                        row_count: tx.changes(),
-                        duration_ms: started.elapsed().as_millis() as u64,
-                    })
-                    .map_err(crate::error::from_rusqlite)
-            };
+            let result = self.session.observe(&tx, statement, &mut entries, || {
+                if *is_read {
+                    query_transaction(&tx, statement, max_rows, started)
+                } else {
+                    tx.execute_batch(statement)
+                        .map(|_| TransactionStatementResult::Affected {
+                            row_count: tx.changes(),
+                            duration_ms: started.elapsed().as_millis() as u64,
+                        })
+                        .map_err(crate::error::from_rusqlite)
+                }
+            });
 
             match result {
                 Ok(result) => results.push(result),
@@ -1128,6 +1175,15 @@ impl SqliteActor {
                 outcome: TransactionFailureOutcome::Unknown,
                 results,
                 error: crate::error::from_rusqlite(error),
+            });
+        }
+        if let Err(error) = self.session.save(&entries) {
+            return Err(TransactionFailure {
+                phase: TransactionFailurePhase::Commit,
+                statement_index: statements.len(),
+                outcome: TransactionFailureOutcome::Unknown,
+                results,
+                error,
             });
         }
         Ok(results)
@@ -1325,10 +1381,15 @@ impl SqliteActor {
                 }
             }
         }
+        self.session.check_batch(statements.len())?;
         let tx = self.conn.unchecked_transaction().map_err(crate::error::from_rusqlite)?;
+        let mut entries = vec![];
         let mut total: u64 = 0;
         for stmt_sql in statements {
-            let affected = match execute_batch_units(&tx, stmt_sql) {
+            let affected = match self
+                .session
+                .observe(&tx, stmt_sql, &mut entries, || execute_batch_units(&tx, stmt_sql))
+            {
                 Ok(affected) => affected,
                 Err(error) => {
                     let rollback_error = tx.rollback().err().map(crate::error::from_rusqlite);
@@ -1355,6 +1416,7 @@ impl SqliteActor {
             };
         }
         tx.commit().map_err(crate::error::from_rusqlite)?;
+        self.session.save(&entries)?;
         Ok(total)
     }
 }

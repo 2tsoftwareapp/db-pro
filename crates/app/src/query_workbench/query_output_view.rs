@@ -142,6 +142,7 @@ impl DbProApp {
     }
 
     fn draw_history_pane(&mut self, ui: &mut egui::Ui) {
+        if self.changes_pane(ui) {return;}
         let action = {
             let mut context = query_output_actions_view::QueryOutputActionsContext {
                 theme: self.theme,

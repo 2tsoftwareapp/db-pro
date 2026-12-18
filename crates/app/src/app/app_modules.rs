@@ -342,6 +342,8 @@ mod query_dialogs_view;
 mod query_documents;
 #[path = "../query_workbench/query_editor_panel.rs"]
 mod query_editor_panel;
+#[path = "../query_workbench/changes.rs"]
+mod changes;
 #[path = "../query_workbench/query_editor_state.rs"]
 mod query_editor_state;
 #[path = "../query_workbench/query_editor_support.rs"]

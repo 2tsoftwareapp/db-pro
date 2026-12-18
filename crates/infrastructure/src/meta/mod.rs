@@ -1,3 +1,4 @@
+pub(crate) mod change_journal;
 pub mod connection_repo;
 pub mod introspection_cache_repo;
 pub mod migration;

@@ -76,6 +76,7 @@ async fn recorded_batch_backend_is_what_cancel_targets() {
     connector.pools.write().await.insert(
         handle_id,
         super::PoolEntry {
+            changes: Default::default(),
             pool,
             query_timeout: Duration::from_secs(1),
             max_rows: 10,
@@ -126,6 +127,7 @@ async fn execute_batch_that_never_starts_does_not_leave_a_backend_published() {
     connector.pools.write().await.insert(
         handle_id,
         super::PoolEntry {
+            changes: Default::default(),
             pool,
             query_timeout: Duration::from_millis(200),
             max_rows: 10,
@@ -236,6 +238,7 @@ async fn backend_guard_removes_pid_even_when_pool_registry_is_write_locked() {
     connector.pools.write().await.insert(
         handle_id,
         super::PoolEntry {
+            changes: Default::default(),
             pool,
             query_timeout: Duration::from_secs(1),
             max_rows: 10,

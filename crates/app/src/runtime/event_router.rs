@@ -41,7 +41,7 @@ impl DbProApp {
                 result,
                 total_rows,
             } => self.on_table_data_loaded(request_id, result, total_rows),
-            UiEvent::FilePicked { kind, path, .. } => self.on_file_picked(&kind, path),
+            UiEvent::FilePicked { request_id, kind, path } => self.on_export_or_file_picked(request_id, &kind, path),
             UiEvent::OperationProgress { operation, status, .. } => self.on_operation_progress(operation, status),
             UiEvent::BackupCompleted {
                 request_id,

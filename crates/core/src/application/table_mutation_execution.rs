@@ -59,10 +59,21 @@ impl<'a> TableMutationExecution<'a> {
         let statements = self
             .build_statements(dialect.as_ref(), &indexed_mutations)
             .map_err(|error| self.validation_failure(error))?;
-        let results = self
-            .service
-            .connector
-            .execute_parameterized_transaction(&handle, &statements)
+        let target = super::GridTarget {
+            schema: self.schema.into(),
+            table: self.table.into(),
+            mutations: indexed_mutations
+                .iter()
+                .map(|(_, mutation)| mutation.journal_target())
+                .collect(),
+        };
+        let results = super::GRID_TARGET
+            .scope(
+                std::sync::Arc::new(target),
+                self.service
+                    .connector
+                    .execute_parameterized_transaction(&handle, &statements),
+            )
             .await
             .map_err(|mut failure| {
                 if failure.phase == TransactionFailurePhase::Statement

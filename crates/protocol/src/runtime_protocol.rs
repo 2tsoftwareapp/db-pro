@@ -771,3 +771,18 @@ pub enum UiEvent {
         message: String,
     },
 }
+
+impl UiCommand {
+    /// Use the existing request-correlated document transport across both native bridges.
+    pub fn changes(
+        request_id: RequestId,
+        connection_id: String,
+        command: db_pro_core::domain::change_journal::ChangeCommand,
+    ) -> Self {
+        Self::Document {
+            request_id,
+            connection_id,
+            action: db_pro_core::ports::DocumentAction::Changes(command),
+        }
+    }
+}

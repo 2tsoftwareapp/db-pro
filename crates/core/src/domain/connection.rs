@@ -322,16 +322,21 @@ impl MongoConnectionOptions {
 #[serde(rename_all = "snake_case")]
 pub enum ConnectionEnvironment {
     #[default]
-    Development,
+    #[serde(alias = "development")]
+    Local,
     Staging,
     Production,
     Custom,
 }
 
 impl ConnectionEnvironment {
+    /// Compatibility with clients built against the original environment labels.
+    #[allow(non_upper_case_globals)]
+    pub const Development: Self = Self::Local;
+
     pub fn as_label(self) -> &'static str {
         match self {
-            Self::Development => "Development",
+            Self::Local => "Local",
             Self::Staging => "Staging",
             Self::Production => "Production",
             Self::Custom => "Custom",
@@ -385,7 +390,7 @@ impl Default for ConnectionConfig {
             tags: Vec::new(),
             group: None,
             favorite: false,
-            environment: ConnectionEnvironment::Development,
+            environment: ConnectionEnvironment::Local,
             readonly: false,
             create_if_missing: false,
             mongo: None,

@@ -1,6 +1,8 @@
+use crate::server_changes::{validation, ServerSession, ServerTx};
 use async_trait::async_trait;
 use db_pro_core::application::subset_clone_service::MaskedSubset;
-use db_pro_core::domain::connection::{ConnectionConfig, ConnectionHandle};
+use db_pro_core::domain::change_journal::{ChangeCommand, ChangeEvent};
+use db_pro_core::domain::connection::{ConnectionConfig, ConnectionHandle, DriverType};
 use db_pro_core::domain::error::DbError;
 use db_pro_core::domain::query::{QueryParam, QueryResult};
 use db_pro_core::domain::schema::IntrospectResult;
@@ -24,7 +26,7 @@ use tokio::sync::RwLock;
 /// a large server, and introspection already runs its catalog reads together.
 const PG_POOL_MAX_CONNECTIONS: u32 = 5;
 
-struct PostgresDialect;
+pub(crate) struct PostgresDialect;
 impl SqlDialect for PostgresDialect {
     fn placeholder(&self, index: usize) -> String {
         format!("${index}")
@@ -55,6 +57,7 @@ impl SqlDialect for PostgresDialect {
 }
 
 pub struct PoolEntry {
+    changes: ServerSession,
     pub pool: PgPool,
     pub query_timeout: std::time::Duration,
     pub max_rows: u64,
@@ -100,6 +103,7 @@ impl Drop for ActiveBackend {
 }
 
 pub struct PostgresConnector {
+    pub(crate) meta_path: Option<std::path::PathBuf>,
     pools: RwLock<HashMap<u64, PoolEntry>>,
     next_id: AtomicU64,
     next_backend_operation_id: AtomicU64,
@@ -164,6 +168,7 @@ impl Default for PostgresConnector {
 impl PostgresConnector {
     pub fn new() -> Self {
         Self {
+            meta_path: None,
             pools: RwLock::new(HashMap::new()),
             next_id: AtomicU64::new(1),
             next_backend_operation_id: AtomicU64::new(1),
@@ -567,6 +572,7 @@ impl PostgresConnector {
             .get(&handle.0)
             .ok_or_else(|| DbError::ConnectionFailed("handle not found".into()))?;
         let timeout = entry.query_timeout;
+        entry.changes.read(DriverType::Postgres, sql)?;
         let pool = entry.pool.clone();
         let session = entry.open_session.clone();
         drop(pools);
@@ -647,6 +653,10 @@ impl PostgresConnector {
         let timeout = entry.query_timeout;
         let max_rows = entry.max_rows;
         // cc-scan:allow DUPLICATE_BLOCK — coincidental boilerplate, not a real clone
+        entry
+            .changes
+            .batch(DriverType::Postgres, statements)
+            .map_err(validation)?;
         let pool = entry.pool.clone();
         let session = entry.open_session.clone();
         drop(pools);
@@ -892,6 +902,7 @@ impl PostgresConnector {
         let timeout = entry.query_timeout;
         let max_rows = max_rows_override.unwrap_or(entry.max_rows);
         let readonly = entry.readonly;
+        entry.changes.read(DriverType::Postgres, sql)?;
         let pool = entry.pool.clone();
         let session = entry.open_session.clone();
         drop(pools);
@@ -962,6 +973,7 @@ impl PostgresConnector {
             .get(&handle.0)
             .ok_or_else(|| DbError::ConnectionFailed("handle not found".into()))?;
         let timeout = entry.query_timeout;
+        entry.changes.read(DriverType::Postgres, sql)?;
         let pool = entry.pool.clone();
         let session = entry.open_session.clone();
         drop(pools);
@@ -1079,6 +1091,32 @@ impl PostgresConnector {
 
 #[async_trait]
 impl DbConnector for PostgresConnector {
+    async fn change(&self, handle: &ConnectionHandle, cmd: ChangeCommand) -> Result<ChangeEvent, DbError> {
+        let pools = self.pools.read().await;
+        let entry = pools
+            .get(&handle.0)
+            .ok_or_else(|| DbError::ConnectionFailed("Connection closed".into()))?;
+        let changes = entry.changes.clone();
+        let timeout = entry.query_timeout;
+        let pool = entry.pool.clone();
+        drop(pools);
+        tokio::time::timeout(timeout, async {
+            let mut tx = pool.begin().await.map_err(crate::error::from_sqlx)?;
+            let result = changes.command(&mut ServerTx::Pg(&mut tx), cmd.clone()).await?;
+            if matches!(cmd, ChangeCommand::Undo(_) | ChangeCommand::ConfirmWrite { .. }) {
+                tx.commit().await.map_err(crate::error::from_sqlx)?;
+                changes.committed(&cmd, result)
+            } else {
+                tx.rollback().await.map_err(crate::error::from_sqlx)?;
+                Ok(result)
+            }
+        })
+        .await
+        .map_err(|_| DbError::QueryTimeout {
+            timeout_ms: timeout.as_millis() as u64,
+        })?
+    }
+
     async fn connect(&self, config: &ConnectionConfig, password: &str) -> Result<ConnectionHandle, DbError> {
         let options = super::connection_string::build_options(config, password)?;
         let timeout = Duration::from_millis(config.query_timeout_ms.clamp(1_000, 5_000));
@@ -1094,10 +1132,11 @@ impl DbConnector for PostgresConnector {
 
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let entry = PoolEntry {
+            changes: ServerSession::new(config, self.meta_path.as_deref())?,
             pool,
             query_timeout: std::time::Duration::from_millis(config.query_timeout_ms),
             max_rows: config.max_rows,
-            readonly: config.readonly,
+            readonly: config.readonly || config.is_production(),
             active_backends: Arc::new(Mutex::new(Vec::new())),
             open_session: crate::transaction_session::SessionSlot::default(),
         };
@@ -1210,6 +1249,7 @@ impl DbConnector for PostgresConnector {
             .get(&handle.0)
             .ok_or_else(|| DbError::ConnectionFailed("handle not found".into()))?;
         let timeout = entry.query_timeout;
+        entry.changes.batch(DriverType::Postgres, statements)?;
         let pool = entry.pool.clone();
         let session = entry.open_session.clone();
         drop(pools);
@@ -1316,6 +1356,7 @@ impl DbConnector for PostgresConnector {
             error: DbError::ConnectionFailed("handle not found".into()),
         })?;
         let timeout = entry.query_timeout;
+        let mut journal = entry.changes.grid(statements).map_err(validation)?;
         let pool = entry.pool.clone();
         let session = entry.open_session.clone();
         drop(pools);
@@ -1377,6 +1418,9 @@ impl DbConnector for PostgresConnector {
         for (index, statement) in statements.iter().enumerate() {
             let remaining = deadline.saturating_duration_since(std::time::Instant::now());
             let execution = tokio::time::timeout(remaining, async {
+                if let Some(journal) = journal.as_mut() {
+                    return journal.execute(ServerTx::Pg(&mut tx), index, statement).await;
+                }
                 let mut args = sqlx::postgres::PgArguments::default();
                 super::query_mapper::bind_params(&statement.params, &mut args)?;
                 let affected = sqlx::query_with(sqlx::AssertSqlSafe(statement.sql.clone()), args)
@@ -1479,6 +1523,17 @@ impl DbConnector for PostgresConnector {
                 results,
                 error,
             });
+        }
+        if let Some(journal) = journal {
+            if let Err(error) = journal.persist().await {
+                return Err(TransactionFailure {
+                    phase: TransactionFailurePhase::Commit,
+                    statement_index: statements.len(),
+                    outcome: TransactionFailureOutcome::Unknown,
+                    results,
+                    error,
+                });
+            }
         }
         Ok(results)
     }

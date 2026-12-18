@@ -27,13 +27,18 @@ impl SqliteActor {
     // Handler panics are converted to errors so a bad command does not strand later responders.
     fn dispatch_operation_inner(&self, command: SqliteCommand, revocation: Option<&ExecutionRevocation>) {
         match command {
+            SqliteCommand::Change { command, responder } => {
+                let _ = responder.send(dispatch_guarded(self, |actor| actor.change(command)));
+            }
             SqliteCommand::Execute {
                 sql,
                 params,
                 max_rows,
                 responder,
             } => {
-                let result = dispatch_guarded(self, |actor| actor.handle_execute(&sql, &params, max_rows));
+                let result = dispatch_guarded(self, |actor| {
+                    actor.single(&sql, || actor.handle_execute(&sql, &params, max_rows))
+                });
                 let _ = responder.send(map_revoked_sqlite_error(result, revocation));
             }
             SqliteCommand::Explain { sql, params, responder } => {
@@ -41,7 +46,9 @@ impl SqliteActor {
                 let _ = responder.send(map_revoked_sqlite_error(result, revocation));
             }
             SqliteCommand::ExecuteStatementParam { sql, params, responder } => {
-                let result = dispatch_guarded(self, |actor| actor.handle_execute_statement_param(&sql, &params));
+                let result = dispatch_guarded(self, |actor| {
+                    actor.single(&sql, || actor.handle_execute_statement_param(&sql, &params))
+                });
                 let _ = responder.send(map_revoked_sqlite_error(result, revocation));
             }
             SqliteCommand::ExtractSubset { request, responder } => {

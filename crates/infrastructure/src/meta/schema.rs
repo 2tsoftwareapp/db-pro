@@ -12,6 +12,17 @@ CREATE TABLE IF NOT EXISTS connections (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS change_journal (
+    id TEXT PRIMARY KEY,
+    connection_id TEXT NOT NULL,
+    table_name TEXT NOT NULL,
+    timestamp_utc INTEGER NOT NULL,
+    transaction_id TEXT NOT NULL,
+    entry_json TEXT NOT NULL,
+    undone_at TEXT
+);
+CREATE INDEX IF NOT EXISTS change_journal_scope ON change_journal(connection_id, timestamp_utc);
+
 CREATE TABLE IF NOT EXISTS query_history (
     id TEXT PRIMARY KEY,
     connection_id TEXT NOT NULL,

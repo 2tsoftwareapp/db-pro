@@ -106,6 +106,16 @@ impl ExecutionRevocation {
 #[allow(clippy::result_large_err)]
 #[async_trait]
 pub trait DbConnector: Send + Sync {
+    async fn change(
+        &self,
+        _handle: &ConnectionHandle,
+        _command: crate::domain::change_journal::ChangeCommand,
+    ) -> Result<crate::domain::change_journal::ChangeEvent, DbError> {
+        Err(DbError::Unsupported(
+            "Safe change journal is unavailable for this driver".into(),
+        ))
+    }
+
     async fn connect(&self, config: &ConnectionConfig, password: &str) -> Result<ConnectionHandle, DbError>;
 
     async fn disconnect(&self, handle: &ConnectionHandle) -> Result<(), DbError>;
@@ -287,6 +297,14 @@ pub trait DbConnector: Send + Sync {
 
 #[async_trait]
 impl<T: DbConnector + ?Sized> DbConnector for Arc<T> {
+    async fn change(
+        &self,
+        handle: &ConnectionHandle,
+        command: crate::domain::change_journal::ChangeCommand,
+    ) -> Result<crate::domain::change_journal::ChangeEvent, DbError> {
+        self.as_ref().change(handle, command).await
+    }
+
     async fn connect(&self, config: &ConnectionConfig, password: &str) -> Result<ConnectionHandle, DbError> {
         self.as_ref().connect(config, password).await
     }

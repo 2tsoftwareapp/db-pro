@@ -146,6 +146,7 @@ impl DbProApp {
     }
 
     pub(super) fn draw_history(&mut self, ui: &mut egui::Ui) {
+        if self.changes_pane(ui) { return; }
         for action in self.queries_surface_context().draw_history(ui) {
             match action {
                 SidebarQueriesSurfaceAction::History(action) => self.apply_sidebar_history_action(ui, action),
