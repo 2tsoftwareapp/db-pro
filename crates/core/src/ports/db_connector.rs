@@ -1,3 +1,5 @@
+use crate::application::subset_clone_service::MaskedSubset;
+use crate::domain::subset_clone::SubsetRequest;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -248,6 +250,14 @@ pub trait DbConnector: Send + Sync {
         Ok(())
     }
 
+    async fn extract_subset(
+        &self,
+        _handle: &ConnectionHandle,
+        _request: SubsetRequest,
+    ) -> Result<MaskedSubset, DbError> {
+        Err(DbError::Validation("subset clone requires SQLite or PostgreSQL".into()))
+    }
+
     async fn introspect(&self, handle: &ConnectionHandle) -> Result<IntrospectResult, DbError>;
 
     async fn explain(
@@ -379,6 +389,10 @@ impl<T: DbConnector + ?Sized> DbConnector for Arc<T> {
 
     async fn validate_atomic_write_target(&self, handle: &ConnectionHandle, table: &str) -> Result<(), DbError> {
         self.as_ref().validate_atomic_write_target(handle, table).await
+    }
+
+    async fn extract_subset(&self, handle: &ConnectionHandle, request: SubsetRequest) -> Result<MaskedSubset, DbError> {
+        self.as_ref().extract_subset(handle, request).await
     }
 
     async fn introspect(&self, handle: &ConnectionHandle) -> Result<IntrospectResult, DbError> {

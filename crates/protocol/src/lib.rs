@@ -11,6 +11,10 @@ mod runtime_schema_types;
 #[path = "task_bridge.rs"]
 mod task_bridge;
 
+/// Direct request/reply contract for the runtime's subset clone endpoint.
+pub use db_pro_core::domain::subset_clone::{
+    SubsetCloneCommand, SubsetCloneEvent, SubsetCloneRecipe, SubsetRequest, SubsetTarget,
+};
 pub use protocol::{UiCommand, UiEvent};
 pub use runtime_connection_types::*;
 pub use runtime_query_types::*;

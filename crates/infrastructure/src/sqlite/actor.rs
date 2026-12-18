@@ -1,3 +1,5 @@
+use db_pro_core::application::subset_clone_service::MaskedSubset;
+use db_pro_core::domain::subset_clone::SubsetRequest;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::Instant;
@@ -63,6 +65,10 @@ pub enum SqliteCommand {
     },
     Interrupt {
         responder: oneshot::Sender<Result<(), DbError>>,
+    },
+    ExtractSubset {
+        request: Box<SubsetRequest>,
+        responder: oneshot::Sender<Result<MaskedSubset, DbError>>,
     },
     Introspect {
         responder: oneshot::Sender<Result<IntrospectResult, DbError>>,
@@ -150,6 +156,9 @@ impl SqliteCommand {
                 let _ = responder.send(Err(DbError::QueryCancelled));
             }
             Self::Interrupt { .. } | Self::Shutdown => {}
+            Self::ExtractSubset { responder, .. } => {
+                let _ = responder.send(Err(DbError::QueryCancelled));
+            }
             Self::Introspect { responder } => {
                 let _ = responder.send(Err(DbError::QueryCancelled));
             }
@@ -182,6 +191,9 @@ impl SqliteCommand {
     fn respond_error(self, error: DbError) {
         match self {
             Self::Execute { responder, .. } => {
+                let _ = responder.send(Err(error));
+            }
+            Self::ExtractSubset { responder, .. } => {
                 let _ = responder.send(Err(error));
             }
             Self::Introspect { responder } => {
@@ -293,6 +305,24 @@ impl SqliteHandle {
                 "SQLite actor did not acknowledge query cancellation".into(),
             )),
         }
+    }
+
+    pub(super) async fn extract_subset(
+        &self,
+        request: SubsetRequest,
+        timeout_ms: u64,
+    ) -> Result<MaskedSubset, DbError> {
+        let (tx, rx) = oneshot::channel();
+        let cmd = self.work_item(SqliteCommand::ExtractSubset {
+            request: Box::new(request),
+            responder: tx,
+        });
+        let sender = self.sender.clone();
+        tokio::task::spawn_blocking(move || sender.send(cmd))
+            .await
+            .map_err(|e| DbError::Internal(e.to_string()))?
+            .map_err(|_| DbError::ConnectionFailed("SQLite actor stopped".into()))?;
+        self.await_result(rx, timeout_ms).await
     }
 
     /// Run full schema introspection.

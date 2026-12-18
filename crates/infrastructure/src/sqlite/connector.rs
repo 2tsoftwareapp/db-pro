@@ -1,8 +1,10 @@
 use async_trait::async_trait;
+use db_pro_core::application::subset_clone_service::MaskedSubset;
 use db_pro_core::domain::connection::{ConnectionConfig, ConnectionHandle};
 use db_pro_core::domain::error::DbError;
 use db_pro_core::domain::query::{QueryParam, QueryResult};
 use db_pro_core::domain::schema::IntrospectResult;
+use db_pro_core::domain::subset_clone::SubsetRequest;
 use db_pro_core::ports::{
     DbConnector, ExecutionRevocation, ParameterizedTransactionStatement, SqlDialect, TransactionFailure,
     TransactionFailureOutcome, TransactionFailurePhase, TransactionStatementResult,
@@ -261,6 +263,14 @@ impl DbConnector for SQLiteConnector {
             .handle
             .execute_parameterized_transaction(statements.to_vec(), entry.query_timeout_ms)
             .await
+    }
+
+    async fn extract_subset(&self, handle: &ConnectionHandle, request: SubsetRequest) -> Result<MaskedSubset, DbError> {
+        let actors = self.actors.read().await;
+        let entry = actors
+            .get(&handle.0)
+            .ok_or_else(|| DbError::ConnectionFailed("handle not found".into()))?;
+        entry.handle.extract_subset(request, entry.query_timeout_ms).await
     }
 
     async fn introspect(&self, handle: &ConnectionHandle) -> Result<IntrospectResult, DbError> {
