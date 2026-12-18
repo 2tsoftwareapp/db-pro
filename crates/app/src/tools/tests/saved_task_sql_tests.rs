@@ -44,3 +44,13 @@
         assert_eq!(validate_export_format(" JSON "), Ok("json"));
         assert!(validate_export_format("xml").is_err());
     }
+
+#[test]
+fn mysql_and_mariadb_saved_exports_escape_backticks() {
+    for driver in ["MySQL", "MariaDB"] {
+        assert_eq!(
+            build_export_query(driver, "sales.order`items").unwrap(),
+            "SELECT * FROM `sales`.`order``items` LIMIT 1000"
+        );
+    }
+}

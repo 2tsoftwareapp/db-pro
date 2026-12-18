@@ -1,5 +1,7 @@
 //! Routine workbench surface and typed intents.
 
+use db_pro_core::application::driver_dialect::driver_type_from_name;
+use db_pro_core::domain::sql_dialect::qualified_sql_name;
 use super::*;
 use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::query::{placeholder_style_for_driver, render_placeholder, PlaceholderStyle};
@@ -387,7 +389,7 @@ pub(super) fn build_routine_invoke_sql(
             }
         }
     }
-    let qualified = result_grid_export::qualified_sql_name(&function.schema, &function.name);
+    let qualified = qualified_sql_name(driver_type_from_name(driver), &function.schema, &function.name);
     let arg_list = rendered.join(", ");
     let sql = if function.routine_type.eq_ignore_ascii_case("PROCEDURE") {
         format!("CALL {qualified}({arg_list});")

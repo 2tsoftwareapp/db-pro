@@ -4,6 +4,7 @@ use super::explorer_schema_object_folders_view::SchemaObjectFolderAction;
 use super::schema_workbench::SchemaWorkbenchMode;
 use super::*;
 use db_pro_core::domain::object_mutation::ObjectAction;
+use db_pro_core::application::driver_dialect::driver_type_from_name;
 
 impl DbProApp {
     pub(super) fn apply_schema_object_folder_action(&mut self, action: SchemaObjectFolderAction, ui: &mut egui::Ui) {
@@ -16,7 +17,8 @@ impl DbProApp {
             }
             SchemaObjectFolderAction::OpenSelectTop(from) => {
                 // Dialect-correct row limit: SQL Server rejects `LIMIT` (#260).
-                let query = result_grid_export::select_top_snippet(self.active_driver(), &from, 100);
+                let driver = driver_type_from_name(self.active_driver());
+                let query = result_grid_export::select_top_snippet(driver, &from, 100);
                 self.open_query_document_with(query, None);
             }
             SchemaObjectFolderAction::ModifyView(view) => {

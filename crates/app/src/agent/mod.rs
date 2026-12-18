@@ -1,6 +1,10 @@
 // cc-scan:allow-file HUGE_FUNCTION,LONG_FUNCTION,HARD_COMPLEXITY,COMPLEXITY,DEEP_NESTING
 // cc-scan:allow-file HARD_PARAMS,TOO_MANY_PARAMS,DUPLICATE_BLOCK
 // egui painter/view file: fns are linear layout code; branches are per-state paint variants.
+use db_pro_core::application::driver_dialect::driver_type_from_name;
+use db_pro_core::domain::connection::DriverType;
+use db_pro_core::domain::sql_dialect::quote_sql_identifier;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentRole {
     User,
@@ -105,6 +109,7 @@ pub fn respond(prompt: &str, context: &AgentContext) -> AgentMessage {
         );
     }
 
+    let driver = driver_type_from_name(&context.driver);
     let lower = prompt.to_lowercase();
     let table = find_table(&lower, &context.tables);
     let mentioned_tables = context
@@ -114,19 +119,19 @@ pub fn respond(prompt: &str, context: &AgentContext) -> AgentMessage {
         .cloned()
         .collect::<Vec<_>>();
 
-    if let Some(message) = mutation_response(&lower, table.as_deref()) {
+    if let Some(message) = mutation_response(driver, &lower, table.as_deref()) {
         return message;
     }
-    if let Some(message) = explain_response(&lower, table.as_deref(), &context.driver) {
+    if let Some(message) = explain_response(&lower, table.as_deref(), driver) {
         return message;
     }
     if let Some(message) = overview_response(&lower, context) {
         return message;
     }
-    if let Some(message) = relationship_response(&lower, &mentioned_tables) {
+    if let Some(message) = relationship_response(driver, &lower, &mentioned_tables) {
         return message;
     }
-    if let Some(message) = count_response(&lower, table.as_deref()) {
+    if let Some(message) = count_response(driver, &lower, table.as_deref()) {
         return message;
     }
     if let Some(table) = table {
@@ -134,7 +139,7 @@ pub fn respond(prompt: &str, context: &AgentContext) -> AgentMessage {
             &format!("Here is a read-only query draft for `{table}`."),
             Some(format!(
                 "SELECT *\nFROM {}\nLIMIT 100;",
-                crate::app::result_grid_export::quote_sql_identifier(&table)
+                quote_sql_identifier(driver, &table)
             )),
             false,
         );
@@ -156,9 +161,10 @@ pub fn respond(prompt: &str, context: &AgentContext) -> AgentMessage {
     )
 }
 
-fn mutation_response(prompt: &str, table: Option<&str>) -> Option<AgentMessage> {
+fn mutation_response(driver: DriverType, prompt: &str, table: Option<&str>) -> Option<AgentMessage> {
     if contains_any(prompt, &["delete", "remove", "drop row"]) {
         return Some(mutation_draft(
+            driver,
             table,
             "DELETE FROM {table}\nWHERE id = ?;",
             "I drafted a delete statement. Review the target and WHERE clause before running it.",
@@ -166,6 +172,7 @@ fn mutation_response(prompt: &str, table: Option<&str>) -> Option<AgentMessage> 
     }
     if contains_any(prompt, &["update", "modify", "change", "edit", "set "]) {
         return Some(mutation_draft(
+            driver,
             table,
             "UPDATE {table}\nSET column_name = ?\nWHERE id = ?;",
             "I drafted an update statement. Review the target, values, and WHERE clause before running it.",
@@ -173,6 +180,7 @@ fn mutation_response(prompt: &str, table: Option<&str>) -> Option<AgentMessage> 
     }
     if contains_any(prompt, &["insert", "add row", "create row"]) {
         return Some(mutation_draft(
+            driver,
             table,
             "INSERT INTO {table} (column_name)\nVALUES (?);",
             "I drafted an insert statement. Review the target and values before running it.",
@@ -181,7 +189,7 @@ fn mutation_response(prompt: &str, table: Option<&str>) -> Option<AgentMessage> 
     None
 }
 
-fn explain_response(prompt: &str, table: Option<&str>, driver: &str) -> Option<AgentMessage> {
+fn explain_response(prompt: &str, table: Option<&str>, driver: DriverType) -> Option<AgentMessage> {
     if !contains_any(prompt, &["explain", "query plan", "optimize", "slow", "performance"]) {
         return None;
     }
@@ -192,8 +200,8 @@ fn explain_response(prompt: &str, table: Option<&str>, driver: &str) -> Option<A
             false,
         ));
     };
-    let from = crate::app::result_grid_export::quote_sql_identifier(table);
-    let sql = if driver.eq_ignore_ascii_case("sqlite") {
+    let from = quote_sql_identifier(driver, table);
+    let sql = if driver == DriverType::SQLite {
         format!("EXPLAIN QUERY PLAN\nSELECT *\nFROM {from}\nLIMIT 100;")
     } else {
         format!("EXPLAIN\nSELECT *\nFROM {from}\nLIMIT 100;")
@@ -238,7 +246,7 @@ fn overview_response(prompt: &str, context: &AgentContext) -> Option<AgentMessag
     ))
 }
 
-fn relationship_response(prompt: &str, mentioned_tables: &[String]) -> Option<AgentMessage> {
+fn relationship_response(driver: DriverType, prompt: &str, mentioned_tables: &[String]) -> Option<AgentMessage> {
     if !contains_any(prompt, &["join", "relate", "relationship", "foreign key"]) {
         return None;
     }
@@ -252,8 +260,8 @@ fn relationship_response(prompt: &str, mentioned_tables: &[String]) -> Option<Ag
     }
     let left = &mentioned_tables[0];
     let right = &mentioned_tables[1];
-    let left_sql = crate::app::result_grid_export::quote_sql_identifier(left);
-    let right_sql = crate::app::result_grid_export::quote_sql_identifier(right);
+    let left_sql = quote_sql_identifier(driver, left);
+    let right_sql = quote_sql_identifier(driver, right);
     let sql = format!("SELECT *\nFROM {left_sql}\nJOIN {right_sql} ON {left_sql}.id = {right_sql}.id\nLIMIT 100;");
     Some(assistant(
         // cc-scan:allow LINE_TOO_LONG — literal must not wrap
@@ -263,7 +271,7 @@ fn relationship_response(prompt: &str, mentioned_tables: &[String]) -> Option<Ag
     ))
 }
 
-fn count_response(prompt: &str, table: Option<&str>) -> Option<AgentMessage> {
+fn count_response(driver: DriverType, prompt: &str, table: Option<&str>) -> Option<AgentMessage> {
     if !contains_any(prompt, &["count", "how many", "number of"]) {
         return None;
     }
@@ -278,13 +286,13 @@ fn count_response(prompt: &str, table: Option<&str>) -> Option<AgentMessage> {
         &format!("Here is a count query for `{table}`."),
         Some(format!(
             "SELECT COUNT(*) AS row_count\nFROM {};",
-            crate::app::result_grid_export::quote_sql_identifier(table)
+            quote_sql_identifier(driver, table)
         )),
         false,
     ))
 }
 
-fn mutation_draft(table: Option<&str>, template: &str, content: &str) -> AgentMessage {
+fn mutation_draft(driver: DriverType, table: Option<&str>, template: &str, content: &str) -> AgentMessage {
     let Some(table) = table else {
         return assistant(
             "Which table should this change target? Mention its name first.",
@@ -294,7 +302,7 @@ fn mutation_draft(table: Option<&str>, template: &str, content: &str) -> AgentMe
     };
     assistant(
         content,
-        Some(template.replace("{table}", &crate::app::result_grid_export::quote_sql_identifier(table))),
+        Some(template.replace("{table}", &quote_sql_identifier(driver, table))),
         true,
     )
 }

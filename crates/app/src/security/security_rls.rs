@@ -4,19 +4,6 @@ use db_pro_core::application::ObjectMutationService;
 use db_pro_core::domain::object_mutation::{
     MutationOptions, ObjectAction, ObjectDefinition, ObjectMutationRequest, RlsPolicyDefinition, TableRlsDefinition,
 };
-use db_pro_core::ports::SqlDialect;
-
-struct QuoteDialect;
-
-impl SqlDialect for QuoteDialect {
-    fn placeholder(&self, index: usize) -> String {
-        format!("${index}")
-    }
-
-    fn quote_identifier(&self, name: &str) -> String {
-        format!("\"{}\"", name.replace('"', "\"\""))
-    }
-}
 
 pub(super) fn plan_table_rls(request: TableRlsPreviewRequest<'_>) -> Result<String, String> {
     let TableRlsPreviewRequest {
@@ -133,7 +120,7 @@ pub(super) fn plan_drop_policy(schema: &str, table: &str, name: &str) -> Result<
 }
 
 fn plan(request: ObjectMutationRequest) -> Result<String, String> {
-    let preview = ObjectMutationService::plan(&request, &QuoteDialect).map_err(|error| error.to_string())?;
+    let preview = ObjectMutationService::plan_for_driver(&request).map_err(|error| error.to_string())?;
     if let Some(reason) = preview.unsupported_reason {
         return Err(reason);
     }

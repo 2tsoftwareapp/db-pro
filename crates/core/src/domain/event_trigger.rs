@@ -46,7 +46,10 @@ pub fn validate_ident(name: &str) -> Result<(), String> {
 
 pub fn quote_ident(name: &str) -> Result<String, String> {
     validate_ident(name)?;
-    Ok(format!("\"{name}\""))
+    Ok(super::sql_dialect::quote_sql_identifier(
+        super::connection::DriverType::Postgres,
+        name,
+    ))
 }
 
 pub fn validate_event(event: &str) -> Result<(), String> {

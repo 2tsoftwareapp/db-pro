@@ -33,7 +33,7 @@ fn driver_of(label: &str) -> Result<DriverType, String> {
     match label.to_ascii_lowercase().as_str() {
         "postgres" | "postgresql" => Ok(DriverType::Postgres),
         "sqlite" => Ok(DriverType::SQLite),
-        "mysql" => Ok(DriverType::Mysql),
+        "mysql" | "mariadb" => Ok(DriverType::Mysql),
         "sql server" | "sqlserver" | "mssql" => Ok(DriverType::SqlServer),
         "oracle" => Ok(DriverType::Oracle),
         _ => Err(format!("Unsupported database engine: {label}")),
@@ -54,15 +54,7 @@ fn name_parts(raw: &str) -> Result<Vec<&str>, String> {
 }
 
 fn export_query(driver: DriverType, table: &str) -> Result<String, String> {
-    let table = name_parts(table)?
-        .into_iter()
-        .map(|part| match driver {
-            DriverType::Mysql => format!("`{}`", part.replace('`', "``")),
-            DriverType::SqlServer => format!("[{}]", part.replace(']', "]]")),
-            _ => format!("\"{}\"", part.replace('"', "\"\"")),
-        })
-        .collect::<Vec<_>>()
-        .join(".");
+    let table = db_pro_core::domain::sql_dialect::quote_qualified_sql_name(driver, &name_parts(table)?);
     Ok(match driver {
         DriverType::SqlServer => format!("SELECT TOP {EXPORT_ROWS} * FROM {table}"),
         DriverType::Oracle => format!("SELECT * FROM {table} FETCH FIRST {EXPORT_ROWS} ROWS ONLY"),

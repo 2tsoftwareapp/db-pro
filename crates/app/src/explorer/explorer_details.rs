@@ -1,18 +1,21 @@
 //! Table rows and the nested detail folders (Columns / Foreign keys / Indexes)
 //! of the Codex / DBeaver navigator tree.
 
+use db_pro_core::application::driver_dialect::driver_type_from_name;
+use db_pro_core::domain::connection::DriverType;
+use db_pro_core::domain::sql_dialect::{qualified_sql_name, quote_sql_identifier};
 use super::explorer_table_row_view::TableRowAction;
 use super::schema_workbench::SchemaWorkbenchMode;
 use super::*;
 use db_pro_core::domain::object_mutation::ObjectAction;
 
-fn build_insert_query(schema: &str, table: &str, info: Option<&UiTableInfo>) -> String {
+fn build_insert_query(driver: DriverType, schema: &str, table: &str, info: Option<&UiTableInfo>) -> String {
     let columns = info
         .map(|table_info| {
             table_info
                 .columns
                 .iter()
-                .map(|column| result_grid_export::quote_sql_identifier(&column.name))
+                .map(|column| quote_sql_identifier(driver, &column.name))
                 .collect::<Vec<_>>()
                 .join(", ")
         })
@@ -29,18 +32,18 @@ fn build_insert_query(schema: &str, table: &str, info: Option<&UiTableInfo>) -> 
         })
         .filter(|values| !values.is_empty())
         .unwrap_or_else(|| "'value1', 'value2'".to_owned());
-    let target = result_grid_export::qualified_sql_name(schema, table);
+    let target = qualified_sql_name(driver, schema, table);
     format!("INSERT INTO {target} ({columns})\nVALUES ({values});")
 }
 
-fn build_update_query(schema: &str, table: &str, info: Option<&UiTableInfo>) -> String {
+fn build_update_query(driver: DriverType, schema: &str, table: &str, info: Option<&UiTableInfo>) -> String {
     let set_clause = info
         .map(|table_info| {
             table_info
                 .columns
                 .iter()
                 .filter(|column| !column.is_primary_key)
-                .map(|column| format!("    {} = DEFAULT", result_grid_export::quote_sql_identifier(&column.name)))
+                .map(|column| format!("    {} = DEFAULT", quote_sql_identifier(driver, &column.name)))
                 .collect::<Vec<_>>()
                 .join(",\n")
         })
@@ -48,21 +51,22 @@ fn build_update_query(schema: &str, table: &str, info: Option<&UiTableInfo>) -> 
         .unwrap_or_else(|| "    column_name = DEFAULT".to_owned());
     // No PK → no fabricated WHERE: a template the user can run must never
     // silently target `id = 1` (#398).
-    let where_clause = pk_where_clause(info).unwrap_or_else(|| "/* TODO: add WHERE conditions */ 1 = 0".to_owned());
-    let target = result_grid_export::qualified_sql_name(schema, table);
+    let where_clause = pk_where_clause(driver, info)
+        .unwrap_or_else(|| "/* TODO: add WHERE conditions */ 1 = 0".to_owned());
+    let target = qualified_sql_name(driver, schema, table);
     format!("UPDATE {target}\nSET\n{set_clause}\nWHERE {where_clause};")
 }
 
 /// WHERE clause over the table's primary-key columns (#398). Placeholder
 /// values respect the column type: text/uuid/date columns get a quoted literal
 /// the user must replace, numeric types get `1`.
-fn pk_where_clause(info: Option<&UiTableInfo>) -> Option<String> {
+fn pk_where_clause(driver: DriverType, info: Option<&UiTableInfo>) -> Option<String> {
     let clauses: Vec<String> = info?
         .columns
         .iter()
         .filter(|column| column.is_primary_key)
         .map(|column| {
-            let quoted = result_grid_export::quote_sql_identifier(&column.name);
+            let quoted = quote_sql_identifier(driver, &column.name);
             let numeric = {
                 let ty = column.data_type.to_ascii_lowercase();
                 ty.contains("int") || ty.contains("numeric") || ty.contains("decimal") || ty.contains("float") || ty.contains("real") || ty.contains("serial") || ty.contains("money")
@@ -73,9 +77,10 @@ fn pk_where_clause(info: Option<&UiTableInfo>) -> Option<String> {
     (!clauses.is_empty()).then(|| clauses.join(" AND "))
 }
 
-fn build_delete_query(schema: &str, table: &str, info: Option<&UiTableInfo>) -> String {
-    let where_clause = pk_where_clause(info).unwrap_or_else(|| "/* TODO: add WHERE conditions */ 1 = 0".to_owned());
-    let target = result_grid_export::qualified_sql_name(schema, table);
+fn build_delete_query(driver: DriverType, schema: &str, table: &str, info: Option<&UiTableInfo>) -> String {
+    let where_clause = pk_where_clause(driver, info)
+        .unwrap_or_else(|| "/* TODO: add WHERE conditions */ 1 = 0".to_owned());
+    let target = qualified_sql_name(driver, schema, table);
     format!("DELETE FROM {target}\nWHERE {where_clause};")
 }
 
@@ -87,6 +92,7 @@ impl DbProApp {
         schema: &str,
         ui: &mut egui::Ui,
     ) {
+        let driver = driver_type_from_name(self.active_driver());
         match action {
             TableRowAction::OpenData => self.open_table_view(TableView::Data),
             TableRowAction::OpenStructure => self.open_table_view(TableView::Structure),
@@ -123,25 +129,24 @@ impl DbProApp {
             }
             TableRowAction::OpenDdl => self.open_table_view(TableView::Ddl),
             TableRowAction::OpenQuery => {
-                let from = result_grid_export::qualified_sql_name(schema, table);
                 // Dialect-correct row limit: SQL Server rejects `LIMIT` (#260).
-                let query = result_grid_export::select_top_snippet(self.active_driver(), &from, 100);
+                let query = result_grid_export::select_table_snippet(driver, schema, table, 100);
                 self.open_query_document(query)
             }
             TableRowAction::GenerateInsert => {
-                let query = build_insert_query(schema, table, self.table.state.table_info.as_ref());
+                let query = build_insert_query(driver, schema, table, self.table.state.table_info.as_ref());
                 self.open_query_document(query);
             }
             TableRowAction::GenerateUpdate => {
-                let query = build_update_query(schema, table, self.table.state.table_info.as_ref());
+                let query = build_update_query(driver, schema, table, self.table.state.table_info.as_ref());
                 self.open_query_document(query);
             }
             TableRowAction::GenerateDelete => {
-                let query = build_delete_query(schema, table, self.table.state.table_info.as_ref());
+                let query = build_delete_query(driver, schema, table, self.table.state.table_info.as_ref());
                 self.open_query_document(query);
             }
             TableRowAction::CopyQualifiedName => {
-                let qualified_name = result_grid_export::qualified_sql_name(schema, table);
+                let qualified_name = qualified_sql_name(driver, schema, table);
                 ui.output_mut(|output| output.commands.push(egui::OutputCommand::CopyText(qualified_name.clone())));
                 self.feedback.runtime_message = t!("explorer.copy_to_clipboard", name = qualified_name).to_string();
             }
@@ -171,3 +176,7 @@ impl DbProApp {
         self.open_query_document_with(query, None);
     }
 }
+
+#[cfg(test)]
+#[path = "tests/explorer_details_tests.rs"]
+mod tests;

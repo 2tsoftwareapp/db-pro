@@ -1,4 +1,6 @@
 //! Result-grid clipboard, export formatting, and copy helpers.
+use db_pro_core::application::driver_dialect::driver_type_from_name;
+use db_pro_core::domain::sql_dialect::{qualified_sql_name, quote_sql_identifier};
 use super::result_grid_view::GridSelectionLookup;
 use super::*;
 use db_pro_core::application::DelimitedSafety;
@@ -171,20 +173,17 @@ impl DbProApp {
         // whatever table happens to be selected in the explorer.
         let in_table_data_view =
             self.workspace.active_tab == WorkspaceTab::Table && self.table.state.table_view == TableView::Data;
+        let driver = driver_type_from_name(self.active_driver());
         let target = if in_table_data_view {
             let table = self.schema.explorer.selected_table.as_deref().unwrap_or("table_name");
-            format!(
-                "{}.{}",
-                result_grid_export::quote_sql_identifier(self.active_schema()),
-                result_grid_export::quote_sql_identifier(table)
-            )
+            qualified_sql_name(driver, self.active_schema(), table)
         } else {
-            result_grid_export::quote_sql_identifier("table_name")
+            quote_sql_identifier(driver, "table_name")
         };
         let columns = result
             .columns
             .iter()
-            .map(|column| result_grid_export::quote_sql_identifier(&column.name))
+            .map(|column| quote_sql_identifier(driver, &column.name))
             .collect::<Vec<_>>()
             .join(", ");
         let statements = indexes

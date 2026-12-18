@@ -149,6 +149,7 @@ impl<'a> ExplorerSchemaTreeView<'a> {
 
     fn draw_schema_objects(&mut self, ui: &mut egui::Ui, schema: &str) -> Vec<ExplorerSchemaTreeAction> {
         let model = ExplorerSchemaObjectsModel {
+            driver: db_pro_core::application::driver_dialect::driver_type_from_name(&self.model.driver),
             selected_table: self.model.selected_table.clone(),
             table_info: self.model.table_info.clone(),
             connection_id: self.model.connection_id.clone(),

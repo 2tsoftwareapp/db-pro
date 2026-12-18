@@ -131,6 +131,23 @@ fn plans_quote_names_and_refuse_what_cannot_run() {
 }
 
 #[test]
+fn mysql_and_mariadb_saved_exports_escape_backticks() {
+    let export = task(SavedTaskPayload::Export {
+        table: Some("sales.order`items".into()),
+        format: "csv".into(),
+    });
+    for driver in ["MySQL", "MariaDB"] {
+        assert_eq!(
+            plan::plan(&export, &connection(driver, false)),
+            Ok(plan::Action::Export {
+                sql: "SELECT * FROM `sales`.`order``items` LIMIT 1000".into(),
+                format: "csv",
+            })
+        );
+    }
+}
+
+#[test]
 fn editor_builds_and_edits_all_payload_types_and_enforces_validation() {
     let t0 = Utc.with_ymd_and_hms(2026, 6, 1, 10, 0, 0).unwrap();
     let t1 = t0 + ChronoDuration::minutes(10);

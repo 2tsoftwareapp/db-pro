@@ -2,6 +2,7 @@
 // cc-scan:allow-file HARD_PARAMS,TOO_MANY_PARAMS,DUPLICATE_BLOCK
 // egui painter/view file: fns are linear layout code; branches are per-state paint variants.
 //! Queries / Data / Problems / History sidebar activities.
+use db_pro_core::application::driver_dialect::driver_type_from_name;
 use super::sidebar_data_view::{SidebarDataAction, SidebarDataContext};
 use super::sidebar_problems_view::{SidebarProblemsAction, SidebarProblemsContext};
 use super::sidebar_queries_surface_view::{SidebarQueriesSurfaceAction, SidebarQueriesSurfaceContext};
@@ -89,8 +90,9 @@ impl DbProApp {
                 SidebarDataAction::OpenStructure(table) => self.open_table_from_palette(table),
             SidebarDataAction::OpenQuery(table) => {
                 let schema = self.active_schema().to_owned();
-                let from = result_grid_export::qualified_sql_name(&schema, &table);
-                self.open_query_document_with(format!("SELECT *\nFROM {from}\nLIMIT 100;"), None);
+                let driver = driver_type_from_name(self.active_driver());
+                let query = result_grid_export::select_table_snippet(driver, &schema, &table, 100);
+                self.open_query_document_with(query, None);
                 self.feedback.runtime_message = t!("sidebar.query_ready", table = table.as_str()).into_owned();
             }
                 SidebarDataAction::TogglePinned(table) => self.toggle_pinned_table(table),

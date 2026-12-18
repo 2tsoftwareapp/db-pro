@@ -1,24 +1,12 @@
 //! Schema object workspace — views/triggers/routines (#192 routine workbench).
 
+use db_pro_core::application::driver_dialect::driver_type_from_name;
 use super::schema_object_resolver::resolve_schema_object;
 use super::*;
 use db_pro_core::application::ObjectMutationService;
 use db_pro_core::domain::object_mutation::{
     MutationOptions, ObjectAction, ObjectDefinition, ObjectMutationRequest, ObjectRef, RoutineDefinition,
 };
-use db_pro_core::ports::dialect::SqlDialect;
-
-struct QuoteDialect;
-
-impl SqlDialect for QuoteDialect {
-    fn placeholder(&self, index: usize) -> String {
-        format!("${index}")
-    }
-
-    fn quote_identifier(&self, ident: &str) -> String {
-        format!("\"{}\"", ident.replace('"', "\"\""))
-    }
-}
 
 impl DbProApp {
     pub(super) fn draw_schema_object_workspace(&mut self, ui: &mut egui::Ui) {
@@ -28,7 +16,8 @@ impl DbProApp {
         };
         let is_view = matches!(selection, SchemaObjectSelection::View(_));
         let is_function = matches!(selection, SchemaObjectSelection::Function { .. });
-        let Some(details) = resolve_schema_object(&self.schema.explorer.schema, &selection) else {
+        let driver = driver_type_from_name(self.active_driver());
+        let Some(details) = resolve_schema_object(driver, &self.schema.explorer.schema, &selection) else {
             return;
         };
 
@@ -256,7 +245,7 @@ impl DbProApp {
                 dry_run: action == ObjectAction::GenerateDdl,
             },
         };
-        match ObjectMutationService::plan(&request, &QuoteDialect) {
+        match ObjectMutationService::plan_for_driver(&request) {
             Ok(plan) => {
                 self.management.routine.routine_ddl_preview = Some(plan.statements.join(";\n"));
                 self.feedback.runtime_message = format!(

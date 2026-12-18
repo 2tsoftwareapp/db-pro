@@ -4,6 +4,7 @@ use super::{
     select_prefix, select_with_condition,
 };
 use crate::UiTableColumn;
+use db_pro_core::domain::connection::DriverType;
 
 fn columns() -> Vec<UiTableColumn> {
     vec![
@@ -24,18 +25,18 @@ fn columns() -> Vec<UiTableColumn> {
 #[test]
 fn select_prefix_quotes_schema_and_table_identifiers() {
     assert_eq!(
-        select_prefix(Some("main"), "customers"),
+        select_prefix(DriverType::SQLite, Some("main"), "customers"),
         "SELECT * FROM \"main\".\"customers\""
     );
     assert_eq!(
-        select_prefix(None, "customer\"data"),
+        select_prefix(DriverType::SQLite, None, "customer\"data"),
         "SELECT * FROM \"customer\"\"data\""
     );
 }
 
 #[test]
 fn empty_condition_selects_all_without_a_where_clause() {
-    let prefix = select_prefix(Some("main"), "customers");
+    let prefix = select_prefix(DriverType::SQLite, Some("main"), "customers");
     for condition in ["", " ", "\t\n"] {
         assert_eq!(
             select_with_condition(&prefix, condition),
@@ -88,7 +89,17 @@ fn condition_token_range_replaces_identifier_suffix_at_middle_cursor() {
 
 #[test]
 fn condition_identifier_keeps_common_names_readable_and_quotes_unsafe_names() {
-    assert_eq!(condition_identifier("first_name"), "first_name");
-    assert_eq!(condition_identifier("order"), "\"order\"");
-    assert_eq!(condition_identifier("display name"), "\"display name\"");
+    assert_eq!(condition_identifier(DriverType::Postgres, "first_name"), "first_name");
+    assert_eq!(condition_identifier(DriverType::Postgres, "order"), "\"order\"");
+    assert_eq!(condition_identifier(DriverType::Postgres, "display name"), "\"display name\"");
+}
+
+#[test]
+fn mysql_data_query_quotes_table_and_filter_column() {
+    let prefix = select_prefix(DriverType::Mysql, Some("sales"), "order.items");
+    let column = condition_identifier(DriverType::Mysql, "order");
+    assert_eq!(
+        select_with_condition(&prefix, &format!("{column} = 2")),
+        "SELECT * FROM `sales`.`order.items` WHERE `order` = 2"
+    );
 }

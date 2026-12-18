@@ -3,6 +3,8 @@
 // egui painter/view file: fns are linear layout code; branches are per-state paint variants.
 //! Presentation and intent mapping for schema-object folders in the Explorer.
 
+use db_pro_core::domain::connection::DriverType;
+use db_pro_core::domain::sql_dialect::qualified_sql_name;
 use super::explorer_navigation::SchemaObjectActivation;
 use super::explorer_schema_object_row_view::{SchemaObjectRowAction, SchemaObjectRowContext};
 use super::explorer_tree::{draw_category_folder, CategoryFolder};
@@ -30,6 +32,7 @@ pub(super) enum SchemaObjectFolderAction {
 }
 
 pub(super) struct SchemaObjectFoldersView<'a> {
+    driver: DriverType,
     theme: DbProTheme,
     explorer: &'a SchemaExplorerState,
     trigger_toggle_unavailable_reason: Option<String>,
@@ -37,11 +40,13 @@ pub(super) struct SchemaObjectFoldersView<'a> {
 
 impl<'a> SchemaObjectFoldersView<'a> {
     pub(super) fn new(
+        driver: DriverType,
         theme: DbProTheme,
         explorer: &'a SchemaExplorerState,
         trigger_toggle_unavailable_reason: Option<String>,
     ) -> Self {
         Self {
+            driver,
             theme,
             explorer,
             trigger_toggle_unavailable_reason,
@@ -260,7 +265,7 @@ impl<'a> SchemaObjectFoldersView<'a> {
             self.explorer.selected_schema_object.as_ref(),
             Some(SchemaObjectSelection::View(name)) if name == &view.name
         );
-        let from = super::result_grid_export::qualified_sql_name(&view.schema, &view.name);
+        let from = qualified_sql_name(self.driver, &view.schema, &view.name);
         let view_clone = view.clone();
         let schema = view.schema.clone();
         let name = view.name.clone();
@@ -358,7 +363,7 @@ impl<'a> SchemaObjectFoldersView<'a> {
             },
             Some(format!(
                 "SELECT * FROM {}();",
-                super::result_grid_export::qualified_sql_name(&function.schema, &function.name)
+                qualified_sql_name(self.driver, &function.schema, &function.name)
             )),
         )
     }
