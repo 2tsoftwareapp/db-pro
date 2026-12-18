@@ -53,7 +53,7 @@ pub fn unpack_encrypted(blob: &[u8]) -> Result<(Vec<u8>, [u8; NONCE_LEN], Vec<u8
 // Hex encode / decode (inline to avoid extra dependency)
 // ---------------------------------------------------------------------------
 
-fn hex_encode(data: &[u8]) -> String {
+pub(super) fn hex_encode(data: &[u8]) -> String {
     let mut s = String::with_capacity(data.len() * 2);
     for &b in data {
         use std::fmt::Write;
@@ -153,8 +153,15 @@ impl FallbackStore {
             .entries
             .lock()
             .map_err(|e| DbError::Internal(format!("lock poisoned: {e}")))?;
-        entries.remove(key);
-        self.persist_locked(&entries)
+        let Some(blob) = entries.remove(key) else {
+            return Ok(());
+        };
+        if let Err(error) = self.persist_locked(&entries) {
+            // A retry must still find the entry that remains on disk.
+            entries.insert(key.to_owned(), blob);
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// Write the current in-memory entries to disk as JSON (hex-encoded blobs).
@@ -162,10 +169,7 @@ impl FallbackStore {
     /// Uses atomic write (temp file + rename) to prevent corruption on crash.
     /// Sets file permission to 0600 on Unix to restrict access to the owner.
     ///
-    /// **Security note**: The encryption key is derived from the service name,
-    /// which is not a secret. This fallback is intended for development only.
-    /// Production deployments must use the OS keyring or a user-provided master
-    /// key stored in platform secure storage.
+    /// The caller selects the encryption key before handing us an opaque blob.
     fn persist_locked(&self, entries: &HashMap<String, Vec<u8>>) -> Result<(), DbError> {
         let encoded: HashMap<&str, String> = entries.iter().map(|(k, v)| (k.as_str(), hex_encode(v))).collect();
         let json = serde_json::to_string_pretty(&encoded)

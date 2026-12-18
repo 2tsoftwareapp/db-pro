@@ -8,12 +8,24 @@ use std::sync::{
 
 use super::{RequestId, UiCommand, UiEvent};
 
+/// Protection metadata only. Credentials and key material never cross this boundary.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UiSecretStorage {
+    #[default]
+    Unknown,
+    OsKeyring,
+    EncryptedFileWithKeyringKey,
+    SessionOnly,
+    DevFileFallback,
+}
+
 /// Small typed boundary between a native UI and asynchronous work. The receiver
 /// is drained on the UI thread in bounded batches; an adapter forwards commands
 /// to the async runtime worker.
 pub struct TaskBridge {
     command_tx: Sender<UiCommand>,
     event_rx: Receiver<UiEvent>,
+    secret_storage: Option<Box<dyn Fn() -> UiSecretStorage + Send + Sync>>,
     next_request_id: Arc<AtomicU64>,
 }
 
@@ -53,27 +65,29 @@ impl Default for TaskBridge {
 }
 
 impl TaskBridge {
+    /// The provider runs on the UI thread and must only sample in-memory state.
+    pub fn set_secret_storage_provider(&mut self, provider: impl Fn() -> UiSecretStorage + Send + Sync + 'static) {
+        self.secret_storage = Some(Box::new(provider));
+    }
+
+    pub fn secret_storage(&self) -> UiSecretStorage {
+        self.secret_storage.as_ref().map(|status| status()).unwrap_or_default()
+    }
+
     /// Build the UI-side bridge and expose its endpoints to a runtime adapter.
     /// The adapter is responsible for translating these messages to its async
     /// channel implementation.
     pub fn with_channels() -> (Self, Receiver<UiCommand>, SyncSender<UiEvent>) {
         let (command_tx, command_rx) = mpsc::channel();
         let (event_tx, event_rx) = mpsc::sync_channel(UI_EVENT_CHANNEL_CAPACITY);
-        (
-            Self {
-                command_tx,
-                event_rx,
-                next_request_id: Arc::new(AtomicU64::new(1)),
-            },
-            command_rx,
-            event_tx,
-        )
+        (Self::new(command_tx, event_rx), command_rx, event_tx)
     }
 
     pub fn new(command_tx: Sender<UiCommand>, event_rx: Receiver<UiEvent>) -> Self {
         Self {
             command_tx,
             event_rx,
+            secret_storage: None,
             next_request_id: Arc::new(AtomicU64::new(1)),
         }
     }

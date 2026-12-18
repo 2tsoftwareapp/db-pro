@@ -1,5 +1,30 @@
 use super::*;
+use db_pro_ui::runtime::UiSecretStorage;
 use egui::RichText;
+
+fn storage_notice(status: UiSecretStorage) -> (&'static str, AlertVariant) {
+    match status {
+        UiSecretStorage::OsKeyring => ("Passwords and API keys use the OS keyring.", AlertVariant::Success),
+        UiSecretStorage::EncryptedFileWithKeyringKey => (
+            "An encrypted file stores a copy of your secrets. The OS keyring holds its encryption key.",
+            AlertVariant::Info,
+        ),
+        UiSecretStorage::SessionOnly => (
+            "Session only. The OS keyring is unavailable or disabled. Re-enter secrets after restarting.",
+            AlertVariant::Warning,
+        ),
+        UiSecretStorage::DevFileFallback => (
+            "Development file. Anyone with access to this file can recover your secrets.",
+            AlertVariant::Warning,
+        ),
+        UiSecretStorage::Unknown => ("Storage status is unavailable.", AlertVariant::Info),
+    }
+}
+
+pub(super) fn storage_warning(status: UiSecretStorage) -> Option<&'static str> {
+    let (message, variant) = storage_notice(status);
+    (variant == AlertVariant::Warning).then_some(message)
+}
 
 pub(super) struct SettingsSystemContext<'a> {
     pub(super) theme: DbProTheme,
@@ -100,7 +125,12 @@ impl SettingsSystemContext<'_> {
     fn draw_security(&mut self, ui: &mut egui::Ui) {
         Card::new(self.theme).frame().show(ui, |ui| {
             section_label(ui, "SECURITY", self.theme);
-            ui.add_space(10.0);
+            ui.add_space(SPACE_SM);
+            let (message, variant) = storage_notice(self.preferences.secret_storage);
+            Alert::new("Secret storage", message, self.theme)
+                .variant(variant)
+                .show(ui);
+            ui.add_space(SPACE_SM);
             Checkbox::new(
                 &mut self.preferences.settings.security.redact_secrets_in_logs,
                 "Redact secrets in diagnostics, logs and saved query history",

@@ -127,12 +127,7 @@ async fn store_secret_reports_when_no_store_accepts_the_value() {
     );
 }
 
-/// Characterisation test for the behaviour this change deliberately leaves alone.
-///
-/// A session-only store still reports success, because turning that into a user-visible warning
-/// ("saved, but this will not survive a restart") needs a warning channel the runtime does not
-/// have, and choosing between that warning and a hard failure is the open decision recorded in
-/// #243. Pinned here so a future change to it is deliberate rather than accidental.
+/// A session-only save succeeds and reports its limited durability separately.
 #[tokio::test]
 async fn store_secret_still_succeeds_when_only_the_session_store_holds_the_secret() {
     let vault = KeyringVault::new("", std::env::temp_dir().join("db-pro-session-only")).with_session_fallback();
@@ -160,11 +155,12 @@ async fn delete_secret_reports_a_store_that_could_not_delete() {
     let dir = std::env::temp_dir().join(format!("db-pro-delete-fail-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     // Empty service name: no keyring layer, so no real credential ever leaves this test.
-    let vault = KeyringVault::new("", dir.clone()).with_fallback();
+    let mut vault = KeyringVault::new("", dir.clone());
+    vault.file_mode = FileMode::Keyring;
+    let password = fallback::hex_encode(&encryption::random_bytes::<32>().unwrap());
     let key = "delete/probe";
     vault
-        .store_secret(key, "<REDACTED>")
-        .await
+        .store_fallback(key, "<REDACTED>", &password)
         .expect("the encrypted-file fallback stores the value");
 
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).expect("chmod read-only");
@@ -173,6 +169,12 @@ async fn delete_secret_reports_a_store_that_could_not_delete() {
         .await
         .expect_err("a delete that could not be persisted must not report success");
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).expect("chmod back");
+    vault
+        .delete_secret(key)
+        .await
+        .expect("retry after restoring write access");
+    let reopened = FallbackStore::new(dir.join(PROTECTED_FILE)).unwrap();
+    assert!(reopened.retrieve(key).unwrap().is_none());
 
     assert!(
         error.to_string().contains("encrypted-file fallback"),
@@ -270,4 +272,53 @@ async fn retrieve_secret_with_disabled_keyring_falls_back_to_session_store() {
         value, None,
         "a secret absent from the fallback is genuinely absent, not a fatal error"
     );
+}
+
+#[tokio::test]
+async fn keyring_file_mode_cannot_bypass_disabled_keyring() {
+    let dir = std::env::temp_dir().join(format!("db-pro-disabled-file-{}", std::process::id()));
+    let vault = KeyringVault::new("", dir.clone())
+        .with_session_fallback()
+        .with_keyring_file_fallback();
+    assert_eq!(vault.storage_status(), SecretStorageStatus::SessionOnly);
+    assert!(!vault.file_fallback_enabled());
+    vault.store_secret("probe", "fixture").await.unwrap();
+    assert_eq!(
+        vault.retrieve_secret("probe").await.unwrap().as_deref(),
+        Some("fixture")
+    );
+    vault.delete_secret("probe").await.unwrap();
+    assert!(!dir.exists());
+}
+
+#[test]
+fn keyring_failure_updates_live_status() {
+    let vault = KeyringVault::new("test", PathBuf::new()).with_session_fallback();
+    assert_eq!(vault.storage_status(), SecretStorageStatus::OsKeyring);
+    assert!(vault.retrieve_unavailable_secret().unwrap().is_none());
+    assert_eq!(vault.storage_status(), SecretStorageStatus::SessionOnly);
+}
+
+#[test]
+fn protected_file_uses_fresh_salts_and_rejects_a_different_password() {
+    let dir = std::env::temp_dir().join(format!("db-pro-protected-{}", std::process::id()));
+    let vault = KeyringVault::new("test", dir.clone()).with_keyring_file_fallback();
+    let password = fallback::hex_encode(&encryption::random_bytes::<32>().unwrap());
+    let save = || {
+        vault.store_fallback("probe", "fixture", &password).unwrap();
+        let store = FallbackStore::new(dir.join(PROTECTED_FILE)).unwrap();
+        let blob = store.retrieve("probe").unwrap().unwrap();
+        fallback::unpack_encrypted(&blob).unwrap()
+    };
+    let (salt, nonce, ciphertext) = save();
+    let (second_salt, _, second_ciphertext) = save();
+    assert_ne!(salt, second_salt);
+    assert_ne!(ciphertext, second_ciphertext);
+    let key = encryption::derive_key(&password, &salt).unwrap();
+    assert_eq!(encryption::decrypt(&ciphertext, &nonce, &key).unwrap(), "fixture");
+    let wrong = encryption::derive_key("wrong passphrase", &salt).unwrap();
+    assert!(encryption::decrypt(&ciphertext, &nonce, &wrong).is_err());
+    assert!(!dir.join("secrets.json").exists());
+    std::fs::remove_file(dir.join(PROTECTED_FILE)).unwrap();
+    std::fs::remove_dir(dir).unwrap();
 }

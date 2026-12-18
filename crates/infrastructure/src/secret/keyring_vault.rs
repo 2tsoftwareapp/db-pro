@@ -3,21 +3,37 @@ use db_pro_core::domain::error::DbError;
 use db_pro_core::ports::SecretStore;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use super::encryption;
 use super::fallback::{self, FallbackStore};
 use super::keyring_entry::Entry as KeyringEntry;
 
-/// A `SecretStore` backed by the OS keyring with optional session/file fallbacks.
-///
-/// The encrypted-file fallback is **disabled by default**. Call
-/// `with_session_fallback()` to keep secrets only for the current process, or
-/// `with_fallback()` for the opt-in development/CI file fallback.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SecretStorageStatus {
+    OsKeyring,
+    EncryptedFileWithKeyringKey,
+    SessionOnly,
+    DevFileFallback,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FileMode {
+    Disabled,
+    #[cfg(debug_assertions)]
+    Development,
+    Keyring,
+}
+
+const PROTECTED_FILE: &str = "secrets-keyring.json";
+
+/// OS credentials with optional session and encrypted-file fallbacks.
 pub struct KeyringVault {
     service_name: String,
     fallback_dir: PathBuf,
-    allow_fallback: bool,
+    file_mode: FileMode,
+    degraded: AtomicBool,
     fallback_store: Mutex<Option<FallbackStore>>,
     allow_session_fallback: bool,
     session_secrets: Mutex<HashMap<String, String>>,
@@ -28,7 +44,7 @@ impl std::fmt::Debug for KeyringVault {
         f.debug_struct("KeyringVault")
             .field("service_name", &"[REDACTED]")
             .field("fallback_dir", &self.fallback_dir)
-            .field("allow_fallback", &self.allow_fallback)
+            .field("file_mode", &self.file_mode)
             .finish()
     }
 }
@@ -38,22 +54,54 @@ impl KeyringVault {
         Self {
             service_name: service_name.into(),
             fallback_dir,
-            allow_fallback: false,
+            file_mode: FileMode::Disabled,
+            degraded: AtomicBool::new(false),
             fallback_store: Mutex::new(None),
             allow_session_fallback: false,
             session_secrets: Mutex::new(HashMap::new()),
         }
     }
 
-    /// Enable the encrypted-file fallback for environments without an OS keyring.
-    ///
-    /// **Development and CI only.** The encryption key is derived from the
-    /// service name, which is not a secret. The shipping wiring
-    /// (`DbProRuntime::new`) enables this only for debug builds or when
-    /// `DB_PRO_ALLOW_FILE_SECRET_FALLBACK` is set explicitly (#142).
-    pub fn with_fallback(mut self) -> Self {
-        self.allow_fallback = true;
+    /// Development files are never opened by a release build, even through this builder.
+    pub fn with_fallback(self) -> Self {
+        #[cfg(debug_assertions)]
+        {
+            let mut vault = self;
+            vault.file_mode = FileMode::Development;
+            tracing::warn!("development secret file enabled without OS keyring protection");
+            vault
+        }
+        #[cfg(not(debug_assertions))]
+        self.with_keyring_file_fallback()
+    }
+
+    pub fn with_keyring_file_fallback(mut self) -> Self {
+        if !self.service_name.is_empty() {
+            self.file_mode = FileMode::Keyring;
+        }
         self
+    }
+
+    pub fn storage_status(&self) -> SecretStorageStatus {
+        #[cfg(debug_assertions)]
+        if self.file_mode == FileMode::Development {
+            return SecretStorageStatus::DevFileFallback;
+        }
+        if self.service_name.is_empty() || self.degraded.load(Ordering::Relaxed) {
+            return SecretStorageStatus::SessionOnly;
+        }
+        match self.file_mode {
+            FileMode::Keyring => SecretStorageStatus::EncryptedFileWithKeyringKey,
+            _ => SecretStorageStatus::OsKeyring,
+        }
+    }
+
+    // Keep the warning visible for the session: a later successful write does not
+    // make credentials from an earlier failed write durable.
+    fn mark_degraded(&self) {
+        if !self.degraded.swap(true, Ordering::Relaxed) {
+            tracing::warn!("OS keyring unavailable. Secrets may only be available in this session");
+        }
     }
 
     /// Keep credentials in memory when the OS keyring is unavailable.
@@ -67,7 +115,7 @@ impl KeyringVault {
 
     /// Whether the encrypted-file fallback is enabled for this vault.
     pub fn file_fallback_enabled(&self) -> bool {
-        self.allow_fallback
+        self.file_mode != FileMode::Disabled
     }
 
     /// Whether the in-memory session fallback is enabled for this vault.
@@ -85,14 +133,19 @@ impl KeyringVault {
         if let Some(store) = guard.as_ref() {
             return Ok(FallbackStore::clone_ref(store));
         }
-        let path = self.fallback_dir.join("secrets.json");
+        let path = self.fallback_dir.join(match self.file_mode {
+            FileMode::Keyring => PROTECTED_FILE,
+            #[cfg(debug_assertions)]
+            FileMode::Development => "secrets.json",
+            FileMode::Disabled => return Err(DbError::EncryptionFailed("file fallback disabled".into())),
+        });
         let store = FallbackStore::new(path)?;
         *guard = Some(FallbackStore::clone_ref(&store));
         Ok(store)
     }
 
     fn require_fallback(&self) -> Result<(), DbError> {
-        if self.allow_fallback || self.allow_session_fallback {
+        if self.file_fallback_enabled() || self.allow_session_fallback {
             Ok(())
         } else {
             Err(DbError::EncryptionFailed(
@@ -104,20 +157,58 @@ impl KeyringVault {
         }
     }
 
-    /// Derive a master encryption key from the service name.
-    ///
-    /// **DEV-ONLY**: The service name is not a secret — anyone who knows it can
-    /// derive the same key and decrypt the fallback file.
-    fn derive_master_key(&self, salt: &[u8]) -> Result<[u8; 32], DbError> {
-        encryption::derive_key(&self.service_name, salt)
+    fn file_password(&self) -> Result<Option<String>, DbError> {
+        match self.file_mode {
+            // Legacy development files are deliberately isolated from release builds.
+            #[cfg(debug_assertions)]
+            FileMode::Development => Ok(Some(self.service_name.clone())),
+            FileMode::Keyring => self.keyring_file_password(),
+            FileMode::Disabled => Ok(None),
+        }
     }
 
-    fn master_salt(&self) -> [u8; 16] {
-        let mut salt = [0u8; 16];
-        let name_bytes = self.service_name.as_bytes();
-        let len = name_bytes.len().min(16);
-        salt[..len].copy_from_slice(&name_bytes[..len]);
-        salt
+    fn keyring_file_password(&self) -> Result<Option<String>, DbError> {
+        // A separate service keeps caller-supplied credential names out of the master-key namespace.
+        let Ok(entry) = KeyringEntry::new(&format!("{}.file-key", self.service_name), "v1") else {
+            return self.file_key_unavailable();
+        };
+        // Serialize first use across worker threads. Never replace a missing key for an existing vault.
+        let _guard = self
+            .fallback_store
+            .lock()
+            .map_err(|_| DbError::Internal("fallback mutex poisoned".into()))?;
+        let password = match entry.get_password() {
+            Ok(value) => value,
+            Err(keyring::Error::NoEntry) => {
+                let exists = self
+                    .fallback_dir
+                    .join(PROTECTED_FILE)
+                    .try_exists()
+                    .map_err(|e| DbError::Io(e.to_string()))?;
+                if exists {
+                    return self.file_key_unavailable();
+                }
+                let generated = fallback::hex_encode(&encryption::random_bytes::<32>()?);
+                if entry.set_password(&generated).is_err() {
+                    return self.file_key_unavailable();
+                }
+                generated
+            }
+            Err(_) => return self.file_key_unavailable(),
+        };
+        if password.len() != 64 || !password.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(DbError::EncryptionFailed("invalid file master key".into()));
+        }
+        Ok(Some(password))
+    }
+
+    fn file_key_unavailable(&self) -> Result<Option<String>, DbError> {
+        self.mark_degraded();
+        if self.allow_session_fallback {
+            Ok(None)
+        } else {
+            Err(DbError::EncryptionFailed("file master key unavailable".into()))
+        }
     }
 
     fn keyring_entry(&self, key: &str) -> Result<KeyringEntry, keyring::Error> {
@@ -130,6 +221,25 @@ impl KeyringVault {
             ));
         }
         KeyringEntry::new(&self.service_name, key)
+    }
+
+    fn store_in_keyring(&self, key: &str, value: &str) -> bool {
+        if self.service_name.is_empty() {
+            return false;
+        }
+        if self
+            .keyring_entry(key)
+            .and_then(|entry| entry.set_password(value))
+            .is_ok()
+        {
+            return true;
+        }
+        if self.file_fallback_enabled() {
+            tracing::warn!("OS keyring refused a credential. Using the encrypted file");
+        } else {
+            self.mark_degraded();
+        }
+        false
     }
 
     fn store_session_secret(&self, key: &str, value: &str) -> Result<(), DbError> {
@@ -158,13 +268,10 @@ impl KeyringVault {
         Ok(())
     }
 
-    fn retrieve_unavailable_secret(&self, key: &str) -> Result<Option<String>, DbError> {
+    fn retrieve_unavailable_secret(&self) -> Result<Option<String>, DbError> {
+        self.mark_degraded();
         self.require_fallback()?;
-        if self.allow_fallback {
-            self.retrieve_fallback(key)
-        } else {
-            self.retrieve_session_secret(key)
-        }
+        Ok(None)
     }
 }
 
@@ -195,32 +302,16 @@ fn keyring_delete_failure(delete_result: Result<(), keyring::Error>) -> Option<S
 #[async_trait]
 impl SecretStore for KeyringVault {
     async fn store_secret(&self, key: &str, value: &str) -> Result<(), DbError> {
-        let mut stored = false;
-        if self.allow_fallback {
-            self.store_fallback(key, value)?;
-            stored = true;
+        if self.file_fallback_enabled() {
+            let Some(password) = self.file_password()? else {
+                return self.store_session_secret(key, value);
+            };
+            self.store_fallback(key, value, &password)?;
         }
         if self.allow_session_fallback {
             self.store_session_secret(key, value)?;
-            stored = true;
         }
-
-        // Best-effort OS keyring write. A refusal is the documented degradation path of a release
-        // build (the session store keeps the secret for this process only), but it must not be
-        // silent: #243 (K-1) records the silent version, where a denied keyring still reported the
-        // connection as saved and the user only found out after a restart, when connecting failed
-        // with "password not found in secret store".
-        if let Ok(entry) = self.keyring_entry(key) {
-            match entry.set_password(value) {
-                Ok(()) => stored = true,
-                Err(error) => tracing::warn!(
-                    %error,
-                    "OS keyring did not accept the secret; it will not survive a restart unless another store holds it"
-                ),
-            }
-        }
-
-        if stored {
+        if self.store_in_keyring(key, value) || self.file_fallback_enabled() || self.allow_session_fallback {
             Ok(())
         } else {
             Err(DbError::Internal(
@@ -231,60 +322,33 @@ impl SecretStore for KeyringVault {
         }
     }
 
-    // cc-scan:allow COMPLEXITY — classifier/dispatch ladder — one case per branch
     async fn retrieve_secret(&self, key: &str) -> Result<Option<String>, DbError> {
-        // Check local encrypted vault first if enabled (avoids OS keychain prompt on every launch)
-        if self.allow_fallback {
-            if let Ok(Some(value)) = self.retrieve_fallback(key) {
-                return Ok(Some(value));
-            }
-        }
         if self.allow_session_fallback {
-            if let Ok(Some(value)) = self.retrieve_session_secret(key) {
+            if let Some(value) = self.retrieve_session_secret(key)? {
                 return Ok(Some(value));
             }
         }
-
-        let entry = match self.keyring_entry(key) {
-            Ok(e) => e,
-            // Empty service name ⇒ keyring deterministically disabled (see `build_secret_store`):
-            // treat like "unavailable" and fall through to the fallback instead of fatal erroring.
-            Err(e) if self.service_name.is_empty() => {
-                tracing::debug!("OS keyring disabled (empty service name): {e}");
-                return self.retrieve_unavailable_secret(key);
+        if self.file_fallback_enabled() {
+            if let Some(value) = self.retrieve_fallback(key)? {
+                return Ok(Some(value));
             }
-            Err(e) if is_keyring_unavailable(&e) => {
-                tracing::warn!("OS keyring unavailable: {e}");
-                return self.retrieve_unavailable_secret(key);
-            }
-            Err(e) => {
-                return Err(DbError::Internal(format!("keyring entry creation failed: {e}")));
-            }
-        };
-
-        match entry.get_password() {
+        }
+        if self.service_name.is_empty() {
+            self.require_fallback()?;
+            return Ok(None);
+        }
+        match self.keyring_entry(key).and_then(|entry| entry.get_password()) {
             Ok(value) => Ok(Some(value)),
-            Err(keyring::Error::NoEntry) => {
-                if !self.allow_fallback && !self.allow_session_fallback {
-                    Ok(None)
-                } else if self.allow_fallback {
-                    self.retrieve_fallback(key)
-                } else {
-                    self.retrieve_session_secret(key)
-                }
-            }
-            Err(e) if is_keyring_unavailable(&e) => {
-                tracing::warn!("OS keyring unavailable: {e}");
-                self.retrieve_unavailable_secret(key)
-            }
-            Err(e) => Err(DbError::Internal(format!("keyring get_password failed: {e}"))),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(error) if is_keyring_unavailable(&error) => self.retrieve_unavailable_secret(),
+            Err(error) => Err(DbError::Internal(format!("keyring read failed: {error}"))),
         }
     }
 
     async fn delete_secret(&self, key: &str) -> Result<(), DbError> {
         let mut failures: Vec<String> = Vec::new();
 
-        if self.allow_fallback {
+        if self.file_fallback_enabled() {
             match self.get_or_init_fallback() {
                 Ok(store) => {
                     if let Err(error) = store.delete(key) {
@@ -320,29 +384,24 @@ impl SecretStore for KeyringVault {
 }
 
 impl KeyringVault {
-    fn store_fallback(&self, key: &str, value: &str) -> Result<(), DbError> {
-        let salt = self.master_salt();
-        let master_key = self.derive_master_key(&salt)?;
+    fn store_fallback(&self, key: &str, value: &str, password: &str) -> Result<(), DbError> {
+        let salt = encryption::random_bytes::<16>()?;
+        let master_key = encryption::derive_key(password, &salt)?;
         let (ciphertext, nonce) = encryption::encrypt(value, &master_key)?;
         let blob = fallback::pack_encrypted(&salt, &nonce, &ciphertext);
-
-        let store = self.get_or_init_fallback()?;
-        store.store(key, blob)?;
-        tracing::info!("secret also stored in the encrypted-file fallback (development/CI fallback)");
-        Ok(())
+        self.get_or_init_fallback()?.store(key, blob)
     }
 
     fn retrieve_fallback(&self, key: &str) -> Result<Option<String>, DbError> {
-        let store = self.get_or_init_fallback()?;
-        let blob = match store.retrieve(key)? {
-            Some(b) => b,
-            None => return Ok(None),
+        let Some(blob) = self.get_or_init_fallback()?.retrieve(key)? else {
+            return Ok(None);
         };
-
+        let Some(password) = self.file_password()? else {
+            return Ok(None);
+        };
         let (salt, nonce, ciphertext) = fallback::unpack_encrypted(&blob)?;
-        let master_key = self.derive_master_key(&salt)?;
-        let plaintext = encryption::decrypt(&ciphertext, &nonce, &master_key)?;
-        Ok(Some(plaintext))
+        let master_key = encryption::derive_key(&password, &salt)?;
+        encryption::decrypt(&ciphertext, &nonce, &master_key).map(Some)
     }
 }
 

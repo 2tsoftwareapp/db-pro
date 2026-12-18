@@ -39,12 +39,11 @@ use translate::translate_command;
 
 fn main() -> Result<(), Box<dyn Error>> {
     init_tracing();
-    // Local cargo binaries must not poke the OS keyring — every launch was prompting
-    // Keychain / Credential Manager. Packaged installs keep the default (keyring on).
+    // Avoid keychain prompts when iterating on a local debug binary.
     configure_dev_secret_store();
     let tokio_runtime = Builder::new_multi_thread().enable_all().build()?;
     let data_dir = resolve_data_dir();
-    let (bridge, command_rx, event_tx) = TaskBridge::with_channels();
+    let (mut bridge, command_rx, event_tx) = TaskBridge::with_channels();
 
     let (copy_runtime, runtime_tx, runtime_rx) = tokio_runtime.block_on(async {
         let runtime = DbProRuntime::new(data_dir).await?;
@@ -63,6 +62,17 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     spawn_event_pump(runtime_rx, event_tx, tokio_runtime.handle().clone());
 
+    let status_runtime = std::sync::Arc::clone(&copy_runtime);
+    bridge.set_secret_storage_provider(move || {
+        use db_pro_runtime::SecretStorageStatus as Status;
+        use db_pro_ui::runtime::UiSecretStorage;
+        match status_runtime.secret_storage_status() {
+            Status::OsKeyring => UiSecretStorage::OsKeyring,
+            Status::EncryptedFileWithKeyringKey => UiSecretStorage::EncryptedFileWithKeyringKey,
+            Status::SessionOnly => UiSecretStorage::SessionOnly,
+            Status::DevFileFallback => UiSecretStorage::DevFileFallback,
+        }
+    });
     run_native_app(
         bridge,
         table_copy_port::live(copy_runtime, tokio_runtime.handle().clone()),
@@ -161,7 +171,10 @@ fn init_tracing() {
     // Best-effort: a global tracing subscriber may already be installed when
     // the app is embedded in a host process, which is not a failure.
     let _ = tracing_subscriber::fmt()
-        .with_env_filter(std::env::var("RUST_LOG").unwrap_or_else(|_| "db_pro_runtime=info".to_owned()))
+        .with_env_filter(
+            std::env::var("RUST_LOG")
+                .unwrap_or_else(|_| "db_pro_runtime=info,db_pro_infrastructure::secret=warn".to_owned()),
+        )
         .try_init();
 }
 
@@ -169,33 +182,24 @@ fn non_empty_env(key: &str) -> Option<std::ffi::OsString> {
     std::env::var_os(key).filter(|value| !value.is_empty())
 }
 
-/// For binaries launched from `target/debug` or `target/release`, disable the OS keyring
-/// unless the developer explicitly opted in. Packaged installs are unaffected.
 fn configure_dev_secret_store() {
     use db_pro_runtime::{DISABLE_KEYRING_ENV, USE_KEYRING_ENV};
 
     if non_empty_env(USE_KEYRING_ENV).is_some() || non_empty_env(DISABLE_KEYRING_ENV).is_some() {
         return;
     }
-    if !is_cargo_target_binary() {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    if !exe
+        .to_str()
+        .is_some_and(|path| db_pro_runtime::is_dev_secret_store_path(cfg!(debug_assertions), path))
+    {
         return;
     }
     // SAFETY: single-threaded — called before the tokio runtime is built.
     std::env::set_var(DISABLE_KEYRING_ENV, "1");
     tracing::info!("cargo-target binary: OS keyring disabled (set {USE_KEYRING_ENV}=1 to enable Keychain prompts)");
-}
-
-fn is_cargo_target_binary() -> bool {
-    std::env::current_exe()
-        .ok()
-        .as_ref()
-        .and_then(|path| path.to_str())
-        .is_some_and(|path| {
-            path.contains("/target/debug/")
-                || path.contains("/target/release/")
-                || path.contains("\\target\\debug\\")
-                || path.contains("\\target\\release\\")
-        })
 }
 
 fn sample_sqlite_connection_config(path: &std::path::Path) -> db_pro_core::domain::connection::ConnectionConfig {
@@ -473,6 +477,10 @@ fn run_native_app(
             creation_context.egui_ctx.enable_accesskit();
             let mut app = DbProApp::with_task_bridge_and_storage(bridge, creation_context.storage);
             app.set_table_copy_connector(table_copy);
+            #[cfg(feature = "capture")]
+            if std::env::var("DB_PRO_CAPTURE_SETTINGS").as_deref() == Ok("security") {
+                app.open_security_settings_for_capture();
+            }
             #[cfg(target_os = "macos")]
             {
                 let app_menu = app_menu::AppMenu::install()?;
