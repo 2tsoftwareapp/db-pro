@@ -37,6 +37,35 @@ fn canonical_extended_json_preserves_bson_id_and_int64() {
 }
 
 #[test]
+fn mongo_json_parsers_reject_excessive_nesting() {
+    const EXCESSIVE_DEPTH: usize = 220;
+    let nested_array = format!("{}0{}", "[".repeat(EXCESSIVE_DEPTH), "]".repeat(EXCESSIVE_DEPTH));
+    let nested_object = format!(
+        "{}0{}",
+        r#"{"child":"#.repeat(EXCESSIVE_DEPTH),
+        "}".repeat(EXCESSIVE_DEPTH)
+    );
+    let errors = [
+        parse_document(&nested_object).unwrap_err(),
+        parse_value(&nested_array).unwrap_err(),
+        parse_read_pipeline(&format!(r#"[{{"$match":{{"a":{nested_array}}}}}]"#)).unwrap_err(),
+    ];
+    for error in errors {
+        assert!(matches!(error, DbError::Validation(message) if message.contains("maximum depth")));
+    }
+}
+
+#[test]
+fn json_depth_ignores_string_delimiters_and_counts_only_open_containers() {
+    let brackets = "[".repeat(MAX_JSON_DEPTH + 1);
+    let siblings = ["{}"; MAX_JSON_DEPTH + 1].join(",");
+    let input = format!(r#"{{"text":"\"{brackets}\\","items":[{siblings}]}}"#);
+    let document = parse_document(&input).unwrap();
+    assert_eq!(document.get_str("text").unwrap(), format!("\"{brackets}\\"));
+    assert_eq!(document.get_array("items").unwrap().len(), MAX_JSON_DEPTH + 1);
+}
+
+#[test]
 fn canonical_value_wrapper_preserves_null_and_missing_distinction() {
     let bytes = bson::to_vec(&doc! {"value": Bson::Null}).unwrap();
     assert_eq!(decode_value(&bytes).unwrap(), Bson::Null);
