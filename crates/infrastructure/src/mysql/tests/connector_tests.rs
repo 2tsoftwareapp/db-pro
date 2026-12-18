@@ -207,6 +207,7 @@ async fn recorded_batch_connection_is_what_cancel_targets() {
     connector.pools.write().await.insert(
         handle_id,
         MySqlEntry {
+            changes: Default::default(),
             pool,
             max_rows: 10,
             query_timeout: std::time::Duration::from_secs(5),
@@ -248,6 +249,7 @@ async fn execute_batch_that_never_starts_does_not_leave_a_connection_published()
     connector.pools.write().await.insert(
         handle_id,
         MySqlEntry {
+            changes: Default::default(),
             pool,
             max_rows: 10,
             query_timeout: std::time::Duration::from_secs(5),

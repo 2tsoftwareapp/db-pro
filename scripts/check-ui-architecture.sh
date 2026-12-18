@@ -29,7 +29,6 @@ fi
 expected_fields=$(cat <<'EOF'
 agent
 connection
-document
 feedback
 gallery_state
 initial_frames_count

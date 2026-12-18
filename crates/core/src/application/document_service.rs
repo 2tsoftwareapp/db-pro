@@ -88,6 +88,7 @@ impl DocumentService {
 
     pub async fn execute(&self, id: &ConnectionId, action: DocumentAction) -> Result<DocumentResponse, DbError> {
         match action {
+            DocumentAction::Changes(_) => Err(DbError::Unsupported("Changes require a SQL connection".into())),
             DocumentAction::ListDatabases => self.list_databases(id).await.map(DocumentResponse::Databases),
             DocumentAction::ListCollections { database } => {
                 let names = self.list_collections(id, &database).await?;

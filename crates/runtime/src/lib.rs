@@ -161,7 +161,7 @@ impl DbProRuntime {
         let meta_path = data_dir.join("meta.db");
         let meta_store = SQLiteMetaStore::new(&meta_path.to_string_lossy()).await?;
         let secret_store = Arc::new(build_secret_store(secrets_dir));
-        let connector = Arc::new(CompositeConnector::new());
+        let connector = Arc::new(CompositeConnector::new().with_journal(meta_path));
         let registry = Arc::new(ConnectionRegistry::new());
 
         let connections = Arc::new(

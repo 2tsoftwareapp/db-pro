@@ -118,6 +118,7 @@ pub enum DocumentUpdateOutcome {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DocumentAction {
+    Changes(crate::domain::change_journal::ChangeCommand),
     ListDatabases,
     ListCollections {
         database: String,

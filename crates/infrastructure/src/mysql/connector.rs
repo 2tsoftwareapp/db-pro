@@ -1,4 +1,7 @@
+use crate::server_changes::{validation, ServerSession, ServerTx};
 use async_trait::async_trait;
+use db_pro_core::domain::change_journal::{ChangeCommand, ChangeEvent};
+use db_pro_core::domain::connection::DriverType;
 use db_pro_core::domain::connection::{ConnectionConfig, ConnectionHandle, SslMode};
 use db_pro_core::domain::error::DbError;
 use db_pro_core::domain::query::{CellValue, QueryParam};
@@ -19,6 +22,7 @@ use super::introspect::MySqlIntrospect;
 use super::query_mapper::MySqlQueryMapper;
 
 struct MySqlEntry {
+    changes: ServerSession,
     pool: MySqlPool,
     max_rows: u64,
     query_timeout: Duration,
@@ -29,6 +33,7 @@ struct MySqlEntry {
 }
 
 pub struct MySqlConnector {
+    pub(crate) meta_path: Option<std::path::PathBuf>,
     pools: RwLock<HashMap<u64, MySqlEntry>>,
     next_id: AtomicU64,
 }
@@ -36,6 +41,7 @@ pub struct MySqlConnector {
 impl MySqlConnector {
     pub fn new() -> Self {
         Self {
+            meta_path: None,
             pools: RwLock::new(HashMap::new()),
             next_id: AtomicU64::new(1),
         }
@@ -413,6 +419,7 @@ impl MySqlConnector {
                 results: Vec::new(),
                 error: DbError::ConnectionFailed("no MySQL pool for handle".into()),
             })?;
+        entry.changes.batch(DriverType::Mysql, statements).map_err(validation)?;
         let pool = entry.pool.clone();
         let session = entry.open_session.clone();
         drop(pools);
@@ -606,6 +613,7 @@ impl MySqlConnector {
             .ok_or_else(|| DbError::ConnectionFailed("no MySQL pool for handle".into()))?;
         let timeout = entry.query_timeout;
         let max_rows = max_rows_override.unwrap_or(entry.max_rows);
+        entry.changes.read(DriverType::Mysql, sql)?;
         let pool = entry.pool.clone();
         let session = entry.open_session.clone();
         drop(pools);
@@ -699,6 +707,7 @@ impl MySqlConnector {
             .get(&handle.0)
             .ok_or_else(|| DbError::ConnectionFailed("no MySQL pool for handle".into()))?;
         let timeout = entry.query_timeout;
+        entry.changes.read(DriverType::Mysql, sql)?;
         let pool = entry.pool.clone();
         let session = entry.open_session.clone();
         drop(pools);
@@ -799,6 +808,7 @@ impl MySqlConnector {
         let entry = pools
             .get(&handle.0)
             .ok_or_else(|| DbError::ConnectionFailed("no MySQL pool for handle".into()))?;
+        entry.changes.read(DriverType::Mysql, sql)?;
         let pool = entry.pool.clone();
         let session = entry.open_session.clone();
         drop(pools);
@@ -901,7 +911,10 @@ fn mysql_engine_lookup(table: &str) -> Result<(String, Vec<QueryParam>), DbError
     })
 }
 
-async fn validate_mysql_atomic_targets(conn: &mut sqlx::MySqlConnection, targets: &[String]) -> Result<(), DbError> {
+pub(crate) async fn validate_mysql_atomic_targets(
+    conn: &mut sqlx::MySqlConnection,
+    targets: &[String],
+) -> Result<(), DbError> {
     for table in targets {
         let (_, _, qualified) = mysql_target_parts(table)?;
         // Opening the table holds its metadata lock until the transaction ends,
@@ -953,12 +966,39 @@ async fn open_pool(config: &ConnectionConfig, password: &str) -> Result<MySqlPoo
 
 #[async_trait]
 impl DbConnector for MySqlConnector {
+    async fn change(&self, handle: &ConnectionHandle, cmd: ChangeCommand) -> Result<ChangeEvent, DbError> {
+        let pools = self.pools.read().await;
+        let entry = pools
+            .get(&handle.0)
+            .ok_or_else(|| DbError::ConnectionFailed("Connection closed".into()))?;
+        let changes = entry.changes.clone();
+        let timeout = entry.query_timeout;
+        let pool = entry.pool.clone();
+        drop(pools);
+        tokio::time::timeout(timeout, async {
+            let mut tx = pool.begin().await.map_err(crate::error::from_sqlx)?;
+            let result = changes.command(&mut ServerTx::My(&mut tx), cmd.clone()).await?;
+            if matches!(cmd, ChangeCommand::Undo(_) | ChangeCommand::ConfirmWrite { .. }) {
+                tx.commit().await.map_err(crate::error::from_sqlx)?;
+                changes.committed(&cmd, result)
+            } else {
+                tx.rollback().await.map_err(crate::error::from_sqlx)?;
+                Ok(result)
+            }
+        })
+        .await
+        .map_err(|_| DbError::QueryTimeout {
+            timeout_ms: timeout.as_millis() as u64,
+        })?
+    }
+
     async fn connect(&self, config: &ConnectionConfig, password: &str) -> Result<ConnectionHandle, DbError> {
         let pool = open_pool(config, password).await?;
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         self.pools.write().await.insert(
             id,
             MySqlEntry {
+                changes: ServerSession::new(config, self.meta_path.as_deref())?,
                 pool,
                 max_rows: config.max_rows,
                 query_timeout: Duration::from_millis(config.query_timeout_ms.max(100)),
@@ -1134,6 +1174,7 @@ impl DbConnector for MySqlConnector {
             error: DbError::ConnectionFailed("no MySQL pool for handle".into()),
         })?;
         let timeout = entry.query_timeout;
+        let mut journal = entry.changes.grid(statements).map_err(validation)?;
         let pool = entry.pool.clone();
         let session = entry.open_session.clone();
         drop(pools);
@@ -1237,13 +1278,18 @@ impl DbConnector for MySqlConnector {
                 });
             }
 
-            let affected = match sqlx::query_with(sqlx::AssertSqlSafe(statement.sql.clone()), args)
-                .execute(&mut *conn)
-                .await
-            {
-                Ok(result) => result.rows_affected(),
+            let execution = if let Some(journal) = journal.as_mut() {
+                journal.execute(ServerTx::My(&mut conn), index, statement).await
+            } else {
+                sqlx::query_with(sqlx::AssertSqlSafe(statement.sql.clone()), args)
+                    .execute(&mut *conn)
+                    .await
+                    .map(|result| result.rows_affected())
+                    .map_err(crate::error::from_sqlx)
+            };
+            let affected = match execution {
+                Ok(count) => count,
                 Err(error) => {
-                    let error = DbError::QueryFailed(format!("MySQL statement {index} failed: {error}"));
                     let (error, outcome) = rollback_mysql_transaction(&mut conn, timeout, error).await;
                     return Err(TransactionFailure {
                         phase: TransactionFailurePhase::Statement,
@@ -1297,6 +1343,17 @@ impl DbConnector for MySqlConnector {
             });
         }
 
+        if let Some(journal) = journal {
+            if let Err(error) = journal.persist().await {
+                return Err(TransactionFailure {
+                    phase: TransactionFailurePhase::Commit,
+                    statement_index: statements.len(),
+                    outcome: TransactionFailureOutcome::Unknown,
+                    results,
+                    error,
+                });
+            }
+        }
         Ok(results)
     }
 
@@ -1352,7 +1409,7 @@ impl DbConnector for MySqlConnector {
     }
 }
 
-struct MySqlDialect;
+pub(crate) struct MySqlDialect;
 impl db_pro_core::ports::SqlDialect for MySqlDialect {
     fn placeholder(&self, _index: usize) -> String {
         "?".to_string()

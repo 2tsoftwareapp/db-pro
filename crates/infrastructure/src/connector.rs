@@ -22,7 +22,7 @@ use crate::sqlserver::connector::SqlServerConnector;
 // Provider factories — one per driver, registered at startup
 // ---------------------------------------------------------------------------
 
-struct PostgresFactory;
+struct PostgresFactory(Option<std::path::PathBuf>);
 #[async_trait]
 impl ProviderFactory for PostgresFactory {
     fn driver(&self) -> db_pro_core::domain::connection::DriverType {
@@ -34,7 +34,9 @@ impl ProviderFactory for PostgresFactory {
     }
 
     fn build(&self) -> Box<dyn DbConnector> {
-        Box::new(PostgresConnector::new())
+        let mut connector = PostgresConnector::new();
+        connector.meta_path = self.0.clone();
+        Box::new(connector)
     }
 
     async fn test_connection(&self, config: &ConnectionConfig, password: &str) -> Result<(), DbError> {
@@ -42,7 +44,7 @@ impl ProviderFactory for PostgresFactory {
     }
 }
 
-struct SqliteFactory;
+struct SqliteFactory(Option<std::path::PathBuf>);
 #[async_trait]
 impl ProviderFactory for SqliteFactory {
     fn driver(&self) -> db_pro_core::domain::connection::DriverType {
@@ -54,7 +56,9 @@ impl ProviderFactory for SqliteFactory {
     }
 
     fn build(&self) -> Box<dyn DbConnector> {
-        Box::new(SQLiteConnector::new())
+        let mut connector = SQLiteConnector::new();
+        connector.meta_path = self.0.clone();
+        Box::new(connector)
     }
 
     async fn test_connection(&self, config: &ConnectionConfig, password: &str) -> Result<(), DbError> {
@@ -62,7 +66,7 @@ impl ProviderFactory for SqliteFactory {
     }
 }
 
-struct MySqlFactory;
+struct MySqlFactory(Option<std::path::PathBuf>);
 #[async_trait]
 impl ProviderFactory for MySqlFactory {
     fn driver(&self) -> db_pro_core::domain::connection::DriverType {
@@ -74,7 +78,9 @@ impl ProviderFactory for MySqlFactory {
     }
 
     fn build(&self) -> Box<dyn DbConnector> {
-        Box::new(MySqlConnector::new())
+        let mut connector = MySqlConnector::new();
+        connector.meta_path = self.0.clone();
+        Box::new(connector)
     }
 
     async fn test_connection(&self, config: &ConnectionConfig, password: &str) -> Result<(), DbError> {
@@ -152,20 +158,27 @@ pub struct CompositeConnector {
 }
 
 impl CompositeConnector {
+    pub fn with_journal(mut self, path: std::path::PathBuf) -> Self {
+        self.register_factory(Box::new(PostgresFactory(Some(path.clone()))));
+        self.register_factory(Box::new(MySqlFactory(Some(path.clone()))));
+        self.register_factory(Box::new(SqliteFactory(Some(path))));
+        self
+    }
+
     pub fn new() -> Self {
         let mut factories: HashMap<db_pro_core::domain::connection::DriverType, Box<dyn ProviderFactory>> =
             HashMap::new();
         factories.insert(
             db_pro_core::domain::connection::DriverType::Postgres,
-            Box::new(PostgresFactory),
+            Box::new(PostgresFactory(None)),
         );
         factories.insert(
             db_pro_core::domain::connection::DriverType::SQLite,
-            Box::new(SqliteFactory),
+            Box::new(SqliteFactory(None)),
         );
         factories.insert(
             db_pro_core::domain::connection::DriverType::Mysql,
-            Box::new(MySqlFactory),
+            Box::new(MySqlFactory(None)),
         );
         factories.insert(
             db_pro_core::domain::connection::DriverType::SqlServer,
@@ -308,11 +321,31 @@ impl Default for CompositeConnector {
 
 #[async_trait]
 impl DbConnector for CompositeConnector {
+    async fn change(
+        &self,
+        handle: &db_pro_core::domain::connection::ConnectionHandle,
+        command: db_pro_core::domain::change_journal::ChangeCommand,
+    ) -> Result<db_pro_core::domain::change_journal::ChangeEvent, DbError> {
+        let (connector, inner) = self.clone_connection(handle)?;
+        connector.change(&inner, command).await
+    }
+
     async fn connect(
         &self,
         config: &ConnectionConfig,
         password: &str,
     ) -> Result<db_pro_core::domain::connection::ConnectionHandle, DbError> {
+        use db_pro_core::domain::connection::DriverType;
+        if config.is_production()
+            && !matches!(
+                config.driver,
+                DriverType::Postgres | DriverType::Mysql | DriverType::SQLite
+            )
+        {
+            return Err(DbError::Unsupported(
+                "Production Guard is unavailable for this driver".into(),
+            ));
+        }
         if config.driver == db_pro_core::domain::connection::DriverType::MongoDb {
             let options = mongo_config(config)?;
             let inner_handle = self.mongo.connect(&options, password).await?;
@@ -417,6 +450,23 @@ impl DbConnector for CompositeConnector {
         params: &[db_pro_core::domain::query::QueryParam],
     ) -> Result<u64, DbError> {
         let (connector, inner) = self.clone_connection(handle)?;
+        if db_pro_core::application::table_data_service::grid_target().is_some() {
+            use db_pro_core::ports::{ParameterizedTransactionStatement, TransactionStatementResult};
+            let statement = ParameterizedTransactionStatement {
+                sql: sql.to_owned(),
+                params: params.to_vec(),
+                expect_affected_rows: true,
+                max_affected_rows: Some(1),
+            };
+            let result = connector
+                .execute_parameterized_transaction(&inner, &[statement])
+                .await
+                .map_err(|failure| failure.error)?;
+            return match result.as_slice() {
+                [TransactionStatementResult::Affected { row_count, .. }] => Ok(*row_count),
+                _ => Err(DbError::Internal("Expected one row mutation result".into())),
+            };
+        }
         connector.execute(&inner, sql, params).await
     }
 

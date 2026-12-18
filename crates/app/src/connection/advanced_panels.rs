@@ -313,6 +313,8 @@ impl<'view, 'bridge> super::view::ConnectionDialogView<'view, 'bridge> {
                     .label(t!("connection.tags_label"))
                     .leading_icon(Icon::Tag)
                     .show(ui);
+                ui.label(RichText::new("Change history · journal:exclude=table, journal:exclude-masked, journal:max-entries=1000, journal:max-days=30, guard:max-rows=100")
+                    .font(font_caption()).color(self.theme.text_muted));
             },
         );
         self.dialog.tags_panel_open = open;

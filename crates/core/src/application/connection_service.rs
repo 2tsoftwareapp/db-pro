@@ -10,6 +10,15 @@ use super::registry::{ConnectionRegistry, RegisterResult};
 #[path = "connection_update.rs"]
 mod connection_update;
 
+tokio::task_local! {
+    static CONNECTING_ID: ConnectionId;
+}
+
+/// The saved profile identity is separate from the reusable connection config.
+pub fn connecting_id() -> Option<ConnectionId> {
+    CONNECTING_ID.try_with(|id| *id).ok()
+}
+
 pub struct ConnectionService {
     connector: Box<dyn DbConnector>,
     repo: Box<dyn ConnectionRepository>,
@@ -273,9 +282,11 @@ impl ConnectionService {
 
         let mut config = connection.config.clone();
         self.hydrate_ssh_password(id, &mut config).await?;
-        let handle = self
-            .connector
-            .connect(&config, password_for_driver(&config, &password))
+        let handle = CONNECTING_ID
+            .scope(
+                *id,
+                self.connector.connect(&config, password_for_driver(&config, &password)),
+            )
             .await?;
 
         match self.registry.register_or_get(*id, handle) {

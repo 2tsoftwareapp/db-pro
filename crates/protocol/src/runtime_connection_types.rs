@@ -93,7 +93,7 @@ impl Default for UiConnectionDraft {
             group: String::new(),
             tags: String::new(),
             favorite: false,
-            environment: "Development".to_owned(),
+            environment: "Local".to_owned(),
             ssh_tunnel_enabled: false,
             ssh_host: String::new(),
             ssh_port: String::new(),

@@ -85,7 +85,7 @@ pub const CLOUD_PRESET_OPTIONS: &[CloudPresetOption] = &[
     },
 ];
 
-pub const ENVIRONMENT_OPTIONS: &[&str] = &["Development", "Staging", "Production", "Custom"];
+pub const ENVIRONMENT_OPTIONS: &[&str] = &["Local", "Staging", "Production", "Custom"];
 pub const SSL_MODE_OPTIONS: &[&str] = &["Disable", "Require", "Verify CA", "Verify Full"];
 pub const AUTH_KIND_OPTIONS: &[&str] = &["Password", "Ephemeral token"];
 
@@ -153,7 +153,7 @@ pub fn index_to_environment(idx: usize) -> &'static str {
         1 => "Staging",
         2 => "Production",
         3 => "Custom",
-        _ => "Development",
+        _ => "Local",
     }
 }
 

@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::domain::change_journal::{Operation, RowImage};
 use crate::domain::connection::ConnectionId;
 use crate::domain::error::DbError;
 use crate::domain::query::{CellValue, QueryResult};
@@ -31,6 +32,51 @@ pub enum TableDataMutation {
         columns: Vec<String>,
         values: Vec<CellValue>,
     },
+}
+
+/// Bind identities travel with the commit, so drivers never parse generated SQL.
+pub struct GridTarget {
+    pub schema: String,
+    pub table: String,
+    pub mutations: Vec<(Operation, RowImage)>,
+}
+
+impl GridTarget {
+    fn single(schema: &str, table: &str, operation: Operation, columns: &[String], values: &[CellValue]) -> Arc<Self> {
+        Arc::new(Self {
+            schema: schema.into(),
+            table: table.into(),
+            mutations: vec![(operation, row_image(columns, values))],
+        })
+    }
+}
+
+fn row_image(columns: &[String], values: &[CellValue]) -> RowImage {
+    columns
+        .iter()
+        .cloned()
+        .zip(values.iter().map(sql_builder::cell_to_param))
+        .collect()
+}
+
+impl TableDataMutation {
+    fn journal_target(&self) -> (Operation, RowImage) {
+        match self {
+            Self::Insert { columns, values } => (Operation::Insert, row_image(columns, values)),
+            Self::Update {
+                pk_columns, pk_values, ..
+            } => (Operation::Update, row_image(pk_columns, pk_values)),
+            Self::Delete { pk_columns, pk_values } => (Operation::Delete, row_image(pk_columns, pk_values)),
+        }
+    }
+}
+
+tokio::task_local! {
+    static GRID_TARGET: Arc<GridTarget>;
+}
+
+pub fn grid_target() -> Option<Arc<GridTarget>> {
+    GRID_TARGET.try_with(Arc::clone).ok()
 }
 
 pub struct TableDataService {
@@ -140,7 +186,10 @@ impl TableDataService {
         let handle = self.resolve_handle(connection_id)?;
         let dialect = self.connector.dialect(&handle)?;
         let (sql, params) = sql_builder::build_insert(dialect.as_ref(), schema, table, columns, values)?;
-        let affected_rows = self.connector.execute(&handle, &sql, &params).await?;
+        let target = GridTarget::single(schema, table, Operation::Insert, columns, values);
+        let affected_rows = GRID_TARGET
+            .scope(target, self.connector.execute(&handle, &sql, &params))
+            .await?;
         if affected_rows == 0 {
             return Err(DbError::NotFound(format!("row not found in {schema}.{table}")));
         }
@@ -178,7 +227,10 @@ impl TableDataService {
         let dialect = self.connector.dialect(&handle)?;
         let (sql, params) =
             sql_builder::build_update(dialect.as_ref(), schema, table, columns, values, pk_columns, pk_values)?;
-        let affected_rows = self.connector.execute(&handle, &sql, &params).await?;
+        let target = GridTarget::single(schema, table, Operation::Update, pk_columns, pk_values);
+        let affected_rows = GRID_TARGET
+            .scope(target, self.connector.execute(&handle, &sql, &params))
+            .await?;
         require_single_row_mutation(affected_rows, schema, table)
     }
 
@@ -202,7 +254,10 @@ impl TableDataService {
         let handle = self.resolve_handle(connection_id)?;
         let dialect = self.connector.dialect(&handle)?;
         let (sql, params) = sql_builder::build_delete(dialect.as_ref(), schema, table, pk_columns, pk_values)?;
-        let affected_rows = self.connector.execute(&handle, &sql, &params).await?;
+        let target = GridTarget::single(schema, table, Operation::Delete, pk_columns, pk_values);
+        let affected_rows = GRID_TARGET
+            .scope(target, self.connector.execute(&handle, &sql, &params))
+            .await?;
         require_single_row_mutation(affected_rows, schema, table)
     }
 

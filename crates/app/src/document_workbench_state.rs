@@ -23,18 +23,18 @@ pub(super) struct DocumentWorkbenchState {
 }
 
 impl DocumentWorkbenchState {
-    pub fn reset_for_connection(&mut self, connection_id: String) {
+    pub(super) fn reset_for_connection(&mut self, connection_id: String) {
         *self = Self { connection_id: Some(connection_id), filter: "{}".into(), pipeline: "[{\"$match\":{}}]".into(), ..Self::default() };
     }
 
-    pub fn prepare_request(&mut self, request_id: RequestId) -> Option<String> {
+    pub(super) fn start_request(&mut self, request_id: RequestId) -> Option<String> {
         let connection_id = self.connection_id.clone()?;
         self.pending_request = Some(request_id);
         self.error = None;
         Some(connection_id)
     }
 
-    pub fn apply(&mut self, request_id: RequestId, connection_id: &str, response: DocumentResponse) -> bool {
+    pub(super) fn apply(&mut self, request_id: RequestId, connection_id: &str, response: DocumentResponse) -> bool {
         if self.pending_request != Some(request_id) || self.connection_id.as_deref() != Some(connection_id) {
             return false;
         }
@@ -64,7 +64,7 @@ impl DocumentWorkbenchState {
         false
     }
 
-    pub fn fail(&mut self, request_id: RequestId, message: String) {
+    pub(super) fn fail(&mut self, request_id: RequestId, message: String) {
         if self.pending_request == Some(request_id) {
             self.pending_request = None;
             self.error = Some(message);

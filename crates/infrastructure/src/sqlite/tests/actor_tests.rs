@@ -3,6 +3,7 @@ use super::*;
 
 fn memory_actor() -> SqliteActor {
     SqliteActor {
+        session: Session::default(),
         conn: rusqlite::Connection::open_in_memory().expect("in-memory sqlite should open"),
     }
 }

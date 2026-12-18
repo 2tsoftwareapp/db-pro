@@ -568,16 +568,16 @@ impl DbProApp {
         self.connection.lifecycle.set_connected(true);
         self.workspace.activity = Activity::Queries;
         self.workspace.active_tab = WorkspaceTab::Query;
-        self.document.reset_for_connection(id);
-        self.document.databases = vec!["app".into()];
-        self.document.database = Some("app".into());
-        self.document.collections = vec!["users".into(), "events".into()];
-        self.document.collection = Some("users".into());
+        self.query.document.reset_for_connection(id);
+        self.query.document.databases = vec!["app".into()];
+        self.query.document.database = Some("app".into());
+        self.query.document.collections = vec!["users".into(), "events".into()];
+        self.query.document.collection = Some("users".into());
         match state {
-            "loading" => self.document.pending_request = Some(self.next_request_id()),
-            "error" => self.document.error = Some("MongoDB query failed; check the filter and retry".into()),
+            "loading" => self.query.document.pending_request = Some(self.next_request_id()),
+            "error" => self.query.document.error = Some("MongoDB query failed; check the filter and retry".into()),
             "normal" | "edit" => {
-                self.document.documents = vec![db_pro_core::ports::DocumentRecord {
+                self.query.document.documents = vec![db_pro_core::ports::DocumentRecord {
                     bson: Vec::new(),
                     extended_json: r#"{"_id":"sample-1","name":"Ada","role":"admin"}"#.into(),
                     // Capture-only value enables the editor; no database request is sent.
@@ -588,7 +588,7 @@ impl DbProApp {
                         db_pro_core::ports::DocumentField { name: "role".into(), bson: vec![], extended_json: r#""admin""#.into() },
                     ],
                 }];
-                self.document.selected_document = Some(0);
+                self.query.document.selected_document = Some(0);
             }
             _ => {}
         }
@@ -1165,6 +1165,9 @@ impl DbProApp {
             },
         ];
         self.query.editor.history_selected_id = Some("exec-capture-0002".to_owned());
+        if let Ok(state)=std::env::var("DB_PRO_CAPTURE_CHANGES") {
+            self.seed_changes_capture(&state);
+        }
     }
 
     /// Capture/evidence helper: Explorer with a non-default object filter so the

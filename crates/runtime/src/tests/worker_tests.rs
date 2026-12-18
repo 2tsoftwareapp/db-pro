@@ -1060,3 +1060,251 @@ fn connection_invalidation_signals_backend_before_removing_agent_tasks() {
         offset = invalidate;
     }
 }
+
+mod change_journal {
+    use super::*;
+    use db_pro_core::domain::{
+        change_journal::{AuditFormat, ChangeCommand as Cmd, ChangeEvent, ChangeJournalEntry},
+        connection::{ConnectionConfig, ConnectionEnvironment, ConnectionId, DriverType},
+        query::QueryParam,
+    };
+    use db_pro_core::ports::{DbConnector, DocumentAction, DocumentResponse};
+
+    async fn fixture(prod: bool) -> (Arc<DbProRuntime>, ConnectionId) {
+        let dir = std::env::temp_dir().join(format!("dbpro-changes-{}", uuid::Uuid::new_v4()));
+        let runtime = DbProRuntime::new(&dir).await.unwrap();
+        let config = ConnectionConfig {
+            name: "journal".into(),
+            driver: DriverType::SQLite,
+            database: dir.join("test.sqlite").display().to_string(),
+            create_if_missing: true,
+            tags: vec!["guard:max-rows=1".into(), "journal:exclude=sensitive".into()],
+            ..Default::default()
+        };
+        let conn = runtime.connections().create(config.clone(), "").await.unwrap();
+        let handle = runtime.connections().connect(&conn.id).await.unwrap();
+        for sql in [
+            "CREATE TABLE items(id INTEGER PRIMARY KEY,a TEXT,b INTEGER,c BLOB,other TEXT)",
+            "INSERT INTO items VALUES(1,'old',2,X'0080',NULL),(2,'other',4,NULL,NULL)",
+            "CREATE TABLE sensitive(id INTEGER PRIMARY KEY)",
+        ] {
+            runtime.connector().execute(&handle, sql, &[]).await.unwrap();
+        }
+        if prod {
+            runtime.connections().disconnect(&conn.id).await.unwrap();
+            runtime
+                .connections()
+                .update(
+                    &conn.id,
+                    ConnectionConfig {
+                        environment: ConnectionEnvironment::Production,
+                        ..config
+                    },
+                    None,
+                )
+                .await
+                .unwrap();
+            runtime.connections().connect(&conn.id).await.unwrap();
+        }
+        (runtime, conn.id)
+    }
+
+    async fn send(rt: &DbProRuntime, id: ConnectionId, cmd: Cmd) -> Result<ChangeEvent, String> {
+        let response = document_request(rt, id, DocumentAction::Changes(cmd))
+            .await
+            .map_err(|e| e.to_string())?;
+        let DocumentResponse::Documents(records) = response else {
+            panic!()
+        };
+        Ok(serde_json::from_str(&records[0].extended_json).unwrap())
+    }
+
+    async fn entries(rt: &DbProRuntime, id: ConnectionId) -> Vec<ChangeJournalEntry> {
+        let ChangeEvent::Entries(entries) = send(rt, id, Cmd::List).await.unwrap() else {
+            panic!()
+        };
+        entries
+    }
+
+    async fn edit(rt: &DbProRuntime, id: ConnectionId) -> ChangeJournalEntry {
+        let mutation = TableDataMutation::Update {
+            columns: vec!["a".into(), "b".into(), "c".into()],
+            data_types: vec!["TEXT".into(), "INTEGER".into(), "BLOB".into()],
+            values: vec![CellValue::Text("new".into()), CellValue::Int64(5), CellValue::Null],
+            original_values: vec![
+                CellValue::Text("old".into()),
+                CellValue::Int64(2),
+                CellValue::Bytes(vec![0, 128]),
+            ],
+            pk_columns: vec!["id".into()],
+            pk_values: vec![CellValue::Int64(1)],
+        };
+        assert_eq!(
+            rt.table_data()
+                .apply_mutations(&id, "main", "items", &[mutation])
+                .await
+                .unwrap(),
+            1
+        );
+        let entry = entries(rt, id).await.remove(0);
+        assert_eq!(
+            entry.before_image_json.as_ref().unwrap()["a"],
+            QueryParam::Text("old".into())
+        );
+        assert_eq!(entry.after_image_json.as_ref().unwrap()["b"], QueryParam::Int64(5));
+        entry
+    }
+
+    #[tokio::test]
+    async fn grid_undo_and_exports() {
+        let (rt, id) = fixture(false).await;
+        let handle = rt.registry().get(&id).unwrap();
+        let read = || async {
+            rt.connector()
+                .query(&handle, "SELECT * FROM items ORDER BY id", &[])
+                .await
+                .unwrap()
+                .rows
+                .into_iter()
+                .map(|row| row.0)
+                .collect::<Vec<_>>()
+        };
+        let original = read().await;
+        let entry = edit(&rt, id).await;
+        assert_ne!(original, read().await);
+        assert!(matches!(
+            send(&rt, id, Cmd::PreviewUndo(entry.id)).await.unwrap(),
+            ChangeEvent::UndoPlan { .. }
+        ));
+        send(&rt, id, Cmd::Undo(entry.id)).await.unwrap();
+        assert_eq!(original, read().await);
+        assert!(entries(&rt, id).await[0].undone_at.is_some());
+        assert!(send(&rt, id, Cmd::Undo(entry.id)).await.is_err());
+        rt.connector()
+            .execute(&handle, "INSERT INTO sensitive DEFAULT VALUES", &[])
+            .await
+            .unwrap();
+        for format in [AuditFormat::Csv, AuditFormat::Json] {
+            let ChangeEvent::Exported(data) = send(&rt, id, Cmd::Export(format)).await.unwrap() else {
+                panic!()
+            };
+            assert!(data.contains(&entry.id.to_string()));
+            assert!(!data.contains("sensitive"));
+        }
+        for sql in [
+            "DELETE FROM items WHERE id=1",
+            "INSERT INTO items(a) VALUES('generated')",
+        ] {
+            rt.connector().execute(&handle, sql, &[]).await.unwrap();
+            let entry = entries(&rt, id).await.remove(0);
+            send(&rt, id, Cmd::Undo(entry.id)).await.unwrap();
+            assert_eq!(original, read().await);
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_grid_commit_leaves_no_entries_and_reinsert_conflicts() {
+        let (rt, id) = fixture(false).await;
+        let original = entries(&rt, id).await;
+        let delete = |key| TableDataMutation::Delete {
+            pk_columns: vec!["id".into()],
+            pk_values: vec![CellValue::Int64(key)],
+        };
+        assert!(rt
+            .table_data()
+            .apply_mutations(&id, "main", "items", &[delete(1), delete(99)])
+            .await
+            .is_err());
+        assert_eq!(entries(&rt, id).await, original);
+        rt.table_data()
+            .apply_mutations(&id, "main", "items", &[delete(1)])
+            .await
+            .unwrap();
+        let entry = entries(&rt, id).await.remove(0);
+        let h = rt.registry().get(&id).unwrap();
+        rt.connector()
+            .execute(&h, "INSERT INTO items(id,a) VALUES(1,'replacement')", &[])
+            .await
+            .unwrap();
+        assert!(send(&rt, id, Cmd::Undo(entry.id))
+            .await
+            .unwrap_err()
+            .contains("Undo conflict"));
+    }
+
+    #[tokio::test]
+    async fn external_change_conflicts() {
+        let (rt, id) = fixture(false).await;
+        let entry = edit(&rt, id).await;
+        let config = rt.connections().get(&id).await.unwrap().unwrap().config;
+        let external = rt.connector().connect(&config, "").await.unwrap();
+        rt.connector()
+            .execute(&external, "UPDATE items SET other='external' WHERE id=1", &[])
+            .await
+            .unwrap();
+        let err = send(&rt, id, Cmd::Undo(entry.id)).await.unwrap_err();
+        assert!(err.contains("Undo conflict"), "{err}");
+        assert!(entries(&rt, id).await[0].undone_at.is_none());
+        assert_eq!(
+            rt.connector()
+                .query(&external, "SELECT other FROM items WHERE id=1", &[])
+                .await
+                .unwrap()
+                .rows[0]
+                .0[0],
+            CellValue::Text("external".into())
+        );
+    }
+
+    #[tokio::test]
+    async fn production_delete_preview_rolls_back_until_confirmed() {
+        let (rt, id) = fixture(true).await;
+        let h = rt.registry().get(&id).unwrap();
+        let connector = rt.connector();
+        assert!(connector
+            .execute(&h, "DELETE FROM items WHERE id=1", &[])
+            .await
+            .is_err());
+        send(&rt, id, Cmd::Unlock).await.unwrap();
+        let sql = "DELETE FROM items";
+        assert!(connector.execute(&h, sql, &[]).await.is_err());
+        assert!(connector
+            .execute(&h, "DELETE FROM items WHERE id > 0", &[])
+            .await
+            .is_err());
+        let ChangeEvent::WritePreview {
+            preview,
+            rows,
+            require_name,
+            ..
+        } = send(&rt, id, Cmd::PreviewWrite(sql.into())).await.unwrap()
+        else {
+            panic!()
+        };
+        assert!(require_name);
+        assert_eq!(rows, 2);
+        assert_eq!(
+            connector.query(&h, "SELECT * FROM items", &[]).await.unwrap().row_count,
+            2
+        );
+        send(
+            &rt,
+            id,
+            Cmd::ConfirmWrite {
+                preview,
+                table: "items".into(),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            connector.query(&h, "SELECT * FROM items", &[]).await.unwrap().row_count,
+            0
+        );
+        send(&rt, id, Cmd::Lock).await.unwrap();
+        assert!(connector
+            .execute(&h, "INSERT INTO items DEFAULT VALUES", &[])
+            .await
+            .is_err());
+    }
+}

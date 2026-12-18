@@ -2243,11 +2243,11 @@ pub fn spawn_worker(
                     connection_id,
                     action,
                 } => {
-                    let documents = runtime.documents();
+                    let runtime = runtime.clone();
                     let event_tx = event_tx.clone();
                     tokio::spawn(async move {
                         let event = match db_pro_core::domain::connection::ConnectionId::parse(&connection_id) {
-                            Ok(id) => match documents.execute(&id, action).await {
+                            Ok(id) => match document_request(&runtime, id, action).await {
                                 Ok(response) => RuntimeEvent::Document {
                                     request_id,
                                     connection_id,
@@ -3612,3 +3612,29 @@ async fn await_test_or_cancel<F: Future>(test: F, cancel_rx: oneshot::Receiver<(
 #[cfg(test)]
 #[path = "tests/worker_tests.rs"]
 mod tests;
+
+async fn document_request(
+    runtime: &DbProRuntime,
+    id: db_pro_core::domain::connection::ConnectionId,
+    action: db_pro_core::ports::DocumentAction,
+) -> Result<db_pro_core::ports::DocumentResponse, db_pro_core::domain::error::DbError> {
+    use db_pro_core::{
+        domain::error::DbError,
+        ports::{DbConnector, DocumentAction, DocumentRecord, DocumentResponse},
+    };
+    let DocumentAction::Changes(command) = action else {
+        return runtime.documents().execute(&id, action).await;
+    };
+    let handle = runtime
+        .registry()
+        .get(&id)
+        .ok_or_else(|| DbError::ConnectionFailed("Connect before opening Changes".into()))?;
+    let event = runtime.connector().change(&handle, command).await?;
+    let extended_json = serde_json::to_string(&event).map_err(|e| DbError::Internal(e.to_string()))?;
+    Ok(DocumentResponse::Documents(vec![DocumentRecord {
+        extended_json,
+        bson: vec![],
+        id_bson: None,
+        fields: vec![],
+    }]))
+}
