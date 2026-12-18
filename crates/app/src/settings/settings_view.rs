@@ -48,7 +48,12 @@ impl DbProApp {
         sync_settings_state(&mut self.preferences, &self.query, &self.agent);
     }
 
+    pub fn open_security_settings_for_capture(&mut self) {
+        self.preferences.section = SettingsSection::Security;
+    }
+
     pub(super) fn draw_settings(&mut self, ui: &mut egui::Ui) {
+        self.preferences.secret_storage = self.task_bridge.secret_storage();
         let summary = self.build_diagnostics_summary();
         let active_driver = self.active_driver().to_owned();
         let backup_supported = self.supports_backup_restore();

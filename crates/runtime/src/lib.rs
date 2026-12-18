@@ -7,6 +7,7 @@ mod api;
 mod data_dir;
 mod schema_diagram_layout_api;
 mod schema_diagram_layout_worker;
+mod secret_status;
 mod worker;
 
 pub use agent::{AgentContext, AgentDraft, CodexProvider, CodexProviderError, SqlPredictionContext};
@@ -41,7 +42,9 @@ use db_pro_infrastructure::postgres::monitoring::PostgresMonitoringPort;
 use db_pro_infrastructure::postgres::rls_manager::PostgresRlsManager;
 use db_pro_infrastructure::postgres::user_manager::PostgresUserManager;
 use db_pro_infrastructure::secret::keyring_vault::KeyringVault;
+pub use db_pro_infrastructure::secret::keyring_vault::SecretStorageStatus;
 use db_pro_infrastructure::sqlite::monitoring::SqliteMonitoringPort;
+pub use secret_status::is_dev_secret_store_path;
 use thiserror::Error;
 
 /// The application-owned runtime shared by native UI frontends.
@@ -87,36 +90,18 @@ pub const KEYRING_SERVICE: &str = "com.dbpro.app";
 /// key when ownership moves from the native adapter to the runtime vault.
 pub const AGENT_API_KEY_SECRET: &str = "agent/groq_api_key";
 
-/// Opt-in that enables the development encrypted-file secret fallback in a release build.
-///
-/// The file's encryption key is derived from [`KEYRING_SERVICE`], which is not a secret, so the
-/// fallback is never enabled in a release build by default (#142).
+/// In release builds, opt in to an encrypted file whose random key lives in the OS keyring.
 pub const ALLOW_FILE_SECRET_FALLBACK_ENV: &str = "DB_PRO_ALLOW_FILE_SECRET_FALLBACK";
 
-/// Skip the OS keyring entirely (session + encrypted-file stores only).
-///
-/// Local `cargo run` / debug iteration should not trigger macOS Keychain / Windows Credential
-/// Manager / Secret Service prompts. Set to `1`/`true`, or rely on debug builds / the native
-/// app's cargo-target auto-disable. Force the OS keyring back on with [`USE_KEYRING_ENV`].
+/// Skip the OS keyring. Release builds then keep secrets in memory only.
 pub const DISABLE_KEYRING_ENV: &str = "DB_PRO_DISABLE_KEYRING";
 
-/// Force the OS keyring on even in debug / when [`DISABLE_KEYRING_ENV`] would otherwise apply.
+/// Enable the OS keyring during development.
 pub const USE_KEYRING_ENV: &str = "DB_PRO_USE_KEYRING";
 
-/// Whether the development encrypted-file secret fallback is enabled for this build.
-///
-/// Debug builds keep it (development and CI have no OS keyring guarantee); a release build only
-/// enables it when [`ALLOW_FILE_SECRET_FALLBACK_ENV`] is set to `1` or `true`. When the OS
-/// keyring is disabled, the file fallback is also enabled so secrets still survive a restart
-/// during local development.
+/// A release file requires both explicit opt-in and an enabled OS keyring.
 pub fn file_secret_fallback_enabled() -> bool {
-    if !os_keyring_enabled() {
-        return true;
-    }
-    file_secret_fallback_enabled_for(
-        cfg!(debug_assertions),
-        std::env::var(ALLOW_FILE_SECRET_FALLBACK_ENV).ok().as_deref(),
-    )
+    secret_status::configured_policy().uses_file()
 }
 
 /// Whether the OS keyring layer should be contacted for secrets.
@@ -140,13 +125,10 @@ fn env_flag_enabled(value: Option<&str>) -> bool {
 
 /// The decision behind [`os_keyring_enabled`], free of build/process-global state.
 fn os_keyring_enabled_for(debug_build: bool, use_keyring: Option<&str>, disable_keyring: Option<&str>) -> bool {
-    if env_flag_enabled(use_keyring) {
-        return true;
+    if debug_build {
+        return env_flag_enabled(use_keyring);
     }
-    if env_flag_enabled(disable_keyring) {
-        return false;
-    }
-    !debug_build
+    !env_flag_enabled(disable_keyring)
 }
 
 /// The decision behind [`file_secret_fallback_enabled`], free of build/process-global state.
@@ -157,39 +139,16 @@ fn file_secret_fallback_enabled_for(debug_build: bool, opt_in: Option<&str>) -> 
     env_flag_enabled(opt_in)
 }
 
-/// Build the secret store used by the application.
-///
-/// The OS keyring is the primary store in shipping builds. Local development skips it (see
-/// [`os_keyring_enabled`]) and uses the encrypted-file + in-memory session fallbacks instead so
-/// macOS Keychain / platform credential prompts never interrupt `cargo run`.
 fn build_secret_store(secrets_dir: PathBuf) -> KeyringVault {
-    let use_os_keyring = os_keyring_enabled();
-    let service_name = if use_os_keyring {
-        KEYRING_SERVICE.to_owned()
-    } else {
-        // Empty service name disables the keyring layer deterministically (see KeyringVault).
-        String::new()
-    };
-    let mut vault = KeyringVault::new(service_name, secrets_dir).with_session_fallback();
-    if !use_os_keyring {
-        tracing::info!(
-            "{DISABLE_KEYRING_ENV}: OS keyring disabled — secrets use the encrypted-file + session stores \
-             (set {USE_KEYRING_ENV}=1 to force the OS keyring)"
-        );
-    }
-    if file_secret_fallback_enabled() {
-        if use_os_keyring {
-            tracing::warn!(
-                "encrypted-file secret fallback enabled (debug build or {ALLOW_FILE_SECRET_FALLBACK_ENV} set): \
-                 its key is derived from the service name, so use the OS keyring outside development and CI"
-            );
-        }
-        vault = vault.with_fallback();
-    }
-    vault
+    secret_status::configured_policy().build(secrets_dir)
 }
 
 impl DbProRuntime {
+    /// Current protection, including failures observed since startup. No keyring I/O.
+    pub fn secret_storage_status(&self) -> SecretStorageStatus {
+        self.secrets.storage_status()
+    }
+
     /// Build the shared service graph once at application startup.
     pub async fn new(data_dir: impl AsRef<Path>) -> Result<Arc<Self>, RuntimeInitError> {
         let data_dir = data_dir.as_ref().to_path_buf();

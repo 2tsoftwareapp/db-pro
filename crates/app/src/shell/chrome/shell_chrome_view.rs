@@ -54,6 +54,18 @@ impl DbProApp {
         }
         .draw(ui);
         self.apply_topbar_actions(ui.ctx(), actions);
+        if self.workspace.activity != Activity::Settings {
+            if let Some(warning) = settings_system_view::storage_warning(self.task_bridge.secret_storage()) {
+                egui::Panel::top("secret_storage_warning")
+                    .resizable(false)
+                    .show_separator_line(false)
+                    .show(ui, |ui| {
+                        Alert::title_only(warning, self.theme)
+                            .variant(AlertVariant::Warning)
+                            .show(ui);
+                    });
+            }
+        }
     }
 
     fn apply_topbar_actions(&mut self, ctx: &egui::Context, actions: Vec<shell_topbar_view::ShellTopbarAction>) {
