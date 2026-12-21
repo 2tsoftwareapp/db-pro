@@ -18,6 +18,14 @@ pub(super) fn render(
     let staged_insert_count = preview.edit.staged_insert_count();
     let total = preview.edit.staged_count();
     let review_open = preview.edit.review_open;
+    if total == 0 && !review_open {
+        return div().into_any_element();
+    }
+    let apply_label = if cfg!(target_os = "macos") {
+        "Apply (⌘S)"
+    } else {
+        "Apply (Ctrl+S)"
+    };
 
     let bar = div()
         .flex()
@@ -66,6 +74,7 @@ pub(super) fn render(
                 .child(
                     Button::new("discard-table-cell-edits")
                         .secondary()
+                        .small()
                         .label("Discard")
                         .disabled(
                             total == 0
@@ -80,8 +89,9 @@ pub(super) fn render(
                 .child(
                     Button::new("apply-table-cell-edits")
                         .primary()
-                        .label("Apply (Ctrl+S)")
-                        .disabled(apply_disabled)
+                        .small()
+                        .label(apply_label)
+                        .disabled(apply_disabled || total == 0)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.apply_table_preview_edits();
                             cx.notify();

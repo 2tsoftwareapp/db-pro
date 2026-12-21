@@ -1,8 +1,8 @@
 name: Release Build
 
-# The shipped application is the native egui binary `db-pro-native`
-# (crates/native-app). The legacy React/Vite frontend and the Tauri bundler
-# path were removed when the frontend was archived — see _archive/README.md.
+# The shipped application is the native GPUI binary `db-pro-gpui`
+# (crates/gpui-app). The legacy React/Vite frontend, Tauri bundler, and egui UI
+# were removed.
 #
 # v0.1 packaging contract (V01-06): portable archives plus SHA256SUMS.txt, with
 # the macOS build wrapped in a minimal "DB Pro.app" bundle. Installers (DMG,
@@ -12,8 +12,8 @@ name: Release Build
 #
 # Release artifacts (exact names, produced by the package + checksums jobs):
 #   db-pro-v<version>-macos-arm64.tar.gz    -> "DB Pro.app" + README-INSTALL.txt + LICENSE + THIRD_PARTY_NOTICES.md
-#   db-pro-v<version>-windows-x86_64.zip    -> db-pro-native.exe + README-INSTALL.txt + LICENSE + THIRD_PARTY_NOTICES.md
-#   db-pro-v<version>-linux-x86_64.tar.gz   -> db-pro-native + README-INSTALL.txt + LICENSE + THIRD_PARTY_NOTICES.md
+#   db-pro-v<version>-windows-x86_64.zip    -> db-pro-gpui.exe + README-INSTALL.txt + LICENSE + THIRD_PARTY_NOTICES.md
+#   db-pro-v<version>-linux-x86_64.tar.gz   -> db-pro-gpui + README-INSTALL.txt + LICENSE + THIRD_PARTY_NOTICES.md
 #   SHA256SUMS.txt                          -> SHA-256 of those three archives
 #
 # This workflow builds and packages only. It runs with `contents: read`, uses no
@@ -150,7 +150,7 @@ jobs:
           # Ubuntu runners provide Python >= 3.11 (tomllib). Keep RC suffixes
           # in source_ref, not app_version: package/checksum names use the source
           # version, while provenance identifies the exact candidate tag.
-          version_args=(crates/native-app/Cargo.toml)
+          version_args=(crates/gpui-app/Cargo.toml)
           if [[ "${SOURCE_KIND}" == "tag" ]]; then
             version_args+=(--tag "${SOURCE_REF}")
           fi
@@ -281,7 +281,7 @@ jobs:
               "source_kind": os.environ["SOURCE_KIND"],
               "event": os.environ["GITHUB_EVENT_NAME"],
               "rustc": os.environ["RUSTC_VERSION"],
-              "binary": "db-pro-native",
+              "binary": "db-pro-gpui",
           }
           with open("release-provenance.json", "w", encoding="utf-8") as handle:
               json.dump(provenance, handle, indent=2, sort_keys=True)
@@ -312,15 +312,15 @@ jobs:
           - platform: macOS
             arch_label: macos-arm64
             runner: macos-14
-            binary_path: target/release/db-pro-native
+            binary_path: target/release/db-pro-gpui
           - platform: Windows
             arch_label: windows-x86_64
             runner: windows-latest
-            binary_path: target/release/db-pro-native.exe
+            binary_path: target/release/db-pro-gpui.exe
           - platform: Linux
             arch_label: linux-x86_64
             runner: ubuntu-latest
-            binary_path: target/release/db-pro-native
+            binary_path: target/release/db-pro-gpui
 
     steps:
       - name: Checkout exact candidate SHA
@@ -341,7 +341,7 @@ jobs:
             echo "::error::Build checkout SHA mismatch: expected ${EXPECTED_SHA}, got ${actual_sha}"
             exit 1
           fi
-          echo "Building DB Pro v${APP_VERSION} (db-pro-native)"
+          echo "Building DB Pro v${APP_VERSION} (db-pro-gpui)"
           echo "Source ref: ${SOURCE_REF}"
           echo "Candidate SHA: ${actual_sha}"
 
@@ -394,15 +394,7 @@ jobs:
             target/
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
 
-      # Only what `-p db-pro-native` actually compiles: the GL/X11/Wayland headers for
-      # eframe/egui (libgl1-mesa-dev also pulls libglvnd-dev -> libegl-dev, which
-      # glutin_egl_sys links against) plus libdbus-1-dev/pkg-config for the keyring
-      # credential backend (dbus-secret-service -> dbus -> libdbus-sys needs `dbus-1.pc`;
-      # without it the build panics in libdbus-sys's build script — release run
-      # 34847235273, job `Build (Linux)`). The WebKit/GTK headers are NOT needed here
-      # because this job does not build the legacy crates/tauri-app, so the preflight
-      # job's larger list must not be relied on. See
-      # docs/release/evidence/v01-06/11-linux-build-dependency-fix.txt.
+      # Linux build deps for `-p db-pro-gpui` (GPUI X11/Wayland/fontconfig + keyring dbus):
       - name: Install Linux system deps
         if: matrix.platform == 'Linux'
         run: |
@@ -412,7 +404,7 @@ jobs:
             libdbus-1-dev pkg-config
 
       - name: Build native app
-        run: cargo build --release --locked -p db-pro-native
+        run: cargo build --release --locked -p db-pro-gpui
 
       - name: Verify artifact exists
         shell: bash
@@ -430,7 +422,7 @@ jobs:
       - name: Upload build output
         uses: actions/upload-artifact@v4
         with:
-          name: db-pro-native-${{ matrix.arch_label }}-v${{ needs.resolve.outputs.app_version }}-${{ needs.resolve.outputs.short_sha }}
+          name: db-pro-gpui-${{ matrix.arch_label }}-v${{ needs.resolve.outputs.app_version }}-${{ needs.resolve.outputs.short_sha }}
           path: ${{ matrix.binary_path }}
           if-no-files-found: error
           retention-days: 30
@@ -451,17 +443,17 @@ jobs:
             arch_label: macos-arm64
             runner: macos-14
             archive_ext: tar.gz
-            binary_name: db-pro-native
+            binary_name: db-pro-gpui
           - platform: Windows
             arch_label: windows-x86_64
             runner: windows-latest
             archive_ext: zip
-            binary_name: db-pro-native.exe
+            binary_name: db-pro-gpui.exe
           - platform: Linux
             arch_label: linux-x86_64
             runner: ubuntu-latest
             archive_ext: tar.gz
-            binary_name: db-pro-native
+            binary_name: db-pro-gpui
 
     steps:
       - name: Checkout exact candidate SHA
@@ -472,7 +464,7 @@ jobs:
       - name: Download build output
         uses: actions/download-artifact@v4
         with:
-          name: db-pro-native-${{ matrix.arch_label }}-v${{ needs.resolve.outputs.app_version }}-${{ needs.resolve.outputs.short_sha }}
+          name: db-pro-gpui-${{ matrix.arch_label }}-v${{ needs.resolve.outputs.app_version }}-${{ needs.resolve.outputs.short_sha }}
           path: build-output
 
       - name: Prepare release binary

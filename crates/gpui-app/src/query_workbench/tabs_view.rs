@@ -311,20 +311,18 @@ fn build_table_tab_item(key: TableTabKey, label: String, cx: &mut Context<QueryW
 }
 
 fn tab_status_prefix(tab: &QueryTab) -> Option<AnyElement> {
-    if tab.pinned || tab.in_transaction || tab.pending_transaction.is_some() {
-        return Some(
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .when(tab.pinned, |row| {
-                    row.child(gpui_kit::component::Icon::new(LucideIcon::Pin).into_any_element())
-                })
-                .when(tab.in_transaction || tab.pending_transaction.is_some(), |row| {
-                    row.child(Tag::warning().outline().xsmall().child("TX"))
-                })
-                .into_any_element(),
-        );
-    }
-    None
+    Some(
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(gpui_kit::component::Icon::new(LucideIcon::FileCode).xsmall())
+            .when(tab.pinned, |row| {
+                row.child(gpui_kit::component::Icon::new(LucideIcon::Pin).xsmall())
+            })
+            .when(tab.in_transaction || tab.pending_transaction.is_some(), |row| {
+                row.child(Tag::warning().outline().xsmall().child("TX"))
+            })
+            .into_any_element(),
+    )
 }

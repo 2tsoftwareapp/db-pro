@@ -1,3 +1,4 @@
+use crate::app::theme::islands_palette;
 use crate::app::tokens;
 use db_pro_core::domain::history::Settings;
 use gpui_kit::assets::IconName as LucideIcon;
@@ -9,19 +10,24 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
-    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _,
+    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _,
 };
-use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Render, Styled as _, Window};
+use gpui_kit::gpui::prelude::FluentBuilder as _;
+use gpui_kit::{
+    div, px, AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    StatefulInteractiveElement as _, Styled as _, Window,
+};
 
 use super::{
-    SettingsPanel, SettingsSection, MAX_FONT_SIZE, MAX_PAGE_SIZE, MAX_TAB_WIDTH, MIN_FONT_SIZE, MIN_PAGE_SIZE,
-    MIN_TAB_WIDTH,
+    filter_plugins, nav_matches, BundledPlugin, PluginsTab, SettingsEvent, SettingsPanel, SettingsSection,
+    BUNDLED_PLUGINS, MAX_FONT_SIZE, MAX_PAGE_SIZE, MAX_TAB_WIDTH, MIN_FONT_SIZE, MIN_PAGE_SIZE, MIN_TAB_WIDTH,
 };
 use crate::app::i18n::{tr, UiLanguage};
 
 impl Render for SettingsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
+        let palette = islands_palette(cx.theme());
 
         div()
             .flex()
@@ -30,85 +36,320 @@ impl Render for SettingsPanel {
             .w_full()
             .h_full()
             .min_h(px(0.))
-            .gap_3()
-            .p_3()
+            .overflow_hidden()
             .child(self.render_header(cx))
-            .child(self.render_feedback(cx))
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .flex_1()
                     .min_h(px(0.))
-                    .gap_4()
+                    .overflow_hidden()
                     .child(self.render_section_nav(cx))
                     .child(
                         div()
+                            .flex()
+                            .flex_col()
                             .flex_1()
                             .min_w(px(0.))
+                            .h_full()
                             .min_h(px(0.))
-                            .overflow_y_scrollbar()
-                            .child(self.render_body(cx)),
+                            .overflow_hidden()
+                            .child(self.render_breadcrumb_bar(cx))
+                            .child(self.render_feedback(cx))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.))
+                                    .min_h(px(0.))
+                                    .overflow_y_scrollbar()
+                                    .px_5()
+                                    .py_3()
+                                    .child(self.render_body(cx)),
+                            ),
                     ),
             )
+            .child(self.render_footer(palette, cx))
     }
 }
 
 impl SettingsPanel {
     fn render_header(&self, cx: &mut Context<Self>) -> AnyElement {
+        let palette = islands_palette(cx.theme());
         div()
             .flex()
             .items_center()
             .justify_between()
-            .gap_2()
-            .pb_2()
+            .h(px(38.))
+            .flex_shrink_0()
+            .px_4()
+            .bg(palette.shell_bg)
             .border_b_1()
-            .border_color(cx.theme().border)
+            .border_color(palette.island_border)
             .child(
                 div()
-                    .text_size(tokens::text_panel_title())
+                    .text_size(tokens::text_ui())
+                    .font_semibold()
+                    .text_color(cx.theme().foreground)
                     .child(Label::new(tr("app.settings"))),
+            )
+            .child(
+                Button::new("settings-close-x")
+                    .ghost()
+                    .xsmall()
+                    .icon(LucideIcon::X)
+                    .tooltip("Close Settings")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.reset_pending_inputs(window, cx);
+                        cx.emit(SettingsEvent::Close);
+                    })),
             )
             .into_any_element()
     }
 
+    fn render_breadcrumb_bar(&self, cx: &Context<Self>) -> AnyElement {
+        let palette = islands_palette(cx.theme());
+        let (category, subpage) = self.section.breadcrumb();
+        let mut bar = div()
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .h(px(36.))
+            .flex_shrink_0()
+            .px_5()
+            .border_b_1()
+            .border_color(palette.island_border)
+            .text_size(tokens::text_ui())
+            .font_semibold()
+            .text_color(cx.theme().foreground)
+            .child(Label::new(category));
+
+        if let Some(sub) = subpage {
+            bar = bar
+                .child(
+                    Icon::new(LucideIcon::ChevronRight)
+                        .xsmall()
+                        .text_color(cx.theme().muted_foreground),
+                )
+                .child(Label::new(sub));
+        }
+        bar.into_any_element()
+    }
+
     fn render_section_nav(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mut nav = div()
+        let palette = islands_palette(cx.theme());
+        let query = self
+            .nav_search_input
+            .as_ref()
+            .map(|input| input.read(cx).value().to_string())
+            .unwrap_or_default();
+
+        let search_box = self
+            .nav_search_input
+            .as_ref()
+            .map(|input| Input::new(input).small().into_any_element())
+            .unwrap_or_else(|| div().into_any_element());
+
+        let mut tree = div().flex().flex_col().gap_0p5().p_2();
+        tree = self.append_appearance_group(&query, tree, cx);
+        tree = self.append_database_group(&query, tree, cx);
+        tree = self.append_leaf_nav(&query, tree, cx);
+
+        div()
             .flex()
             .flex_col()
-            .w(px(188.))
+            .w(px(240.))
             .flex_shrink_0()
-            .gap_1()
-            .pr_2()
+            .h_full()
+            .min_h(px(0.))
+            .bg(palette.shell_bg)
             .border_r_1()
-            .border_color(cx.theme().border);
-        for candidate in SettingsSection::ALL {
-            let active = self.section == candidate;
-            let btn = Button::new(format!("settings-nav-{candidate:?}"))
-                .ghost()
-                .small()
-                .selected(active)
-                .w_full()
-                .child(
-                    div()
-                        .flex()
-                        .flex_1()
-                        .items_center()
-                        .gap_2()
-                        .child(Icon::new(candidate.icon()).small())
-                        .child(Label::new(candidate.label())),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.section = candidate;
-                    cx.notify();
-                }));
-            nav = nav.child(btn);
+            .border_color(palette.island_border)
+            .overflow_hidden()
+            .child(
+                div()
+                    .p_2()
+                    .border_b_1()
+                    .border_color(palette.island_border)
+                    .child(search_box),
+            )
+            .child(div().flex_1().min_h(px(0.)).overflow_y_scrollbar().child(tree))
+            .into_any_element()
+    }
+
+    fn append_appearance_group(&self, query: &str, mut tree: gpui_kit::Div, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let show_app = nav_matches(query, "Appearance", "theme dark light system motion zoom");
+        let show_share = nav_matches(query, "Data Sharing", "privacy telemetry local");
+        let group_hit = nav_matches(query, "Appearance & Behavior", "appearance behavior");
+        if !show_app && !show_share && !group_hit {
+            return tree;
         }
-        nav.into_any_element()
+        let expanded = self.appearance_group_expanded || !query.trim().is_empty();
+        tree = tree.child(self.render_tree_group_header(
+            "settings-group-appearance",
+            tr("gpui.section_appearance_behavior"),
+            expanded,
+            cx.listener(|this, _, _, cx| {
+                this.appearance_group_expanded = !this.appearance_group_expanded;
+                cx.notify();
+            }),
+            cx,
+        ));
+        if expanded {
+            if show_app || group_hit {
+                tree = tree.child(self.render_tree_item(SettingsSection::Appearance, true, cx));
+            }
+            if show_share || group_hit {
+                tree = tree.child(self.render_tree_item(SettingsSection::DataSharing, true, cx));
+            }
+        }
+        tree
+    }
+
+    fn append_database_group(&self, query: &str, mut tree: gpui_kit::Div, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let show_db = nav_matches(query, "Database General", "startup tabs destructive query connection");
+        if !show_db {
+            return tree;
+        }
+        let expanded = self.database_group_expanded || !query.trim().is_empty();
+        tree = tree.child(self.render_tree_group_header(
+            "settings-group-database",
+            tr("gpui.section_database"),
+            expanded,
+            cx.listener(|this, _, _, cx| {
+                this.database_group_expanded = !this.database_group_expanded;
+                cx.notify();
+            }),
+            cx,
+        ));
+        if expanded {
+            let active = matches!(self.section, SettingsSection::General | SettingsSection::Database);
+            tree = tree.child(self.render_nav_button(
+                "settings-nav-database-general",
+                tr("settings.section_general"),
+                SettingsSection::Database.icon(),
+                active,
+                true,
+                cx.listener(|this, _, _, cx| {
+                    this.section = SettingsSection::Database;
+                    cx.notify();
+                }),
+            ));
+        }
+        tree
+    }
+
+    fn append_leaf_nav(&self, query: &str, mut tree: gpui_kit::Div, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let leaves = [
+            (SettingsSection::Editor, "font size tab width sql"),
+            (SettingsSection::DataGrid, "page size rows grid"),
+            (SettingsSection::Keybindings, "keymap shortcuts bindings"),
+            (SettingsSection::Plugins, "plugins drivers native rust marketplace"),
+            (SettingsSection::Language, "language locale english"),
+        ];
+        for (section, keywords) in leaves {
+            let label = match section {
+                SettingsSection::Keybindings => "Keymap".to_owned(),
+                _ => section.label(),
+            };
+            if nav_matches(query, &label, keywords) {
+                tree = tree.child(self.render_nav_button(
+                    format!("settings-nav-{section:?}"),
+                    label,
+                    section.icon(),
+                    self.section == section,
+                    false,
+                    cx.listener(move |this, _, _, cx| {
+                        this.section = section;
+                        cx.notify();
+                    }),
+                ));
+            }
+        }
+        tree
+    }
+
+    fn render_tree_group_header(
+        &self,
+        id: &'static str,
+        label: String,
+        expanded: bool,
+        on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let chevron = if expanded {
+            LucideIcon::ChevronDown
+        } else {
+            LucideIcon::ChevronRight
+        };
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .px_2()
+            .py_1()
+            .rounded(px(6.))
+            .cursor_pointer()
+            .text_size(tokens::text_ui())
+            .font_semibold()
+            .text_color(cx.theme().foreground)
+            .hover(|h| h.bg(cx.theme().secondary))
+            .on_click(on_click)
+            .child(Icon::new(chevron).xsmall().text_color(cx.theme().muted_foreground))
+            .child(div().min_w(px(0.)).truncate().child(Label::new(label)))
+            .into_any_element()
+    }
+
+    fn render_tree_item(&self, section: SettingsSection, indented: bool, cx: &mut Context<Self>) -> AnyElement {
+        let active = self.section == section;
+        self.render_nav_button(
+            format!("settings-nav-{section:?}"),
+            section.label(),
+            section.icon(),
+            active,
+            indented,
+            cx.listener(move |this, _, _, cx| {
+                this.section = section;
+                cx.notify();
+            }),
+        )
+    }
+
+    fn render_nav_button(
+        &self,
+        id: impl Into<gpui_kit::ElementId>,
+        label: String,
+        icon: LucideIcon,
+        active: bool,
+        indented: bool,
+        on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
+    ) -> AnyElement {
+        let btn = Button::new(id)
+            .ghost()
+            .small()
+            .selected(active)
+            .w_full()
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .items_center()
+                    .gap_2()
+                    .when(indented, |d| d.pl_4())
+                    .child(Icon::new(icon).small())
+                    .child(div().min_w(px(0.)).truncate().child(Label::new(label))),
+            )
+            .on_click(on_click);
+        btn.into_any_element()
     }
 
     fn render_feedback(&self, cx: &Context<Self>) -> AnyElement {
-        let mut feedback = div().flex().flex_col().gap_1();
+        if self.error.is_none() && !self.saving && self.notice.is_none() {
+            return div().into_any_element();
+        }
+        let mut feedback = div().flex().flex_col().gap_1().px_5().pt_2();
         if let Some(error) = &self.error {
             feedback = feedback.child(
                 div()
@@ -125,7 +366,66 @@ impl SettingsPanel {
         feedback.into_any_element()
     }
 
+    fn render_footer(&self, palette: crate::app::theme::IslandsPalette, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .flex_shrink_0()
+            .px_4()
+            .py_2p5()
+            .bg(palette.shell_bg)
+            .border_t_1()
+            .border_color(palette.island_border)
+            .child(muted("Local-first settings store".to_owned(), cx))
+            .child(self.render_footer_actions(cx))
+            .into_any_element()
+    }
+
+    fn render_footer_actions(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                Button::new("settings-cancel")
+                    .secondary()
+                    .small()
+                    .label(tr("common.cancel"))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.reset_pending_inputs(window, cx);
+                        cx.emit(SettingsEvent::Close);
+                    })),
+            )
+            .child(
+                Button::new("settings-apply")
+                    .secondary()
+                    .small()
+                    .label("Apply")
+                    .disabled(self.loading || self.saving)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let _ = this.flush_pending_inputs(cx);
+                    })),
+            )
+            .child(
+                Button::new("settings-ok")
+                    .primary()
+                    .small()
+                    .label("OK")
+                    .disabled(self.loading || self.saving)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if this.flush_pending_inputs(cx) {
+                            cx.emit(SettingsEvent::Close);
+                        }
+                    })),
+            )
+            .into_any_element()
+    }
+
     fn render_body(&self, cx: &mut Context<Self>) -> AnyElement {
+        if self.section == SettingsSection::Plugins {
+            return self.render_plugins_section(cx);
+        }
         if self.loading && self.settings.is_none() {
             return GroupBox::new()
                 .outline()
@@ -151,20 +451,22 @@ impl SettingsPanel {
         };
 
         let content = match self.section {
-            SettingsSection::General => self.render_general(settings, cx),
+            SettingsSection::General | SettingsSection::Database => self.render_general(settings, cx),
             SettingsSection::Appearance => self.render_appearance(settings, cx),
+            SettingsSection::DataSharing => self.render_data_sharing(cx),
             SettingsSection::Editor => self.render_editor(settings, cx),
             SettingsSection::DataGrid => self.render_data_grid(settings, cx),
             SettingsSection::Keybindings => self.render_keybindings_section(settings, cx),
+            SettingsSection::Plugins => unreachable!(),
             SettingsSection::Language => self.render_language(settings, cx),
         };
-        div().max_w(px(720.)).child(content).into_any_element()
+        div().max_w(px(760.)).child(content).into_any_element()
     }
 
     fn render_general(&self, settings: &Settings, cx: &mut Context<Self>) -> AnyElement {
         let mut group = GroupBox::new()
             .outline()
-            .title(tr("settings.section_general"))
+            .title("Database & General")
             .child(self.render_switch_row(
                 "settings-restore-tabs",
                 tr("settings.general_restore_tabs_on_startup"),
@@ -189,6 +491,251 @@ impl SettingsPanel {
             group = group.child(self.render_startup_connection_row(connection, settings, cx));
         }
         group.into_any_element()
+    }
+
+    fn render_data_sharing(&self, cx: &Context<Self>) -> AnyElement {
+        GroupBox::new()
+            .outline()
+            .title(tr("gpui.section_data_sharing"))
+            .child(
+                self.render_policy_enforced_row(
+                    "Local-first & private by default".to_owned(),
+                    "DB Pro does not send crash reports, SQL text, schemas, or usage analytics off your machine."
+                        .to_owned(),
+                    cx,
+                ),
+            )
+            .child(muted(
+                "All connections, query history, and settings are stored locally on disk.".to_owned(),
+                cx,
+            ))
+            .into_any_element()
+    }
+
+    fn render_plugins_section(&self, cx: &mut Context<Self>) -> AnyElement {
+        let query = self
+            .plugins_search_input
+            .as_ref()
+            .map(|input| input.read(cx).value().to_string())
+            .unwrap_or_default();
+        let filtered = filter_plugins(&query, self.plugins_tab);
+        let selected = filtered
+            .iter()
+            .copied()
+            .find(|p| p.id == self.selected_plugin_id)
+            .or_else(|| filtered.first().copied())
+            .unwrap_or(&BUNDLED_PLUGINS[0]);
+
+        let mut root = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .w_full()
+            .h(px(480.))
+            .child(self.render_plugins_toolbar(cx));
+        if self.plugins_tab == PluginsTab::Marketplace {
+            root = root.child(self.render_marketplace_banner(cx));
+        }
+        root.child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_1()
+                .min_h(px(0.))
+                .gap_3()
+                .overflow_hidden()
+                .child(self.render_plugin_list(&filtered, selected.id, cx))
+                .child(self.render_plugin_detail(selected, cx)),
+        )
+        .into_any_element()
+    }
+
+    fn render_plugins_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let tab_idx = PluginsTab::ALL.iter().position(|t| *t == self.plugins_tab).unwrap_or(0);
+        let tabs = TabBar::new("settings-plugins-tabs")
+            .segmented()
+            .small()
+            .selected_index(tab_idx)
+            .children(PluginsTab::ALL.iter().map(|t| Tab::new().label(t.label())))
+            .on_click(cx.listener(|this, idx: &usize, _, cx| {
+                if let Some(&tab) = PluginsTab::ALL.get(*idx) {
+                    this.plugins_tab = tab;
+                    cx.notify();
+                }
+            }));
+        let search = self
+            .plugins_search_input
+            .as_ref()
+            .map(|input| div().w(px(260.)).child(Input::new(input).small()).into_any_element())
+            .unwrap_or_else(|| div().into_any_element());
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .child(tabs)
+            .child(search)
+            .into_any_element()
+    }
+
+    fn render_marketplace_banner(&self, cx: &Context<Self>) -> AnyElement {
+        let palette = islands_palette(cx.theme());
+        let text = "Local Bundled Registry — All database engines and IDE tools ship natively \
+                    in DB Pro without remote downloads.";
+        div()
+            .px_3()
+            .py_2()
+            .rounded(tokens::radius_sm())
+            .bg(palette.shell_bg)
+            .border_1()
+            .border_color(palette.island_border)
+            .text_size(tokens::text_caption())
+            .text_color(cx.theme().muted_foreground)
+            .child(text)
+            .into_any_element()
+    }
+
+    fn render_plugin_list(
+        &self,
+        plugins: &[&'static BundledPlugin],
+        selected_id: &'static str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let palette = islands_palette(cx.theme());
+        let mut list = div().flex().flex_col().gap_1().p_1p5();
+        for plugin in plugins {
+            let is_selected = plugin.id == selected_id;
+            let enabled = !self.disabled_plugins.contains(plugin.id);
+            let plugin_id = plugin.id;
+            list = list.child(
+                div()
+                    .id(format!("plugin-row-{plugin_id}"))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .px_2p5()
+                    .py_2()
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .when(is_selected, |el| el.bg(cx.theme().list_active))
+                    .when(!is_selected, |el| el.hover(|h| h.bg(palette.button_bg)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.selected_plugin_id = plugin_id;
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .min_w(px(0.))
+                            .flex_1()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(tokens::text_ui())
+                                    .font_medium()
+                                    .child(plugin.name),
+                            )
+                            .child(
+                                div()
+                                    .text_size(tokens::text_badge())
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(format!("{} · {}", plugin.category, plugin.version)),
+                            ),
+                    )
+                    .child(
+                        Switch::new(format!("plugin-switch-{plugin_id}"))
+                            .checked(enabled)
+                            .disabled(plugin.core_locked)
+                            .on_change(cx.listener(move |this, _, _, cx| {
+                                this.toggle_plugin_enabled(plugin_id, cx);
+                            })),
+                    ),
+            );
+        }
+        div()
+            .w(px(280.))
+            .flex_shrink_0()
+            .h_full()
+            .min_h(px(0.))
+            .rounded(tokens::radius_md())
+            .bg(palette.shell_bg)
+            .border_1()
+            .border_color(palette.island_border)
+            .overflow_y_scrollbar()
+            .child(list)
+            .into_any_element()
+    }
+
+    fn render_plugin_detail(&self, plugin: &'static BundledPlugin, cx: &mut Context<Self>) -> AnyElement {
+        let palette = islands_palette(cx.theme());
+        let enabled = !self.disabled_plugins.contains(plugin.id);
+        let plugin_id = plugin.id;
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w(px(0.))
+            .h_full()
+            .p_4()
+            .gap_3()
+            .rounded(tokens::radius_md())
+            .bg(palette.shell_bg)
+            .border_1()
+            .border_color(palette.island_border)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .text_size(tokens::text_panel_title())
+                                    .font_semibold()
+                                    .child(plugin.name),
+                            )
+                            .child(muted(
+                                format!("{} · {} · Native Rust", plugin.category, plugin.version),
+                                cx,
+                            )),
+                    )
+                    .child(
+                        Button::new("plugin-detail-toggle")
+                            .secondary()
+                            .small()
+                            .disabled(plugin.core_locked)
+                            .label(if plugin.core_locked {
+                                "Core Bundled"
+                            } else if enabled {
+                                "Disable"
+                            } else {
+                                "Enable"
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.toggle_plugin_enabled(plugin_id, cx);
+                            })),
+                    ),
+            )
+            .child(
+                div()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(palette.island_border)
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(Label::new("Overview"))
+                    .child(muted(plugin.summary.to_owned(), cx))
+                    .child(Label::new(plugin.details)),
+            )
+            .into_any_element()
     }
 
     fn render_policy_enforced_row(&self, title: String, description: String, cx: &Context<Self>) -> AnyElement {
@@ -287,6 +834,10 @@ impl SettingsPanel {
                 cx.listener(|this, checked, _, cx| this.set_reduce_motion(*checked, cx)),
                 cx,
             ))
+            .child(muted(
+                format!("UI Zoom: {:.0}% (Cmd+= / Cmd+- / Cmd+0)", settings.ui_zoom * 100.0),
+                cx,
+            ))
             .into_any_element()
     }
 
@@ -319,9 +870,9 @@ impl SettingsPanel {
                         .segmented()
                         .selected_index(selected)
                         .children([
-                            Tab::new().label(tr("gpui.theme_system")),
-                            Tab::new().label(tr("gpui.theme_light")),
-                            Tab::new().label(tr("gpui.theme_dark")),
+                            Tab::new().label("Sync with OS"),
+                            Tab::new().label("Islands Light"),
+                            Tab::new().label("Islands Dark"),
                         ])
                         .on_click(cx.listener(|this, index: &usize, window, cx| {
                             if let Some(mode) = MODES.get(*index) {

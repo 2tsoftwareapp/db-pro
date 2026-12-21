@@ -7,7 +7,7 @@
 use db_pro_design_tokens as scale;
 use gpui_kit::{px, rems, Pixels, Rems};
 
-const BASE_REM_PX: f32 = 14.0;
+const BASE_REM_PX: f32 = scale::FONT_SIZE_BODY_SM;
 
 pub(crate) fn text_badge() -> Rems {
     rems(scale::FONT_SIZE_BADGE / BASE_REM_PX)
@@ -29,6 +29,7 @@ pub(crate) fn text_panel_title() -> Rems {
     rems(scale::FONT_SIZE_SUBHEADING / BASE_REM_PX)
 }
 
+#[allow(dead_code)]
 pub(crate) fn text_page_title() -> Rems {
     rems(scale::FONT_SIZE_SECTION_TITLE / BASE_REM_PX)
 }

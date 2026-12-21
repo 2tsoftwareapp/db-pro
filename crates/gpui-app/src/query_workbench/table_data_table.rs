@@ -209,8 +209,9 @@ impl TableDelegate for TableDataRows {
             (false, true) => format!("{} · FK · {}", column.name, column.data_type),
             (false, false) => format!("{} · {}", column.name, column.data_type),
         };
+        let label_width = (label.chars().count() as f32 * 8.5 + 48.0).clamp(140.0, 280.0);
         let mut column = Column::new(format!("column-{index}"), label).sort(sort);
-        column.width = px(180.);
+        column.width = px(label_width);
         if is_numeric_column(&self.result.columns[index - 1].data_type) {
             column.align = TextAlign::Right;
         }

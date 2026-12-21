@@ -1,3 +1,4 @@
+use crate::app::demo_db::{create_new_scratch_file, list_scratch_files, scratches_dir_path};
 use crate::app::tokens;
 use std::path::Path;
 
@@ -92,7 +93,7 @@ impl FilesPanel {
             .workspace
             .as_ref()
             .map(|w| w.root.display().to_string())
-            .unwrap_or_else(|| "Open a local folder to browse SQL scripts and project files".to_owned());
+            .unwrap_or_else(|| "Scratches & local project files".to_owned());
         div()
             .flex()
             .flex_wrap()
@@ -112,7 +113,7 @@ impl FilesPanel {
                         div()
                             .text_size(tokens::text_panel_title())
                             .font_semibold()
-                            .child(Label::new("Workspace files")),
+                            .child(Label::new("Files")),
                     )
                     .child(
                         div()
@@ -126,45 +127,48 @@ impl FilesPanel {
     }
 
     fn header_actions(&self, cx: &mut Context<Self>) -> AnyElement {
+        if self.workspace.is_none() {
+            return div().into_any_element();
+        }
         controls()
             .child(
                 Button::new("workspace-pick")
-                    .primary()
+                    .secondary()
+                    .small()
                     .icon(LucideIcon::FolderOpen)
                     .label("Open folder…")
                     .disabled(self.blocked())
                     .on_click(cx.listener(|this, _, _, cx| this.pick_folder(cx))),
             )
-            .when(self.workspace.is_some(), |row| {
-                row.child(
-                    Button::new("workspace-refresh")
-                        .secondary()
-                        .icon(LucideIcon::RefreshCw)
-                        .label(if self.tab == FilesTab::Git {
-                            "Refresh Git"
-                        } else {
-                            "Refresh"
-                        })
-                        .disabled(self.blocked() || (self.tab == FilesTab::Git && !self.git_enabled))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(root) = this.root() {
-                                if this.tab == FilesTab::Git {
-                                    this.refresh_git(cx);
-                                } else {
-                                    this.load(root, cx);
-                                }
+            .child(
+                Button::new("workspace-refresh")
+                    .secondary()
+                    .small()
+                    .icon(LucideIcon::RefreshCw)
+                    .label(if self.tab == FilesTab::Git {
+                        "Refresh Git"
+                    } else {
+                        "Refresh"
+                    })
+                    .disabled(self.blocked() || (self.tab == FilesTab::Git && !self.git_enabled))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(root) = this.root() {
+                            if this.tab == FilesTab::Git {
+                                this.refresh_git(cx);
+                            } else {
+                                this.load(root, cx);
                             }
-                        })),
-                )
-                .child(
-                    Button::new("workspace-close")
-                        .ghost()
-                        .small()
-                        .label("Close folder")
-                        .disabled(self.blocked())
-                        .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
-                )
-            })
+                        }
+                    })),
+            )
+            .child(
+                Button::new("workspace-close")
+                    .ghost()
+                    .small()
+                    .label("Close folder")
+                    .disabled(self.blocked())
+                    .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
+            )
             .into_any_element()
     }
 
@@ -230,7 +234,7 @@ impl FilesPanel {
 
     fn files_view(&self, cx: &mut Context<Self>) -> Div {
         let Some(workspace) = &self.workspace else {
-            return self.render_no_workspace(cx);
+            return self.render_no_workspace(cx).child(self.render_scratches_section(cx));
         };
         let mut group = GroupBox::new().outline().title("Project explorer");
         if let Some(input) = &self.create_name {
@@ -244,13 +248,13 @@ impl FilesPanel {
                 ),
             );
         }
-        if workspace.nodes.is_empty() {
-            return column().child(
-                group.child(Label::new("No supported files or folders.").text_color(cx.theme().muted_foreground)),
-            );
-        }
-        let mut cursor = TreeCursor { depth: 0, index: 0 };
-        column().child(group.child(self.tree(&workspace.nodes, &mut cursor, cx)))
+        let body = if workspace.nodes.is_empty() {
+            group.child(Label::new("No supported files or folders.").text_color(cx.theme().muted_foreground))
+        } else {
+            let mut cursor = TreeCursor { depth: 0, index: 0 };
+            group.child(self.tree(&workspace.nodes, &mut cursor, cx))
+        };
+        column().child(body).child(self.render_scratches_section(cx))
     }
 
     fn render_no_workspace(&self, cx: &mut Context<Self>) -> Div {
@@ -258,26 +262,27 @@ impl FilesPanel {
         if self.busy.is_none() && !self.picking {
             view = view.child(
                 Empty::new()
-                    .min_h(px(180.))
+                    .py_3()
                     .header(
                         EmptyHeader::new()
                             .media(
                                 EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(
                                     Icon::new(LucideIcon::FolderOpen)
-                                        .size(px(20.))
+                                        .size(px(18.))
                                         .text_color(cx.theme().muted_foreground),
                                 ),
                             )
-                            .title(EmptyTitle::new().child(Label::new("No folder open")))
+                            .title(EmptyTitle::new().child(Label::new("No directory attached")))
                             .description(EmptyDescription::new().child(Label::new(
-                                "Open a folder to browse SQL scripts, search files, or inspect Git status.",
+                                "Attach a folder to browse SQL scripts, search files, or inspect Git status.",
                             ))),
                     )
                     .child(
                         Button::new("workspace-empty-pick")
                             .primary()
+                            .small()
                             .icon(LucideIcon::FolderOpen)
-                            .label("Open folder…")
+                            .label("Attach Directory…")
                             .disabled(self.blocked())
                             .on_click(cx.listener(|this, _, _, cx| this.pick_folder(cx))),
                     ),
@@ -300,6 +305,67 @@ impl FilesPanel {
             view = view.child(recent_group);
         }
         view
+    }
+
+    fn render_scratches_section(&self, cx: &mut Context<Self>) -> AnyElement {
+        let scratches: Vec<String> = list_scratch_files()
+            .into_iter()
+            .filter(|name| name.to_ascii_lowercase().ends_with(".sql"))
+            .collect();
+        let mut group = GroupBox::new().outline().title("Scratches and Consoles").child(
+            controls().child(
+                Button::new("workspace-new-scratch-sql")
+                    .secondary()
+                    .xsmall()
+                    .icon(LucideIcon::Plus)
+                    .label("New Scratch SQL")
+                    .disabled(self.blocked())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(path) = create_new_scratch_file() {
+                            let sql = std::fs::read_to_string(&path)
+                                .unwrap_or_else(|_| "-- DB Pro Scratch Console\nSELECT 1;\n".to_owned());
+                            this.open_scratch_path(path, sql);
+                            cx.notify();
+                        }
+                    })),
+            ),
+        );
+        if scratches.is_empty() {
+            group = group.child(
+                div()
+                    .text_size(tokens::text_caption())
+                    .text_color(cx.theme().muted_foreground)
+                    .child("No scratch SQL files yet."),
+            );
+        } else {
+            for (idx, name) in scratches.iter().enumerate() {
+                group = group.child(self.render_scratch_file_button(idx, name, cx));
+            }
+        }
+        group.into_any_element()
+    }
+
+    fn render_scratch_file_button(&self, idx: usize, name: &str, cx: &mut Context<Self>) -> Button {
+        let file_name = name.to_owned();
+        Button::new(("workspace-scratch-file", idx))
+            .ghost()
+            .small()
+            .icon(LucideIcon::FileCode)
+            .label(name.to_owned())
+            .disabled(self.blocked())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let path = scratches_dir_path().join(&file_name);
+                match std::fs::read_to_string(&path) {
+                    Ok(sql) => {
+                        this.open_scratch_path(path, sql);
+                        cx.notify();
+                    }
+                    Err(err) => {
+                        this.error = Some(format!("Could not read {}: {err}", path.display()));
+                        cx.notify();
+                    }
+                }
+            }))
     }
 
     fn render_create_controls(&self, input: &gpui_kit::Entity<InputState>, cx: &mut Context<Self>) -> AnyElement {

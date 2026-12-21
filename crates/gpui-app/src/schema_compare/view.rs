@@ -216,20 +216,7 @@ impl SchemaComparePanel {
         if diff.removed.is_empty() && diff.added.is_empty() && diff.changed.is_empty() {
             body = body.child(Alert::success("schema-diff-clean", "No schema differences found.").small());
         } else {
-            let groups = [
-                ("Added in live schema", &diff.added, Tag::success().outline().xsmall()),
-                (
-                    "Removed from live schema",
-                    &diff.removed,
-                    Tag::danger().outline().xsmall(),
-                ),
-                ("Column changes", &diff.changed, Tag::warning().outline().xsmall()),
-            ];
-            for (index, (title, items, tag)) in groups.into_iter().enumerate() {
-                if !items.is_empty() {
-                    body = body.child(render_diff_group(index, title, items, tag, cx));
-                }
-            }
+            body = body.child(render_side_by_side_diff(diff, cx));
         }
         if let Some(blocker) = &diff.migration_blocker {
             body = body.child(Alert::warning("schema-diff-blocker", blocker.clone()).small());
@@ -306,7 +293,8 @@ impl SchemaComparePanel {
                     Button::new("schema-compare-copy-migration")
                         .secondary()
                         .small()
-                        .label("Copy migration preview")
+                        .icon(LucideIcon::Copy)
+                        .label("Copy SQL")
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Some(plan) = &this.migration {
                                 cx.write_to_clipboard(ClipboardItem::new_string(MigrationPlanner::preview_sql(
@@ -318,7 +306,9 @@ impl SchemaComparePanel {
                 .child(
                     Button::new("schema-compare-use-migration")
                         .primary()
-                        .label("Send migration SQL to editor")
+                        .small()
+                        .icon(LucideIcon::Code)
+                        .label("Open in Query Console")
                         .disabled(!can_send || self.confirmation.is_some())
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.request_migration_sql();
@@ -435,6 +425,79 @@ fn render_unsupported_empty(cx: &Context<SchemaComparePanel>) -> AnyElement {
                 ))),
         )
         .into_any_element()
+}
+
+fn render_side_by_side_diff(diff: &SchemaComparison, cx: &Context<SchemaComparePanel>) -> AnyElement {
+    let left_pane = render_diff_pane(
+        "Baseline Snapshot",
+        [
+            (0, "Only in baseline", &diff.removed, Tag::danger().outline().xsmall()),
+            (
+                1,
+                "Baseline column drift",
+                &diff.changed,
+                Tag::warning().outline().xsmall(),
+            ),
+        ],
+        cx,
+    );
+    let right_pane = render_diff_pane(
+        "Live Schema",
+        [
+            (2, "Added in live", &diff.added, Tag::success().outline().xsmall()),
+            (3, "Live column drift", &diff.changed, Tag::warning().outline().xsmall()),
+        ],
+        cx,
+    );
+    div()
+        .flex()
+        .flex_row()
+        .gap_3()
+        .w_full()
+        .min_w(px(0.))
+        .child(left_pane)
+        .child(right_pane)
+        .into_any_element()
+}
+
+fn render_diff_pane(
+    heading: &'static str,
+    groups: [(usize, &'static str, &Vec<String>, Tag); 2],
+    cx: &Context<SchemaComparePanel>,
+) -> AnyElement {
+    let has_items = groups.iter().any(|(_, _, items, _)| !items.is_empty());
+    let mut pane = div()
+        .flex_1()
+        .min_w(px(0.))
+        .flex()
+        .flex_col()
+        .gap_2()
+        .p_2()
+        .rounded(cx.theme().radius)
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().colors.table)
+        .child(
+            div()
+                .text_size(tokens::text_caption())
+                .font_semibold()
+                .text_color(cx.theme().foreground)
+                .child(Label::new(heading)),
+        );
+    for (index, title, items, tag) in groups {
+        if !items.is_empty() {
+            pane = pane.child(render_diff_group(index, title, items, tag, cx));
+        }
+    }
+    if !has_items {
+        pane = pane.child(
+            div()
+                .text_size(tokens::text_caption())
+                .text_color(cx.theme().muted_foreground)
+                .child("No differences on this side."),
+        );
+    }
+    pane.into_any_element()
 }
 
 fn render_diff_group(

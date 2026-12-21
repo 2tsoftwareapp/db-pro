@@ -6,13 +6,12 @@ use std::collections::VecDeque;
 use chrono::Local;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
-    badge::Badge,
     button::{Button, ButtonVariants as _},
     label::Label,
     notification::Notification,
     popover::Popover,
     scroll::ScrollableElement as _,
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -250,17 +249,43 @@ impl MigrationShell {
         let errors_only = self.feedback.errors_only;
         let entries = self.feedback.snapshot_entries();
         let shell = cx.weak_entity();
-        let trigger = Button::new(id)
-            .ghost()
-            .small()
-            .icon(Icon::new(LucideIcon::Bell).text_color(cx.theme().warning))
-            .tooltip(if unread > 0 {
-                format!("{unread} unread notifications")
+        let mut trigger = Button::new(id).ghost().xsmall().h(px(20.)).tooltip(if unread > 0 {
+            format!("{unread} unread notifications")
+        } else {
+            tr("gpui.notifications_title")
+        });
+        if unread > 0 {
+            let count_text = if unread > 9 {
+                "9+".to_owned()
             } else {
-                tr("gpui.notifications_title")
-            });
+                unread.to_string()
+            };
+            trigger = trigger.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(Icon::new(LucideIcon::Bell).size(px(13.)).text_color(cx.theme().warning))
+                    .child(
+                        div()
+                            .px_1p5()
+                            .h(px(15.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(tokens::radius_full())
+                            .bg(cx.theme().danger)
+                            .text_size(tokens::text_badge())
+                            .font_bold()
+                            .text_color(cx.theme().danger_foreground)
+                            .child(count_text),
+                    ),
+            );
+        } else {
+            trigger = trigger.icon(Icon::new(LucideIcon::Bell).size(px(13.)).text_color(cx.theme().warning));
+        }
 
-        let popover = Popover::new(format!("{id}-popover"))
+        Popover::new(format!("{id}-popover"))
             .anchor(Anchor::TopRight)
             .open(self.feedback.popover_open)
             .on_open_change(cx.listener(|this, open, _, cx| {
@@ -268,27 +293,36 @@ impl MigrationShell {
                 cx.notify();
             }))
             .trigger(trigger)
-            .content(move |_, _, cx| render_feedback_popover(&entries, errors_only, shell.clone(), cx));
-        Badge::new()
-            .count(unread)
-            .max(9)
-            .color(cx.theme().danger)
-            .child(popover)
+            .content(move |_, _, cx| render_feedback_popover(&entries, unread, errors_only, shell.clone(), cx))
             .into_any_element()
     }
 }
 
+pub(crate) fn short_timestamp(timestamp: &str) -> &str {
+    let trimmed = timestamp.trim();
+    if trimmed.len() >= 5 && trimmed.as_bytes().get(2) == Some(&b':') {
+        &trimmed[..5]
+    } else {
+        trimmed
+    }
+}
+
+pub(crate) fn filter_visible_entries(entries: &[FeedbackEntry], errors_only: bool) -> Vec<&FeedbackEntry> {
+    entries
+        .iter()
+        .filter(|entry| !errors_only || matches!(entry.level, FeedbackLevel::Error | FeedbackLevel::Warning))
+        .collect()
+}
+
 fn render_feedback_popover(
     entries: &[FeedbackEntry],
+    unread: usize,
     errors_only: bool,
     shell: WeakEntity<MigrationShell>,
     cx: &App,
 ) -> AnyElement {
-    let visible: Vec<&FeedbackEntry> = entries
-        .iter()
-        .filter(|entry| !errors_only || matches!(entry.level, FeedbackLevel::Error | FeedbackLevel::Warning))
-        .collect();
-    let header = render_popover_header(entries.len(), errors_only, shell, cx);
+    let visible = filter_visible_entries(entries, errors_only);
+    let header = render_popover_header(entries.len(), unread, errors_only, shell, cx);
     let body = if visible.is_empty() {
         div()
             .py_6()
@@ -313,7 +347,7 @@ fn render_feedback_popover(
             list = list.child(render_feedback_entry(entry, cx));
         }
         div()
-            .max_h(px(320.))
+            .max_h(px(340.))
             .w_full()
             .overflow_y_scrollbar()
             .child(list)
@@ -321,7 +355,7 @@ fn render_feedback_popover(
     };
 
     div()
-        .w(px(380.))
+        .w(px(400.))
         .flex()
         .flex_col()
         .gap_2()
@@ -330,13 +364,17 @@ fn render_feedback_popover(
         .into_any_element()
 }
 
-fn render_popover_header(count: usize, errors_only: bool, shell: WeakEntity<MigrationShell>, cx: &App) -> AnyElement {
-    let all_shell = shell.clone();
-    let issues_shell = shell.clone();
+fn render_popover_header(
+    count: usize,
+    unread: usize,
+    errors_only: bool,
+    shell: WeakEntity<MigrationShell>,
+    cx: &App,
+) -> AnyElement {
     div()
         .flex()
         .flex_col()
-        .gap_2()
+        .gap_1p5()
         .pb_2()
         .border_b_1()
         .border_color(cx.theme().border)
@@ -351,10 +389,30 @@ fn render_popover_header(count: usize, errors_only: bool, shell: WeakEntity<Migr
                         .items_center()
                         .gap_2()
                         .text_size(tokens::text_ui())
-                        .child(Label::new(tr("gpui.notifications_title")))
-                        .when(count > 0, |this| this.child(render_count_badge(count, cx))),
+                        .child(Label::new(tr("gpui.notifications_title")).font_semibold())
+                        .when(unread > 0, |this| this.child(render_unread_badge(unread, cx)))
+                        .when(unread == 0 && count > 0, |this| {
+                            this.child(render_count_badge(count, cx))
+                        }),
                 )
-                .child(render_popover_actions(shell, count > 0)),
+                .child(render_popover_actions(shell.clone(), count > 0, unread > 0)),
+        )
+        .child(render_timeline_filter_row(errors_only, shell, cx))
+        .into_any_element()
+}
+
+fn render_timeline_filter_row(errors_only: bool, shell: WeakEntity<MigrationShell>, cx: &App) -> AnyElement {
+    let all_shell = shell.clone();
+    let issues_shell = shell;
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .child(
+            div()
+                .text_size(tokens::text_badge())
+                .text_color(cx.theme().muted_foreground)
+                .child("Timeline"),
         )
         .child(
             div()
@@ -363,7 +421,7 @@ fn render_popover_header(count: usize, errors_only: bool, shell: WeakEntity<Migr
                 .gap_1()
                 .child(
                     Button::new("notifications-filter-all")
-                        .small()
+                        .xsmall()
                         .when(errors_only, |button| button.ghost())
                         .when(!errors_only, |button| button.secondary())
                         .label(tr("gpui.notifications_all"))
@@ -376,7 +434,7 @@ fn render_popover_header(count: usize, errors_only: bool, shell: WeakEntity<Migr
                 )
                 .child(
                     Button::new("notifications-filter-errors")
-                        .small()
+                        .xsmall()
                         .when(errors_only, |button| button.secondary())
                         .when(!errors_only, |button| button.ghost())
                         .label(tr("gpui.notifications_errors"))
@@ -388,6 +446,19 @@ fn render_popover_header(count: usize, errors_only: bool, shell: WeakEntity<Migr
                         }),
                 ),
         )
+        .into_any_element()
+}
+
+fn render_unread_badge(unread: usize, cx: &App) -> AnyElement {
+    div()
+        .px_1p5()
+        .py_0p5()
+        .rounded(tokens::radius_full())
+        .bg(cx.theme().primary)
+        .text_size(tokens::text_badge())
+        .font_semibold()
+        .text_color(cx.theme().primary_foreground)
+        .child(format!("{unread} new"))
         .into_any_element()
 }
 
@@ -403,7 +474,7 @@ fn render_count_badge(count: usize, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn render_popover_actions(shell: WeakEntity<MigrationShell>, has_entries: bool) -> AnyElement {
+fn render_popover_actions(shell: WeakEntity<MigrationShell>, has_entries: bool, has_unread: bool) -> AnyElement {
     let read_shell = shell.clone();
     let clear_shell = shell;
     div()
@@ -413,10 +484,10 @@ fn render_popover_actions(shell: WeakEntity<MigrationShell>, has_entries: bool) 
         .child(
             Button::new("notifications-mark-read")
                 .ghost()
-                .small()
+                .xsmall()
                 .icon(LucideIcon::CheckCheck)
-                .tooltip(tr("gpui.notifications_mark_read"))
-                .disabled(!has_entries)
+                .label("Mark all read")
+                .disabled(!has_unread && !has_entries)
                 .on_click(move |_, _, cx| {
                     let _ = read_shell.update(cx, |this, cx| {
                         this.feedback.mark_all_read();
@@ -427,9 +498,8 @@ fn render_popover_actions(shell: WeakEntity<MigrationShell>, has_entries: bool) 
         .child(
             Button::new("notifications-clear")
                 .ghost()
-                .small()
-                .icon(LucideIcon::Trash)
-                .tooltip(tr("gpui.notifications_clear"))
+                .xsmall()
+                .label("Clear all")
                 .disabled(!has_entries)
                 .on_click(move |_, _, cx| {
                     let _ = clear_shell.update(cx, |this, cx| {
@@ -489,7 +559,7 @@ fn render_entry_header(entry: &FeedbackEntry, cx: &App) -> AnyElement {
         .child(
             div()
                 .text_size(tokens::text_caption())
-                .child(Label::new(entry.title.clone())),
+                .child(Label::new(entry.title.clone()).font_semibold()),
         )
         .child(
             div()
@@ -500,7 +570,7 @@ fn render_entry_header(entry: &FeedbackEntry, cx: &App) -> AnyElement {
                     div()
                         .text_size(tokens::text_badge())
                         .text_color(cx.theme().muted_foreground)
-                        .child(entry.timestamp.clone()),
+                        .child(short_timestamp(&entry.timestamp).to_owned()),
                 )
                 .child(
                     Button::new(("notifications-copy", entry.id))

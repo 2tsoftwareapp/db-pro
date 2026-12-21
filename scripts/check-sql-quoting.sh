@@ -10,13 +10,11 @@ import sys
 # Limit the gate to the domain and application surfaces migrated by issue #636.
 roots = [
     Path("crates/core/src/domain"),
-    Path("crates/app/src"),
     Path("crates/gpui-app/src/saved_tasks"),
 ]
 canonical = Path("crates/core/src/domain/sql_dialect.rs")
 csv_escapes = {
     Path("crates/core/src/domain/audit.rs"),
-    Path("crates/app/src/result_grid/result_grid_export.rs"),
 }
 pattern = re.compile(r'format!\s*\(\s*"\\"\{\w*\}\\""\s*[,)]')
 csv_expression = r'''format!("\"{}\"", value.replace('"', "\"\""))'''

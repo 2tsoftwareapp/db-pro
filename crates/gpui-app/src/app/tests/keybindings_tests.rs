@@ -1,9 +1,11 @@
 use super::*;
 
 #[test]
-fn catalog_has_all_36_commands() {
+fn catalog_has_all_37_commands() {
     let catalog = default_keybinding_catalog();
-    assert_eq!(catalog.len(), 36);
+    assert_eq!(catalog.len(), 37);
+    assert_eq!(find_command("view.toggle_sidebar").unwrap().default_shortcut, "mod+b");
+    assert_eq!(find_command("view.toggle_services").unwrap().default_shortcut, "mod+8");
     assert_eq!(find_command("view.zoom_in").unwrap().default_shortcut, "mod+=");
     assert_eq!(find_command("view.zoom_out").unwrap().default_shortcut, "mod+-");
     assert_eq!(find_command("view.zoom_reset").unwrap().default_shortcut, "mod+0");

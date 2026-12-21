@@ -58,3 +58,21 @@ fn feedback_arriving_while_popover_is_open_is_read() {
     assert_eq!(state.snapshot_entries().len(), 2);
     assert!(state.snapshot_entries().iter().all(|entry| !entry.unread));
 }
+
+#[test]
+fn short_timestamp_formats_hh_mm_and_filter_matches_errors_and_warnings() {
+    assert_eq!(short_timestamp("23:43:56"), "23:43");
+    assert_eq!(short_timestamp("22:51"), "22:51");
+
+    let mut log = FeedbackLog::default();
+    log.record_with_timestamp(FeedbackLevel::Info, "Info", "ok", "10:00:01");
+    log.record_with_timestamp(FeedbackLevel::Warning, "Warn", "slow", "10:00:02");
+    log.record_with_timestamp(FeedbackLevel::Error, "Err", "fail", "10:00:03");
+    let all: Vec<FeedbackEntry> = log.entries().iter().cloned().collect();
+
+    assert_eq!(filter_visible_entries(&all, false).len(), 3);
+    let errs = filter_visible_entries(&all, true);
+    assert_eq!(errs.len(), 2);
+    assert_eq!(errs[0].title, "Err");
+    assert_eq!(errs[1].title, "Warn");
+}

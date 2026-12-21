@@ -2,6 +2,20 @@ use db_pro_core::domain::agent::{AgentRunId, AgentTool, AgentToolOutput};
 use db_pro_core::domain::agent_workflow::AgentConfirmationKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum AgentContextKind {
+    SchemaSummary,
+    ActiveSql,
+    SelectedTableDdl,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct AgentAttachedContext {
+    pub(super) kind: AgentContextKind,
+    pub(super) label: String,
+    pub(super) payload: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum AgentMessageRole {
     User,
     Assistant,

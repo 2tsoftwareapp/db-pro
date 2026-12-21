@@ -34,9 +34,10 @@ use super::sidebar_model::{
 };
 use super::sidebar_objects::{render_sidebar_object_group_row, render_sidebar_object_item_row, ObjectKind};
 use super::sidebar_rows::{
-    render_sidebar_column_row, render_sidebar_fk_row, render_sidebar_index_row, render_sidebar_schema_row,
-    render_sidebar_table_entry, render_sidebar_table_section_row, render_sidebar_trigger_row, row_height_for,
-    wrap_tree_row_with_guides, ColumnRowState, SchemaRowState, TableRowState, TableSectionRowState,
+    render_sidebar_column_row, render_sidebar_connection_root_row, render_sidebar_fk_row, render_sidebar_index_row,
+    render_sidebar_schema_row, render_sidebar_table_entry, render_sidebar_table_section_row,
+    render_sidebar_trigger_row, row_height_for, wrap_tree_row_with_guides, ColumnRowState, ConnectionRootRowState,
+    SchemaRowState, TableRowState, TableSectionRowState,
 };
 use super::sidebar_selection::{format_batch_table_names, split_table_id, SidebarSelection};
 use super::sidebar_vgroups::VirtualGroupDialogState;
@@ -64,6 +65,8 @@ pub(super) struct SchemaSidebar {
     cursor: Option<SidebarCursor>,
     pub(super) hovered_table: Option<String>,
     pub(super) tree_focus: FocusHandle,
+    /// Whether the top-level connection root node is expanded in the explorer tree.
+    pub(super) connection_expanded: bool,
     /// Open schema groups; `None` until the user toggles one, so the default follows the schema
     /// selector.
     pub(super) expanded_schemas: Option<HashSet<String>>,
@@ -127,6 +130,7 @@ impl SchemaSidebar {
             cursor: None,
             hovered_table: None,
             tree_focus: cx.focus_handle(),
+            connection_expanded: true,
             expanded_schemas: None,
             pinned_tables,
             pinned_collapsed: false,
@@ -159,6 +163,8 @@ struct TableListRenderContext {
     matcher: Rc<SidebarQueryMatcher>,
     preferences: SidebarPreferences,
     grouped: bool,
+    has_connection_root: bool,
+    connection_expanded: bool,
 }
 
 impl QueryWorkbench {
@@ -202,40 +208,47 @@ impl QueryWorkbench {
             .items_center()
             .justify_between()
             .gap_1()
-            .h(px(32.))
             .px_2()
+            .pt_1p5()
+            .pb_1()
+            .border_b_1()
+            .border_color(colors.border)
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .min_w(px(0.))
-                    .child(
-                        Icon::new(LucideIcon::Database)
-                            .small()
-                            .text_color(colors.muted_foreground),
-                    )
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(tokens::text_ui())
-                            .font_medium()
-                            .text_color(colors.foreground)
-                            .child("Explorer"),
-                    ),
+                    .flex_1()
+                    .min_w(px(140.))
+                    .truncate()
+                    .text_size(tokens::text_ui())
+                    .font_semibold()
+                    .text_color(colors.foreground)
+                    .child("Database Explorer"),
             )
             .child(self.render_sidebar_header_actions(cx));
+        let schema_row = div()
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .w_full()
+            .min_w(px(0.))
+            .px_2()
+            .py_1()
+            .child(
+                Icon::new(LucideIcon::Database)
+                    .small()
+                    .flex_shrink_0()
+                    .text_color(colors.muted_foreground),
+            )
+            .child(self.render_schema_header_slot(cx));
         div()
             .flex()
             .flex_col()
-            .gap_1()
-            .pb_1()
-            .bg(colors.secondary.opacity(0.32))
-            .rounded(tokens::radius_sm())
+            .gap_0()
+            .border_b_1()
+            .border_color(colors.border)
             .child(title_row)
-            .when(self.schema_control_visible(), |header| {
-                header.child(div().px_1p5().child(self.render_schema_control(cx)))
-            })
+            .child(self.render_explorer_toolbar(cx))
+            .child(schema_row)
+            .children(self.render_schema_error_banner(cx))
             .into_any_element()
     }
 
@@ -251,13 +264,24 @@ impl QueryWorkbench {
             .gap_0p5()
             .flex_shrink_0()
             .child(
+                Button::new("locate-active-tab-header")
+                    .ghost()
+                    .xsmall()
+                    .icon(LucideIcon::LocateFixed)
+                    .tooltip("Locate active table")
+                    .disabled(loading)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.locate_active_table_in_sidebar(window, cx);
+                    })),
+            )
+            .child(
                 Button::new("toggle-all-sidebar")
                     .ghost()
-                    .small()
+                    .xsmall()
                     .icon(if all_collapsed {
-                        LucideIcon::ChevronDown
+                        LucideIcon::ChevronsUpDown
                     } else {
-                        LucideIcon::ChevronUp
+                        LucideIcon::ChevronsDownUp
                     })
                     .tooltip(if all_collapsed { "Expand all" } else { "Collapse all" })
                     .disabled(loading)
@@ -265,31 +289,11 @@ impl QueryWorkbench {
                         this.toggle_all_sidebar_nodes(cx);
                     })),
             )
-            .child(
-                Button::new("new-sidebar-group")
-                    .ghost()
-                    .small()
-                    .icon(LucideIcon::FolderPlus)
-                    .tooltip("New virtual group")
-                    .disabled(loading)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_vgroup_dialog(Vec::new(), window, cx);
-                    })),
-            )
-            .child(
-                Button::new("reload-schema")
-                    .ghost()
-                    .small()
-                    .icon(LucideIcon::RefreshCw)
-                    .tooltip(if loading { "Loading schema…" } else { "Reload schema" })
-                    .disabled(loading)
-                    .on_click(cx.listener(|this, _, _, cx| this.reload_sidebar_schema(cx))),
-            )
             .child(self.render_schema_overview_action(cx))
             .into_any_element()
     }
 
-    fn reload_sidebar_schema(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn reload_sidebar_schema(&mut self, cx: &mut Context<Self>) {
         let bridge = self.bridge.clone();
         let connection = self.connection.clone();
         self.active_tab_mut().query_schema.reload(&bridge, &connection);
@@ -317,9 +321,13 @@ impl QueryWorkbench {
         }
         let sticky_schema = self.sticky_schema_header(&rows, cx);
         let sizes = Rc::new(rows.iter().map(row_size).collect::<Vec<_>>());
+        let grouped = rows.iter().any(|r| matches!(r, SidebarRow::Schema { .. }));
+        let has_connection_root = rows.iter().any(|r| matches!(r, SidebarRow::ConnectionRoot { .. }));
         let list_ctx = Rc::new(TableListRenderContext {
             summary,
-            grouped: rows.iter().any(|r| matches!(r, SidebarRow::Schema { .. })),
+            grouped,
+            has_connection_root,
+            connection_expanded: self.sidebar.connection_expanded,
             rows,
             selected: self
                 .active_tab()
@@ -596,6 +604,7 @@ impl QueryWorkbench {
                 self.toggle_sidebar_table_expanded(&id, cx);
             }
             SidebarKeyEffect::ToggleSchema(name) => self.toggle_sidebar_schema(&name, &summary, cx),
+            SidebarKeyEffect::ToggleConnection => self.toggle_sidebar_connection(cx),
             SidebarKeyEffect::ToggleGroup(kind) => self.toggle_sidebar_object_group(kind, cx),
             SidebarKeyEffect::ToggleTableSection(table_id, section) => {
                 self.toggle_sidebar_table_section(&table_id, section, cx);
@@ -663,7 +672,8 @@ impl QueryWorkbench {
                     }
                 }
             }
-            SidebarCursor::ObjectGroup(_)
+            SidebarCursor::ConnectionRoot
+            | SidebarCursor::ObjectGroup(_)
             | SidebarCursor::TableSection { .. }
             | SidebarCursor::Index { .. }
             | SidebarCursor::Schema(_) => {}
@@ -673,6 +683,8 @@ impl QueryWorkbench {
     pub(super) fn sidebar_rows(&self, summary: &UiSchemaSummary, cx: &Context<Self>) -> Vec<SidebarRow> {
         let query = self.sidebar_filter_text(cx);
         let matcher = SidebarQueryMatcher::compile(&query, self.sidebar.search_mode);
+        let active_schema = self.active_tab().query_schema.selected(cx);
+        let hidden_table_ids = self.wrapped_virtual_group_table_ids(summary, active_schema.as_deref());
         let table_rows = build_rows_filtered(&SidebarRowQuery {
             tables: &summary.table_details,
             indexes: &summary.indexes,
@@ -683,15 +695,21 @@ impl QueryWorkbench {
             sort_order: self.sidebar.sort_order,
             matcher: &matcher,
             persistent: &self.sidebar.persistent_filter,
+            active_schema: active_schema.as_deref(),
+            hidden_table_ids: &hidden_table_ids,
         });
         let expanded_schemas = self.sidebar_expanded_schemas(summary, cx);
-        let grouped_tables = group_by_schema(
-            table_rows,
-            &summary.table_details,
-            &expanded_schemas,
-            !query.trim().is_empty() || !self.sidebar.persistent_filter.is_empty(),
-        );
-        build_unified_explorer_rows(
+        let grouped_tables = if active_schema.is_some() {
+            table_rows
+        } else {
+            group_by_schema(
+                table_rows,
+                &summary.table_details,
+                &expanded_schemas,
+                !query.trim().is_empty() || !self.sidebar.persistent_filter.is_empty(),
+            )
+        };
+        let explorer_rows = build_unified_explorer_rows(
             summary,
             grouped_tables,
             &UnifiedExplorerOptions {
@@ -699,8 +717,56 @@ impl QueryWorkbench {
                 visible_kinds: &self.sidebar.visible_kinds,
                 sort_order: self.sidebar.sort_order,
                 matcher: &matcher,
+                active_schema: active_schema.as_deref(),
             },
-        )
+        );
+        self.wrap_with_connection_root(summary, explorer_rows, active_schema.as_deref(), &query, cx)
+    }
+
+    fn wrap_with_connection_root(
+        &self,
+        summary: &UiSchemaSummary,
+        explorer_rows: Vec<SidebarRow>,
+        active_schema: Option<&str>,
+        query: &str,
+        cx: &Context<Self>,
+    ) -> Vec<SidebarRow> {
+        let mut rows = vec![SidebarRow::ConnectionRoot {
+            name: self.connection.name.clone(),
+            database: self.connection.database.clone(),
+            driver: self.connection.driver.clone(),
+        }];
+        let filtering = !query.trim().is_empty();
+        if !self.sidebar.connection_expanded && !filtering {
+            return rows;
+        }
+        let single_schema = active_schema.map(str::to_owned).or_else(|| {
+            (!explorer_rows.iter().any(|r| matches!(r, SidebarRow::Schema { .. })))
+                .then(|| summary.schemas.first().cloned())
+                .flatten()
+        });
+        if let Some(schema_name) = single_schema {
+            let table_count = explorer_rows
+                .iter()
+                .filter(|r| matches!(r, SidebarRow::Table { .. }))
+                .count();
+            let expanded = self.sidebar_expanded_schemas(summary, cx);
+            rows.push(SidebarRow::Schema {
+                name: schema_name.clone(),
+                table_count,
+            });
+            if filtering || expanded.contains(&schema_name) {
+                rows.extend(explorer_rows);
+            }
+        } else {
+            rows.extend(explorer_rows);
+        }
+        rows
+    }
+
+    pub(super) fn toggle_sidebar_connection(&mut self, cx: &mut Context<Self>) {
+        self.sidebar.connection_expanded = !self.sidebar.connection_expanded;
+        cx.notify();
     }
 
     pub(super) fn toggle_all_sidebar_nodes(&mut self, cx: &mut Context<Self>) {
@@ -919,7 +985,10 @@ impl QueryWorkbench {
 
 fn row_size(row: &SidebarRow) -> gpui_kit::Size<gpui_kit::Pixels> {
     let height = match row {
-        SidebarRow::ObjectGroup { .. } | SidebarRow::Schema { .. } | SidebarRow::Table { .. } => ROW_HEIGHT,
+        SidebarRow::ConnectionRoot { .. }
+        | SidebarRow::ObjectGroup { .. }
+        | SidebarRow::Schema { .. }
+        | SidebarRow::Table { .. } => ROW_HEIGHT,
         SidebarRow::ObjectItem { .. }
         | SidebarRow::TableSection { .. }
         | SidebarRow::Column { .. }
@@ -967,20 +1036,42 @@ fn render_virtual_table_row(
     cx: &mut Context<QueryWorkbench>,
 ) -> AnyElement {
     let density = list.preferences.density;
-    let table_depth = if list.grouped { 2 } else { 1 };
+    let base = usize::from(list.has_connection_root);
+    let schema_above_groups = list.has_connection_root && matches!(list.rows.get(1), Some(SidebarRow::Schema { .. }));
+    let group_depth = base + usize::from(schema_above_groups);
+    let table_depth = if list.grouped && !schema_above_groups {
+        group_depth + 2
+    } else {
+        group_depth + 1
+    };
     match &list.rows[row_index] {
-        SidebarRow::ObjectGroup { kind, count } => render_sidebar_object_group_row(
-            *kind,
-            *count,
-            (
-                !list.matcher.is_empty() || list.expanded_groups.contains(kind),
-                list.cursor.as_ref() == Some(&SidebarCursor::ObjectGroup(*kind)),
+        SidebarRow::ConnectionRoot { name, database, driver } => render_sidebar_connection_root_row(
+            ConnectionRootRowState {
+                name,
+                database,
+                driver,
+                is_open: list.connection_expanded || !list.matcher.is_empty(),
+                is_cursor: list.cursor.as_ref() == Some(&SidebarCursor::ConnectionRoot),
                 density,
+            },
+            cx,
+        ),
+        SidebarRow::ObjectGroup { kind, count } => wrap_tree_row_with_guides(
+            group_depth,
+            render_sidebar_object_group_row(
+                *kind,
+                *count,
+                (
+                    !list.matcher.is_empty() || list.expanded_groups.contains(kind),
+                    list.cursor.as_ref() == Some(&SidebarCursor::ObjectGroup(*kind)),
+                    density,
+                ),
+                cx,
             ),
             cx,
         ),
         SidebarRow::ObjectItem { kind, index } => wrap_tree_row_with_guides(
-            1,
+            group_depth + 1,
             render_sidebar_object_item_row(
                 *kind,
                 *index,
@@ -998,12 +1089,15 @@ fn render_virtual_table_row(
             cx,
         ),
         SidebarRow::Schema { name, table_count } => wrap_tree_row_with_guides(
-            1,
+            if schema_above_groups { base } else { group_depth + 1 },
             render_sidebar_schema_row(
                 SchemaRowState {
                     name,
                     table_count: *table_count,
-                    is_open: matches!(list.rows.get(row_index + 1), Some(SidebarRow::Table { .. })),
+                    is_open: list
+                        .rows
+                        .get(row_index + 1)
+                        .is_some_and(|next| matches!(next, SidebarRow::Table { .. } | SidebarRow::ObjectGroup { .. })),
                     is_cursor: list.cursor.as_ref() == Some(&SidebarCursor::Schema(name.clone())),
                     density,
                 },

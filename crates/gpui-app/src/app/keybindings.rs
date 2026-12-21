@@ -12,8 +12,8 @@ pub(crate) struct KeybindingCommand {
     pub(crate) workspace_only: bool,
 }
 
-/// 28-command keybinding catalog covering navigation, zoom, query workbench, tabs, settings, and sections.
-const CATALOG: [KeybindingCommand; 36] = [
+/// 37-command keybinding catalog covering navigation, zoom, query workbench, tabs, settings, and sections.
+const CATALOG: [KeybindingCommand; 37] = [
     KeybindingCommand {
         id: "palette.quick_open",
         title: "Quick Open",
@@ -42,6 +42,12 @@ const CATALOG: [KeybindingCommand; 36] = [
         id: "view.toggle_sidebar",
         title: "Toggle Sidebar",
         default_shortcut: "mod+b",
+        workspace_only: true,
+    },
+    KeybindingCommand {
+        id: "view.toggle_services",
+        title: "Toggle Services",
+        default_shortcut: "mod+8",
         workspace_only: true,
     },
     KeybindingCommand {

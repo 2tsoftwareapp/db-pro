@@ -7,6 +7,7 @@ use gpui_kit::component::{
     group_box::{GroupBox, GroupBoxVariants as _},
     input::{Input, InputEvent, Textarea},
     label::Label,
+    menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
     scroll::ScrollableElement as _,
     spinner::Spinner,
     tag::Tag,
@@ -17,7 +18,7 @@ use gpui_kit::{
     div, px, AnyElement, AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _, Window,
 };
 
-use super::model::{AgentActivityStatus, AgentMessageRole, AgentThreadMessage};
+use super::model::{AgentActivityStatus, AgentContextKind, AgentMessageRole, AgentThreadMessage};
 use super::{AgentPanel, InputState, TextareaState};
 
 impl Render for AgentPanel {
@@ -139,6 +140,24 @@ impl AgentPanel {
             .border_b_1()
             .border_color(cx.theme().border)
             .child(self.render_header_title(&status_text, badge, cx))
+            .child(self.render_header_actions(cx))
+            .into_any_element()
+    }
+
+    fn render_header_actions(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .child(
+                Button::new("agent-new-session")
+                    .secondary()
+                    .small()
+                    .icon(LucideIcon::Plus)
+                    .label("New Session")
+                    .disabled(self.is_busy())
+                    .on_click(cx.listener(|this, _, _, cx| this.start_new_session(cx))),
+            )
             .child(
                 Button::new("agent-settings")
                     .secondary()
@@ -333,18 +352,10 @@ impl AgentPanel {
             && self.provider_configured == Some(true)
             && !busy
             && self.configure_request.is_none();
-        let mut composer = div()
-            .flex()
-            .items_end()
-            .gap_2()
-            .w_full()
-            .p_2()
-            .rounded(cx.theme().radius_lg)
-            .border_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().colors.table);
+        let context_bar = self.render_context_bar(cx);
+        let mut input_row = div().flex().items_end().gap_2().w_full();
         if let Some(prompt) = &self.prompt {
-            composer = composer.child(
+            input_row = input_row.child(
                 div()
                     .flex_1()
                     .min_w(px(0.))
@@ -369,8 +380,67 @@ impl AgentPanel {
                     .on_click(cx.listener(|this, _, _, cx| this.cancel_run(cx))),
             );
         }
-        composer.child(actions).into_any_element()
+        div()
+            .flex()
+            .flex_col()
+            .gap_1p5()
+            .w_full()
+            .p_2()
+            .rounded(cx.theme().radius_lg)
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().colors.table)
+            .child(context_bar)
+            .child(input_row.child(actions))
+            .into_any_element()
     }
+
+    fn render_context_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let agent = cx.weak_entity();
+        let add_ctx = Button::new("agent-add-context")
+            .ghost()
+            .xsmall()
+            .icon(LucideIcon::Plus)
+            .label("Add Context")
+            .dropdown_menu(move |menu: PopupMenu, _, _| build_context_menu(menu, agent.clone()));
+        let mut bar = div().flex().flex_wrap().items_center().gap_1().child(add_ctx);
+        for (idx, item) in self.attached_contexts.iter().enumerate() {
+            let kind = item.kind;
+            bar = bar.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_0p5()
+                    .child(Tag::info().outline().xsmall().child(item.label.clone()))
+                    .child(
+                        Button::new(("agent-ctx-remove", idx))
+                            .ghost()
+                            .xsmall()
+                            .icon(LucideIcon::X)
+                            .on_click(cx.listener(move |this, _, _, cx| this.remove_attached_context(kind, cx))),
+                    ),
+            );
+        }
+        bar.into_any_element()
+    }
+}
+
+fn build_context_menu(menu: PopupMenu, agent: gpui_kit::WeakEntity<AgentPanel>) -> PopupMenu {
+    let items = [
+        ("Schema Summary", LucideIcon::Database, AgentContextKind::SchemaSummary),
+        ("Active SQL", LucideIcon::Code, AgentContextKind::ActiveSql),
+        (
+            "Selected Table DDL",
+            LucideIcon::Table,
+            AgentContextKind::SelectedTableDdl,
+        ),
+    ];
+    items.into_iter().fold(menu, |menu, (label, icon, kind)| {
+        let agent = agent.clone();
+        menu.item(PopupMenuItem::new(label).icon(icon).on_click(move |_, _, cx| {
+            let _ = agent.update(cx, |this, cx| this.attach_context(kind, cx));
+        }))
+    })
 }
 
 fn render_message_card(message: &AgentThreadMessage, cx: &Context<AgentPanel>) -> AnyElement {

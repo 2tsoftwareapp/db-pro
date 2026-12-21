@@ -18,17 +18,19 @@ pub(super) enum TablePreviewMode {
     #[default]
     Data,
     Record,
+    Ddl,
     Profile,
     Structure,
 }
 
 impl TablePreviewMode {
-    pub(super) const ALL: [Self; 4] = [Self::Data, Self::Record, Self::Profile, Self::Structure];
+    pub(super) const ALL: [Self; 5] = [Self::Data, Self::Record, Self::Ddl, Self::Profile, Self::Structure];
 
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::Data => "Grid",
             Self::Record => "Record",
+            Self::Ddl => "DDL",
             Self::Profile => "Profile",
             Self::Structure => "Structure",
         }
@@ -53,6 +55,9 @@ pub(super) struct TableDataPreview {
     pub(super) table_info_request: Option<RequestId>,
     pub(super) table_info: Option<UiTableInfo>,
     pub(super) table_info_error: Option<String>,
+    pub(super) ddl_request: Option<RequestId>,
+    pub(super) ddl_sql: Option<String>,
+    pub(super) ddl_error: Option<String>,
     pub(super) mode: TablePreviewMode,
     pub(super) record_inspector_row: Option<usize>,
     pub(super) record_view_row: usize,
@@ -94,6 +99,9 @@ impl TableDataPreview {
             table_info_request: None,
             table_info: None,
             table_info_error: None,
+            ddl_request: None,
+            ddl_sql: None,
+            ddl_error: None,
             mode: TablePreviewMode::Data,
             record_inspector_row: None,
             record_view_row: 0,
@@ -214,14 +222,48 @@ impl QueryWorkbench {
         }
         self.load_table_preview_info();
         self.load_table_preview_page();
+        if self
+            .table_preview
+            .as_ref()
+            .is_some_and(|p| p.mode == TablePreviewMode::Ddl || p.ddl_sql.is_some())
+        {
+            self.load_active_table_preview_ddl();
+        }
+    }
+
+    pub(super) fn load_active_table_preview_ddl(&mut self) {
+        let Some(preview) = &mut self.table_preview else {
+            return;
+        };
+        if preview.ddl_request.is_some() {
+            return;
+        }
+        preview.ddl_error = None;
+        let request_id = self.bridge.next_request_id();
+        let command = UiCommand::LoadTableDdl {
+            request_id,
+            connection_id: self.connection.id.clone(),
+            schema: preview.schema.clone(),
+            table: preview.table.clone(),
+        };
+        match self.bridge.send(command) {
+            Ok(()) => preview.ddl_request = Some(request_id),
+            Err(_) => preview.ddl_error = Some("Runtime command channel is closed".to_owned()),
+        }
     }
 
     pub(super) fn set_table_preview_mode(&mut self, mode: TablePreviewMode) {
-        if let Some(preview) = &mut self.table_preview {
+        let should_load_ddl = if let Some(preview) = &mut self.table_preview {
             if mode == TablePreviewMode::Record {
                 preview.record_view_row = preview.edit.selected_cell().map_or(0, |(row, _)| row);
             }
             preview.mode = mode;
+            mode == TablePreviewMode::Ddl && preview.ddl_sql.is_none() && preview.ddl_request.is_none()
+        } else {
+            false
+        };
+        if should_load_ddl {
+            self.load_active_table_preview_ddl();
         }
     }
 
@@ -501,29 +543,16 @@ impl QueryWorkbench {
                     result,
                     total_rows,
                 } if preview.request_id == Some(*request_id) => {
-                    let last_page_offset = total_rows.saturating_sub(1) / preview.page_size * preview.page_size;
-                    if *total_rows > 0 && preview.offset > last_page_offset {
-                        preview.request_id = None;
-                        preview.offset = last_page_offset;
-                        preview.result = None;
-                        preview.table_state = None;
-                        preview.profile_table = None;
-                        preview.table_subscription = None;
-                        reload_clamped_page = true;
-                    } else {
-                        preview.request_id = None;
-                        if *total_rows == 0 {
-                            preview.offset = 0;
-                        }
-                        preview.result = Some(result.clone());
-                        preview.profile_table = None;
-                        preview.total_rows = *total_rows;
-                        preview.error = None;
-                        if preview.edit.outcome_unknown {
-                            preview.edit.refreshed_after_unknown = true;
-                            preview.edit.error = None;
-                        }
-                    }
+                    reload_clamped_page = apply_table_data_loaded(preview, result, *total_rows);
+                    true
+                }
+                _ if apply_table_ddl_event(
+                    &mut preview.ddl_request,
+                    &mut preview.ddl_sql,
+                    &mut preview.ddl_error,
+                    event,
+                ) =>
+                {
                     true
                 }
                 UiEvent::QueryFailed { request_id, message } if preview.table_info_request == Some(*request_id) => {
@@ -605,6 +634,53 @@ impl QueryWorkbench {
 #[cfg(test)]
 #[path = "tests/table_data_preview_tests.rs"]
 mod tests;
+
+pub(super) fn apply_table_data_loaded(preview: &mut TableDataPreview, result: &UiQueryResult, total_rows: u64) -> bool {
+    let last_page_offset = total_rows.saturating_sub(1) / preview.page_size * preview.page_size;
+    preview.request_id = None;
+    if total_rows > 0 && preview.offset > last_page_offset {
+        preview.offset = last_page_offset;
+        preview.result = None;
+        preview.table_state = None;
+        preview.profile_table = None;
+        preview.table_subscription = None;
+        return true;
+    }
+    if total_rows == 0 {
+        preview.offset = 0;
+    }
+    preview.result = Some(result.clone());
+    preview.profile_table = None;
+    preview.total_rows = total_rows;
+    preview.error = None;
+    if preview.edit.outcome_unknown {
+        preview.edit.refreshed_after_unknown = true;
+        preview.edit.error = None;
+    }
+    false
+}
+
+pub(super) fn apply_table_ddl_event(
+    ddl_request: &mut Option<RequestId>,
+    ddl_sql: &mut Option<String>,
+    ddl_error: &mut Option<String>,
+    event: &UiEvent,
+) -> bool {
+    match event {
+        UiEvent::TableDdlLoaded { request_id, sql } if *ddl_request == Some(*request_id) => {
+            *ddl_request = None;
+            *ddl_sql = Some(sql.clone());
+            *ddl_error = None;
+            true
+        }
+        UiEvent::QueryFailed { request_id, message } if *ddl_request == Some(*request_id) => {
+            *ddl_request = None;
+            *ddl_error = Some(message.clone());
+            true
+        }
+        _ => false,
+    }
+}
 
 pub(super) fn ensure_table_state(
     preview: &mut TableDataPreview,

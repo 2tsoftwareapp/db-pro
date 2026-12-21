@@ -8,7 +8,7 @@ use super::workspace::ConnectionWorkspace;
 use super::MigrationShell;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum WorkspaceSection {
+pub(crate) enum WorkspaceSection {
     Query,
     Builder,
     Files,
@@ -25,7 +25,7 @@ pub(super) enum WorkspaceSection {
 }
 
 impl WorkspaceSection {
-    pub(super) const ALL: [Self; 13] = [
+    pub(crate) const ALL: [Self; 13] = [
         Self::Query,
         Self::Builder,
         Self::Files,
@@ -41,7 +41,7 @@ impl WorkspaceSection {
         Self::Settings,
     ];
 
-    pub(super) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Query => "Query",
             Self::Builder => "Builder",
@@ -59,7 +59,7 @@ impl WorkspaceSection {
         }
     }
 
-    pub(super) fn localized_label(self) -> String {
+    pub(crate) fn localized_label(self) -> String {
         match self {
             Self::Query => tr("gpui.section_query"),
             Self::Builder => tr("gpui.section_builder"),

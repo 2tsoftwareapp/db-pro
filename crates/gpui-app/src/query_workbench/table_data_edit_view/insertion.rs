@@ -30,6 +30,7 @@ pub(in crate::query_workbench) fn render_add_row_button(
     };
     Button::new("open-table-preview-insert")
         .secondary()
+        .small()
         .icon(LucideIcon::Plus)
         .label("Add row")
         .tooltip(tooltip)

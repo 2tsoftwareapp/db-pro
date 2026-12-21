@@ -1,7 +1,11 @@
 use db_pro_core::domain::{capabilities::DatabaseCapabilities, connection::DriverType};
 use db_pro_protocol::{TaskBridgeSender, UiCommand, UiConnectionSummary, UiEvent};
-use gpui_kit::component::{searchable_list::SearchableVec, select::SelectState, IndexPath};
-use gpui_kit::{App, AppContext as _, Context, Entity, Window};
+use gpui_kit::component::{
+    searchable_list::SearchableVec,
+    select::{SelectEvent, SelectState},
+    IndexPath,
+};
+use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Window};
 use std::rc::Rc;
 
 use super::{driver_type, QueryWorkbench};
@@ -12,6 +16,7 @@ pub(super) struct QuerySchema {
     pub(super) schemas: Option<Vec<String>>,
     pub(super) summary: Option<Rc<db_pro_protocol::UiSchemaSummary>>,
     pub(super) selector: Option<Entity<SelectState<SearchableVec<String>>>>,
+    selector_subscription: Option<Subscription>,
     pub(super) table_selector: Option<Entity<SelectState<SearchableVec<String>>>>,
     pub(super) error: Option<String>,
 }
@@ -53,6 +58,7 @@ impl QuerySchema {
                 self.schemas = Some(schema.schemas.clone());
                 self.summary = Some(Rc::new(schema.clone()));
                 self.selector = None;
+                self.selector_subscription = None;
                 self.table_selector = None;
                 self.error = None;
                 true
@@ -67,26 +73,63 @@ impl QuerySchema {
     }
 
     pub(super) fn ensure_selector(&mut self, driver: &str, window: &mut Window, cx: &mut Context<QueryWorkbench>) {
-        if self.selector.is_some() || !supports_query_schema(driver) {
+        if self.selector.is_some() {
             return;
         }
         let Some(schemas) = self.schemas.as_ref().filter(|schemas| !schemas.is_empty()) else {
             return;
         };
-        let selected = schemas
-            .iter()
-            .position(|schema| schema.eq_ignore_ascii_case("public"))
-            .or_else(|| (driver_type(driver) == Some(DriverType::Oracle)).then_some(0))
-            .map(IndexPath::new);
+        if !supports_query_schema(driver) && schemas.len() <= 1 {
+            return;
+        }
+        let selected = default_schema_index(schemas, driver).map(IndexPath::new);
         let schemas = schemas.clone();
-        self.selector =
-            Some(cx.new(|cx| SelectState::new(SearchableVec::new(schemas), selected, window, cx).searchable(true)));
+        let selector =
+            cx.new(|cx| SelectState::new(SearchableVec::new(schemas), selected, window, cx).searchable(true));
+        let subscription = cx.subscribe(&selector, |this, _, event: &SelectEvent<SearchableVec<String>>, cx| {
+            if matches!(event, SelectEvent::Confirm(_)) {
+                this.sidebar.expanded_schemas = None;
+                cx.notify();
+            }
+        });
+        self.selector = Some(selector);
+        self.selector_subscription = Some(subscription);
+    }
+
+    pub(super) fn active_schema_label(&self, cx: &App) -> String {
+        if self.request_id.is_some() {
+            return "Loading schema…".to_owned();
+        }
+        if let Some(selected) = self.selected(cx) {
+            return selected;
+        }
+        if self.schemas.as_ref().is_some_and(|schemas| schemas.len() > 1) {
+            return "All schemas".to_owned();
+        }
+        if let Some(single) = self.schemas.as_ref().and_then(|schemas| schemas.first()) {
+            return single.clone();
+        }
+        if let Some(first_table) = self.summary.as_ref().and_then(|summary| summary.table_details.first()) {
+            return first_table.schema.clone();
+        }
+        "Load schema".to_owned()
     }
 
     pub(super) fn selected(&self, cx: &App) -> Option<String> {
         self.selector
             .as_ref()
             .and_then(|selector| selector.read(cx).selected_value().cloned())
+    }
+
+    pub(super) fn available_schemas(&self) -> &[String] {
+        self.schemas.as_deref().unwrap_or(&[])
+    }
+
+    pub(super) fn set_selected_schema(&self, schema: &str, window: &mut Window, cx: &mut Context<QueryWorkbench>) {
+        if let Some(selector) = &self.selector {
+            let value = schema.to_owned();
+            selector.update(cx, |sel, cx| sel.set_selected_value(&value, window, cx));
+        }
     }
 
     pub(super) fn ensure_table_selector(&mut self, window: &mut Window, cx: &mut Context<QueryWorkbench>) {
@@ -121,9 +164,20 @@ impl QuerySchema {
     }
 }
 
+fn default_schema_index(schemas: &[String], driver: &str) -> Option<usize> {
+    schemas
+        .iter()
+        .position(|schema| schema.eq_ignore_ascii_case("public"))
+        .or_else(|| (schemas.len() == 1 || driver_type(driver) == Some(DriverType::Oracle)).then_some(0))
+}
+
 fn supports_query_schema(driver: &str) -> bool {
     driver_type(driver).is_some_and(|driver| {
         matches!(driver, DriverType::Postgres | DriverType::Oracle)
             && DatabaseCapabilities::for_driver(driver).schema.schemas
     })
 }
+
+#[cfg(test)]
+#[path = "tests/schema_tests.rs"]
+mod tests;

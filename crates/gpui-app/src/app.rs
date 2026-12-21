@@ -5,10 +5,8 @@ use db_pro_protocol::{RequestId, TaskBridge, UiCommand, UiConnectionDraft, UiCon
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
-    label::Label,
-    ActiveTheme as _, Sizable as _, TitleBar,
+    ActiveTheme as _, Sizable as _,
 };
-use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use tokio::runtime::Runtime;
 
@@ -21,12 +19,19 @@ mod connection_editor_view;
 mod connection_fields;
 mod connection_list_view;
 mod connection_menu;
+pub(crate) mod demo_db;
 pub(crate) mod i18n;
+mod islands_explorer;
+mod islands_files;
+mod islands_modals;
+mod islands_shell;
+mod islands_welcome_center;
 pub(crate) mod keybindings;
 pub(crate) mod notifications;
 pub(crate) mod preferences;
 mod query_view;
 mod runtime_events;
+pub(crate) mod services_panel;
 pub(crate) mod session_restore;
 mod snippets;
 mod startup;
@@ -35,7 +40,7 @@ pub(crate) mod theme;
 pub(crate) mod tokens;
 mod workspace;
 mod workspace_lifecycle;
-mod workspace_section;
+pub(crate) mod workspace_section;
 mod workspace_tabs_view;
 
 use crate::connection_editor::ConnectionEditor;
@@ -46,9 +51,17 @@ pub(crate) use startup::run;
 use workspace::ConnectionWorkspace;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
 enum ConnectionOperation {
     Test,
-    Save,
+    Apply,
+    SaveAndClose,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum PendingEditorOpen {
+    NewConnection,
+    FromClipboard,
 }
 
 struct PendingConnectionOperation {
@@ -101,6 +114,26 @@ struct MigrationShell {
     feedback: notifications::FeedbackState,
     last_query_summaries: HashMap<String, String>,
     connection_filter: connection_list_view::ConnectionFilter,
+    left_island_open: bool,
+    right_island_open: bool,
+    workspace_files_open: bool,
+    show_quick_tour: bool,
+    show_saved_in_explorer: bool,
+    show_create_section: bool,
+    show_cloud_section: bool,
+    show_demo_section: bool,
+    files_scratches_only: bool,
+    attached_project_dir: Option<std::path::PathBuf>,
+    pending_open_scratch: Option<(std::path::PathBuf, String)>,
+    welcome_modal: Option<islands_modals::WelcomeModal>,
+    pending_open_agent_after_connect: bool,
+    pending_demo_create_request: Option<RequestId>,
+    pending_demo_auto_connect: bool,
+    pending_demo_seed_connection: Option<String>,
+    pending_editor_open: Option<PendingEditorOpen>,
+    pub(crate) services_open: bool,
+    #[allow(dead_code)]
+    pub(crate) services_log: Vec<services_panel::ServiceLogEntry>,
     capture: Option<capture::CaptureController>,
     _runtime: Runtime,
 }
@@ -160,6 +193,25 @@ impl MigrationShell {
             feedback: notifications::FeedbackState::default(),
             last_query_summaries: HashMap::new(),
             connection_filter: connection_list_view::ConnectionFilter::default(),
+            left_island_open: true,
+            right_island_open: true,
+            workspace_files_open: false,
+            show_quick_tour: true,
+            show_saved_in_explorer: true,
+            show_create_section: true,
+            show_cloud_section: true,
+            show_demo_section: true,
+            files_scratches_only: false,
+            attached_project_dir: None,
+            pending_open_scratch: None,
+            welcome_modal: None,
+            pending_open_agent_after_connect: false,
+            pending_demo_create_request: None,
+            pending_demo_auto_connect: false,
+            pending_demo_seed_connection: None,
+            pending_editor_open: None,
+            services_open: false,
+            services_log: Vec::new(),
             capture: None,
             _runtime: runtime,
         };
@@ -210,9 +262,77 @@ impl MigrationShell {
     }
 
     fn open_new_connection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let mut draft = UiConnectionDraft::default();
-        if draft.driver != db_pro_protocol::UiDriver::Sqlite {
+        self.open_new_connection_with_driver(db_pro_protocol::UiDriver::Postgres, None, window, cx);
+    }
+
+    pub(super) fn open_new_connection_with_driver(
+        &mut self,
+        driver: db_pro_protocol::UiDriver,
+        preset_name: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut draft = UiConnectionDraft {
+            driver,
+            ..UiConnectionDraft::default()
+        };
+        if let Some(name) = preset_name {
+            draft.name = name.to_owned();
+        }
+        draft.port = match driver {
+            db_pro_protocol::UiDriver::Postgres => "5432".to_owned(),
+            db_pro_protocol::UiDriver::Mysql => "3306".to_owned(),
+            db_pro_protocol::UiDriver::SqlServer => "1433".to_owned(),
+            db_pro_protocol::UiDriver::Oracle => "1521".to_owned(),
+            db_pro_protocol::UiDriver::Sqlite => String::new(),
+            db_pro_protocol::UiDriver::MongoDb => "27017".to_owned(),
+        };
+        if driver == db_pro_protocol::UiDriver::Sqlite {
+            draft.ssl_mode = db_pro_protocol::UiSslMode::Disable;
+            draft.create_if_missing = true;
+        } else {
             draft.ssl_mode = db_pro_protocol::UiSslMode::Require;
+        }
+        self.pending_editor_load_request = None;
+        self.pending_editor_duplicate = false;
+        self.open_editor_with_draft(draft, window, cx);
+    }
+
+    pub(super) fn open_new_cloud_connection(
+        &mut self,
+        provider: db_pro_core::domain::cloud_presets::CloudProvider,
+        driver: db_pro_protocol::UiDriver,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use db_pro_core::domain::cloud_presets::find_preset;
+        use db_pro_core::domain::connection::DriverType;
+        let core_driver = match driver {
+            db_pro_protocol::UiDriver::Postgres => DriverType::Postgres,
+            db_pro_protocol::UiDriver::Mysql => DriverType::Mysql,
+            db_pro_protocol::UiDriver::SqlServer => DriverType::SqlServer,
+            db_pro_protocol::UiDriver::Oracle => DriverType::Oracle,
+            db_pro_protocol::UiDriver::Sqlite => DriverType::SQLite,
+            db_pro_protocol::UiDriver::MongoDb => DriverType::MongoDb,
+        };
+        let mut draft = UiConnectionDraft {
+            name: provider.label().to_owned(),
+            driver,
+            ssl_mode: db_pro_protocol::UiSslMode::Require,
+            cloud_preset: provider.label().to_owned(),
+            ..UiConnectionDraft::default()
+        };
+        if let Some(preset) = find_preset(provider, core_driver) {
+            draft.host = preset.host_hint.to_owned();
+            draft.port = preset.default_port.to_string();
+            draft.cloud_guidance = format!("{} — {}", preset.ca_guidance, preset.notes);
+        } else {
+            draft.port = match driver {
+                db_pro_protocol::UiDriver::Postgres => "5432".to_owned(),
+                db_pro_protocol::UiDriver::Mysql => "3306".to_owned(),
+                db_pro_protocol::UiDriver::SqlServer => "1433".to_owned(),
+                _ => "5432".to_owned(),
+            };
         }
         self.pending_editor_load_request = None;
         self.pending_editor_duplicate = false;
@@ -226,6 +346,90 @@ impl MigrationShell {
         self.confirm_discard = false;
         self.error = None;
         cx.notify();
+    }
+
+    pub(super) fn open_new_connection_from_clipboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let raw = cx
+            .read_from_clipboard()
+            .and_then(|item| item.text())
+            .unwrap_or_default();
+        match db_pro_core::domain::cloud_presets::parse_connection_snippet(&raw) {
+            Ok(parsed) => {
+                let draft = draft_from_parsed_snippet(parsed);
+                self.open_editor_with_draft(draft, window, cx);
+                self.feedback
+                    .notify_success("Imported from Clipboard", "Pre-filled connection from clipboard URL.");
+            }
+            Err(_) => {
+                self.open_new_connection(window, cx);
+                self.feedback.notify_info(
+                    "No connection URL in clipboard",
+                    "Paste a postgres://, mysql://, or sqlite:// URL in Connection Editor.",
+                );
+            }
+        }
+    }
+
+    fn open_editor_with_draft(&mut self, draft: UiConnectionDraft, window: &mut Window, cx: &mut Context<Self>) {
+        self.pending_editor_load_request = None;
+        self.pending_editor_duplicate = false;
+        self.loaded_editor_draft = None;
+        if let Some(editor) = &mut self.editor {
+            editor.reset(draft, None, window, cx);
+        } else {
+            self.editor = Some(ConnectionEditor::new(draft, None, window, cx));
+        }
+        self.pending_connection = None;
+        self.confirm_discard = false;
+        self.error = None;
+        cx.notify();
+    }
+
+    pub(super) fn attach_welcome_directory(&mut self, cx: &mut Context<Self>) {
+        if let Some(ws) = self.active_workspace() {
+            let files = ws.files.clone();
+            self.right_island_open = true;
+            files.update(cx, |panel, cx| panel.trigger_pick_folder(cx));
+            cx.notify();
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let picked = cx
+                .background_executor()
+                .spawn(async { rfd::FileDialog::new().pick_folder() })
+                .await;
+            if let Some(dir) = picked {
+                let _ = this.update(cx, |shell, cx| {
+                    shell
+                        .feedback
+                        .notify_success("Directory attached", dir.display().to_string());
+                    shell.attached_project_dir = Some(dir);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn open_scratch_file_in_editor(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let path = demo_db::scratches_dir_path().join(name);
+        let Ok(sql) = std::fs::read_to_string(&path) else {
+            self.feedback
+                .notify_error("Could not read scratch", path.display().to_string());
+            return;
+        };
+        if let Some(ws) = self.active_workspace() {
+            let query = ws.query.clone();
+            query.update(cx, |q, cx| q.open_sql_file(&path, &sql, window, cx));
+            self.show_section(workspace_section::WorkspaceSection::Query, cx);
+            return;
+        }
+        self.pending_open_scratch = Some((path, sql));
+        if let Some(first) = self.connections.as_ref().and_then(|list| list.first()).cloned() {
+            self.open_connection(first, cx);
+        } else {
+            self.launch_demo_sqlite(cx);
+        }
     }
 
     fn open_edit_connection(&mut self, connection_id: String, cx: &mut Context<Self>) {
@@ -370,27 +574,23 @@ impl Render for MigrationShell {
         let viewport = window.viewport_size();
         self.last_window_size = Some((viewport.width.as_f32(), viewport.height.as_f32()));
         self.apply_pending_view_state(window, cx);
-        let content = self.render_active_view(self.connection_status(), cx);
-        // A workspace is an IDE shell with 0px outer bleed; hub/editor stay centered columns.
-        let in_workspace = self.editor.is_none() && self.hub_settings.is_none() && self.active_workspace().is_some();
-        let in_editor = self.editor.is_some();
-        let in_hub_settings = self.hub_settings.is_some();
+        let content = self.render_active_view(cx);
+        let palette_colors = theme::islands_palette(cx.theme());
 
+        let editor_modal = self
+            .editor
+            .clone()
+            .map(|editor| self.render_connection_editor_modal(editor, cx));
         let palette = self.render_palette(cx);
+        let welcome_modal = self.render_welcome_modal(cx);
         let body = div()
             .flex()
             .flex_col()
             .flex_1()
             .w_full()
             .min_h(px(0.))
-            .when(in_workspace, |this| this.p_0().gap_0())
-            .when(!in_workspace && in_hub_settings, |this| this.p_0().gap_0())
-            .when(!in_workspace && in_editor, |this| {
-                this.max_w(px(760.)).mx_auto().p_6().gap_4()
-            })
-            .when(!in_workspace && !in_editor && !in_hub_settings, |this| {
-                this.max_w(px(1120.)).mx_auto().p_6().gap_5()
-            })
+            .p_0()
+            .gap_0()
             .child(content);
 
         div()
@@ -398,10 +598,12 @@ impl Render for MigrationShell {
             .flex()
             .flex_col()
             .size_full()
-            .bg(cx.theme().background)
+            .bg(palette_colors.shell_bg)
             .text_color(cx.theme().foreground)
-            .when(!in_workspace, |this| this.child(self.render_hub_title_bar(cx)))
+            .child(self.render_islands_top_bar(cx))
             .child(body)
+            .children(editor_modal)
+            .children(welcome_modal)
             .children(palette)
     }
 }
@@ -411,7 +613,25 @@ impl MigrationShell {
         self.announce_finished_tasks(window, cx);
         self.take_handed_sql(window, cx);
         if let Some(connection) = self.connected_connection.take() {
+            let conn_id = connection.id.clone();
             self.add_workspace(connection, window, cx);
+            self.maybe_seed_demo_workspace(&conn_id, window, cx);
+            if let Some((path, sql)) = self.pending_open_scratch.take() {
+                if let Some(ws) = self.active_workspace() {
+                    let query = ws.query.clone();
+                    query.update(cx, |q, cx| q.open_sql_file(&path, &sql, window, cx));
+                }
+            }
+            if self.pending_open_agent_after_connect {
+                self.pending_open_agent_after_connect = false;
+                self.show_section(workspace_section::WorkspaceSection::Agent, cx);
+            }
+        }
+        if let Some(pending_open) = self.pending_editor_open.take() {
+            match pending_open {
+                PendingEditorOpen::NewConnection => self.open_new_connection(window, cx),
+                PendingEditorOpen::FromClipboard => self.open_new_connection_from_clipboard(window, cx),
+            }
         }
         if let Some((connection_id, mut draft)) = self.loaded_editor_draft.take() {
             let duplicate = std::mem::take(&mut self.pending_editor_duplicate);
@@ -568,32 +788,12 @@ impl MigrationShell {
                 gpui_kit::component::Icon::new(LucideIcon::Moon).text_color(cx.theme().magenta)
             })
             .tooltip(if is_dark {
-                "Switch to Crisp Studio (Light)"
+                "Switch to Islands Light"
             } else {
-                "Switch to DBX Charcoal (Dark)"
+                "Switch to Islands Dark"
             })
             .on_click(cx.listener(|this, _, window, cx| this.toggle_theme(window, cx)))
             .into_any_element()
-    }
-
-    fn connection_status(&self) -> String {
-        if self.pending_editor_load_request.is_some() {
-            "Loading saved connection settings…".to_owned()
-        } else if self.pending_list_request.is_some() {
-            "Loading connections…".to_owned()
-        } else if let Some(error) = &self.error {
-            format!("Could not load connections: {error}")
-        } else if let Some(connections) = &self.connections {
-            if connections.is_empty() {
-                "No saved connections".to_owned()
-            } else if connections.len() == 1 {
-                "1 saved connection".to_owned()
-            } else {
-                format!("{} saved connections", connections.len())
-            }
-        } else {
-            "Starting runtime…".to_owned()
-        }
     }
 
     pub(super) fn open_hub_settings(&mut self, cx: &mut Context<Self>) {
@@ -601,59 +801,90 @@ impl MigrationShell {
             return;
         };
         let panel = cx.new(|_| crate::settings::SettingsPanel::new_standalone(store.repository, store.handle));
+        cx.subscribe(
+            &panel,
+            |shell, _, event: &crate::settings::SettingsEvent, cx| match event {
+                crate::settings::SettingsEvent::Close => {
+                    shell.hub_settings = None;
+                    cx.notify();
+                }
+            },
+        )
+        .detach();
         panel.update(cx, |panel, cx| panel.ensure_loaded(cx));
         self.hub_settings = Some(panel);
         cx.notify();
     }
 
-    fn render_hub_title_bar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mut inner = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .flex_1()
-            .min_w(px(0.))
-            .gap_2()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_size(tokens::text_caption())
-                            .text_color(cx.theme().muted_foreground)
-                            .child(Label::new("DB Pro").text_color(cx.theme().muted_foreground)),
-                    )
-                    .when(self.hub_settings.is_some(), |this| {
-                        this.child(
-                            Button::new("hub-settings-back")
-                                .ghost()
-                                .icon(LucideIcon::ArrowLeft)
-                                .label(i18n::tr("gpui.connections_title"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.hub_settings = None;
-                                    cx.notify();
-                                })),
-                        )
-                    }),
-            );
-        if self.hub_settings.is_some() {
-            inner = inner.child(self.render_theme_toggle_button("hub-settings-theme-toggle", cx));
-        }
-        TitleBar::new().h(px(36.)).child(inner).into_any_element()
-    }
-
-    fn render_active_view(&self, status: String, cx: &mut Context<Self>) -> AnyElement {
-        if let Some(editor) = self.editor.clone() {
-            self.render_connection_editor(editor, cx)
-        } else if let Some(settings) = &self.hub_settings {
-            settings.clone().into_any_element()
+    fn render_active_view(&self, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(settings) = &self.hub_settings {
+            let palette = theme::islands_palette(cx.theme());
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h(px(0.))
+                .w_full()
+                .px(px(6.))
+                .pb(px(6.))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_h(px(0.))
+                        .rounded(px(10.))
+                        .bg(palette.island_bg)
+                        .border_1()
+                        .border_color(palette.island_border)
+                        .overflow_hidden()
+                        .child(settings.clone()),
+                )
+                .into_any_element()
         } else if self.active_workspace().is_some() {
             self.render_query(cx)
         } else {
-            self.render_connections(status, cx)
+            self.render_islands_welcome(cx)
         }
+    }
+}
+
+fn draft_from_parsed_snippet(parsed: db_pro_core::domain::cloud_presets::ParsedConnectionSnippet) -> UiConnectionDraft {
+    use db_pro_core::domain::connection::{DriverType, SslMode};
+    let driver = match parsed.driver {
+        DriverType::Postgres => db_pro_protocol::UiDriver::Postgres,
+        DriverType::Mysql => db_pro_protocol::UiDriver::Mysql,
+        DriverType::SqlServer => db_pro_protocol::UiDriver::SqlServer,
+        DriverType::Oracle => db_pro_protocol::UiDriver::Oracle,
+        DriverType::SQLite => db_pro_protocol::UiDriver::Sqlite,
+        DriverType::MongoDb => db_pro_protocol::UiDriver::MongoDb,
+    };
+    let ssl_mode = match parsed.ssl_mode {
+        Some(SslMode::Disable) => db_pro_protocol::UiSslMode::Disable,
+        Some(SslMode::VerifyCa) => db_pro_protocol::UiSslMode::VerifyCa,
+        Some(SslMode::VerifyFull) => db_pro_protocol::UiSslMode::VerifyFull,
+        _ if driver == db_pro_protocol::UiDriver::Sqlite => db_pro_protocol::UiSslMode::Disable,
+        _ => db_pro_protocol::UiSslMode::Require,
+    };
+    UiConnectionDraft {
+        name: if parsed.database.is_empty() {
+            format!("Imported ({})", parsed.host)
+        } else {
+            parsed.database.clone()
+        },
+        driver,
+        host: parsed.host,
+        port: if parsed.port > 0 {
+            parsed.port.to_string()
+        } else {
+            String::new()
+        },
+        database: parsed.database,
+        username: parsed.username,
+        password: parsed.password.unwrap_or_default(),
+        ssl_mode,
+        create_if_missing: driver == db_pro_protocol::UiDriver::Sqlite,
+        ..UiConnectionDraft::default()
     }
 }
 
@@ -665,7 +896,7 @@ fn connection_command(
 ) -> UiCommand {
     match operation {
         ConnectionOperation::Test => UiCommand::TestConnection { request_id, draft },
-        ConnectionOperation::Save => match editing_id {
+        ConnectionOperation::Apply | ConnectionOperation::SaveAndClose => match editing_id {
             Some(connection_id) => UiCommand::UpdateConnection {
                 request_id,
                 connection_id,

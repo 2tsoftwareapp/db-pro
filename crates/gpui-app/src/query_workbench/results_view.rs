@@ -317,7 +317,7 @@ impl QueryWorkbench {
         } else {
             Vec::new()
         };
-        if visible.len() <= 1 && !self.active_tab().last_run_was_script && self.active_tab().pinned_results.is_empty() {
+        if visible.len() <= 1 && self.active_tab().pinned_results.is_empty() {
             return div().into_any_element();
         }
         let mut tabs = div().flex().items_center().gap_1p5().w_full();
@@ -350,7 +350,8 @@ impl QueryWorkbench {
             let selected = self.active_tab().selected_pinned_result == Some((request_id, statement_index));
             let button = Button::new(format!("pinned-result-{}-{statement_index}", request_id.0))
                 .small()
-                .label(format!("📌 {}", pin.label))
+                .icon(LucideIcon::Pin)
+                .label(pin.label.clone())
                 .tooltip(pin.sql.clone())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.select_pinned_result(request_id, statement_index);
@@ -403,7 +404,11 @@ impl QueryWorkbench {
                     .child(Label::new(summary_text).text_color(cx.theme().muted_foreground)),
             )
             .when(statement.result_set.is_some() && !self.chart.visible, |row| {
-                row.child(div().w(px(190.)).child(Input::new(&self.active_tab().result_filter)))
+                row.child(
+                    div()
+                        .w(px(190.))
+                        .child(Input::new(&self.active_tab().result_filter).small()),
+                )
             });
 
         let mut right = div().flex().items_center().gap_1p5();
@@ -417,6 +422,7 @@ impl QueryWorkbench {
                 .child(
                     Button::new("fetch-next-query-page")
                         .secondary()
+                        .small()
                         .label("Fetch next page")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.fetch_next_page();
@@ -426,6 +432,7 @@ impl QueryWorkbench {
                 .child(
                     Button::new("fetch-all-query-rows")
                         .secondary()
+                        .small()
                         .label("Fetch all")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.request_fetch_all();
@@ -437,6 +444,7 @@ impl QueryWorkbench {
             right = right.child(
                 Button::new("unpin-query-result")
                     .ghost()
+                    .small()
                     .icon(LucideIcon::PinOff)
                     .label("Unpin")
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -456,6 +464,7 @@ impl QueryWorkbench {
             right = right.child(
                 Button::new("pin-query-result")
                     .ghost()
+                    .small()
                     .icon(LucideIcon::Pin)
                     .label(if already_pinned { "Pinned" } else { "Pin" })
                     .disabled(
@@ -485,6 +494,25 @@ impl QueryWorkbench {
         if statement.result_set.is_some() {
             if !self.chart.visible {
                 right = self.append_selection_actions(right, cx);
+                let record_active = self.record_inspector_row.is_some();
+                let default_row = self.active_tab().selected_cell.map_or(0, |(row, _)| row);
+                right = right.child(
+                    Button::new("result-toggle-record")
+                        .ghost()
+                        .small()
+                        .icon(LucideIcon::PanelRight)
+                        .label("Record")
+                        .tooltip("Toggle Record View")
+                        .when(record_active, |btn| btn.text_color(cx.theme().primary))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.record_inspector_row = if this.record_inspector_row.is_some() {
+                                None
+                            } else {
+                                Some(default_row)
+                            };
+                            cx.notify();
+                        })),
+                );
             }
             let chart_label = if self.chart.visible { "Table" } else { "Chart" };
             let chart_icon = if self.chart.visible {
@@ -496,6 +524,7 @@ impl QueryWorkbench {
                 .child(
                     Button::new("toggle-chart")
                         .ghost()
+                        .small()
                         .icon(chart_icon)
                         .label(chart_label)
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -556,20 +585,6 @@ impl QueryWorkbench {
                     .label("Inspect")
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_result_cell_inspector(sel_row, sel_col, window, cx);
-                    })),
-            )
-            .child(
-                Button::new("result-toggle-record")
-                    .ghost()
-                    .icon(LucideIcon::PanelRight)
-                    .label("Record")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.record_inspector_row = if this.record_inspector_row.is_some() {
-                            None
-                        } else {
-                            Some(sel_row)
-                        };
-                        cx.notify();
                     })),
             );
         row

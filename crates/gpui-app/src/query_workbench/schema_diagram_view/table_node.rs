@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use db_pro_design_tokens as scale;
 use db_pro_protocol::{UiSchemaColumn, UiTableSummary};
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
@@ -171,7 +172,7 @@ fn render_table_title(
         row = row.child(
             div()
                 .flex_shrink_0()
-                .text_size(px(11. * zoom))
+                .text_size(px(scale::FONT_SIZE_BADGE * zoom))
                 .text_color(cx.theme().muted_foreground)
                 .child(
                     Label::new(format!("{schema}."))
@@ -185,7 +186,7 @@ fn render_table_title(
             .min_w(px(0.))
             .flex_1()
             .truncate()
-            .text_size(px(13. * zoom))
+            .text_size(px(scale::FONT_SIZE_UI_LABEL * zoom))
             .font_semibold()
             .text_color(cx.theme().foreground)
             .child(Label::new(name.to_owned()).id(format!("diagram-node-title-{schema}-{name}"))),
@@ -228,7 +229,7 @@ fn render_node_columns(
                 .id(format!("diagram-toggle-cols-{}-{}", table.schema, table.name))
                 .px(px(6. * zoom))
                 .pt(px(2. * zoom))
-                .text_size(px(11. * zoom))
+                .text_size(px(scale::FONT_SIZE_BADGE * zoom))
                 .text_color(cx.theme().link)
                 .cursor_pointer()
                 .on_mouse_down(gpui_kit::gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -281,7 +282,7 @@ fn render_column_row(
             .min_w(px(0.))
             .flex_1()
             .truncate()
-            .text_size(px(12. * zoom))
+            .text_size(px(scale::FONT_SIZE_CAPTION * zoom))
             .text_color(cx.theme().foreground)
             .child(Label::new(column.name.clone()).id(format!("diagram-col-name-{id_prefix}"))),
     );
@@ -300,7 +301,7 @@ fn render_column_row(
             div()
                 .flex_shrink_0()
                 .font_family(cx.theme().mono_font_family.clone())
-                .text_size(px(11. * zoom))
+                .text_size(px(scale::FONT_SIZE_BADGE * zoom))
                 .text_color(cx.theme().muted_foreground)
                 .child(
                     Label::new(column.data_type.clone())
@@ -317,7 +318,7 @@ fn constraint_pill(text: &'static str, bg: Hsla, fg: Hsla, zoom: f32) -> impl In
         .py(px(1. * zoom))
         .rounded(px(3. * zoom))
         .bg(bg)
-        .text_size(px(9.5 * zoom))
+        .text_size(px((scale::FONT_SIZE_BADGE - 1.5) * zoom))
         .font_semibold()
         .text_color(fg)
         .child(text)

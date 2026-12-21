@@ -8,6 +8,7 @@ use regex::Regex;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum SidebarSearchMode {
     #[default]
+    Auto,
     Contains,
     Fuzzy,
     Regex,
@@ -30,6 +31,11 @@ impl SidebarQueryMatcher {
         }
         if mode == SidebarSearchMode::Regex {
             return Self::compile_regex(trimmed);
+        }
+        if mode == SidebarSearchMode::Auto {
+            if let Some(regex_pattern) = extract_auto_regex(trimmed) {
+                return Self::compile_regex(regex_pattern);
+            }
         }
         let lower = trimmed.to_lowercase();
         let (schema_query, table_query) = match lower.split_once('.') {
@@ -121,10 +127,31 @@ fn match_text(text: &str, query: &str, mode: SidebarSearchMode, regex: Option<&R
         return Some(Vec::new());
     }
     match mode {
+        SidebarSearchMode::Auto => match_contains(text, query).or_else(|| match_fuzzy(text, query)),
         SidebarSearchMode::Contains => match_contains(text, query),
         SidebarSearchMode::Fuzzy => match_fuzzy(text, query),
         SidebarSearchMode::Regex => match_regex(text, regex?),
     }
+}
+
+/// Detects regex queries in `Auto` mode: `/pattern/` wrappers or explicit regex metacharacters.
+/// A bare `.` is reserved for `schema.table` lookup so `public.orders` stays plain text/fuzzy.
+fn extract_auto_regex(trimmed: &str) -> Option<&str> {
+    if trimmed.len() >= 2 && trimmed.starts_with('/') && trimmed.ends_with('/') {
+        let inner = &trimmed[1..trimmed.len() - 1];
+        if !inner.is_empty() {
+            return Some(inner);
+        }
+    }
+    if trimmed.chars().any(|c| {
+        matches!(
+            c,
+            '^' | '$' | '|' | '*' | '+' | '?' | '[' | ']' | '(' | ')' | '{' | '}' | '\\'
+        )
+    }) {
+        return Some(trimmed);
+    }
+    None
 }
 
 fn match_contains(text: &str, query: &str) -> Option<Vec<(usize, usize)>> {

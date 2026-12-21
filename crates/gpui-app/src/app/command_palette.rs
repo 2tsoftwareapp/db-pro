@@ -13,7 +13,7 @@ use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Window};
 #[allow(unused_imports)]
 pub(crate) use self::candidates::score_quick_open;
 use self::candidates::{
-    append_workspace_command_entries, collect_cached_candidates, collect_catalog_command_entries, first_line_preview,
+    append_workspace_command_entries, collapse_whitespace, collect_cached_candidates, collect_catalog_command_entries,
 };
 #[allow(unused_imports)]
 pub(super) use self::candidates::{format_open_column_sql, format_open_table_sql, rank_quick_open_candidates};
@@ -32,42 +32,58 @@ const QUICK_OPEN_LIMIT: usize = 80;
 pub(super) enum QuickOpenScope {
     #[default]
     All,
+    Database,
     Tables,
+    Functions,
     Columns,
     Queries,
     Connections,
     Files,
+    Actions,
+    Text,
 }
 
 impl QuickOpenScope {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 10] = [
         Self::All,
+        Self::Database,
         Self::Tables,
+        Self::Functions,
         Self::Columns,
         Self::Queries,
         Self::Connections,
         Self::Files,
+        Self::Actions,
+        Self::Text,
     ];
 
     fn label(self) -> &'static str {
         match self {
             Self::All => "All",
+            Self::Database => "Database",
             Self::Tables => "Tables",
+            Self::Functions => "Functions",
             Self::Columns => "Columns",
             Self::Queries => "Queries",
             Self::Connections => "Connections",
             Self::Files => "Files",
+            Self::Actions => "Actions",
+            Self::Text => "Text",
         }
     }
 
     fn localized_label(self) -> String {
         match self {
             Self::All => tr("gpui.palette_scope_all"),
+            Self::Database => tr("gpui.palette_scope_database"),
             Self::Tables => tr("gpui.palette_scope_tables"),
+            Self::Functions => tr("gpui.palette_scope_functions"),
             Self::Columns => tr("gpui.palette_scope_columns"),
             Self::Queries => tr("gpui.palette_scope_queries"),
             Self::Connections => tr("gpui.palette_scope_connections"),
             Self::Files => tr("gpui.palette_scope_files"),
+            Self::Actions => tr("gpui.palette_scope_actions"),
+            Self::Text => tr("gpui.palette_scope_text"),
         }
     }
 
@@ -100,11 +116,15 @@ impl QuickOpenKind {
     fn matches_scope(self, scope: QuickOpenScope) -> bool {
         match scope {
             QuickOpenScope::All => true,
-            QuickOpenScope::Tables => matches!(self, Self::Table | Self::View | Self::Function),
+            QuickOpenScope::Database => matches!(self, Self::Connection | Self::Table | Self::View),
+            QuickOpenScope::Tables => matches!(self, Self::Table | Self::View),
+            QuickOpenScope::Functions => matches!(self, Self::Function),
             QuickOpenScope::Columns => matches!(self, Self::Column),
             QuickOpenScope::Queries => matches!(self, Self::SavedQuery | Self::Tab | Self::History),
             QuickOpenScope::Connections => matches!(self, Self::Connection),
             QuickOpenScope::Files => matches!(self, Self::WorkspaceFile),
+            QuickOpenScope::Actions => false,
+            QuickOpenScope::Text => matches!(self, Self::SavedQuery | Self::Tab | Self::History | Self::WorkspaceFile),
         }
     }
 
@@ -179,6 +199,7 @@ pub(super) enum PaletteAction {
     SaveQuery,
     SaveQueryAs,
     ToggleSidebar,
+    ToggleServices,
     ZoomIn,
     ZoomOut,
     ZoomReset,
@@ -215,6 +236,7 @@ pub(super) struct PaletteEntry {
     pub(super) icon: LucideIcon,
     pub(super) title: String,
     pub(super) subtitle: String,
+    pub(super) preview_detail: String,
     pub(super) shortcut: Option<String>,
     pub(super) action: PaletteAction,
 }
@@ -253,7 +275,11 @@ impl MigrationShell {
         let on_query = self
             .active_workspace()
             .is_some_and(|workspace| workspace.section == WorkspaceSection::Query);
-        let allowed = on_query || (in_workspace && (command_id == "table.open" || command_id.starts_with("section.")));
+        let allowed = on_query
+            || (in_workspace
+                && (command_id == "table.open"
+                    || command_id == "view.toggle_services"
+                    || command_id.starts_with("section.")));
         if allowed {
             self.execute_command_id(command_id, window, cx);
         }
@@ -322,6 +348,7 @@ impl MigrationShell {
     fn execute_command_id(&mut self, command_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let action = match command_id {
             "view.toggle_sidebar" => PaletteAction::ToggleSidebar,
+            "view.toggle_services" => PaletteAction::ToggleServices,
             "view.zoom_in" => PaletteAction::ZoomIn,
             "view.zoom_out" => PaletteAction::ZoomOut,
             "view.zoom_reset" => PaletteAction::ZoomReset,
@@ -410,7 +437,8 @@ impl MigrationShell {
         entries.push(PaletteEntry {
             icon: LucideIcon::SunMoon,
             title: "Toggle Light / Dark Theme".to_owned(),
-            subtitle: "Switch between Crisp Studio and DBX Charcoal".to_owned(),
+            subtitle: "Switch between Islands Light and Islands Dark".to_owned(),
+            preview_detail: "Action · Switch application color theme".to_owned(),
             shortcut: None,
             action: PaletteAction::ToggleTheme,
         });
@@ -424,7 +452,7 @@ impl MigrationShell {
             let conn_id = &workspace.connection.id;
             let driver = workspace.connection.driver.as_str();
             let (active_id, active_sql) = workspace.query.read(cx).active_document(cx);
-            let active_preview = first_line_preview(&active_sql, 60);
+            let active_preview = collapse_whitespace(&active_sql, 60);
             candidates.push((
                 QuickOpenKind::Tab,
                 PaletteEntry {
@@ -435,6 +463,7 @@ impl MigrationShell {
                     } else {
                         active_preview
                     },
+                    preview_detail: collapse_whitespace(&active_sql, 180),
                     shortcut: None,
                     action: PaletteAction::Section(WorkspaceSection::Query),
                 },
@@ -448,12 +477,17 @@ impl MigrationShell {
 
     fn collect_connection_candidates(&self, out: &mut Vec<(QuickOpenKind, PaletteEntry)>) {
         for connection in self.connections.iter().flatten() {
+            let detail = format!(
+                "Connection · {} · {} · {}",
+                connection.name, connection.driver, connection.database
+            );
             out.push((
                 QuickOpenKind::Connection,
                 PaletteEntry {
                     icon: QuickOpenKind::Connection.icon(),
                     title: connection.name.clone(),
                     subtitle: format!("{} · {}", connection.driver, connection.database),
+                    preview_detail: detail,
                     shortcut: None,
                     action: PaletteAction::Connect(connection.clone()),
                 },
@@ -499,6 +533,7 @@ impl MigrationShell {
             PaletteAction::SaveQuery => self.with_query(window, cx, QueryWorkbench::save_current_query),
             PaletteAction::SaveQueryAs => self.queue_workbench_intent(WorkbenchIntent::SaveQueryAs),
             PaletteAction::ToggleSidebar => self.toggle_sidebar_intent(cx),
+            PaletteAction::ToggleServices => self.services_open = !self.services_open,
             PaletteAction::ZoomIn => self.zoom_in(window, cx),
             PaletteAction::ZoomOut => self.zoom_out(window, cx),
             PaletteAction::ZoomReset => self.reset_zoom(window, cx),

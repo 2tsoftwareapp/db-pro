@@ -54,7 +54,7 @@ jobs:
       - name: Release version regressions
         run: python3 -m unittest discover -s scripts/release/tests -v
 
-      # egui/eframe (crates/ui, crates/native-app) needs GL/X11/Wayland headers,
+      # GPUI (crates/gpui-app) needs X11/Wayland/Vulkan/fontconfig headers,
       # and libdbus-1-dev/pkg-config for keyring/dbus-secret-service compilation in tests.
       - name: Install system dependencies
         run: |
@@ -141,9 +141,6 @@ jobs:
         # .clean-code-baseline.json (legacy debt accepted 2026-10-26).
         run: python3 tools/cc-scan.py . --fail-on error
 
-      - name: Native UI architecture boundary
-        run: bash scripts/check-ui-architecture.sh
-
       - name: Nightly rustfmt
         # rustfmt.toml uses unstable options (imports_granularity,
         # group_imports) — the fmt gate below runs on nightly.
@@ -167,8 +164,8 @@ jobs:
         if: always()
         run: kill "${DB_PRO_SSHD_PID:-}" 2>/dev/null || true
 
-      - name: cargo build native app (release)
-        run: cargo build --release --locked -p db-pro-native
+      - name: cargo build gpui app (release)
+        run: cargo build --release --locked -p db-pro-gpui
 
   macos-compile:
     name: macos-compile
@@ -181,6 +178,6 @@ jobs:
         with:
           toolchain: 1.100.1
 
-      - name: cargo build db-pro-native
-        run: cargo build --locked -p db-pro-native --all-targets
+      - name: cargo build db-pro-gpui
+        run: cargo build --locked -p db-pro-gpui --all-targets
 

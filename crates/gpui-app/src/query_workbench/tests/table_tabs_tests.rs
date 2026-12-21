@@ -32,6 +32,13 @@ fn only_preview_events_carry_a_routable_request_id() {
         Some(id)
     );
     assert_eq!(
+        table_event_request_id(&UiEvent::TableDdlLoaded {
+            request_id: id,
+            sql: "CREATE TABLE t (id INT);".into()
+        }),
+        Some(id)
+    );
+    assert_eq!(
         table_event_request_id(&UiEvent::OperationCompleted {
             request_id: id,
             operation: "table-changes.applied".into()

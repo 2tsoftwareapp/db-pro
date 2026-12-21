@@ -11,6 +11,7 @@ mod git_view;
 mod view;
 mod workspace;
 
+pub(crate) use git::quick_git_branch_from_head;
 use git::{GitDiff, GitStatus};
 use workspace::{FileNode, SearchHit, Workspace};
 
@@ -46,6 +47,8 @@ pub(crate) struct FilesPanel {
     git_enabled: bool,
     git_status: Option<GitStatus>,
     git_diff: Option<GitDiff>,
+    git_branch: Option<String>,
+    git_branch_probed_root: Option<PathBuf>,
 }
 
 impl FilesPanel {
@@ -53,11 +56,57 @@ impl FilesPanel {
         Self::default()
     }
 
-    /// The initial state needs no I/O until the user selects a folder.
-    pub(crate) fn ensure_loaded(&mut self, _cx: &mut Context<Self>) {}
+    pub(crate) fn ensure_loaded(&mut self, cx: &mut Context<Self>) {
+        self.probe_git_branch(cx);
+    }
 
     pub(crate) fn take_sql(&mut self) -> Option<(PathBuf, String)> {
         self.pending_sql.take()
+    }
+
+    pub(crate) fn open_scratch_path(&mut self, path: PathBuf, sql: String) {
+        self.pending_sql = Some((path, sql));
+    }
+
+    pub(crate) fn current_git_branch(&self) -> Option<&str> {
+        self.git_status
+            .as_ref()
+            .map(|status| status.branch.as_str())
+            .or(self.git_branch.as_deref())
+            .filter(|branch| !branch.is_empty())
+    }
+
+    pub(crate) fn open_git_tab(&mut self, cx: &mut Context<Self>) {
+        self.tab = Tab::Git;
+        self.git_enabled = true;
+        self.refresh_git(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn refresh_git_or_enable(&mut self, cx: &mut Context<Self>) {
+        self.git_enabled = true;
+        self.refresh_git(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn open_git_diff_view(&mut self, cx: &mut Context<Self>) {
+        self.tab = Tab::Git;
+        self.git_enabled = true;
+        if let Some(first) = self
+            .git_status
+            .as_ref()
+            .and_then(|status| status.entries.first())
+            .cloned()
+        {
+            self.show_diff(first, cx);
+        } else {
+            self.refresh_git(cx);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn trigger_pick_folder(&mut self, cx: &mut Context<Self>) {
+        self.pick_folder(cx);
     }
 
     pub(crate) fn workspace_file_paths(&self) -> Vec<String> {
@@ -142,8 +191,17 @@ impl FilesPanel {
     fn load(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.run(
             "Loading workspace…",
-            move || Workspace::load(&path),
-            Self::set_workspace,
+            move || {
+                let workspace = Workspace::load(&path)?;
+                let branch = git::probe_branch(&workspace.root);
+                Ok((workspace, branch))
+            },
+            |this, (workspace, branch)| {
+                let root = workspace.root.clone();
+                this.set_workspace(workspace);
+                this.git_branch = branch;
+                this.git_branch_probed_root = Some(root);
+            },
             cx,
         );
     }
@@ -165,6 +223,8 @@ impl FilesPanel {
         self.search_result = None;
         self.git_status = None;
         self.git_diff = None;
+        self.git_branch = None;
+        self.git_branch_probed_root = None;
     }
 
     fn close(&mut self, cx: &mut Context<Self>) {
@@ -179,6 +239,8 @@ impl FilesPanel {
         self.git_enabled = false;
         self.git_status = None;
         self.git_diff = None;
+        self.git_branch = None;
+        self.git_branch_probed_root = None;
         self.error = None;
         self.notice = None;
         self.tab = Tab::Files;

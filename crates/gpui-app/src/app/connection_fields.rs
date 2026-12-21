@@ -3,6 +3,7 @@ use db_pro_protocol::{UiConnectionDraft, UiDriver, UiSslMode};
 use gpui_kit::component::{
     input::{Input, Textarea},
     label::Label,
+    Sizable as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{div, px, AnyElement, IntoElement as _, ParentElement as _, Styled as _};
@@ -32,27 +33,30 @@ pub(super) fn field_visible(key: FieldKey, draft: &UiConnectionDraft) -> bool {
 }
 
 pub(super) fn render_field(field: &FieldInput, driver: UiDriver) -> AnyElement {
-    let control = match &field.state {
+    let control = render_field_control(field);
+    div()
+        .flex()
+        .flex_col()
+        .gap_1p5()
+        .flex_1()
+        .min_w(px(240.))
+        .child(Label::new(field.key.label_for_driver(driver)))
+        .child(control)
+        .into_any_element()
+}
+
+pub(super) fn render_field_control(field: &FieldInput) -> AnyElement {
+    match &field.state {
         FieldState::Single(state) => {
-            let input = Input::new(state);
+            let input = Input::new(state).small();
             if field.key == FieldKey::Password {
                 input.mask_toggle().w_full().into_any_element()
             } else {
                 input.w_full().into_any_element()
             }
         }
-        FieldState::Multi(state) => Textarea::new(state).h(px(88.)).w_full().into_any_element(),
-    };
-
-    div()
-        .flex()
-        .flex_col()
-        .gap_2()
-        .flex_1()
-        .min_w(px(320.))
-        .child(Label::new(field.key.label_for_driver(driver)))
-        .child(control)
-        .into_any_element()
+        FieldState::Multi(state) => Textarea::new(state).h(px(80.)).w_full().into_any_element(),
+    }
 }
 
 pub(super) fn render_path_field(
@@ -67,9 +71,9 @@ pub(super) fn render_path_field(
     div()
         .flex()
         .flex_col()
-        .gap_2()
+        .gap_1p5()
         .flex_1()
-        .min_w(px(320.))
+        .min_w(px(240.))
         .child(Label::new(field.key.label_for_driver(driver)))
         .child(
             div()
@@ -77,7 +81,7 @@ pub(super) fn render_path_field(
                 .items_center()
                 .gap_2()
                 .w_full()
-                .child(Input::new(state).flex_1())
+                .child(Input::new(state).small().flex_1())
                 .child(browse_button),
         )
         .when(field.key == FieldKey::Database, |view| {

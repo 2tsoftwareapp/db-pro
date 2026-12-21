@@ -129,7 +129,7 @@ pub(super) fn render_edge_labels(
                 .bg(pill_bg)
                 .shadow_sm()
                 .font_family(cx.theme().mono_font_family.clone())
-                .text_size(px((10. * zoom).max(8.5)))
+                .text_size(px((db_pro_design_tokens::FONT_SIZE_BADGE * zoom).max(8.5)))
                 .text_color(text_color)
                 .child(
                     Label::new(route.label.clone())

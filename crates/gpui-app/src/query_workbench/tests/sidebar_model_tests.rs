@@ -341,6 +341,8 @@ fn expanded_table_emits_foreign_keys_and_triggers_and_keyboard_climbs_back() {
         sort_order: SidebarSortOrder::Default,
         matcher: &matcher,
         persistent: &persistent,
+        active_schema: None,
+        hidden_table_ids: &collapsed_sections,
     });
     assert_eq!(rows.len(), 10);
     assert!(matches!(
@@ -433,6 +435,7 @@ fn unified_explorer_tree_shows_tables_views_functions_triggers_and_toggles_secti
             visible_kinds: &HashSet::new(),
             sort_order: SidebarSortOrder::Default,
             matcher: &matcher,
+            active_schema: None,
         },
     );
     assert!(matches!(
@@ -484,6 +487,7 @@ fn unified_explorer_tree_shows_tables_views_functions_triggers_and_toggles_secti
             visible_kinds: &HashSet::from([ObjectKind::Views]),
             sort_order: SidebarSortOrder::Default,
             matcher: &matcher,
+            active_schema: None,
         },
     );
     assert_eq!(views_only.len(), 2);
@@ -513,6 +517,8 @@ fn unified_explorer_tree_shows_tables_views_functions_triggers_and_toggles_secti
         sort_order: SidebarSortOrder::Desc,
         matcher: &matcher,
         persistent: &persistent,
+        active_schema: None,
+        hidden_table_ids: &empty,
     });
     let names: Vec<&str> = desc_rows
         .iter()
@@ -547,6 +553,8 @@ fn large_schema_five_thousand_tables_builds_and_filters_fast() {
         sort_order: SidebarSortOrder::Default,
         matcher: &matcher,
         persistent: &persistent,
+        active_schema: None,
+        hidden_table_ids: &empty_sections,
     });
     let grouped = group_by_schema(rows, &tables, &HashSet::new(), true);
     let elapsed = started.elapsed();
@@ -769,5 +777,94 @@ fn schema_rows_toggle_and_tables_climb_to_their_schema() {
     assert_eq!(
         sidebar_key_effect(&rows, &none, Some(&hr), SidebarKey::Enter),
         SidebarKeyEffect::ToggleSchema("HR".into())
+    );
+}
+
+#[test]
+fn active_schema_filters_tables_and_virtual_groups_wrap_without_duplication() {
+    let tables = [
+        in_schema("public", "users"),
+        in_schema("public", "orders"),
+        in_schema("analytics", "events"),
+    ];
+    let empty = HashSet::new();
+    let wrapped = HashSet::from(["public.orders".to_owned()]);
+    let persistent = db_pro_core::domain::history::SidebarTableNameFilter::default();
+    let empty_matcher = super::super::sidebar_filter::SidebarQueryMatcher::compile(
+        "",
+        super::super::sidebar_filter::SidebarSearchMode::Contains,
+    );
+
+    let rows = build_rows_filtered(&SidebarRowQuery {
+        tables: &tables,
+        indexes: &[],
+        triggers: &[],
+        expanded_ids: &empty,
+        collapsed_sections: &empty,
+        expanded_sections: &empty,
+        sort_order: SidebarSortOrder::Default,
+        matcher: &empty_matcher,
+        persistent: &persistent,
+        active_schema: Some("public"),
+        hidden_table_ids: &wrapped,
+    });
+    let ids: Vec<&str> = rows
+        .iter()
+        .filter_map(|r| match r {
+            SidebarRow::Table { id, .. } => Some(id.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ids, vec!["public.users"]);
+
+    // Active search still finds wrapped tables.
+    let search = super::super::sidebar_filter::SidebarQueryMatcher::compile(
+        "ord",
+        super::super::sidebar_filter::SidebarSearchMode::Contains,
+    );
+    let searched = build_rows_filtered(&SidebarRowQuery {
+        tables: &tables,
+        indexes: &[],
+        triggers: &[],
+        expanded_ids: &empty,
+        collapsed_sections: &empty,
+        expanded_sections: &empty,
+        sort_order: SidebarSortOrder::Default,
+        matcher: &search,
+        persistent: &persistent,
+        active_schema: Some("public"),
+        hidden_table_ids: &wrapped,
+    });
+    assert!(searched
+        .iter()
+        .any(|r| matches!(r, SidebarRow::Table { id, .. } if id == "public.orders")));
+}
+
+#[test]
+fn connection_root_toggles_and_navigates_into_children() {
+    let rows = vec![
+        SidebarRow::ConnectionRoot {
+            name: "Local PG".into(),
+            database: "app".into(),
+            driver: "PostgreSQL".into(),
+        },
+        SidebarRow::Schema {
+            name: "public".into(),
+            table_count: 1,
+        },
+    ];
+    let none = HashSet::new();
+    let root = SidebarCursor::ConnectionRoot;
+    assert_eq!(
+        sidebar_key_effect(&rows, &none, Some(&root), SidebarKey::Enter),
+        SidebarKeyEffect::ToggleConnection
+    );
+    assert_eq!(
+        sidebar_key_effect(&rows, &none, Some(&root), SidebarKey::Left),
+        SidebarKeyEffect::ToggleConnection
+    );
+    assert_eq!(
+        sidebar_key_effect(&rows, &none, Some(&root), SidebarKey::Right),
+        SidebarKeyEffect::Move(SidebarCursor::Schema("public".into()), 1)
     );
 }

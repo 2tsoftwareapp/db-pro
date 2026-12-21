@@ -12,7 +12,7 @@ mod events;
 mod model;
 mod view;
 
-use model::{AgentActivity, AgentPendingConfirmation, AgentThreadMessage};
+use model::{AgentActivity, AgentAttachedContext, AgentPendingConfirmation, AgentThreadMessage};
 
 const CHANNEL_CLOSED: &str = "Runtime command channel is closed";
 
@@ -46,6 +46,7 @@ pub(crate) struct AgentPanel {
     pub(in crate::agent) settings_open: bool,
     pub(in crate::agent) destructive_acknowledged: bool,
     pub(in crate::agent) loaded: bool,
+    pub(in crate::agent) attached_contexts: Vec<AgentAttachedContext>,
     pub(in crate::agent) notice: Option<String>,
     pub(in crate::agent) error: Option<String>,
 }
@@ -92,6 +93,7 @@ impl AgentPanel {
             settings_open: false,
             destructive_acknowledged: false,
             loaded: false,
+            attached_contexts: Vec::new(),
             notice: None,
             error: None,
         }

@@ -5,8 +5,9 @@ use std::rc::Rc;
 use db_pro_protocol::{RequestId, UiCommand, UiEvent};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
-    button::{Button, ButtonVariants},
-    Disableable as _,
+    button::{Button, ButtonVariants, DropdownButton},
+    menu::{PopupMenu, PopupMenuItem},
+    Disableable as _, Sizable as _,
 };
 use gpui_kit::{AnyElement, App, Context, IntoElement as _, Window};
 
@@ -37,7 +38,7 @@ impl Extras {
 }
 
 impl QueryWorkbench {
-    fn explain(&mut self, cx: &App) {
+    fn explain(&mut self, analyze: bool, cx: &App) {
         let origin = self.origin_at_cursor(cx);
         let tab = self.active_tab();
         let tab_id = tab.id.clone();
@@ -56,13 +57,12 @@ impl QueryWorkbench {
         match prepared {
             Ok(query) => {
                 let request_id = self.bridge.next_request_id();
-                // `analyze` stays off: EXPLAIN ANALYZE would execute the statement.
                 let command = UiCommand::ExplainQuery {
                     request_id,
                     connection_id: self.connection.id.clone(),
                     sql: query.sql,
                     params: query.params,
-                    analyze: false,
+                    analyze,
                     schema,
                     session_id: Some(tab_id),
                 };
@@ -154,19 +154,28 @@ impl QueryWorkbench {
             .explain
             .as_ref()
             .is_some_and(|explain| explain.request.is_some());
-        Button::new("explain-query")
+        let disabled = busy || self.active_tab().running_request.is_some();
+        let wb = cx.weak_entity();
+        DropdownButton::new("explain-query-dropdown")
             .ghost()
-            .icon(LucideIcon::ListTree)
-            .label(if busy { "Explaining…" } else { "Explain" })
-            .disabled(busy || self.active_tab().running_request.is_some())
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.explain(cx);
-                cx.notify();
-            }))
+            .small()
+            .button(
+                Button::new("explain-query")
+                    .ghost()
+                    .small()
+                    .icon(LucideIcon::ListTree)
+                    .label(if busy { "Explaining…" } else { "Explain" })
+                    .tooltip("Explain execution plan (safe, does not execute statement)")
+                    .disabled(disabled)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.explain(false, cx);
+                        cx.notify();
+                    })),
+            )
+            .dropdown_menu(move |menu: PopupMenu, _, _| build_explain_menu(menu, wb.clone(), disabled))
             .into_any_element()
     }
 
-    /// The plan panel replaces results for the tab that asked for it.
     pub(super) fn render_plan(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let explain = self.extras.explain.as_ref()?;
         if explain.tab_id != self.active_tab().id {
@@ -196,4 +205,30 @@ impl QueryWorkbench {
             cx,
         ))
     }
+}
+
+fn build_explain_menu(menu: PopupMenu, wb: gpui_kit::WeakEntity<QueryWorkbench>, disabled: bool) -> PopupMenu {
+    let wb_plan = wb.clone();
+    menu.item(
+        PopupMenuItem::new("Explain Plan (safe)")
+            .icon(LucideIcon::ListTree)
+            .disabled(disabled)
+            .on_click(move |_, _, cx| {
+                let _ = wb_plan.update(cx, |this, cx| {
+                    this.explain(false, cx);
+                    cx.notify();
+                });
+            }),
+    )
+    .item(
+        PopupMenuItem::new("Explain Analyze (executes query)")
+            .icon(LucideIcon::Activity)
+            .disabled(disabled)
+            .on_click(move |_, _, cx| {
+                let _ = wb.update(cx, |this, cx| {
+                    this.explain(true, cx);
+                    cx.notify();
+                });
+            }),
+    )
 }

@@ -1,8 +1,8 @@
 use db_pro_protocol::{RequestId, UiCommand};
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
-    label::Label,
-    ActiveTheme as _, Disableable as _, Sizable as _,
+    Disableable as _, Sizable as _,
 };
 use gpui_kit::{div, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _};
 
@@ -75,11 +75,13 @@ impl MigrationShell {
         let target = connection_id.to_owned();
         if self.delete.confirming.as_deref() != Some(connection_id) {
             return Button::new(format!("delete-{connection_id}"))
-                .secondary()
-                .small()
-                .label("Delete")
+                .ghost()
+                .xsmall()
+                .icon(LucideIcon::Trash)
+                .tooltip("Delete connection")
                 .disabled(self.delete.is_pending())
                 .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
                     this.request_delete_connection(target.clone(), cx);
                 }))
                 .into_any_element();
@@ -87,23 +89,24 @@ impl MigrationShell {
         div()
             .flex()
             .items_center()
-            .gap_2()
-            .child(
-                div()
-                    .text_color(cx.theme().danger)
-                    .child(Label::new("Delete this saved connection?").text_color(cx.theme().danger)),
-            )
+            .gap_1()
             .child(
                 Button::new(format!("confirm-delete-{connection_id}"))
                     .danger()
+                    .xsmall()
                     .label("Delete")
-                    .on_click(cx.listener(|this, _, _, cx| this.confirm_delete_connection(cx))),
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.confirm_delete_connection(cx);
+                    })),
             )
             .child(
                 Button::new(format!("cancel-delete-{connection_id}"))
                     .secondary()
+                    .xsmall()
                     .label("Keep")
                     .on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
                         this.delete.confirming = None;
                         cx.notify();
                     })),

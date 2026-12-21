@@ -27,6 +27,7 @@ pub(super) fn table_event_request_id(event: &UiEvent) -> Option<RequestId> {
     match event {
         UiEvent::TableInfoLoaded { request_id, .. }
         | UiEvent::TableDataLoaded { request_id, .. }
+        | UiEvent::TableDdlLoaded { request_id, .. }
         | UiEvent::QueryFailed { request_id, .. } => Some(*request_id),
         _ => None,
     }
@@ -126,11 +127,11 @@ impl QueryWorkbench {
         let Some(request_id) = table_event_request_id(event) else {
             return false;
         };
-        let Some(position) = self
-            .parked_previews
-            .iter()
-            .position(|p| p.request_id == Some(request_id) || p.table_info_request == Some(request_id))
-        else {
+        let Some(position) = self.parked_previews.iter().position(|p| {
+            p.request_id == Some(request_id)
+                || p.table_info_request == Some(request_id)
+                || p.ddl_request == Some(request_id)
+        }) else {
             return false;
         };
         let parked = self.parked_previews.remove(position);

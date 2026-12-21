@@ -41,6 +41,23 @@ pub(super) enum Change {
 }
 
 impl FilesPanel {
+    pub(super) fn probe_git_branch(&mut self, cx: &mut Context<Self>) {
+        let Some(root) = self.root() else { return };
+        if self.git_branch_probed_root.as_ref() == Some(&root) {
+            return;
+        }
+        self.git_branch_probed_root = Some(root.clone());
+        let task = cx.background_executor().spawn(async move { probe_branch(&root) });
+        cx.spawn(async move |this, cx| {
+            let detected = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.git_branch = detected;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn refresh_git(&mut self, cx: &mut Context<Self>) {
         let Some(root) = self.root() else { return };
         if !self.git_enabled || self.blocked() {
@@ -52,6 +69,7 @@ impl FilesPanel {
             "Reading Git status…",
             move || status(&root),
             |this, status| {
+                this.git_branch = (!status.branch.is_empty()).then(|| status.branch.clone());
                 this.git_status = Some(status);
             },
             cx,
@@ -133,6 +151,45 @@ impl FilesPanel {
             cx,
         );
     }
+}
+
+pub(super) fn probe_branch(root: &Path) -> Option<String> {
+    check_repository(root).ok()?;
+    branch(root).ok().filter(|name| !name.is_empty())
+}
+
+pub(crate) fn quick_git_branch_from_head(root: &Path) -> Option<String> {
+    let mut current = Some(root);
+    for _ in 0..6 {
+        let dir = current?;
+        let dot_git = dir.join(".git");
+        let head_path = if dot_git.is_dir() {
+            dot_git.join("HEAD")
+        } else if dot_git.is_file() {
+            let content = std::fs::read_to_string(&dot_git).ok()?;
+            let git_dir = content.trim().strip_prefix("gitdir:")?.trim();
+            let resolved = dir.join(git_dir);
+            resolved.join("HEAD")
+        } else {
+            current = dir.parent();
+            continue;
+        };
+        if let Ok(head) = std::fs::read_to_string(&head_path) {
+            return parse_git_head(&head);
+        }
+        current = dir.parent();
+    }
+    None
+}
+
+pub(crate) fn parse_git_head(head: &str) -> Option<String> {
+    let trimmed = head.trim();
+    if let Some(ref_path) = trimmed.strip_prefix("ref:") {
+        let target = ref_path.trim();
+        let branch = target.strip_prefix("refs/heads/").unwrap_or(target);
+        return (!branch.is_empty()).then(|| branch.to_owned());
+    }
+    (trimmed.len() >= 7).then(|| trimmed[..7].to_owned())
 }
 
 fn status(root: &Path) -> Result<GitStatus, String> {
@@ -290,3 +347,7 @@ where
         detail.trim().to_owned()
     })
 }
+
+#[cfg(test)]
+#[path = "tests/git_tests.rs"]
+mod tests;

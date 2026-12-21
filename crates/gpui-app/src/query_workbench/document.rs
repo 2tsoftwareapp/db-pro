@@ -17,6 +17,52 @@ impl QueryWorkbench {
         (tab.id.clone(), tab.editor.read(cx).value().to_string())
     }
 
+    pub(crate) fn agent_schema_context(&self, cx: &App) -> Option<(String, String)> {
+        let schema = &self.active_tab().query_schema;
+        let summary = schema.summary.as_ref()?;
+        let active_schema = schema.selected(cx);
+        let tables: Vec<String> = summary
+            .table_details
+            .iter()
+            .filter(|t| active_schema.as_deref().is_none_or(|s| t.schema == s))
+            .take(40)
+            .map(|t| format!("{}.{} ({} cols)", t.schema, t.name, t.columns.len()))
+            .collect();
+        let label = active_schema.as_deref().map_or_else(
+            || format!("Schema ({} tables)", summary.table_details.len()),
+            |s| format!("Schema: {s}"),
+        );
+        let detail = format!("Tables: {}", tables.join(", "));
+        Some((label, detail))
+    }
+
+    pub(crate) fn agent_selected_table_context(&self, cx: &App) -> Option<(String, String)> {
+        if let Some(preview) = &self.table_preview {
+            let label = format!("DDL: {}.{}", preview.schema, preview.table);
+            if let Some(ddl) = &preview.ddl_sql {
+                return Some((label, ddl.clone()));
+            }
+        }
+        let table = self
+            .active_tab()
+            .query_schema
+            .selected_table(cx)
+            .or_else(|| self.active_tab().query_schema.summary.as_ref()?.table_details.first())?;
+        let cols = table
+            .columns
+            .iter()
+            .map(|c| {
+                let pk = if c.is_primary_key { " PRIMARY KEY" } else { "" };
+                let nn = if c.nullable { "" } else { " NOT NULL" };
+                format!("  {} {}{}{}", c.name, c.data_type, nn, pk)
+            })
+            .collect::<Vec<_>>()
+            .join(",\n");
+        let label = format!("DDL: {}.{}", table.schema, table.name);
+        let detail = format!("CREATE TABLE {}.{} (\n{}\n);", table.schema, table.name, cols);
+        Some((label, detail))
+    }
+
     /// Replaces the text only if it still equals `expected`; the tab stays unsaved.
     pub(crate) fn replace_document(
         &mut self,

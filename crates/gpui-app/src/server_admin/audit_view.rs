@@ -74,7 +74,6 @@ fn render_audit_filters(panel: &ServerAdminPanel, cx: &mut Context<ServerAdminPa
         .child(
             Button::new("server-admin-audit-load")
                 .secondary()
-                .small()
                 .icon(LucideIcon::RefreshCw)
                 .label(if panel.audit_request.is_some() {
                     "Loading audit log…"

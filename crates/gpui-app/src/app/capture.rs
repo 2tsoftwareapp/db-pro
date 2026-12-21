@@ -94,6 +94,7 @@ INSERT OR IGNORE INTO order_items (id, order_id, sku, product_name, quantity, un
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CaptureState {
     Connections,
+    WelcomePlugins,
     ConnectionEditor,
     Query,
     Notifications,
@@ -102,13 +103,20 @@ pub(crate) enum CaptureState {
     QuerySidebarExpanded,
     QuerySidebarEmpty,
     QueryChart,
+    Files,
+    Services,
+    Agent,
+    SchemaCompare,
     TablePreview,
+    TableDdl,
     TableTabs,
     TableTabsSwitch,
     ErDiagram,
     SavedTasks,
     Settings,
+    SettingsPlugins,
     Palette,
+    PaletteActions,
     TablePreviewEditing,
     TablePreviewRecord,
     MongoDb,
@@ -121,6 +129,7 @@ impl CaptureState {
     pub(crate) fn parse(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "connections" => Some(Self::Connections),
+            "welcome_plugins" | "welcome-plugins" => Some(Self::WelcomePlugins),
             "connection_editor" | "connection-editor" => Some(Self::ConnectionEditor),
             "query" => Some(Self::Query),
             "notifications" => Some(Self::Notifications),
@@ -129,7 +138,12 @@ impl CaptureState {
             "query_sidebar_expanded" | "query-sidebar-expanded" => Some(Self::QuerySidebarExpanded),
             "query_sidebar_empty" | "query-sidebar-empty" => Some(Self::QuerySidebarEmpty),
             "query_chart" | "query-chart" => Some(Self::QueryChart),
+            "files" => Some(Self::Files),
+            "services" => Some(Self::Services),
+            "agent" => Some(Self::Agent),
+            "schema_compare" | "schema-compare" => Some(Self::SchemaCompare),
             "table_preview" | "table-preview" => Some(Self::TablePreview),
+            "table_ddl" | "table-ddl" => Some(Self::TableDdl),
             "table_preview_editing" | "table-preview-editing" => Some(Self::TablePreviewEditing),
             "table_preview_record" | "table-preview-record" => Some(Self::TablePreviewRecord),
             "table_tabs" | "table-tabs" => Some(Self::TableTabs),
@@ -141,7 +155,9 @@ impl CaptureState {
             "er_diagram" | "er-diagram" => Some(Self::ErDiagram),
             "saved_tasks" | "saved-tasks" | "tasks" => Some(Self::SavedTasks),
             "settings" => Some(Self::Settings),
+            "settings_plugins" | "settings-plugins" => Some(Self::SettingsPlugins),
             "palette" | "command_palette" | "quick_open" => Some(Self::Palette),
+            "palette_actions" | "palette-actions" => Some(Self::PaletteActions),
             _ => None,
         }
     }
@@ -150,6 +166,7 @@ impl CaptureState {
         !matches!(
             self,
             Self::Connections
+                | Self::WelcomePlugins
                 | Self::ConnectionEditor
                 | Self::MongoDb
                 | Self::MongoDbLoading
@@ -202,6 +219,59 @@ fn parse_delay_ms(raw: Option<&str>) -> u64 {
     raw.and_then(|value| value.trim().parse::<u64>().ok())
         .filter(|&ms| ms > 0)
         .map_or(DEFAULT_DELAY_MS, |ms| ms.clamp(MIN_DELAY_MS, MAX_DELAY_MS))
+}
+
+fn quote_sql_identifier(ident: &str) -> String {
+    format!("\"{}\"", ident.replace('"', "\"\""))
+}
+
+fn build_named_connection_sample_sql(table_pair: Option<(String, String)>) -> String {
+    match table_pair {
+        Some((schema, table)) => format!(
+            "SELECT * FROM {}.{} LIMIT 25",
+            quote_sql_identifier(&schema),
+            quote_sql_identifier(&table)
+        ),
+        None => concat!(
+            "SELECT table_schema, table_name, table_type ",
+            "FROM information_schema.tables ",
+            "WHERE table_schema = 'public' ",
+            "ORDER BY table_name LIMIT 25"
+        )
+        .to_owned(),
+    }
+}
+
+fn choose_capture_table_pair(
+    is_named: bool,
+    primary: Option<(String, String)>,
+    requested: Option<(String, String)>,
+    fallback: (&str, &str),
+) -> (String, String) {
+    if is_named {
+        if let Some(pair) = requested.or(primary) {
+            return pair;
+        }
+    }
+    (fallback.0.to_owned(), fallback.1.to_owned())
+}
+
+fn resolve_table_pair(
+    workbench: &crate::query_workbench::QueryWorkbench,
+    is_named: bool,
+    index: usize,
+    fallback: (&str, &str),
+) -> (String, String) {
+    if !is_named {
+        return (fallback.0.to_owned(), fallback.1.to_owned());
+    }
+    let primary = workbench.query_summary_table_pair(0);
+    let requested = if index == 0 {
+        primary.clone()
+    } else {
+        workbench.query_summary_table_pair(index)
+    };
+    choose_capture_table_pair(true, primary, requested, fallback)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -304,6 +374,12 @@ impl MigrationShell {
         self.capture.as_ref().and_then(|c| c.window_handle)
     }
 
+    fn has_named_capture_connection(&self) -> bool {
+        self.capture
+            .as_ref()
+            .is_some_and(|c| c.config.connection_name.is_some())
+    }
+
     pub(super) fn drive_capture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((state, phase, sample_id)) = self
             .capture
@@ -323,17 +399,13 @@ impl MigrationShell {
                     self.start_capture_settle(cx);
                 }
             }
-            CaptureState::ConnectionEditor => {
-                if self.editor.is_none() {
-                    self.open_new_connection(window, cx);
-                    if std::env::var_os("DB_PRO_GPUI_CAPTURE_MONGODB_CONNECTION").is_some() {
-                        if let Some(editor) = &mut self.editor {
-                            editor.switch_driver(UiDriver::MongoDb, window, cx);
-                        }
-                    }
+            CaptureState::WelcomePlugins => {
+                if self.connections.is_some() {
+                    self.welcome_modal = Some(super::islands_modals::WelcomeModal::Plugins);
+                    self.start_capture_settle(cx);
                 }
-                self.start_capture_settle(cx);
             }
+            CaptureState::ConnectionEditor => self.step_connection_editor_capture(window, cx),
             CaptureState::MongoDb
             | CaptureState::MongoDbLoading
             | CaptureState::MongoDbError
@@ -342,6 +414,18 @@ impl MigrationShell {
             }
             _ => self.step_database_capture(state, phase, sample_id.as_deref(), window, cx),
         }
+    }
+
+    fn step_connection_editor_capture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editor.is_none() {
+            self.open_new_connection(window, cx);
+            if std::env::var_os("DB_PRO_GPUI_CAPTURE_MONGODB_CONNECTION").is_some() {
+                if let Some(editor) = &mut self.editor {
+                    editor.switch_driver(UiDriver::MongoDb, window, cx);
+                }
+            }
+        }
+        self.start_capture_settle(cx);
     }
 
     fn step_mongodb_capture(&mut self, state: CaptureState, window: &mut Window, cx: &mut Context<Self>) {
@@ -426,36 +510,39 @@ impl MigrationShell {
             }
             CapturePhase::WaitSchema => self.step_capture_schema(state, window, cx),
             CapturePhase::WaitQueryResult => self.step_capture_query_result(state, window, cx),
-            CapturePhase::WaitTablePreview => {
-                let Some(query) = self.active_workspace().map(|ws| ws.query.clone()) else {
-                    return;
-                };
-                let ready = query.read(cx).has_table_preview_data();
-                // The switch state proves a table that loaded in the background shows its rows.
-                if ready
-                    && state == CaptureState::TableTabsSwitch
-                    && query.update(cx, |workbench, cx| {
-                        workbench.capture_activate_table(("main", "orders"), cx)
-                    })
-                {
-                    return;
-                }
-                if ready {
-                    if let Some(workspace) = self.active_workspace() {
-                        workspace.query.update(cx, |workbench, cx| {
-                            workbench.set_capture_table_preview_state(
-                                state == CaptureState::TablePreviewEditing,
-                                state == CaptureState::TablePreviewRecord,
-                                window,
-                                cx,
-                            );
-                        });
-                    }
-                    self.start_capture_settle(cx);
-                }
-            }
+            CapturePhase::WaitTablePreview => self.step_wait_table_preview(state, window, cx),
             CapturePhase::Settling | CapturePhase::Done => {}
         }
+    }
+
+    fn step_wait_table_preview(&mut self, state: CaptureState, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(query) = self.active_workspace().map(|ws| ws.query.clone()) else {
+            return;
+        };
+        if !query.read(cx).has_table_preview_data() {
+            return;
+        }
+        let is_named = self.has_named_capture_connection();
+        let (first_schema, first_table) = resolve_table_pair(query.read(cx), is_named, 0, ("main", "orders"));
+        // The switch state proves a table that loaded in the background shows its rows.
+        if state == CaptureState::TableTabsSwitch
+            && query.update(cx, |workbench, cx| {
+                workbench.capture_activate_table((&first_schema, &first_table), cx)
+            })
+        {
+            return;
+        }
+        if state != CaptureState::TableDdl {
+            query.update(cx, |workbench, cx| {
+                workbench.set_capture_table_preview_state(
+                    state == CaptureState::TablePreviewEditing,
+                    state == CaptureState::TablePreviewRecord,
+                    window,
+                    cx,
+                );
+            });
+        }
+        self.start_capture_settle(cx);
     }
 
     fn begin_capture_connection(&mut self, sample_id: Option<&str>, cx: &mut Context<Self>) {
@@ -511,10 +598,16 @@ impl MigrationShell {
             return;
         }
         let query = ws.query.clone();
+        let sample_sql = if self.has_named_capture_connection() {
+            let pair = query.read(cx).query_summary_table_pair(0);
+            build_named_connection_sample_sql(pair)
+        } else {
+            CAPTURE_SAMPLE_QUERY_SQL.to_owned()
+        };
         let show_chart = state == CaptureState::QueryChart;
         query.update(cx, |workbench, cx| {
             workbench.set_capture_chart_visible(show_chart);
-            workbench.run_capture_sql(CAPTURE_SAMPLE_QUERY_SQL, window, cx);
+            workbench.run_capture_sql(&sample_sql, window, cx);
         });
         self.set_capture_phase(CapturePhase::WaitQueryResult);
     }
@@ -531,76 +624,120 @@ impl MigrationShell {
         if !finished {
             return;
         }
+        let is_named = self.has_named_capture_connection();
         match state {
-            CaptureState::Query | CaptureState::QueryChart => {
-                self.start_capture_settle(cx);
-            }
+            CaptureState::Query | CaptureState::QueryChart => self.start_capture_settle(cx),
             CaptureState::Notifications | CaptureState::NotificationsEmpty | CaptureState::NotificationsErrors => {
-                self.feedback.seed_capture_popover();
-                if state == CaptureState::NotificationsEmpty {
-                    self.feedback.clear();
-                }
-                if state == CaptureState::NotificationsErrors {
-                    self.feedback.errors_only = true;
-                }
-                self.start_capture_settle(cx);
+                self.apply_notifications_capture(state, cx);
             }
-            CaptureState::QuerySidebarExpanded => {
-                query.update(cx, |workbench, cx| {
-                    // `orders` has a primary key and a foreign key to `customers`.
-                    workbench.expand_capture_sidebar_table("main.orders", cx);
-                });
-                self.start_capture_settle(cx);
+            CaptureState::QuerySidebarExpanded | CaptureState::QuerySidebarEmpty => {
+                self.apply_sidebar_capture(state, &query, is_named, window, cx);
             }
-            CaptureState::QuerySidebarEmpty => {
-                query.update(cx, |workbench, cx| {
-                    workbench.set_capture_sidebar_filter("zz-no-such-object", window, cx);
-                });
-                self.start_capture_settle(cx);
+            CaptureState::TablePreview
+            | CaptureState::TablePreviewEditing
+            | CaptureState::TablePreviewRecord
+            | CaptureState::TableDdl
+            | CaptureState::TableTabs
+            | CaptureState::TableTabsSwitch
+            | CaptureState::ErDiagram => {
+                self.apply_table_or_diagram_capture(state, &query, is_named, window, cx);
             }
-            CaptureState::TablePreview | CaptureState::TablePreviewEditing | CaptureState::TablePreviewRecord => {
+            _ => self.apply_shell_section_capture(state, window, cx),
+        }
+    }
+
+    fn apply_shell_section_capture(&mut self, state: CaptureState, window: &mut Window, cx: &mut Context<Self>) {
+        match state {
+            CaptureState::Files => self.workspace_files_open = true,
+            CaptureState::Services => self.services_open = true,
+            CaptureState::Agent => self.show_section(WorkspaceSection::Agent, cx),
+            CaptureState::SchemaCompare => self.show_section(WorkspaceSection::Compare, cx),
+            CaptureState::SavedTasks => self.show_section(WorkspaceSection::Tasks, cx),
+            CaptureState::Settings => self.show_section(WorkspaceSection::Settings, cx),
+            CaptureState::SettingsPlugins => self.open_settings_section("plugins", true, cx),
+            CaptureState::Palette | CaptureState::PaletteActions => {
+                let scope = if state == CaptureState::PaletteActions {
+                    QuickOpenScope::Actions
+                } else {
+                    QuickOpenScope::All
+                };
+                self.open_palette_mode(PaletteMode::QuickOpen { scope }, window, cx);
+            }
+            _ => return,
+        }
+        self.start_capture_settle(cx);
+    }
+
+    fn apply_notifications_capture(&mut self, state: CaptureState, cx: &mut Context<Self>) {
+        self.feedback.seed_capture_popover();
+        if state == CaptureState::NotificationsEmpty {
+            self.feedback.clear();
+        }
+        if state == CaptureState::NotificationsErrors {
+            self.feedback.errors_only = true;
+        }
+        self.start_capture_settle(cx);
+    }
+
+    fn apply_sidebar_capture(
+        &mut self,
+        state: CaptureState,
+        query: &gpui_kit::Entity<crate::query_workbench::QueryWorkbench>,
+        is_named: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if state == CaptureState::QuerySidebarExpanded {
+            let (schema, table) = resolve_table_pair(query.read(cx), is_named, 0, ("main", "orders"));
+            let qualified = format!("{schema}.{table}");
+            query.update(cx, |workbench, cx| {
+                workbench.expand_capture_sidebar_table(&qualified, cx);
+            });
+        } else {
+            query.update(cx, |workbench, cx| {
+                workbench.set_capture_sidebar_filter("zz-no-such-object", window, cx);
+            });
+        }
+        self.start_capture_settle(cx);
+    }
+
+    fn apply_table_or_diagram_capture(
+        &mut self,
+        state: CaptureState,
+        query: &gpui_kit::Entity<crate::query_workbench::QueryWorkbench>,
+        is_named: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (first_schema, first_table) = resolve_table_pair(query.read(cx), is_named, 0, ("main", "orders"));
+        match state {
+            CaptureState::TableDdl => {
                 query.update(cx, |workbench, cx| {
-                    workbench.open_capture_table_preview(("main", "orders"), window, cx);
+                    workbench.open_table_ddl_preview(&first_schema, &first_table, window, cx);
                 });
                 self.set_capture_phase(CapturePhase::WaitTablePreview);
             }
             CaptureState::TableTabs | CaptureState::TableTabsSwitch => {
+                let (second_schema, second_table) =
+                    resolve_table_pair(query.read(cx), is_named, 1, ("main", "customers"));
                 query.update(cx, |workbench, cx| {
-                    workbench.open_capture_table_preview(("main", "orders"), window, cx);
-                    workbench.open_capture_table_preview(("main", "customers"), window, cx);
+                    workbench.open_capture_table_preview((&first_schema, &first_table), window, cx);
+                    workbench.open_capture_table_preview((&second_schema, &second_table), window, cx);
                 });
                 self.set_capture_phase(CapturePhase::WaitTablePreview);
             }
             CaptureState::ErDiagram => {
                 query.update(cx, |workbench, cx| {
-                    workbench.open_capture_er_diagram("main", "orders", cx);
+                    workbench.open_capture_er_diagram(&first_schema, &first_table, cx);
                 });
                 self.start_capture_settle(cx);
             }
-            CaptureState::SavedTasks => {
-                self.show_section(WorkspaceSection::Tasks, cx);
-                self.start_capture_settle(cx);
+            _ => {
+                query.update(cx, |workbench, cx| {
+                    workbench.open_capture_table_preview((&first_schema, &first_table), window, cx);
+                });
+                self.set_capture_phase(CapturePhase::WaitTablePreview);
             }
-            CaptureState::Settings => {
-                self.show_section(WorkspaceSection::Settings, cx);
-                self.start_capture_settle(cx);
-            }
-            CaptureState::Palette => {
-                self.open_palette_mode(
-                    PaletteMode::QuickOpen {
-                        scope: QuickOpenScope::All,
-                    },
-                    window,
-                    cx,
-                );
-                self.start_capture_settle(cx);
-            }
-            CaptureState::Connections
-            | CaptureState::ConnectionEditor
-            | CaptureState::MongoDb
-            | CaptureState::MongoDbLoading
-            | CaptureState::MongoDbError
-            | CaptureState::MongoDbEmpty => {}
         }
     }
 

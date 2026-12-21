@@ -57,6 +57,12 @@ impl TableSectionKind {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum SidebarRow {
+    /// Connected database source root node at the top of the explorer tree.
+    ConnectionRoot {
+        name: String,
+        database: String,
+        driver: String,
+    },
     /// Top-level database object group folder (`Tables`, `Views`, `Functions`, `Triggers`).
     ObjectGroup {
         kind: ObjectKind,
@@ -146,6 +152,8 @@ pub(super) struct SidebarRowQuery<'a> {
     pub(super) sort_order: SidebarSortOrder,
     pub(super) matcher: &'a SidebarQueryMatcher,
     pub(super) persistent: &'a SidebarTableNameFilter,
+    pub(super) active_schema: Option<&'a str>,
+    pub(super) hidden_table_ids: &'a HashSet<String>,
 }
 
 #[cfg(test)]
@@ -163,6 +171,8 @@ pub(super) fn build_rows(tables: &[UiTableSummary], expanded_ids: &HashSet<Strin
         sort_order: SidebarSortOrder::Default,
         matcher: &matcher,
         persistent: &persistent,
+        active_schema: None,
+        hidden_table_ids: &empty,
     })
 }
 
@@ -191,10 +201,18 @@ pub(super) fn build_rows_filtered(q: &SidebarRowQuery<'_>) -> Vec<SidebarRow> {
     }
     for index in indices {
         let table = &q.tables[index];
+        if let Some(schema) = q.active_schema {
+            if table.schema != schema {
+                continue;
+            }
+        }
         if !passes_persistent_table_filter(q.persistent, &table.schema, &table.name) {
             continue;
         }
         let id = format!("{}.{}", table.schema, table.name);
+        if !filtering && q.hidden_table_ids.contains(&id) {
+            continue;
+        }
         let parent_matches = q.matcher.matches_table(&table.schema, &table.name);
         let matching_columns = if parent_matches {
             Vec::new()
@@ -346,6 +364,7 @@ pub(super) struct UnifiedExplorerOptions<'a> {
     pub(super) visible_kinds: &'a HashSet<ObjectKind>,
     pub(super) sort_order: SidebarSortOrder,
     pub(super) matcher: &'a SidebarQueryMatcher,
+    pub(super) active_schema: Option<&'a str>,
 }
 
 /// Appends top-level `Tables`, `Views`, `Functions`, and `Triggers` object groups into one
@@ -414,6 +433,11 @@ fn append_object_group<T>(
         .enumerate()
         .filter(|(_, item)| {
             let (schema, name) = name_of(item);
+            if let Some(active) = opts.active_schema {
+                if schema != active {
+                    return false;
+                }
+            }
             opts.matcher.matches_table(schema, name)
         })
         .map(|(idx, _)| idx)
@@ -466,7 +490,10 @@ pub(super) fn group_by_schema(
             | SidebarRow::Index { table_index, .. }
             | SidebarRow::ForeignKey { table_index, .. }
             | SidebarRow::Trigger { table_index, .. } => *table_index,
-            SidebarRow::ObjectGroup { .. } | SidebarRow::ObjectItem { .. } | SidebarRow::Schema { .. } => continue,
+            SidebarRow::ConnectionRoot { .. }
+            | SidebarRow::ObjectGroup { .. }
+            | SidebarRow::ObjectItem { .. }
+            | SidebarRow::Schema { .. } => continue,
         };
         let schema = &tables[table_index].schema;
         let group = match groups.iter().position(|(name, _, _)| name == schema) {
@@ -861,6 +888,7 @@ mod tests;
 /// The explorer row the keyboard cursor sits on, keyed by identity so it survives re-filtering.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum SidebarCursor {
+    ConnectionRoot,
     ObjectGroup(ObjectKind),
     ObjectItem {
         kind: ObjectKind,
@@ -893,6 +921,7 @@ pub(super) enum SidebarCursor {
 impl SidebarCursor {
     fn of(row: &SidebarRow) -> Self {
         match row {
+            SidebarRow::ConnectionRoot { .. } => Self::ConnectionRoot,
             SidebarRow::ObjectGroup { kind, .. } => Self::ObjectGroup(*kind),
             SidebarRow::ObjectItem { kind, index } => Self::ObjectItem {
                 kind: *kind,
@@ -958,6 +987,7 @@ impl SidebarKey {
 pub(super) enum SidebarKeyEffect {
     /// Put the cursor on this row; the index is its position in the visible rows.
     Move(SidebarCursor, usize),
+    ToggleConnection,
     Expand(String),
     Collapse(String),
     ToggleSchema(String),
@@ -975,65 +1005,99 @@ pub(super) fn sidebar_key_effect(
     cursor: Option<&SidebarCursor>,
     key: SidebarKey,
 ) -> SidebarKeyEffect {
-    let position = cursor.and_then(|cursor| rows.iter().position(|row| SidebarCursor::of(row) == *cursor));
-    let move_to = |index: usize| SidebarKeyEffect::Move(SidebarCursor::of(&rows[index]), index);
-    let Some(position) = position else {
+    let Some(position) = cursor.and_then(|c| rows.iter().position(|row| SidebarCursor::of(row) == *c)) else {
         return match key {
-            SidebarKey::Up | SidebarKey::Down if !rows.is_empty() => move_to(0),
+            SidebarKey::Up | SidebarKey::Down if !rows.is_empty() => move_to(rows, 0),
             _ => SidebarKeyEffect::None,
         };
     };
-    match (key, &rows[position]) {
-        (SidebarKey::Down, _) if position + 1 < rows.len() => move_to(position + 1),
-        (SidebarKey::Up, _) if position > 0 => move_to(position - 1),
-        (SidebarKey::Right, SidebarRow::Schema { name, .. }) => match rows.get(position + 1) {
-            Some(SidebarRow::Table { .. }) => move_to(position + 1),
+    match key {
+        SidebarKey::Down if position + 1 < rows.len() => move_to(rows, position + 1),
+        SidebarKey::Up if position > 0 => move_to(rows, position - 1),
+        SidebarKey::Right => sidebar_right_effect(rows, expanded, position),
+        SidebarKey::Left => sidebar_left_effect(rows, expanded, position),
+        SidebarKey::Enter => sidebar_enter_effect(&rows[position]),
+        _ => SidebarKeyEffect::None,
+    }
+}
+
+fn move_to(rows: &[SidebarRow], index: usize) -> SidebarKeyEffect {
+    SidebarKeyEffect::Move(SidebarCursor::of(&rows[index]), index)
+}
+
+fn sidebar_right_effect(rows: &[SidebarRow], expanded: &HashSet<String>, position: usize) -> SidebarKeyEffect {
+    match &rows[position] {
+        SidebarRow::ConnectionRoot { .. } => {
+            if position + 1 < rows.len() {
+                move_to(rows, position + 1)
+            } else {
+                SidebarKeyEffect::ToggleConnection
+            }
+        }
+        SidebarRow::Schema { name, .. } => match rows.get(position + 1) {
+            Some(SidebarRow::Table { .. } | SidebarRow::ObjectGroup { .. }) => move_to(rows, position + 1),
             _ => SidebarKeyEffect::ToggleSchema(name.clone()),
         },
-        (SidebarKey::Left, SidebarRow::Schema { name, .. }) => match rows.get(position + 1) {
-            Some(SidebarRow::Table { .. }) => SidebarKeyEffect::ToggleSchema(name.clone()),
-            _ => SidebarKeyEffect::None,
-        },
-        (SidebarKey::Enter, SidebarRow::Schema { name, .. }) => SidebarKeyEffect::ToggleSchema(name.clone()),
-        (SidebarKey::Enter | SidebarKey::Right | SidebarKey::Left, SidebarRow::ObjectGroup { kind, .. }) => {
-            SidebarKeyEffect::ToggleGroup(*kind)
-        }
-        (SidebarKey::Enter | SidebarKey::Right, SidebarRow::TableSection { table_id, section, .. }) => {
+        SidebarRow::ObjectGroup { kind, .. } => SidebarKeyEffect::ToggleGroup(*kind),
+        SidebarRow::TableSection { table_id, section, .. } => {
             SidebarKeyEffect::ToggleTableSection(table_id.clone(), *section)
         }
-        (SidebarKey::Left, SidebarRow::TableSection { table_id, .. }) => rows
-            .iter()
-            .position(|row| matches!(row, SidebarRow::Table { id, .. } if id == table_id))
-            .map_or(SidebarKeyEffect::None, move_to),
-        (SidebarKey::Right, SidebarRow::Table { id, .. }) => match rows.get(position + 1) {
-            Some(
-                SidebarRow::TableSection { table_id, .. }
-                | SidebarRow::Column { table_id, .. }
-                | SidebarRow::Index { table_id, .. }
-                | SidebarRow::ForeignKey { table_id, .. }
-                | SidebarRow::Trigger { table_id, .. },
-            ) if table_id == id => move_to(position + 1),
+        SidebarRow::Table { id, .. } => match rows.get(position + 1) {
+            Some(row) if is_child_of_table(row, id) => move_to(rows, position + 1),
             _ if !expanded.contains(id) => SidebarKeyEffect::Expand(id.clone()),
             _ => SidebarKeyEffect::None,
         },
-        (SidebarKey::Left, SidebarRow::Table { id, .. }) if expanded.contains(id) => {
-            SidebarKeyEffect::Collapse(id.clone())
-        }
-        (SidebarKey::Left, SidebarRow::Table { .. }) => rows[..position]
-            .iter()
-            .rposition(|row| matches!(row, SidebarRow::Schema { .. }))
-            .map_or(SidebarKeyEffect::None, move_to),
-        (
-            SidebarKey::Left,
-            SidebarRow::Column { table_id, .. }
-            | SidebarRow::Index { table_id, .. }
-            | SidebarRow::ForeignKey { table_id, .. }
-            | SidebarRow::Trigger { table_id, .. },
-        ) => rows
-            .iter()
-            .position(|row| matches!(row, SidebarRow::Table { id, .. } if id == table_id))
-            .map_or(SidebarKeyEffect::None, move_to),
-        (SidebarKey::Enter, row) => SidebarKeyEffect::Activate(SidebarCursor::of(row)),
         _ => SidebarKeyEffect::None,
     }
+}
+
+fn sidebar_left_effect(rows: &[SidebarRow], expanded: &HashSet<String>, position: usize) -> SidebarKeyEffect {
+    match &rows[position] {
+        SidebarRow::ConnectionRoot { .. } if position + 1 < rows.len() => SidebarKeyEffect::ToggleConnection,
+        SidebarRow::Schema { name, .. } => match rows.get(position + 1) {
+            Some(SidebarRow::Table { .. } | SidebarRow::ObjectGroup { .. }) => {
+                SidebarKeyEffect::ToggleSchema(name.clone())
+            }
+            _ => SidebarKeyEffect::None,
+        },
+        SidebarRow::ObjectGroup { kind, .. } => SidebarKeyEffect::ToggleGroup(*kind),
+        SidebarRow::Table { id, .. } if expanded.contains(id) => SidebarKeyEffect::Collapse(id.clone()),
+        SidebarRow::Table { .. } => rows[..position]
+            .iter()
+            .rposition(|row| matches!(row, SidebarRow::Schema { .. }))
+            .map_or(SidebarKeyEffect::None, |idx| move_to(rows, idx)),
+        SidebarRow::TableSection { table_id, .. }
+        | SidebarRow::Column { table_id, .. }
+        | SidebarRow::Index { table_id, .. }
+        | SidebarRow::ForeignKey { table_id, .. }
+        | SidebarRow::Trigger { table_id, .. } => rows
+            .iter()
+            .position(|row| matches!(row, SidebarRow::Table { id, .. } if id == table_id))
+            .map_or(SidebarKeyEffect::None, |idx| move_to(rows, idx)),
+        _ => SidebarKeyEffect::None,
+    }
+}
+
+fn sidebar_enter_effect(row: &SidebarRow) -> SidebarKeyEffect {
+    match row {
+        SidebarRow::ConnectionRoot { .. } => SidebarKeyEffect::ToggleConnection,
+        SidebarRow::Schema { name, .. } => SidebarKeyEffect::ToggleSchema(name.clone()),
+        SidebarRow::ObjectGroup { kind, .. } => SidebarKeyEffect::ToggleGroup(*kind),
+        SidebarRow::TableSection { table_id, section, .. } => {
+            SidebarKeyEffect::ToggleTableSection(table_id.clone(), *section)
+        }
+        other => SidebarKeyEffect::Activate(SidebarCursor::of(other)),
+    }
+}
+
+fn is_child_of_table(row: &SidebarRow, target_id: &str) -> bool {
+    matches!(
+        row,
+        SidebarRow::TableSection { table_id, .. }
+        | SidebarRow::Column { table_id, .. }
+        | SidebarRow::Index { table_id, .. }
+        | SidebarRow::ForeignKey { table_id, .. }
+        | SidebarRow::Trigger { table_id, .. }
+            if table_id == target_id
+    )
 }

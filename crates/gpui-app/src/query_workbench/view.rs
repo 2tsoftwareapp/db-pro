@@ -2,15 +2,14 @@ use db_pro_core::domain::sql_syntax::SqlLintSeverity;
 use gpui_kit::{
     assets::IconName as LucideIcon,
     component::{
-        button::{Button, ButtonVariants, DropdownButton},
+        button::{Button, ButtonVariants},
         input::{Editor, IndentInline, Input},
         label::Label,
-        menu::{PopupMenu, PopupMenuItem},
+        menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
         popover::Popover,
         resizable::{h_resizable, resizable_panel, v_resizable},
         scroll::ScrollableElement as _,
         select::Select,
-        switch::Switch,
         tag::Tag,
         toolbar::Toolbar,
         ActiveTheme as _, Disableable as _, Icon, Sizable as _,
@@ -59,9 +58,10 @@ impl QueryWorkbench {
     fn render_run_action(&self, cx: &mut Context<Self>) -> impl IntoElement {
         if self.active_tab().running_request.is_some() {
             Button::new("cancel-query")
-                .danger()
-                .icon(LucideIcon::Square)
-                .label("Cancel · Esc")
+                .ghost()
+                .small()
+                .icon(Icon::new(LucideIcon::Square).text_color(cx.theme().danger))
+                .label("Stop")
                 .tooltip("Cancel query (Esc)")
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.cancel();
@@ -69,9 +69,9 @@ impl QueryWorkbench {
                 }))
         } else {
             Button::new("run-query")
-                .primary()
-                .icon(LucideIcon::Play)
-                .label(format!("Run · {}", super::keyboard::run_shortcut(cx)))
+                .ghost()
+                .small()
+                .icon(Icon::new(LucideIcon::Play).text_color(cx.theme().success))
                 .tooltip(format!("Run query ({})", super::keyboard::run_shortcut(cx)))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.run(cx);
@@ -111,9 +111,25 @@ impl QueryWorkbench {
         Toolbar::new("query-primary-actions")
             .content(self.render_run_action(cx))
             .content(self.render_row_limit_selector(cx))
+            .content(div().w(px(1.)).h(px(16.)).mx_0p5().bg(cx.theme().border))
             .content(self.render_explain_action(cx))
             .content(self.render_format_action(cx))
+            .content(self.render_history_toolbar_action(cx))
             .content(self.render_transaction_actions(cx))
+            .into_any_element()
+    }
+
+    fn render_history_toolbar_action(&self, cx: &mut Context<Self>) -> AnyElement {
+        Button::new("query-toolbar-history")
+            .ghost()
+            .small()
+            .icon(LucideIcon::Clock)
+            .tooltip("Toggle Query History")
+            .when(self.query_history_expanded, |btn| btn.text_color(cx.theme().primary))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.query_history_expanded = !this.query_history_expanded;
+                cx.notify();
+            }))
             .into_any_element()
     }
 
@@ -122,11 +138,16 @@ impl QueryWorkbench {
             .flex()
             .items_center()
             .gap_1()
-            .child(Label::new("Max rows").text_color(cx.theme().muted_foreground))
             .child(
                 div()
-                    .w(px(100.))
-                    .child(Select::new(&self.active_tab().row_limit_selector)),
+                    .text_size(tokens::text_caption())
+                    .text_color(cx.theme().muted_foreground)
+                    .child(Label::new("Max rows").text_color(cx.theme().muted_foreground)),
+            )
+            .child(
+                div()
+                    .w(px(76.))
+                    .child(Select::new(&self.active_tab().row_limit_selector).small()),
             )
             .into_any_element()
     }
@@ -146,15 +167,15 @@ impl QueryWorkbench {
             .flex()
             .items_center()
             .gap_1()
-            .child(Label::new(if self.auto_commit { "Auto-commit" } else { "Manual" }))
             .child(
-                Switch::new("query-auto-commit")
-                    .accessibility_label("Auto-commit")
+                Button::new("query-auto-commit")
+                    .ghost()
+                    .small()
+                    .label(if self.auto_commit { "Tx: Auto" } else { "Tx: Manual" })
                     .tooltip(switch_tooltip)
-                    .checked(self.auto_commit)
                     .disabled(!supported || in_transaction || self.active_tab().running_request.is_some())
-                    .on_change(cx.listener(|this, checked, _, cx| {
-                        this.auto_commit = *checked;
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.auto_commit = !this.auto_commit;
                         cx.notify();
                     })),
             )
@@ -162,6 +183,7 @@ impl QueryWorkbench {
                 row.child(
                     Button::new("query-commit")
                         .primary()
+                        .small()
                         .label("Commit")
                         .disabled(transaction_busy)
                         .tooltip("Commit the open transaction")
@@ -173,6 +195,7 @@ impl QueryWorkbench {
                 .child(
                     Button::new("query-rollback")
                         .secondary()
+                        .small()
                         .label("Rollback")
                         .disabled(transaction_busy)
                         .tooltip("Roll back the open transaction")
@@ -197,14 +220,11 @@ impl QueryWorkbench {
         } else {
             "Save query (Ctrl+S / Ctrl+Shift+S)"
         };
-        DropdownButton::new("query-overflow-menu")
+        Button::new("query-overflow-button")
             .ghost()
-            .button(
-                Button::new("query-overflow-button")
-                    .ghost()
-                    .icon(LucideIcon::Ellipsis)
-                    .tooltip("More query actions"),
-            )
+            .small()
+            .icon(LucideIcon::Ellipsis)
+            .tooltip("More query actions")
             .dropdown_menu(move |mut menu: PopupMenu, window, cx| {
                 let script_view = view.clone();
                 menu = menu.item(PopupMenuItem::new(script_label).icon(LucideIcon::ScrollText).on_click(
@@ -312,6 +332,7 @@ impl QueryWorkbench {
             .items_center()
             .flex_shrink_0()
             .gap_1()
+            .children(self.render_toolbar_schema_pill(cx))
             .child(env_tag)
             .when(self.active_tab().in_transaction, |row| {
                 row.child(Tag::warning().outline().xsmall().child("Transaction open"))
@@ -320,10 +341,84 @@ impl QueryWorkbench {
             .into_any_element()
     }
 
+    fn render_toolbar_schema_pill(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let label = self.toolbar_db_schema_label(cx)?;
+        let query_schema = &self.active_tab().query_schema;
+        let schemas = query_schema.available_schemas().to_vec();
+        let current = query_schema.selected(cx);
+        let has_selector = query_schema.selector.is_some() && !schemas.is_empty();
+        let pill = div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .text_size(tokens::text_caption())
+            .text_color(cx.theme().foreground)
+            .child(
+                Icon::new(LucideIcon::Database)
+                    .xsmall()
+                    .text_color(cx.theme().muted_foreground),
+            )
+            .child(label)
+            .when(has_selector, |el| {
+                el.child(
+                    Icon::new(LucideIcon::ChevronDown)
+                        .xsmall()
+                        .text_color(cx.theme().muted_foreground),
+                )
+            });
+        if !has_selector {
+            return Some(Tag::secondary().outline().xsmall().child(pill).into_any_element());
+        }
+        let wb = cx.weak_entity();
+        Some(
+            Button::new("query-toolbar-schema-pill")
+                .outline()
+                .xsmall()
+                .tooltip("Switch active schema (synced with Database Explorer)")
+                .child(pill)
+                .dropdown_menu(move |mut menu: PopupMenu, _, _| {
+                    for schema in &schemas {
+                        let target = schema.clone();
+                        let wb_sel = wb.clone();
+                        let mut item = PopupMenuItem::new(schema.clone());
+                        if current.as_deref() == Some(schema.as_str()) {
+                            item = item.icon(LucideIcon::Check);
+                        }
+                        menu = menu.item(item.on_click(move |_, window, cx| {
+                            let _ = wb_sel.update(cx, |this, cx| {
+                                this.active_tab().query_schema.set_selected_schema(&target, window, cx);
+                                this.sidebar.expanded_schemas = None;
+                                cx.notify();
+                            });
+                        }));
+                    }
+                    menu
+                })
+                .into_any_element(),
+        )
+    }
+
+    fn toolbar_db_schema_label(&self, cx: &Context<Self>) -> Option<String> {
+        let schema = self.active_tab().query_schema.active_schema_label(cx);
+        let schema = (!schema.trim().is_empty()).then_some(schema);
+        let db = self.connection.database.trim();
+        let short_db = std::path::Path::new(db)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(db);
+        match (short_db.is_empty(), schema) {
+            (false, Some(s)) => Some(format!("{short_db}.{s}")),
+            (false, None) => Some(short_db.to_owned()),
+            (true, Some(s)) => Some(s),
+            (true, None) => None,
+        }
+    }
+
     fn render_editor_collapse_action(&self, cx: &mut Context<Self>) -> AnyElement {
         let collapsed = self.active_tab().editor_collapsed;
         Button::new("toggle-query-editor")
             .ghost()
+            .small()
             .icon(if collapsed {
                 LucideIcon::ChevronDown
             } else {
@@ -671,26 +766,47 @@ impl QueryWorkbench {
     }
 
     fn render_workspace_panes(&self, content: AnyElement, cx: &mut Context<Self>) -> AnyElement {
-        let right = div()
+        let palette = crate::app::theme::islands_palette(cx.theme());
+        let center_island = div()
             .flex()
             .flex_col()
             .size_full()
             .min_h(px(0.))
             .min_w(px(0.))
-            .when(!self.sidebar_collapsed, |pane| pane.pl_2())
+            .rounded(px(10.))
+            .bg(palette.island_bg)
+            .border_1()
+            .border_color(palette.island_border)
+            .overflow_hidden()
+            .px_2p5()
+            .py_1p5()
             .child(content);
         if self.sidebar_collapsed {
-            return right.into_any_element();
+            return center_island.into_any_element();
         }
+        let left_island = div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .min_h(px(0.))
+            .min_w(px(0.))
+            .rounded(px(10.))
+            .bg(palette.island_bg)
+            .border_1()
+            .border_color(palette.island_border)
+            .overflow_hidden()
+            .px_1p5()
+            .py_1()
+            .child(self.render_sidebar(cx));
         h_resizable("query-explorer")
             .with_state(&self.sidebar_resizable)
             .child(
                 resizable_panel()
-                    .size(px(self.sidebar_width))
-                    .size_range(px(200.)..px(420.))
-                    .child(self.render_sidebar(cx)),
+                    .size(px(self.sidebar_width.max(250.)))
+                    .size_range(px(250.)..px(420.))
+                    .child(div().size_full().pr(px(3.)).child(left_island)),
             )
-            .child(resizable_panel().child(right))
+            .child(resizable_panel().child(div().size_full().pl(px(3.)).child(center_island)))
             .into_any_element()
     }
 

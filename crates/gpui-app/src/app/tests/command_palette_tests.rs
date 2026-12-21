@@ -5,6 +5,18 @@ fn sample_entry(title: &str, subtitle: &str) -> PaletteEntry {
         icon: LucideIcon::Table,
         title: title.to_owned(),
         subtitle: subtitle.to_owned(),
+        preview_detail: subtitle.to_owned(),
+        shortcut: None,
+        action: PaletteAction::ToggleTheme,
+    }
+}
+
+fn sample_entry_with_preview(title: &str, subtitle: &str, preview_detail: &str) -> PaletteEntry {
+    PaletteEntry {
+        icon: LucideIcon::FileText,
+        title: title.to_owned(),
+        subtitle: subtitle.to_owned(),
+        preview_detail: preview_detail.to_owned(),
         shortcut: None,
         action: PaletteAction::ToggleTheme,
     }
@@ -30,16 +42,34 @@ fn quick_open_ranks_exact_and_prefix_matches_first() {
 }
 
 #[test]
-fn quick_open_scope_filters_kinds() {
+fn quick_open_scope_filters_kinds_including_database_functions_actions_and_text() {
     let entries = vec![
+        (QuickOpenKind::Connection, sample_entry("prod_pg", "Postgres")),
         (QuickOpenKind::Table, sample_entry("orders", "Table")),
+        (QuickOpenKind::View, sample_entry("active_orders", "View")),
+        (QuickOpenKind::Function, sample_entry("calc_total", "Function")),
         (QuickOpenKind::Column, sample_entry("order_id", "Column")),
-        (QuickOpenKind::SavedQuery, sample_entry("recent_orders", "Saved Query")),
+        (
+            QuickOpenKind::SavedQuery,
+            sample_entry_with_preview(
+                "recent_orders",
+                "Saved Query",
+                "SELECT id, total_cents FROM orders WHERE status = 'paid'",
+            ),
+        ),
         (QuickOpenKind::WorkspaceFile, sample_entry("orders.sql", "File")),
     ];
     let tables = rank_quick_open_candidates(&entries, "", QuickOpenScope::Tables, 10);
-    assert_eq!(tables.len(), 1);
-    assert_eq!(tables[0].title, "orders");
+    assert_eq!(tables.len(), 2);
+    assert!(tables.iter().any(|e| e.title == "orders"));
+    assert!(tables.iter().any(|e| e.title == "active_orders"));
+
+    let database = rank_quick_open_candidates(&entries, "", QuickOpenScope::Database, 10);
+    assert_eq!(database.len(), 3);
+
+    let functions = rank_quick_open_candidates(&entries, "", QuickOpenScope::Functions, 10);
+    assert_eq!(functions.len(), 1);
+    assert_eq!(functions[0].title, "calc_total");
 
     let columns = rank_quick_open_candidates(&entries, "", QuickOpenScope::Columns, 10);
     assert_eq!(columns.len(), 1);
@@ -48,6 +78,32 @@ fn quick_open_scope_filters_kinds() {
     let files = rank_quick_open_candidates(&entries, "", QuickOpenScope::Files, 10);
     assert_eq!(files.len(), 1);
     assert_eq!(files[0].title, "orders.sql");
+
+    let actions = rank_quick_open_candidates(&entries, "", QuickOpenScope::Actions, 10);
+    assert!(actions.is_empty());
+
+    let text = rank_quick_open_candidates(&entries, "total_cents", QuickOpenScope::Text, 10);
+    assert_eq!(text.len(), 1);
+    assert_eq!(text[0].title, "recent_orders");
+}
+
+#[test]
+fn text_scope_searches_in_memory_cache_entries_only() {
+    let cache = QuickOpenConnectionCache {
+        schema: None,
+        saved_queries: vec![],
+        history: vec![],
+        tabs: vec![(
+            "Query 1".to_owned(),
+            "SELECT * FROM invoices WHERE currency = 'VND';".to_owned(),
+        )],
+        workspace_files: vec!["sql/monthly_report.sql".to_owned()],
+    };
+    let mut candidates = Vec::new();
+    collect_cached_candidates(&cache, "postgres", &mut candidates);
+    let hits = rank_quick_open_candidates(&candidates, "currency = 'VND'", QuickOpenScope::Text, 10);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].title, "Query 1");
 }
 
 #[test]

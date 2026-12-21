@@ -1,6 +1,9 @@
-use db_pro_protocol::{UiDriver, UiSslMode};
+use db_pro_protocol::{UiConnectionDraft, UiDriver, UiSslMode};
 
-use super::{default_port_for_driver, parse_connection_uri};
+use super::{
+    apply_parsed_uri_to_draft, default_port_for_driver, format_connection_url_preview, parse_connection_uri,
+    ConnectionEditorTab, DialogCategory,
+};
 
 #[test]
 fn default_ports_cover_all_supported_drivers() {
@@ -23,6 +26,13 @@ fn parse_connection_uri_supports_postgres_mysql_and_sqlite() {
     assert_eq!(pg.password.as_deref(), Some("s3cret"));
     assert_eq!(pg.ssl_mode, Some(UiSslMode::VerifyFull));
 
+    let jdbc_pg = parse_connection_uri("jdbc:postgresql://postgres@localhost:5433/fullstack_starter")
+        .expect("jdbc postgres URI should parse");
+    assert_eq!(jdbc_pg.driver, UiDriver::Postgres);
+    assert_eq!(jdbc_pg.host, "localhost");
+    assert_eq!(jdbc_pg.port, "5433");
+    assert_eq!(jdbc_pg.database, "fullstack_starter");
+
     let mysql = parse_connection_uri("mysql://root@127.0.0.1/shop").expect("mysql URI should parse");
     assert_eq!(mysql.driver, UiDriver::Mysql);
     assert_eq!(mysql.port, "3306");
@@ -40,4 +50,55 @@ fn parse_connection_uri_rejects_empty_or_invalid_scheme() {
     assert!(parse_connection_uri("").is_err());
     assert!(parse_connection_uri("sqlite://").is_err());
     assert!(parse_connection_uri("http://example.com").is_err());
+}
+
+#[test]
+fn url_only_apply_parsed_uri_to_draft_populates_discrete_fields_and_clears_invalid() {
+    let mut draft = UiConnectionDraft::default();
+    apply_parsed_uri_to_draft("postgres://bob:pw@db.internal:5433/orders?sslmode=require", &mut draft);
+    assert_eq!(draft.driver, UiDriver::Postgres);
+    assert_eq!(draft.host, "db.internal");
+    assert_eq!(draft.port, "5433");
+    assert_eq!(draft.database, "orders");
+    assert_eq!(draft.username, "bob");
+    assert_eq!(draft.password, "pw");
+    assert_eq!(draft.ssl_mode, UiSslMode::Require);
+
+    apply_parsed_uri_to_draft("not-a-valid-uri", &mut draft);
+    assert!(draft.host.is_empty());
+    assert!(draft.port.is_empty());
+    assert!(draft.database.is_empty());
+    assert!(draft.username.is_empty());
+}
+
+#[test]
+fn format_connection_url_preview_omits_password() {
+    let pg = UiConnectionDraft {
+        driver: UiDriver::Postgres,
+        host: "localhost".to_owned(),
+        port: "5433".to_owned(),
+        database: "fullstack_starter".to_owned(),
+        username: "postgres".to_owned(),
+        password: "secret_password".to_owned(),
+        ..UiConnectionDraft::default()
+    };
+    let preview = format_connection_url_preview(&pg);
+    assert_eq!(preview, "postgresql://postgres@localhost:5433/fullstack_starter");
+    assert!(!preview.contains("secret_password"));
+
+    let sqlite = UiConnectionDraft {
+        driver: UiDriver::Sqlite,
+        database: "/tmp/demo.db".to_owned(),
+        ..UiConnectionDraft::default()
+    };
+    assert_eq!(format_connection_url_preview(&sqlite), "sqlite:///tmp/demo.db");
+}
+
+#[test]
+fn dialog_category_and_tab_enums_are_distinct() {
+    assert_ne!(DialogCategory::DataSources, DialogCategory::Drivers);
+    assert_ne!(DialogCategory::Cloud, DialogCategory::Options);
+    assert_ne!(ConnectionEditorTab::General, ConnectionEditorTab::Options);
+    assert_ne!(ConnectionEditorTab::SshSsl, ConnectionEditorTab::Schemas);
+    assert_ne!(ConnectionEditorTab::Schemas, ConnectionEditorTab::Advanced);
 }

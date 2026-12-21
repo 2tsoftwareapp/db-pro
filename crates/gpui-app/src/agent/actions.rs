@@ -4,7 +4,7 @@ use db_pro_protocol::UiCommand;
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::{Context, Window};
 
-use super::model::AgentMessageRole;
+use super::model::{AgentAttachedContext, AgentContextKind, AgentMessageRole};
 use super::{AgentPanel, AgentThreadMessage};
 
 impl AgentPanel {
@@ -55,13 +55,28 @@ impl AgentPanel {
     }
 
     fn build_start_run_command(&self, request_id: db_pro_protocol::RequestId, prompt: &str) -> UiCommand {
+        let mut schema_ctx: Option<String> = None;
+        let mut sql_ctx = self.document.sql.clone();
+        let mut extra_notes = Vec::new();
+        for item in &self.attached_contexts {
+            match item.kind {
+                AgentContextKind::SchemaSummary => schema_ctx = Some(item.payload.clone()),
+                AgentContextKind::ActiveSql => sql_ctx = item.payload.clone(),
+                AgentContextKind::SelectedTableDdl => extra_notes.push(format!("{}\n{}", item.label, item.payload)),
+            }
+        }
+        let full_request = if extra_notes.is_empty() {
+            prompt.to_owned()
+        } else {
+            format!("{}\n\nAttached Context:\n{}", prompt, extra_notes.join("\n\n"))
+        };
         let context = AgentContext {
             document_id: self.document.document_id.clone(),
             document_version: self.document.document_version,
             connection_id: Some(self.connection.id.clone()),
-            schema: None,
-            current_sql: self.document.sql.clone(),
-            user_request: prompt.to_owned(),
+            schema: schema_ctx,
+            current_sql: sql_ctx,
+            user_request: full_request,
             selected_range: None,
             referenced_tables: Vec::new(),
             foreign_keys: Vec::new(),
@@ -77,6 +92,63 @@ impl AgentPanel {
             allow_read_only_auto_run: false,
             context,
         }
+    }
+
+    pub(super) fn start_new_session(&mut self, cx: &mut Context<Self>) {
+        if self.active_request_id.is_some() || self.pending_confirmation.is_some() {
+            return;
+        }
+        self.session = db_pro_core::domain::agent::AgentSession::new(
+            self.document.document_id.clone(),
+            Some(self.connection.id.clone()),
+            None,
+        );
+        self.session_state = AgentSessionState::Idle;
+        self.messages.clear();
+        self.activities.clear();
+        self.streaming_text.clear();
+        self.attached_contexts.clear();
+        self.active_run_id = None;
+        self.notice = Some("Started new Agent session.".to_owned());
+        self.error = None;
+        cx.notify();
+    }
+
+    pub(super) fn attach_context(&mut self, kind: AgentContextKind, cx: &mut Context<Self>) {
+        let Some(query) = &self.query else {
+            return;
+        };
+        let item = match kind {
+            AgentContextKind::SchemaSummary => query
+                .read(cx)
+                .agent_schema_context(cx)
+                .map(|(label, payload)| AgentAttachedContext { kind, label, payload }),
+            AgentContextKind::ActiveSql => {
+                let (_, sql) = query.read(cx).active_document(cx);
+                (!sql.trim().is_empty()).then(|| AgentAttachedContext {
+                    kind,
+                    label: "Active SQL".to_owned(),
+                    payload: sql,
+                })
+            }
+            AgentContextKind::SelectedTableDdl => query
+                .read(cx)
+                .agent_selected_table_context(cx)
+                .map(|(label, payload)| AgentAttachedContext { kind, label, payload }),
+        };
+        let Some(item) = item else {
+            self.notice = Some("Selected context is not available yet.".to_owned());
+            cx.notify();
+            return;
+        };
+        self.attached_contexts.retain(|existing| existing.kind != kind);
+        self.attached_contexts.push(item);
+        cx.notify();
+    }
+
+    pub(super) fn remove_attached_context(&mut self, kind: AgentContextKind, cx: &mut Context<Self>) {
+        self.attached_contexts.retain(|item| item.kind != kind);
+        cx.notify();
     }
 
     fn begin_prompt_run(&mut self, request_id: db_pro_protocol::RequestId, prompt: String) {

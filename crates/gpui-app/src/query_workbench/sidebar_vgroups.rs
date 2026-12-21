@@ -4,11 +4,14 @@
 use std::collections::HashSet;
 
 use db_pro_core::domain::history::{SidebarVirtualGroup, SidebarVirtualGroupConfig};
+use db_pro_protocol::UiSchemaSummary;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
+    checkbox::Checkbox,
     input::{Input, InputState},
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
+    menu::{ContextMenuExt as _, PopupMenuItem},
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
 };
 use gpui_kit::{
     div, px, AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _, KeyDownEvent,
@@ -87,19 +90,46 @@ pub(super) fn remove_tables_from_groups(config: &mut SidebarVirtualGroupConfig, 
 
 pub(super) struct VirtualGroupDialogState {
     pub(super) target_tables: Vec<String>,
+    pub(super) picker_mode: bool,
     pub(super) new_group_input: Entity<InputState>,
 }
 
 impl QueryWorkbench {
+    pub(super) fn wrapped_virtual_group_table_ids(
+        &self,
+        summary: &UiSchemaSummary,
+        active_schema: Option<&str>,
+    ) -> HashSet<String> {
+        if !self.sidebar.vgroups.enabled || self.sidebar.vgroups.groups.is_empty() {
+            return HashSet::new();
+        }
+        let valid_ids: HashSet<String> = summary
+            .table_details
+            .iter()
+            .filter(|table| active_schema.is_none_or(|schema| table.schema == schema))
+            .map(|table| format!("{}.{}", table.schema, table.name))
+            .collect();
+        self.sidebar
+            .vgroups
+            .groups
+            .iter()
+            .flat_map(|group| group.tables.iter())
+            .filter(|id| valid_ids.contains(*id))
+            .cloned()
+            .collect()
+    }
+
     pub(super) fn open_vgroup_dialog(
         &mut self,
         target_tables: Vec<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let picker_mode = target_tables.is_empty();
         let new_group_input = cx.new(|cx| InputState::new(window, cx).placeholder("New group name…"));
         self.sidebar.vgroup_dialog = Some(VirtualGroupDialogState {
             target_tables,
+            picker_mode,
             new_group_input,
         });
         cx.notify();
@@ -123,9 +153,11 @@ impl QueryWorkbench {
             return None;
         }
         let summary = self.active_tab().query_schema.summary.as_deref()?;
+        let active_schema = self.active_tab().query_schema.selected(cx);
         let valid_ids: HashSet<String> = summary
             .table_details
             .iter()
+            .filter(|t| active_schema.as_deref().is_none_or(|schema| t.schema == schema))
             .map(|t| format!("{}.{}", t.schema, t.name))
             .collect();
 
@@ -159,7 +191,7 @@ impl QueryWorkbench {
             .px_1p5()
             .py_0p5()
             .rounded(tokens::radius_xs())
-            .text_size(tokens::text_badge())
+            .text_size(tokens::text_caption())
             .font_semibold()
             .text_color(cx.theme().muted_foreground)
             .cursor_pointer()
@@ -194,13 +226,16 @@ impl QueryWorkbench {
                     )
                     .child(div().truncate().child(group.name.clone())),
             )
-            .child(count.to_string())
+            .child(div().text_size(tokens::text_badge()).child(count.to_string()))
             .into_any_element()
     }
 
     fn render_vgroup_table_row(&self, table_id: &str, cx: &mut Context<Self>) -> AnyElement {
         let (schema, name) = split_table_id(table_id);
         let display = display_table_name(&name, &self.sidebar.preferences.hidden_table_prefixes).to_owned();
+        let remove_id = table_id.to_owned();
+        let move_id = table_id.to_owned();
+        let view = cx.entity().downgrade();
         div()
             .id(format!("sidebar-vg-table-{table_id}"))
             .flex()
@@ -222,6 +257,32 @@ impl QueryWorkbench {
                     .text_color(object_kind_color(ObjectKindToken::Table, cx.theme())),
             )
             .child(div().flex_1().min_w(px(0.)).truncate().child(display))
+            .context_menu(move |menu, _, _| {
+                let remove_view = view.clone();
+                let remove_target = remove_id.clone();
+                let move_view = view.clone();
+                let move_target = move_id.clone();
+                menu.item(PopupMenuItem::new("Move to Group…").icon(LucideIcon::Folder).on_click(
+                    move |_, window, cx| {
+                        let _ = move_view.update(cx, |this, cx| {
+                            this.open_vgroup_dialog(vec![move_target.clone()], window, cx);
+                        });
+                    },
+                ))
+                .item(
+                    PopupMenuItem::new("Remove from Group")
+                        .icon(LucideIcon::X)
+                        .on_click(move |_, _, cx| {
+                            let _ = remove_view.update(cx, |this, cx| {
+                                remove_tables_from_groups(
+                                    &mut this.sidebar.vgroups,
+                                    std::slice::from_ref(&remove_target),
+                                );
+                                this.persist_vgroups(cx);
+                            });
+                        }),
+                )
+            })
             .into_any_element()
     }
 
@@ -254,7 +315,7 @@ impl QueryWorkbench {
 
     fn render_vgroup_dialog_card(&self, dialog: &VirtualGroupDialogState, cx: &mut Context<Self>) -> AnyElement {
         let targets = dialog.target_tables.clone();
-        div()
+        let mut card = div()
             .id("sidebar-vgroup-dialog")
             .w(px(420.))
             .flex()
@@ -268,20 +329,100 @@ impl QueryWorkbench {
             .text_color(cx.theme().popover_foreground)
             .shadow_lg()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(self.render_vgroup_dialog_header(targets.len(), cx))
-            .child(self.render_vgroup_existing_list(&targets, cx))
-            .child(self.render_vgroup_create_row(dialog.new_group_input.clone(), targets.clone(), cx))
+            .child(self.render_vgroup_dialog_header(dialog.picker_mode, targets.len(), cx));
+        if dialog.picker_mode {
+            card = card.child(self.render_vgroup_table_picker(&targets, cx));
+        }
+        card.child(self.render_vgroup_existing_list(dialog.picker_mode, &targets, cx))
+            .child(self.render_vgroup_create_row(
+                dialog.new_group_input.clone(),
+                dialog.picker_mode,
+                targets.clone(),
+                cx,
+            ))
             .child(self.render_vgroup_footer_actions(targets, cx))
+            .into_any_element()
+    }
+
+    fn render_vgroup_table_picker(&self, selected: &[String], cx: &mut Context<Self>) -> AnyElement {
+        let Some(summary) = self.active_tab().query_schema.summary.as_deref() else {
+            return div().into_any_element();
+        };
+        let active_schema = self.active_tab().query_schema.selected(cx);
+        let selected_set: HashSet<&str> = selected.iter().map(String::as_str).collect();
+        let tables: Vec<String> = summary
+            .table_details
+            .iter()
+            .filter(|t| active_schema.as_deref().is_none_or(|schema| t.schema == schema))
+            .map(|t| format!("{}.{}", t.schema, t.name))
+            .collect();
+        if tables.is_empty() {
+            return div().into_any_element();
+        }
+        let mut list = div()
+            .id("vgroup-table-picker-list")
+            .flex()
+            .flex_col()
+            .gap_1()
+            .max_h(px(150.))
+            .overflow_y_scroll()
+            .p_1p5()
+            .rounded(tokens::radius_sm())
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().background.opacity(0.4));
+        for table_id in tables {
+            let is_checked = selected_set.contains(table_id.as_str());
+            let (_, name) = split_table_id(&table_id);
+            let display = display_table_name(&name, &self.sidebar.preferences.hidden_table_prefixes).to_owned();
+            let toggle_id = table_id.clone();
+            list = list.child(
+                Checkbox::new(format!("vgroup-pick-{table_id}"))
+                    .label(display)
+                    .checked(is_checked)
+                    .on_change(cx.listener(move |this, checked, _, cx| {
+                        if let Some(dialog) = &mut this.sidebar.vgroup_dialog {
+                            if *checked {
+                                if !dialog.target_tables.iter().any(|id| id == &toggle_id) {
+                                    dialog.target_tables.push(toggle_id.clone());
+                                }
+                            } else {
+                                dialog.target_tables.retain(|id| id != &toggle_id);
+                            }
+                            cx.notify();
+                        }
+                    })),
+            );
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .text_size(tokens::text_caption())
+                    .text_color(cx.theme().muted_foreground)
+                    .child("Select tables to wrap into a group:"),
+            )
+            .child(list)
             .into_any_element()
     }
 
     fn render_vgroup_create_row(
         &self,
         input: Entity<InputState>,
+        picker_mode: bool,
         targets: Vec<String>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let create_input = input.clone();
+        let label = if targets.is_empty() {
+            "Create Group"
+        } else if picker_mode {
+            "Create & Wrap"
+        } else {
+            "Create & Move"
+        };
         div()
             .flex()
             .items_center()
@@ -290,7 +431,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("vgroup-create-and-move")
                     .primary()
-                    .label("Create & Move")
+                    .label(label)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let name = create_input.read(cx).value().to_string();
                         if let Some(id) = create_virtual_group(&mut this.sidebar.vgroups, &name) {
@@ -305,6 +446,7 @@ impl QueryWorkbench {
     }
 
     fn render_vgroup_footer_actions(&self, targets: Vec<String>, cx: &mut Context<Self>) -> AnyElement {
+        let has_targets = !targets.is_empty();
         div()
             .flex()
             .items_center()
@@ -315,6 +457,7 @@ impl QueryWorkbench {
                     .ghost()
                     .small()
                     .label("Remove from Group")
+                    .disabled(!has_targets)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         remove_tables_from_groups(&mut this.sidebar.vgroups, &targets);
                         this.sidebar.vgroup_dialog = None;
@@ -338,8 +481,19 @@ impl QueryWorkbench {
             .into_any_element()
     }
 
-    fn render_vgroup_dialog_header(&self, target_count: usize, cx: &mut Context<Self>) -> AnyElement {
-        let title = if target_count > 1 {
+    fn render_vgroup_dialog_header(
+        &self,
+        picker_mode: bool,
+        target_count: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let title = if picker_mode {
+            if target_count > 0 {
+                format!("Virtual Groups ({target_count} selected)")
+            } else {
+                "Virtual Groups".to_owned()
+            }
+        } else if target_count > 1 {
             format!("Move {target_count} Tables to Virtual Group")
         } else {
             "Move Table to Virtual Group".to_owned()
@@ -358,17 +512,17 @@ impl QueryWorkbench {
             .into_any_element()
     }
 
-    fn render_vgroup_existing_list(&self, targets: &[String], cx: &mut Context<Self>) -> AnyElement {
+    fn render_vgroup_existing_list(&self, picker_mode: bool, targets: &[String], cx: &mut Context<Self>) -> AnyElement {
         if self.sidebar.vgroups.groups.is_empty() {
             return div()
-                .text_size(tokens::text_badge())
+                .text_size(tokens::text_caption())
                 .text_color(cx.theme().muted_foreground)
                 .child("No virtual groups yet. Create one below.")
                 .into_any_element();
         }
         let mut list = div().flex().flex_col().gap_1();
         for group in &self.sidebar.vgroups.groups {
-            list = list.child(self.render_vgroup_existing_row(group, targets, cx));
+            list = list.child(self.render_vgroup_existing_row(group, picker_mode, targets, cx));
         }
         list.into_any_element()
     }
@@ -376,6 +530,7 @@ impl QueryWorkbench {
     fn render_vgroup_existing_row(
         &self,
         group: &SidebarVirtualGroup,
+        picker_mode: bool,
         targets: &[String],
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -383,6 +538,8 @@ impl QueryWorkbench {
         let delete_id = group.id.clone();
         let group_name = group.name.clone();
         let assign_targets = targets.to_vec();
+        let assign_disabled = targets.is_empty();
+        let assign_label = if picker_mode { "Wrap Selected" } else { "Move Here" };
         div()
             .flex()
             .items_center()
@@ -410,7 +567,8 @@ impl QueryWorkbench {
                         Button::new(format!("vgroup-assign-{}", group.id))
                             .secondary()
                             .small()
-                            .label("Move Here")
+                            .label(assign_label)
+                            .disabled(assign_disabled)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 assign_tables_to_group(&mut this.sidebar.vgroups, &assign_id, &assign_targets);
                                 this.sidebar.expanded_vgroups.insert(assign_id.clone());

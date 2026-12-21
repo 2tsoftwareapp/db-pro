@@ -61,7 +61,6 @@ impl DataToolsPanel {
         .child(
             Button::new("data-tools-import-file")
                 .secondary()
-                .small()
                 .label("Load CSV file…")
                 .on_click(cx.listener(|this, _, window, cx| this.load_csv_file(window, cx))),
         )
@@ -77,7 +76,6 @@ impl DataToolsPanel {
             .child(
                 Button::new("data-tools-preview-import")
                     .secondary()
-                    .small()
                     .label("Preview import")
                     .on_click(cx.listener(|this, _, _, cx| this.preview_import(cx))),
             )

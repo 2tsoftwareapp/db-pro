@@ -2,7 +2,10 @@ use db_pro_core::domain::cloud_presets::parse_connection_snippet;
 use db_pro_core::domain::connection::{DriverType, SslMode};
 use db_pro_protocol::{UiConnectionDraft, UiDriver, UiSslMode};
 use gpui_kit::component::input::{InputState, TextareaState};
-use gpui_kit::{App, AppContext as _, Context, Entity, Window};
+use gpui_kit::component::Theme;
+use gpui_kit::{App, AppContext as _, Context, Entity, Hsla, Window};
+
+use crate::app::preferences::AppSettings;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FieldKey {
@@ -54,13 +57,13 @@ impl FieldKey {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Name => "Connection name",
+            Self::Name => "Name",
             Self::MongoUri => "MongoDB URI (standard or SRV)",
             Self::Host => "Host",
             Self::Port => "Port",
             Self::Database => "Database or file path",
-            Self::Username => "Username",
-            Self::Password => "Password or token",
+            Self::Username => "User",
+            Self::Password => "Password",
             Self::Group => "Group",
             Self::Tags => "Tags (comma separated)",
             Self::SshHost => "SSH host",
@@ -82,7 +85,7 @@ impl FieldKey {
             return if driver == UiDriver::Sqlite {
                 "SQLite file path"
             } else {
-                "Database name"
+                "Database"
             };
         }
         self.label()
@@ -185,20 +188,102 @@ pub(crate) struct FieldInput {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum DialogCategory {
+    #[default]
+    DataSources,
+    Drivers,
+    Cloud,
+    Options,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum ConnectionEditorTab {
     #[default]
     General,
-    Security,
-    Ssh,
+    Options,
+    SshSsl,
+    Schemas,
     Advanced,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum SavePasswordMode {
+    #[default]
+    Forever,
+    Session,
+}
+
+impl SavePasswordMode {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Forever => "Forever",
+            Self::Session => "Session",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum ConnectionColorTag {
+    #[default]
+    None,
+    Blue,
+    Green,
+    Amber,
+    Red,
+    Purple,
+    Teal,
+}
+
+impl ConnectionColorTag {
+    pub(crate) const ALL: [Self; 7] = [
+        Self::None,
+        Self::Blue,
+        Self::Green,
+        Self::Amber,
+        Self::Red,
+        Self::Purple,
+        Self::Teal,
+    ];
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::None => "Color",
+            Self::Blue => "Cobalt",
+            Self::Green => "Emerald",
+            Self::Amber => "Amber",
+            Self::Red => "Rose",
+            Self::Purple => "Violet",
+            Self::Teal => "Teal",
+        }
+    }
+
+    pub(crate) fn swatch_color(self, theme: &Theme) -> Option<Hsla> {
+        match self {
+            Self::None => None,
+            Self::Blue => Some(theme.primary),
+            Self::Green => Some(theme.success),
+            Self::Amber => Some(theme.warning),
+            Self::Red => Some(theme.danger),
+            Self::Purple => Some(theme.magenta),
+            Self::Teal => Some(theme.info),
+        }
+    }
 }
 
 #[derive(Clone)]
 pub(crate) struct ConnectionEditor {
     pub(crate) template: UiConnectionDraft,
+    pub(crate) category: DialogCategory,
     pub(crate) active_tab: ConnectionEditorTab,
+    pub(crate) url_only_mode: bool,
+    pub(crate) save_password_mode: SavePasswordMode,
+    pub(crate) color_tag: ConnectionColorTag,
+    pub(crate) selected_driver: UiDriver,
     pub(crate) fields: Vec<FieldInput>,
     pub(crate) uri_input: Entity<InputState>,
+    pub(crate) driver_filter_input: Entity<InputState>,
+    pub(crate) schema_include_input: Entity<InputState>,
+    pub(crate) schema_exclude_input: Entity<InputState>,
     pub(crate) uri_error: Option<String>,
     pub(crate) editing_id: Option<String>,
     pub(crate) baseline: UiConnectionDraft,
@@ -214,35 +299,34 @@ impl ConnectionEditor {
         window: &mut Window,
         cx: &mut Context<T>,
     ) -> Self {
-        let fields = FieldKey::ALL
-            .into_iter()
-            .map(|key| {
-                let value = key.read(&draft);
-                let state = if key.multiline() {
-                    FieldState::Multi(cx.new(|cx| {
-                        TextareaState::new(window, cx)
-                            .rows(3)
-                            .placeholder(key.placeholder())
-                            .default_value(value)
-                    }))
-                } else {
-                    FieldState::Single(cx.new(|cx| {
-                        InputState::new(window, cx)
-                            .placeholder(key.placeholder())
-                            .masked(key.secret())
-                            .default_value(value)
-                    }))
-                };
-                FieldInput { key, state }
-            })
-            .collect();
+        let fields = build_field_inputs(&draft, window, cx);
         let uri_input = cx
             .new(|cx| InputState::new(window, cx).placeholder("postgres://user:pass@host:5432/dbname?sslmode=require"));
+        let driver_filter_input = cx.new(|cx| InputState::new(window, cx).placeholder("Search drivers…"));
+        let (inc, exc) = read_saved_schema_filter(editing_id.as_deref(), cx);
+        let schema_include_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("e.g. public, app_*")
+                .default_value(inc)
+        });
+        let schema_exclude_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("e.g. pg_*, tmp_*")
+                .default_value(exc)
+        });
         Self {
+            selected_driver: draft.driver,
             template: draft.clone(),
+            category: DialogCategory::DataSources,
             active_tab: ConnectionEditorTab::General,
+            url_only_mode: false,
+            save_password_mode: SavePasswordMode::Forever,
+            color_tag: ConnectionColorTag::None,
             fields,
             uri_input,
+            driver_filter_input,
+            schema_include_input,
+            schema_exclude_input,
             uri_error: None,
             editing_id,
             baseline: draft,
@@ -261,6 +345,9 @@ impl ConnectionEditor {
                 FieldState::Multi(state) => state.read(cx).value().to_string(),
             };
             field.key.write(&mut draft, value);
+        }
+        if self.url_only_mode {
+            apply_parsed_uri_to_draft(self.uri_input.read(cx).value().trim(), &mut draft);
         }
         draft
     }
@@ -318,9 +405,16 @@ impl ConnectionEditor {
                 FieldState::Multi(state) => state.update(cx, |state, cx| state.set_value(value, window, cx)),
             }
         }
+        let (inc, exc) = read_saved_schema_filter(editing_id.as_deref(), cx);
+        self.schema_include_input
+            .update(cx, |state, cx| state.set_value(inc, window, cx));
+        self.schema_exclude_input
+            .update(cx, |state, cx| state.set_value(exc, window, cx));
         self.uri_input.update(cx, |state, cx| state.set_value("", window, cx));
         self.uri_error = None;
+        self.url_only_mode = false;
         self.active_tab = ConnectionEditorTab::General;
+        self.selected_driver = draft.driver;
         self.template = draft.clone();
         self.baseline = draft;
         self.editing_id = editing_id;
@@ -329,11 +423,29 @@ impl ConnectionEditor {
         self.tested_draft = None;
     }
 
+    pub(crate) fn set_url_only_mode<T: 'static>(&mut self, enabled: bool, window: &mut Window, cx: &mut Context<T>) {
+        if self.url_only_mode == enabled {
+            return;
+        }
+        if enabled {
+            if self.uri_input.read(cx).value().trim().is_empty() {
+                let preview = format_connection_url_preview(&self.draft(cx));
+                self.uri_input
+                    .update(cx, |state, cx| state.set_value(preview, window, cx));
+            }
+        } else if !self.uri_input.read(cx).value().trim().is_empty() {
+            let _ = self.apply_uri_input(window, cx);
+        }
+        self.url_only_mode = enabled;
+        self.uri_error = None;
+        self.error = None;
+        self.test_valid = false;
+        self.tested_draft = None;
+    }
+
     pub(crate) fn switch_driver<T: 'static>(&mut self, driver: UiDriver, window: &mut Window, cx: &mut Context<T>) {
         self.template.driver = driver;
-        if matches!(driver, UiDriver::Sqlite | UiDriver::MongoDb) && self.active_tab == ConnectionEditorTab::Ssh {
-            self.active_tab = ConnectionEditorTab::General;
-        }
+        self.selected_driver = driver;
         if self.editing_id.is_none()
             && !matches!(driver, UiDriver::Sqlite | UiDriver::MongoDb)
             && self.template.ssl_mode == UiSslMode::Disable
@@ -364,6 +476,7 @@ impl ConnectionEditor {
             self.uri_error = Some(err.clone());
         })?;
         self.template.driver = parsed.driver;
+        self.selected_driver = parsed.driver;
         if let Some(ssl) = parsed.ssl_mode {
             self.template.ssl_mode = ssl;
         }
@@ -387,6 +500,122 @@ impl ConnectionEditor {
         };
         if let FieldState::Single(state) = &field.state {
             state.update(cx, |input, cx| input.set_value(value, window, cx));
+        }
+    }
+}
+
+fn build_field_inputs<T: 'static>(
+    draft: &UiConnectionDraft,
+    window: &mut Window,
+    cx: &mut Context<T>,
+) -> Vec<FieldInput> {
+    FieldKey::ALL
+        .into_iter()
+        .map(|key| {
+            let value = key.read(draft);
+            let state = if key.multiline() {
+                FieldState::Multi(cx.new(|cx| {
+                    TextareaState::new(window, cx)
+                        .rows(3)
+                        .placeholder(key.placeholder())
+                        .default_value(value)
+                }))
+            } else {
+                FieldState::Single(cx.new(|cx| {
+                    InputState::new(window, cx)
+                        .placeholder(key.placeholder())
+                        .masked(key.secret())
+                        .default_value(value)
+                }))
+            };
+            FieldInput { key, state }
+        })
+        .collect()
+}
+
+fn read_saved_schema_filter(editing_id: Option<&str>, cx: &App) -> (String, String) {
+    let Some(id) = editing_id else {
+        return (String::new(), String::new());
+    };
+    let Some(settings) = cx.try_global::<AppSettings>() else {
+        return (String::new(), String::new());
+    };
+    let Some(filter) = settings.0.sidebar_table_filters.get(id) else {
+        return (String::new(), String::new());
+    };
+    (filter.include.join(", "), filter.exclude.join(", "))
+}
+
+pub(crate) fn apply_parsed_uri_to_draft(raw: &str, draft: &mut UiConnectionDraft) {
+    match parse_connection_uri(raw) {
+        Ok(parsed) => {
+            draft.driver = parsed.driver;
+            draft.host = parsed.host;
+            draft.port = parsed.port;
+            draft.database = parsed.database;
+            draft.username = parsed.username;
+            if let Some(pw) = parsed.password {
+                draft.password = pw;
+            }
+            if let Some(ssl) = parsed.ssl_mode {
+                draft.ssl_mode = ssl;
+            }
+        }
+        Err(_) => {
+            draft.host.clear();
+            draft.port.clear();
+            draft.database.clear();
+            draft.username.clear();
+        }
+    }
+}
+
+pub(crate) fn format_connection_url_preview(draft: &UiConnectionDraft) -> String {
+    let db = draft.database.trim();
+    match draft.driver {
+        UiDriver::Sqlite => {
+            if db.is_empty() {
+                "sqlite:///path/to/database.db".to_owned()
+            } else {
+                format!("sqlite://{db}")
+            }
+        }
+        UiDriver::MongoDb => {
+            if draft.mongo_uri.trim().is_empty() {
+                "mongodb://localhost:27017/".to_owned()
+            } else {
+                draft.mongo_uri.trim().to_owned()
+            }
+        }
+        driver => {
+            let scheme = match driver {
+                UiDriver::Postgres => "postgresql",
+                UiDriver::Mysql => "mysql",
+                UiDriver::SqlServer => "sqlserver",
+                UiDriver::Oracle => "oracle",
+                UiDriver::Sqlite | UiDriver::MongoDb => unreachable!(),
+            };
+            let host = if draft.host.trim().is_empty() {
+                "localhost"
+            } else {
+                draft.host.trim()
+            };
+            let port = if draft.port.trim().is_empty() {
+                default_port_for_driver(driver)
+            } else {
+                draft.port.trim()
+            };
+            let user_part = if draft.username.trim().is_empty() {
+                String::new()
+            } else {
+                format!("{}@", draft.username.trim())
+            };
+            let port_part = if port.is_empty() {
+                String::new()
+            } else {
+                format!(":{port}")
+            };
+            format!("{scheme}://{user_part}{host}{port_part}/{db}")
         }
     }
 }
@@ -437,7 +666,8 @@ pub(crate) fn parse_connection_uri(raw: &str) -> Result<ParsedUriFields, String>
             ssl_mode: None,
         });
     }
-    let parsed = parse_connection_snippet(trimmed)?;
+    let normalized = trimmed.strip_prefix("jdbc:").unwrap_or(trimmed);
+    let parsed = parse_connection_snippet(normalized)?;
     Ok(ParsedUriFields {
         driver: map_driver_type(parsed.driver),
         host: parsed.host,

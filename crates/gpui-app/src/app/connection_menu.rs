@@ -84,6 +84,7 @@ pub(super) fn connection_menu_entries(state: ConnectionMenuState) -> Vec<MenuEnt
 
 /// Label of a card's primary button. Only one connect runs at a time, so the pending connect
 /// belongs to exactly one card: the others keep their own label (their button is disabled).
+#[allow(dead_code)]
 pub(super) fn open_button_label(pending_connect_id: Option<&str>, row_id: &str, is_open: bool) -> &'static str {
     if pending_connect_id == Some(row_id) {
         "Connecting…"

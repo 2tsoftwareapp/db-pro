@@ -62,6 +62,7 @@ mod sidebar_peek;
 mod sidebar_pins;
 mod sidebar_rows;
 mod sidebar_selection;
+mod sidebar_toolbar;
 mod sidebar_vgroups;
 mod sidebar_view;
 mod snippet_session;
@@ -69,6 +70,7 @@ mod sql_editor_features;
 mod sql_file;
 mod sql_file_actions;
 mod tab_state;
+mod table_data_ddl_view;
 mod table_data_edit;
 mod table_data_edit_actions;
 mod table_data_edit_view;
@@ -91,7 +93,7 @@ use sql_editor_features::{SqlDefinitionProvider, SqlHoverProvider};
 pub(crate) use tab_state::register_sql_editor_languages;
 use tab_state::QueryTab;
 
-const DEFAULT_SIDEBAR_WIDTH: f32 = 236.;
+const DEFAULT_SIDEBAR_WIDTH: f32 = 268.;
 
 #[derive(Clone)]
 struct PendingQuery {
@@ -102,6 +104,7 @@ struct PendingQuery {
 }
 
 /// Requests the workbench makes of the surrounding shell.
+#[allow(dead_code)]
 pub(crate) enum WorkbenchEvent {
     /// Open the Agent section with this prompt.
     AskAgent(String),
@@ -119,6 +122,16 @@ pub(crate) enum WorkbenchEvent {
     },
     /// Persist global sidebar display preferences (density, info mode, hidden prefixes).
     SaveSidebarPreferences(db_pro_core::domain::history::SidebarPreferences),
+    /// Open Data Sources & Drivers properties for the active connection.
+    OpenConnectionProperties,
+    /// Open Data Sources & Drivers to create a new data source.
+    NewDataSource,
+    /// Open Data Sources & Drivers pre-filled from clipboard URL.
+    NewDataSourceFromClipboard,
+    /// Disconnect / close the active workspace.
+    DisconnectWorkspace,
+    /// Switch the active workspace section.
+    SwitchSection(crate::app::workspace_section::WorkspaceSection),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -219,7 +232,7 @@ impl QueryWorkbench {
             if matches!(event, ResizablePanelEvent::Resized) {
                 if let Some(first) = state.read(cx).sizes().first() {
                     let width = f32::from(*first);
-                    if (180.0..=460.0).contains(&width) {
+                    if (250.0..=460.0).contains(&width) {
                         this.sidebar_width = width;
                     }
                 }
@@ -720,7 +733,7 @@ impl QueryWorkbench {
     ) {
         self.sidebar_collapsed = collapsed;
         if let Some(w) = width {
-            let clamped = w.clamp(200.0, 420.0);
+            let clamped = w.clamp(250.0, 420.0);
             self.sidebar_width = clamped;
             self.sidebar_resizable
                 .update(cx, |state, cx| state.resize_panel(0, px(clamped), window, cx));
@@ -998,6 +1011,79 @@ impl QueryWorkbench {
         self.open_schema_diagram(schema.to_owned(), table.to_owned());
         cx.notify();
     }
+
+    #[allow(dead_code)]
+    pub(crate) fn open_table_ddl_preview(
+        &mut self,
+        schema: &str,
+        table: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_table_preview(schema.to_owned(), table.to_owned(), window, cx);
+        if self.active_table_key().as_ref() == Some(&(schema.to_owned(), table.to_owned())) {
+            self.set_table_preview_mode(table_data_preview::TablePreviewMode::Ddl);
+            self.load_active_table_preview_ddl();
+        }
+        cx.notify();
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn open_selected_or_first_table_data(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let target = self
+            .active_tab()
+            .query_schema
+            .selected_table(cx)
+            .map(|table| (table.schema.clone(), table.name.clone()))
+            .or_else(|| self.query_summary_table_pair(0));
+        if let Some((schema, table)) = target {
+            self.open_table_preview(schema, table, window, cx);
+            cx.notify();
+        }
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn query_summary_table_pair(&self, index: usize) -> Option<(String, String)> {
+        let summary = self.active_tab().query_schema.summary.as_deref()?;
+        summary_table_pair(summary, index)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn pending_sql_for_request(&self, request_id: RequestId) -> Option<String> {
+        running_sql_for_tabs(
+            self.tabs
+                .iter()
+                .map(|tab| (tab.running_request, tab.running_sql.as_str())),
+            request_id,
+        )
+    }
+}
+
+fn summary_table_pair(summary: &db_pro_protocol::UiSchemaSummary, index: usize) -> Option<(String, String)> {
+    summary
+        .table_details
+        .iter()
+        .filter(|table| !is_internal_schema(&table.schema))
+        .nth(index)
+        .map(|table| (table.schema.clone(), table.name.clone()))
+}
+
+fn running_sql_for_tabs<'a>(
+    tabs: impl IntoIterator<Item = (Option<RequestId>, &'a str)>,
+    request_id: RequestId,
+) -> Option<String> {
+    tabs.into_iter()
+        .find(|(req, _)| *req == Some(request_id))
+        .map(|(_, sql)| sql.to_owned())
+}
+
+fn is_internal_schema(schema: &str) -> bool {
+    let lower = schema.trim().to_ascii_lowercase();
+    lower == "information_schema"
+        || lower == "pg_catalog"
+        || lower == "pg_toast"
+        || lower.starts_with("pg_temp_")
+        || lower.starts_with("pg_toast_temp_")
 }
 
 fn classify_tab_status_toast(status: &str) -> Option<(FeedbackLevel, &'static str)> {

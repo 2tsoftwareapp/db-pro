@@ -20,6 +20,7 @@ use gpui_kit::{
 };
 
 use super::cell_inspector_view::{render_record_inspector_drawer, RecordInspectorEvent, RecordInspectorInput};
+use super::table_data_ddl_view::render_table_ddl_body;
 use super::table_data_grid::{navigate_cell, CellMove, RecordNavigation};
 use super::table_data_preview::TablePreviewMode;
 use super::table_data_profile_view::render_table_profile_view;
@@ -82,6 +83,10 @@ impl QueryWorkbench {
                     .child(header)
                     .child(profile_body)
                     .into_any_element()
+            }
+            TablePreviewMode::Ddl => {
+                let preview = self.table_preview.as_ref().expect("checked above");
+                render_table_ddl_body(preview, &self.connection.driver, header, cx)
             }
             TablePreviewMode::Structure => {
                 let preview = self.table_preview.as_ref().expect("checked above");
@@ -746,6 +751,7 @@ impl QueryWorkbench {
             .unwrap_or(0);
         let mode_tabs = TabBar::new("table-preview-mode-tabs")
             .segmented()
+            .small()
             .selected_index(mode_index)
             .children(TablePreviewMode::ALL.into_iter().map(|m| Tab::new().label(m.label())))
             .on_click(cx.listener(|this, index: &usize, _, cx| {
@@ -782,7 +788,10 @@ impl QueryWorkbench {
         preview: &table_data_preview::TableDataPreview,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let busy = preview.request_id.is_some() || preview.table_info_request.is_some() || preview.edit.is_pending();
+        let busy = preview.request_id.is_some()
+            || preview.table_info_request.is_some()
+            || preview.ddl_request.is_some()
+            || preview.edit.is_pending();
         let show_data_actions = preview.mode == TablePreviewMode::Data;
         let has_result = preview.result.is_some();
         div()
@@ -805,6 +814,7 @@ impl QueryWorkbench {
                     .secondary()
                     .small()
                     .icon(LucideIcon::RefreshCw)
+                    .loading(busy)
                     .label("Reload")
                     .disabled(busy)
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -877,24 +887,29 @@ fn preview_status(
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_table_preview_cell_inspector(sel_row, sel_col, window, cx);
                     })),
-            )
-            .child(
-                Button::new("preview-toggle-record")
-                    .ghost()
-                    .small()
-                    .icon(LucideIcon::PanelRight)
-                    .label("Record")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(p) = &mut this.table_preview {
-                            p.record_inspector_row = if p.record_inspector_row.is_some() {
-                                None
-                            } else {
-                                Some(sel_row)
-                            };
-                        }
-                        cx.notify();
-                    })),
             );
+    }
+    if preview.result.is_some() {
+        let target_row = preview.edit.selected_cell().map_or(0, |(row, _)| row);
+        let record_active = preview.record_inspector_row.is_some();
+        right = right.child(
+            Button::new("preview-toggle-record")
+                .ghost()
+                .small()
+                .icon(LucideIcon::PanelRight)
+                .label("Record")
+                .when(record_active, |btn| btn.text_color(cx.theme().primary))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(p) = &mut this.table_preview {
+                        p.record_inspector_row = if p.record_inspector_row.is_some() {
+                            None
+                        } else {
+                            Some(target_row)
+                        };
+                    }
+                    cx.notify();
+                })),
+        );
     }
 
     div()
@@ -914,7 +929,7 @@ fn preview_status(
                         .text_color(color)
                         .child(Label::new(label).text_color(color)),
                 )
-                .child(div().w(px(190.)).child(Input::new(&preview.quick_filter))),
+                .child(div().w(px(190.)).child(Input::new(&preview.quick_filter).small())),
         )
         .child(
             right

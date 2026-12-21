@@ -9,7 +9,6 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
     input::{Input, InputState},
     popover::Popover,
-    tab::{Tab, TabBar},
     tag::Tag,
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
 };
@@ -69,7 +68,6 @@ impl QueryWorkbench {
             .px_2()
             .py_1()
             .child(search_row)
-            .child(self.render_search_mode_control(cx))
             .children(self.render_filter_status_strip(has_active_filter, cx))
             .into_any_element()
     }
@@ -95,7 +93,7 @@ impl QueryWorkbench {
                     this.handle_filter_input_key(event, window, cx);
                 }))
                 .child(
-                    Input::new(filter).cleanable(true).prefix(
+                    Input::new(filter).small().cleanable(true).prefix(
                         Icon::new(LucideIcon::Search)
                             .small()
                             .text_color(colors.muted_foreground),
@@ -113,39 +111,6 @@ impl QueryWorkbench {
                 })
                 .into_any_element(),
         )
-    }
-
-    fn render_search_mode_control(&self, cx: &mut Context<Self>) -> AnyElement {
-        let selected = match self.sidebar.search_mode {
-            SidebarSearchMode::Contains => 0,
-            SidebarSearchMode::Fuzzy => 1,
-            SidebarSearchMode::Regex => 2,
-        };
-        TabBar::new("sidebar-search-mode")
-            .segmented()
-            .w_full()
-            .min_w(px(0.))
-            .max_width(px(90.))
-            .selected_index(selected)
-            .children([
-                Tab::new()
-                    .label("Text")
-                    .aria_label("Contains text")
-                    .flex_1()
-                    .min_w(px(0.)),
-                Tab::new().label("Fuzzy").flex_1().min_w(px(0.)),
-                Tab::new().label("Regex").flex_1().min_w(px(0.)),
-            ])
-            .on_click(cx.listener(|this, index: &usize, _, cx| {
-                let mode = match index {
-                    0 => SidebarSearchMode::Contains,
-                    1 => SidebarSearchMode::Fuzzy,
-                    2 => SidebarSearchMode::Regex,
-                    _ => return,
-                };
-                this.set_sidebar_search_mode(mode, cx);
-            }))
-            .into_any_element()
     }
 
     fn handle_filter_input_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -167,6 +132,7 @@ impl QueryWorkbench {
         let loading = self.active_tab().query_schema.request_id.is_some();
         Button::new("sidebar-locate-btn")
             .outline()
+            .small()
             .flex_shrink_0()
             .icon(LucideIcon::LocateFixed)
             .tooltip("Locate active tab")
@@ -194,6 +160,7 @@ impl QueryWorkbench {
         let highlighted = active || is_open;
         let trigger = Button::new("sidebar-persistent-filter")
             .outline()
+            .small()
             .flex_shrink_0()
             .icon(LucideIcon::SlidersHorizontal)
             .tooltip("List & filter options")
@@ -290,6 +257,14 @@ impl QueryWorkbench {
             prefixes_input,
             show_patterns: false,
         });
+        cx.notify();
+    }
+
+    pub(super) fn open_persistent_filter_patterns(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_table_filter_dialog(window, cx);
+        if let Some(dialog) = &mut self.sidebar.filter_dialog {
+            dialog.show_patterns = true;
+        }
         cx.notify();
     }
 
@@ -408,8 +383,9 @@ fn render_search_matching_section(
     cx: &App,
 ) -> AnyElement {
     let items = [
-        ("Smart matching", SidebarSearchMode::Fuzzy),
+        ("Auto-detect (Text, Fuzzy, Regex)", SidebarSearchMode::Auto),
         ("Contains text", SidebarSearchMode::Contains),
+        ("Fuzzy match", SidebarSearchMode::Fuzzy),
         ("Regex pattern", SidebarSearchMode::Regex),
     ];
     let mut section = div().flex().flex_col().child(menu_section_label("Search matching", cx));

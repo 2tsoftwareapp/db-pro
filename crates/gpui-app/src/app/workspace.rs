@@ -13,7 +13,7 @@ use crate::saved_tasks::TasksPanel;
 use crate::schema_compare::SchemaComparePanel;
 use crate::security::SecurityPanel;
 use crate::server_admin::ServerAdminPanel;
-use crate::settings::SettingsPanel;
+use crate::settings::{SettingsEvent, SettingsPanel};
 
 use super::keybindings::WorkbenchIntent;
 use super::preferences::AppSettings;
@@ -21,7 +21,7 @@ use super::session_restore::{
     save_session_atomic, section_from_slug, section_to_slug, SavedConnectionWorkspace, WorkspaceSession,
 };
 use super::workspace_section::WorkspaceSection;
-use super::MigrationShell;
+use super::{MigrationShell, PendingEditorOpen};
 
 pub(super) struct ConnectionWorkspace {
     pub(super) connection: db_pro_protocol::UiConnectionSummary,
@@ -69,6 +69,7 @@ impl MigrationShell {
         let agent = cx.new(|_| AgentPanel::new(self.bridge.sender(), connection.clone()));
         agent.update(cx, |panel, _| panel.attach_query(query.clone()));
         let agent_for_events = agent.clone();
+        let conn_id_for_events = connection_id.clone();
         cx.subscribe(&query, move |shell, _, event: &WorkbenchEvent, cx| match event {
             WorkbenchEvent::AskAgent(prompt) => {
                 agent_for_events.update(cx, |panel, cx| panel.queue_prompt(prompt.clone(), cx));
@@ -86,6 +87,23 @@ impl MigrationShell {
             WorkbenchEvent::SaveSidebarPreferences(prefs) => {
                 shell.save_sidebar_preferences(prefs.clone(), cx);
             }
+            WorkbenchEvent::OpenConnectionProperties => {
+                shell.open_edit_connection(conn_id_for_events.clone(), cx);
+            }
+            WorkbenchEvent::NewDataSource => {
+                shell.pending_editor_open = Some(PendingEditorOpen::NewConnection);
+                cx.notify();
+            }
+            WorkbenchEvent::NewDataSourceFromClipboard => {
+                shell.pending_editor_open = Some(PendingEditorOpen::FromClipboard);
+                cx.notify();
+            }
+            WorkbenchEvent::DisconnectWorkspace => {
+                shell.request_close_workspace(conn_id_for_events.clone(), cx);
+            }
+            WorkbenchEvent::SwitchSection(section) => {
+                shell.show_section(*section, cx);
+            }
         })
         .detach();
         if let Some(event) = &self.agent_provider {
@@ -95,7 +113,19 @@ impl MigrationShell {
         cx.observe(&files, |_, _, cx| cx.notify()).detach();
         let builder = cx.new(|_| QueryBuilderPanel::new(self.bridge.sender(), connection.clone()));
         let settings = self.settings_store.as_ref().map(|store| {
-            cx.new(|_| SettingsPanel::new(connection.clone(), store.repository.clone(), store.handle.clone()))
+            let panel =
+                cx.new(|_| SettingsPanel::new(connection.clone(), store.repository.clone(), store.handle.clone()));
+            let ws_conn_id = connection_id.clone();
+            cx.subscribe(&panel, move |shell, _, event: &SettingsEvent, cx| match event {
+                SettingsEvent::Close => {
+                    if let Some(ws) = shell.workspaces.iter_mut().find(|ws| ws.connection.id == ws_conn_id) {
+                        ws.section = WorkspaceSection::Query;
+                        cx.notify();
+                    }
+                }
+            })
+            .detach();
+            panel
         });
         let monitoring = cx.new(|_| MonitoringPanel::new(self.bridge.sender(), connection.clone()));
         let security = cx.new(|_| SecurityPanel::new(self.bridge.sender(), connection.clone()));

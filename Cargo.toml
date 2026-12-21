@@ -7,9 +7,6 @@ members = [
     "crates/protocol",
     "crates/design-tokens",
     "crates/ui-adapter",
-    "crates/ui",
-    "crates/app",
-    "crates/native-app",
     "crates/gpui-app",
 ]
 
@@ -65,11 +62,9 @@ rust_xlsxwriter = "0.105"
 sha2 = "0.11"
 hex = "0.4"
 criterion = "0.8.2"
-lucide-icons = "1.39"
 bigdecimal = "0.4"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 rust-i18n = "4.2"
-unicode-segmentation = "1"
 
 # Keep oracle-rs async while carrying verified upstream protocol fixes until a release lands.
 [patch.crates-io]

@@ -1,4 +1,5 @@
 //! Vertical 48px IDE Activity Rail for switching workspace perspectives.
+#![allow(dead_code)]
 
 use crate::app::tokens;
 use gpui_kit::component::{
@@ -52,8 +53,6 @@ impl MigrationShell {
             .min_h(px(0.))
             .py_2()
             .bg(cx.theme().sidebar)
-            .border_r_1()
-            .border_color(cx.theme().sidebar_border)
             .child(div().flex_1().min_h(px(0.)).w_full().overflow_y_scrollbar().child(top))
             .child(
                 div()

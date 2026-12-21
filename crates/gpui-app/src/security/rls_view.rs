@@ -102,7 +102,6 @@ impl SecurityPanel {
         form.child(
             Button::new("security-inspect-rls")
                 .secondary()
-                .small()
                 .label(if self.rls_request.is_some() {
                     "Inspecting…"
                 } else {

@@ -40,7 +40,6 @@ impl MonitoringPanel {
             controls = controls.child(
                 Button::new(format!("monitoring-maintenance-{key}"))
                     .secondary()
-                    .small()
                     .label(action.as_label())
                     .disabled(busy)
                     .on_click(cx.listener(move |this, _, _, cx| this.request_maintenance(action, cx))),

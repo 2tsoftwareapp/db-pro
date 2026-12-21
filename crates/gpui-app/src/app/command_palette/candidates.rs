@@ -31,6 +31,7 @@ fn collect_schema_candidates(schema: &UiSchemaSummary, driver: &str, out: &mut V
                 icon: QuickOpenKind::Table.icon(),
                 title: table.name.clone(),
                 subtitle: format!("Table · {qualified}"),
+                preview_detail: format!("Table · {qualified} ({} columns)", table.columns.len()),
                 shortcut: None,
                 action: PaletteAction::OpenTable {
                     schema: table.schema.clone(),
@@ -45,6 +46,7 @@ fn collect_schema_candidates(schema: &UiSchemaSummary, driver: &str, out: &mut V
                     icon: QuickOpenKind::Column.icon(),
                     title: col.name.clone(),
                     subtitle: format!("Column · {qualified} ({})", col.data_type),
+                    preview_detail: format!("Column · {qualified}.{} · {}", col.name, col.data_type),
                     shortcut: None,
                     action: PaletteAction::OpenColumn {
                         schema: table.schema.clone(),
@@ -75,6 +77,12 @@ fn collect_routine_and_view_candidates(
                 icon: QuickOpenKind::View.icon(),
                 title: view.name.clone(),
                 subtitle: format!("View · {}.{}", view.schema, view.name),
+                preview_detail: format!(
+                    "View · {}.{} — {}",
+                    view.schema,
+                    view.name,
+                    collapse_whitespace(&sql, 90)
+                ),
                 shortcut: None,
                 action: PaletteAction::OpenSql(sql),
             },
@@ -86,12 +94,14 @@ fn collect_routine_and_view_candidates(
         } else {
             func.definition.clone()
         };
+        let sig = format!("{}.{}({})", func.schema, func.name, func.identity_arguments);
         out.push((
             QuickOpenKind::Function,
             PaletteEntry {
                 icon: QuickOpenKind::Function.icon(),
                 title: func.name.clone(),
-                subtitle: format!("Function · {}.{}({})", func.schema, func.name, func.identity_arguments),
+                subtitle: format!("Function · {sig}"),
+                preview_detail: format!("Function · {sig}"),
                 shortcut: None,
                 action: PaletteAction::OpenSql(sql),
             },
@@ -108,6 +118,7 @@ fn collect_query_and_file_candidates(cache: &QuickOpenConnectionCache, out: &mut
                 icon: QuickOpenKind::SavedQuery.icon(),
                 title: saved.name.clone(),
                 subtitle: format!("{folder} · {}", first_line_preview(&saved.sql, 56)),
+                preview_detail: collapse_whitespace(&saved.sql, 180),
                 shortcut: None,
                 action: PaletteAction::OpenSql(saved.sql.clone()),
             },
@@ -120,6 +131,7 @@ fn collect_query_and_file_candidates(cache: &QuickOpenConnectionCache, out: &mut
                 icon: QuickOpenKind::Tab.icon(),
                 title: title.clone(),
                 subtitle: format!("Tab · {}", first_line_preview(sql, 56)),
+                preview_detail: collapse_whitespace(sql, 180),
                 shortcut: None,
                 action: PaletteAction::OpenSql(sql.clone()),
             },
@@ -141,6 +153,7 @@ fn collect_history_and_file_candidates(cache: &QuickOpenConnectionCache, out: &m
                     preview
                 },
                 subtitle: format!("History · {} ms", entry.duration_ms),
+                preview_detail: collapse_whitespace(&entry.sql, 180),
                 shortcut: None,
                 action: PaletteAction::OpenSql(entry.sql.clone()),
             },
@@ -153,6 +166,7 @@ fn collect_history_and_file_candidates(cache: &QuickOpenConnectionCache, out: &m
                 icon: QuickOpenKind::WorkspaceFile.icon(),
                 title: path.rsplit('/').next().unwrap_or(path).to_owned(),
                 subtitle: format!("File · {path}"),
+                preview_detail: format!("File · {path}"),
                 shortcut: None,
                 action: PaletteAction::OpenWorkspaceFile(path.clone()),
             },
@@ -177,6 +191,7 @@ pub(super) fn collect_catalog_command_entries(
             icon: command_icon(cmd.id),
             title: cmd.title.to_owned(),
             subtitle: cmd.id.to_owned(),
+            preview_detail: format!("Action · {} ({})", cmd.title, cmd.id),
             shortcut: Some(resolved_shortcut(overrides, cmd.id)),
             action: command_action_for_id(cmd.id),
         })
@@ -189,6 +204,7 @@ pub(super) fn append_workspace_command_entries(entries: &mut Vec<PaletteEntry>) 
             icon: LucideIcon::FileCode,
             title: format!("Snippet: {name}"),
             subtitle: "Insert SQL snippet with tab stops".to_owned(),
+            preview_detail: format!("Snippet · {}", collapse_whitespace(sql, 120)),
             shortcut: None,
             action: PaletteAction::Snippet(sql),
         });
@@ -198,6 +214,7 @@ pub(super) fn append_workspace_command_entries(entries: &mut Vec<PaletteEntry>) 
             icon: LucideIcon::Compass,
             title: format!("Go to {}", section.localized_label()),
             subtitle: "Switch workspace view".to_owned(),
+            preview_detail: format!("Workspace Section · {}", section.localized_label()),
             shortcut: None,
             action: PaletteAction::Section(section),
         });
@@ -325,11 +342,17 @@ pub(in crate::app) fn rank_quick_open_candidates(
     scope: QuickOpenScope,
     limit: usize,
 ) -> Vec<PaletteEntry> {
+    let q = query.trim().to_ascii_lowercase();
     let mut scored: Vec<(u32, &PaletteEntry)> = entries
         .iter()
         .filter(|(kind, _)| kind.matches_scope(scope))
         .filter_map(|(kind, entry)| {
-            score_quick_open(query, &entry.title, &entry.subtitle, *kind).map(|score| (score, entry))
+            score_quick_open(query, &entry.title, &entry.subtitle, *kind)
+                .or_else(|| {
+                    (!q.is_empty() && entry.preview_detail.to_ascii_lowercase().contains(&q))
+                        .then_some(15_000 + kind.rank_boost())
+                })
+                .map(|score| (score, entry))
         })
         .collect();
     scored.sort_by(|(a_score, a_item), (b_score, b_item)| {
@@ -353,7 +376,16 @@ pub(in crate::app) fn rank_quick_open_candidates(
 
 pub(super) fn first_line_preview(sql: &str, max_chars: usize) -> String {
     let line = sql.lines().find(|line| !line.trim().is_empty()).unwrap_or("").trim();
-    let mut chars = line.chars();
+    truncate_chars(line, max_chars)
+}
+
+pub(super) fn collapse_whitespace(text: &str, max_chars: usize) -> String {
+    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    truncate_chars(&collapsed, max_chars)
+}
+
+fn truncate_chars(text: &str, max_chars: usize) -> String {
+    let mut chars = text.chars();
     let prefix: String = chars.by_ref().take(max_chars).collect();
     if chars.next().is_some() {
         format!("{prefix}…")
@@ -365,6 +397,7 @@ pub(super) fn first_line_preview(sql: &str, max_chars: usize) -> String {
 fn command_icon(command_id: &str) -> LucideIcon {
     match command_id {
         "view.toggle_sidebar" => LucideIcon::PanelLeft,
+        "view.toggle_services" => LucideIcon::Terminal,
         "view.zoom_in" => LucideIcon::Plus,
         "view.zoom_out" => LucideIcon::Minus,
         "view.zoom_reset" => LucideIcon::RotateCcw,
@@ -394,6 +427,7 @@ fn command_icon(command_id: &str) -> LucideIcon {
 fn command_action_for_id(command_id: &str) -> PaletteAction {
     match command_id {
         "view.toggle_sidebar" => PaletteAction::ToggleSidebar,
+        "view.toggle_services" => PaletteAction::ToggleServices,
         "view.zoom_in" => PaletteAction::ZoomIn,
         "view.zoom_out" => PaletteAction::ZoomOut,
         "view.zoom_reset" => PaletteAction::ZoomReset,

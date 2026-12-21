@@ -44,7 +44,35 @@ fn parses_all_capture_states_and_aliases() {
     assert_eq!(CaptureState::parse("er_diagram"), Some(CaptureState::ErDiagram));
     assert_eq!(CaptureState::parse("saved_tasks"), Some(CaptureState::SavedTasks));
     assert_eq!(CaptureState::parse("settings"), Some(CaptureState::Settings));
+    assert_eq!(
+        CaptureState::parse("settings_plugins"),
+        Some(CaptureState::SettingsPlugins)
+    );
+    assert_eq!(
+        CaptureState::parse("settings-plugins"),
+        Some(CaptureState::SettingsPlugins)
+    );
     assert_eq!(CaptureState::parse("palette"), Some(CaptureState::Palette));
+    assert_eq!(
+        CaptureState::parse("palette_actions"),
+        Some(CaptureState::PaletteActions)
+    );
+    assert_eq!(
+        CaptureState::parse("palette-actions"),
+        Some(CaptureState::PaletteActions)
+    );
+    assert_eq!(CaptureState::parse("files"), Some(CaptureState::Files));
+    assert_eq!(CaptureState::parse("services"), Some(CaptureState::Services));
+    assert_eq!(CaptureState::parse("agent"), Some(CaptureState::Agent));
+    for raw in ["schema_compare", "schema-compare"] {
+        assert_eq!(CaptureState::parse(raw), Some(CaptureState::SchemaCompare));
+    }
+    for raw in ["table_ddl", "table-ddl"] {
+        assert_eq!(CaptureState::parse(raw), Some(CaptureState::TableDdl));
+    }
+    for raw in ["welcome_plugins", "welcome-plugins"] {
+        assert_eq!(CaptureState::parse(raw), Some(CaptureState::WelcomePlugins));
+    }
     assert_eq!(CaptureState::parse("unknown"), None);
 }
 
@@ -62,19 +90,80 @@ fn resolves_state_with_legacy_connection_form_fallback() {
 #[test]
 fn sample_database_requirement_matches_workspace_views() {
     assert!(!CaptureState::Connections.needs_sample_database());
+    assert!(!CaptureState::WelcomePlugins.needs_sample_database());
     assert!(!CaptureState::ConnectionEditor.needs_sample_database());
     assert!(!CaptureState::MongoDb.needs_sample_database());
     assert!(CaptureState::Query.needs_sample_database());
     assert!(CaptureState::QuerySidebarExpanded.needs_sample_database());
     assert!(CaptureState::QuerySidebarEmpty.needs_sample_database());
     assert!(CaptureState::QueryChart.needs_sample_database());
+    assert!(CaptureState::Files.needs_sample_database());
+    assert!(CaptureState::Services.needs_sample_database());
+    assert!(CaptureState::Agent.needs_sample_database());
+    assert!(CaptureState::SchemaCompare.needs_sample_database());
     assert!(CaptureState::TablePreview.needs_sample_database());
+    assert!(CaptureState::TableDdl.needs_sample_database());
     assert!(CaptureState::TableTabs.needs_sample_database());
     assert!(CaptureState::TableTabsSwitch.needs_sample_database());
     assert!(CaptureState::ErDiagram.needs_sample_database());
     assert!(CaptureState::SavedTasks.needs_sample_database());
     assert!(CaptureState::Settings.needs_sample_database());
+    assert!(CaptureState::SettingsPlugins.needs_sample_database());
     assert!(CaptureState::Palette.needs_sample_database());
+    assert!(CaptureState::PaletteActions.needs_sample_database());
+}
+
+#[test]
+fn named_connection_sample_sql_escapes_identifiers_and_falls_back_safely() {
+    assert_eq!(quote_sql_identifier("public"), "\"public\"");
+    assert_eq!(quote_sql_identifier("we\"ird"), "\"we\"\"ird\"");
+    assert_eq!(
+        build_named_connection_sample_sql(Some(("public".to_owned(), "jobs".to_owned()))),
+        "SELECT * FROM \"public\".\"jobs\" LIMIT 25"
+    );
+    assert_eq!(
+        build_named_connection_sample_sql(Some(("s\"1".to_owned(), "t\"2".to_owned()))),
+        "SELECT * FROM \"s\"\"1\".\"t\"\"2\" LIMIT 25"
+    );
+    assert_eq!(
+        build_named_connection_sample_sql(None),
+        "SELECT table_schema, table_name, table_type FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name LIMIT 25"
+    );
+}
+
+#[test]
+fn choose_capture_table_pair_resolves_named_and_sample_targets() {
+    assert_eq!(
+        choose_capture_table_pair(
+            false,
+            Some(("public".to_owned(), "jobs".to_owned())),
+            Some(("public".to_owned(), "users".to_owned())),
+            ("main", "orders"),
+        ),
+        ("main".to_owned(), "orders".to_owned())
+    );
+    assert_eq!(
+        choose_capture_table_pair(
+            true,
+            Some(("public".to_owned(), "jobs".to_owned())),
+            Some(("public".to_owned(), "users".to_owned())),
+            ("main", "customers"),
+        ),
+        ("public".to_owned(), "users".to_owned())
+    );
+    assert_eq!(
+        choose_capture_table_pair(
+            true,
+            Some(("public".to_owned(), "jobs".to_owned())),
+            None,
+            ("main", "customers"),
+        ),
+        ("public".to_owned(), "jobs".to_owned())
+    );
+    assert_eq!(
+        choose_capture_table_pair(true, None, None, ("main", "orders")),
+        ("main".to_owned(), "orders".to_owned())
+    );
 }
 
 #[test]

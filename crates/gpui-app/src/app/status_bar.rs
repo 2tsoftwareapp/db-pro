@@ -145,7 +145,9 @@ impl MigrationShell {
         div()
             .flex()
             .items_center()
-            .gap_2()
+            .gap_1p5()
+            .child(div().text_color(cx.theme().muted_foreground).child("Database"))
+            .child(div().text_color(cx.theme().muted_foreground.opacity(0.6)).child("›"))
             .child(div().size(px(7.)).rounded(tokens::radius_xs()).bg(status_dot))
             .child(self.render_connection_trigger(&snapshot.connection_name, cx))
             .child(render_status_pill(
@@ -154,13 +156,14 @@ impl MigrationShell {
                 cx.theme().secondary,
             ))
             .when(!snapshot.database.is_empty(), |this| {
-                this.child(
-                    div()
-                        .max_w(px(180.))
-                        .truncate()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(compact_database_label(&snapshot.database)),
-                )
+                this.child(div().text_color(cx.theme().muted_foreground.opacity(0.6)).child("›"))
+                    .child(
+                        div()
+                            .max_w(px(200.))
+                            .truncate()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(compact_database_label(&snapshot.database)),
+                    )
             })
             .when(snapshot.readonly, |this| {
                 this.child(render_status_pill(
@@ -257,6 +260,8 @@ impl MigrationShell {
                         })),
                 )
             })
+            .child(render_status_sep(cx))
+            .child(self.render_notifications_bell("workspace-status-bell", cx))
             .into_any_element()
     }
 }

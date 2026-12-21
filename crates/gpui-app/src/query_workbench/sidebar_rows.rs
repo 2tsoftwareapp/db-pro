@@ -23,10 +23,10 @@ use super::sidebar_objects::ObjectKind;
 use super::sidebar_vgroups::display_table_name;
 use super::sidebar_view::{COLUMN_ROW_HEIGHT, ROW_HEIGHT};
 use super::QueryWorkbench;
-use crate::app::theme::{object_kind_color, ObjectKindToken};
+use crate::app::theme::{driver_accent_color, driver_short_tag, object_kind_color, ObjectKindToken};
 use crate::app::tokens;
 
-const TREE_INDENT_STEP: f32 = 16.;
+const TREE_INDENT_STEP: f32 = 12.;
 /// Object-kind icons sit a step above `xsmall` so their colors read at a glance.
 pub(super) const OBJECT_ICON_SIZE: Pixels = px(14.);
 
@@ -44,7 +44,7 @@ pub(super) fn wrap_tree_row_with_guides(depth: usize, row: AnyElement, cx: &Cont
                 .w(px(TREE_INDENT_STEP))
                 .h_full()
                 .flex_shrink_0()
-                .pl(px(11.))
+                .pl(px(7.))
                 .child(div().w(px(1.)).h_full().bg(guide_color)),
         );
     }
@@ -59,6 +59,106 @@ pub(super) fn row_height_for(_density: SidebarDensity) -> f32 {
 
 pub(super) fn sub_row_height_for(_density: SidebarDensity) -> f32 {
     COLUMN_ROW_HEIGHT
+}
+
+pub(super) struct ConnectionRootRowState<'a> {
+    pub(super) name: &'a str,
+    pub(super) database: &'a str,
+    pub(super) driver: &'a str,
+    pub(super) is_open: bool,
+    pub(super) is_cursor: bool,
+    pub(super) density: SidebarDensity,
+}
+
+pub(super) fn render_sidebar_connection_root_row(
+    state: ConnectionRootRowState<'_>,
+    cx: &mut Context<QueryWorkbench>,
+) -> AnyElement {
+    let colors = cx.theme().colors;
+    let short_db = std::path::Path::new(state.database.trim())
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(state.database.trim());
+    let driver_color = driver_accent_color(state.driver, cx.theme());
+    let chevron = if state.is_open {
+        LucideIcon::ChevronDown
+    } else {
+        LucideIcon::ChevronRight
+    };
+    div()
+        .id("sidebar-connection-root")
+        .flex()
+        .items_center()
+        .gap_1()
+        .h(px(row_height_for(state.density)))
+        .w_full()
+        .px_1p5()
+        .rounded(tokens::radius_sm())
+        .text_size(tokens::text_caption())
+        .font_semibold()
+        .text_color(colors.foreground)
+        .cursor_pointer()
+        .when(state.is_cursor, |row| row.bg(colors.primary.opacity(0.12)))
+        .hover(|row| {
+            row.bg(if state.is_cursor {
+                colors.primary.opacity(0.12)
+            } else {
+                colors.secondary_hover
+            })
+        })
+        .when(state.is_cursor, |row| row.child(selection_bar(cx)))
+        .on_click(cx.listener(|this, _, window, cx| {
+            this.place_sidebar_cursor(SidebarCursor::ConnectionRoot, window, cx);
+            this.toggle_sidebar_connection(cx);
+        }))
+        .child(Icon::new(chevron).xsmall().text_color(colors.muted_foreground))
+        .child(render_connection_driver_badge(state.driver, driver_color, cx))
+        .child(div().flex_1().min_w(px(0.)).truncate().child(state.name.to_owned()))
+        .when(!short_db.is_empty(), |row| {
+            row.child(
+                div()
+                    .max_w(px(72.))
+                    .truncate()
+                    .flex_shrink_0()
+                    .text_size(tokens::text_badge())
+                    .font_normal()
+                    .text_color(colors.muted_foreground)
+                    .child(short_db.to_owned()),
+            )
+        })
+        .into_any_element()
+}
+
+fn render_connection_driver_badge(
+    driver: &str,
+    driver_color: gpui_kit::Hsla,
+    cx: &Context<QueryWorkbench>,
+) -> AnyElement {
+    div()
+        .relative()
+        .flex()
+        .items_center()
+        .justify_center()
+        .px_1()
+        .h(px(16.))
+        .rounded(tokens::radius_xs())
+        .bg(driver_color.opacity(0.16))
+        .text_size(tokens::text_badge())
+        .font_semibold()
+        .text_color(driver_color)
+        .child(driver_short_tag(driver))
+        .child(
+            div()
+                .absolute()
+                .right(px(-2.))
+                .bottom(px(-2.))
+                .size(px(6.))
+                .rounded_full()
+                .bg(cx.theme().success)
+                .border_1()
+                .border_color(cx.theme().background),
+        )
+        .into_any_element()
 }
 
 pub(super) struct SchemaRowState<'a> {

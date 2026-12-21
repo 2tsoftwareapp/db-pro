@@ -31,39 +31,29 @@ Chi tiết đầy đủ vẫn ở các mục dưới (product, UI, tests, releas
 DB Pro is a desktop Database IDE / Agent IDE.
 
 Tech:
-- Rust workspace (core / infrastructure / runtime / protocol / ui / native-app / gpui-app)
-- Native desktop UI migration: shipped `eframe` + `egui`; target `gpui-kit` (no WebView, no Node)
-- PostgreSQL + SQLite
-- Tauri 2 — transitional host only (`crates/tauri-app`), pending removal
+- Rust workspace (core / infrastructure / runtime / protocol / design-tokens / ui-adapter / gpui-app)
+- Native desktop UI: `gpui-kit` (`crates/gpui-app`, binary `db-pro-gpui`; no egui, no WebView, no Node)
+- PostgreSQL + SQLite (+ MySQL, SQL Server, Oracle, MongoDB)
 
 ## UI direction
 
-The product UI is migrating gradually from **native Rust (egui) to GPUI Kit**:
+The product UI is **GPUI Kit only** (`crates/gpui-app`, binary `db-pro-gpui`):
 
-- `crates/ui` — shell, views, `AppState`, reducer, task bridge, `DbProTheme`
-- `crates/native-app` — the shipped `db-pro-native` binary
+- `crates/gpui-app` — the shipped `db-pro-gpui` native desktop binary
+- `crates/ui-adapter` — protocol ↔ runtime command/event translation
 - `crates/runtime` — bootstrap, services, worker/event bridge
-- `crates/gpui-app` — parallel GPUI Kit binary `db-pro-gpui`; first migration shell, not yet wired to database runtime
 
-`db-pro-native` remains the shipped/default binary during the transition. The GPUI app is a
-separate native binary because egui and GPUI have different render/event loops. The migration
-plan is `docs/plans/active/gpui-kit-migration/`; do not remove egui until the plan's product-flow
-and runtime gates pass.
+The legacy egui UI (`crates/ui`, `crates/app`, `crates/native-app`) has been removed; do not reintroduce `egui` or `eframe`.
 
 The React 19 / TypeScript / Vite / Tauri-webview frontend was **archived** on
 2026-09-11 under `_archive/frontend/`, together with the React-era ER renderer
 benchmark harness under `_archive/bench/`. They are reference material only: do not add
 features to them, do not build them in CI, and do not restore them as a fallback.
-See `_archive/README.md` and `docs/10-egui-native-migration-plan.md`.
+See `_archive/README.md`.
 
 ### Component-first rule
 
-Read `RULES.md` before any egui UI work in `crates/ui`: view code MUST use core
-components (`crates/ui/src/components/*`), never raw egui widgets
-(`ui.checkbox`, `egui::ScrollArea`, `egui::ComboBox`, `ui.text_edit_*`, …).
-Theme colors come only from `DbProTheme`/tokens. Exemptions require an inline
-`// ui-rules:` comment; `scripts/check-ui-architecture.sh` enforces the rule.
-New GPUI surfaces in `crates/gpui-app` MUST use GPUI Kit components for controls
+GPUI surfaces in `crates/gpui-app` MUST use GPUI Kit components for controls
 and GPUI primitives for layout; keep product theme colors in the Kit theme layer.
 
 

@@ -4,9 +4,9 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants},
     label::Label,
     select::Select,
-    ActiveTheme as _, Sizable as _,
+    ActiveTheme as _, Sizable as _, StyledExt as _,
 };
-use gpui_kit::{div, Context, IntoElement, ParentElement as _, Styled as _};
+use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
 
 use super::QueryWorkbench;
 
@@ -20,6 +20,7 @@ impl QueryWorkbench {
             .child(
                 Button::new("open-schema-overview")
                     .ghost()
+                    .xsmall()
                     .icon(LucideIcon::Network)
                     .tooltip("Schema overview & ER diagram")
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -30,30 +31,47 @@ impl QueryWorkbench {
             .into_any_element()
     }
 
-    /// The header shows a schema row only when there is a choice, a load or an error to show.
-    pub(super) fn schema_control_visible(&self) -> bool {
-        let schema = &self.active_tab().query_schema;
-        schema.selector.is_some() || schema.request_id.is_some() || schema.error.is_some()
-    }
-
-    pub(super) fn render_schema_control(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Renders either the interactive schema picker (when multiple/selectable schemas exist)
+    /// or the active schema label in the sidebar header — never both at once.
+    pub(super) fn render_schema_header_slot(&self, cx: &mut Context<Self>) -> AnyElement {
         let schema = &self.active_tab().query_schema;
         if let Some(selector) = &schema.selector {
             return div()
+                .flex_1()
+                .min_w(px(120.))
                 .child(
                     Select::new(selector)
                         .small()
-                        .placeholder("Connection default")
-                        .accessibility_label("Query schema")
+                        .placeholder("All schemas")
+                        .accessibility_label("Active schema")
                         .cleanable(true)
                         .w_full(),
                 )
                 .into_any_element();
         }
-        if let Some(error) = &schema.error {
-            return schema_status(&format!("Schema list unavailable: {error}"), cx.theme().danger).into_any_element();
-        }
-        schema_status("Loading schema…", cx.theme().muted_foreground).into_any_element()
+        div()
+            .flex_1()
+            .min_w(px(120.))
+            .truncate()
+            .text_size(tokens::text_ui())
+            .font_medium()
+            .text_color(cx.theme().colors.foreground)
+            .child(schema.active_schema_label(cx))
+            .into_any_element()
+    }
+
+    pub(super) fn render_schema_error_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let error = self.active_tab().query_schema.error.as_deref()?;
+        Some(
+            div()
+                .px_1p5()
+                .pb_1()
+                .child(schema_status(
+                    &format!("Schema list unavailable: {error}"),
+                    cx.theme().danger,
+                ))
+                .into_any_element(),
+        )
     }
 }
 

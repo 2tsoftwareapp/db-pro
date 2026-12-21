@@ -3,12 +3,17 @@ use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     label::Label,
+    menu::{PopupMenu, PopupMenuItem},
     tab::{Tab, TabBar},
     ActiveTheme as _, Disableable as _, Sizable as _,
 };
-use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
+use gpui_kit::{
+    div, prelude::FluentBuilder as _, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _,
+};
 
+use super::connection_menu::{connection_menu_entries, ConnectionMenuState, MenuEntry};
 use super::i18n::tr;
+use super::preferences::pinned_default_connection_id;
 use super::theme::driver_accent_color;
 use super::MigrationShell;
 
@@ -21,9 +26,35 @@ impl MigrationShell {
             .unwrap_or_default();
         let pending_disconnect = self.pending_disconnect.is_some();
         let close_tooltip = tr("gpui.status_close_workspace");
+        let pinned_id = pinned_default_connection_id(cx);
+        let pin_color = cx.theme().primary;
         let tabs = self.workspaces.iter().map(|workspace| {
             let dot_color = driver_accent_color(&workspace.connection.driver, cx.theme());
+            let is_pinned = pinned_id.as_deref() == Some(workspace.connection.id.as_str());
             let close_id = workspace.connection.id.clone();
+            let pin_id = workspace.connection.id.clone();
+            let prefix = div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .child(div().size(px(7.)).rounded(tokens::radius_xs()).bg(dot_color))
+                .when(is_pinned, |row| {
+                    row.child(
+                        Button::new(format!("unpin-workspace-{pin_id}"))
+                            .ghost()
+                            .xsmall()
+                            .w(px(16.))
+                            .h(px(16.))
+                            .text_color(pin_color)
+                            .icon(LucideIcon::Pin)
+                            .tooltip("Pinned as startup connection (click to unpin)")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.toggle_pinned_default_connection(pin_id.clone(), cx);
+                                cx.notify();
+                            })),
+                    )
+                });
             let close_btn = Button::new(format!("close-workspace-{close_id}"))
                 .ghost()
                 .xsmall()
@@ -38,10 +69,24 @@ impl MigrationShell {
                     cx.notify();
                 }));
             Tab::new()
-                .prefix(div().size(px(7.)).rounded(tokens::radius_xs()).bg(dot_color))
+                .prefix(prefix)
                 .label(workspace.connection.name.clone())
                 .suffix(close_btn)
         });
+
+        let tab_connections = self
+            .workspaces
+            .iter()
+            .map(|workspace| {
+                let is_pinned = pinned_id.as_deref() == Some(workspace.connection.id.as_str());
+                (workspace.connection.clone(), is_pinned)
+            })
+            .collect::<Vec<_>>();
+        let busy = self.pending_connect.is_some()
+            || self.pending_editor_load_request.is_some()
+            || self.delete.is_pending()
+            || self.pending_disconnect.is_some();
+        let shell = cx.entity().downgrade();
 
         TabBar::new("connection-workspace-tabs")
             .folder()
@@ -58,6 +103,45 @@ impl MigrationShell {
                     cx.notify();
                 }
             }))
+            .context_menu(move |index, mut menu: PopupMenu, _, _| {
+                let Some((connection, is_pinned)) = tab_connections.get(index) else {
+                    return menu;
+                };
+                let entries = connection_menu_entries(ConnectionMenuState {
+                    is_open: true,
+                    is_pinned: *is_pinned,
+                    busy,
+                });
+                for entry in entries {
+                    match entry {
+                        MenuEntry::Separator => menu = menu.separator(),
+                        MenuEntry::Item {
+                            action,
+                            label,
+                            icon,
+                            danger,
+                            enabled,
+                        } => {
+                            let mut item = PopupMenuItem::new(label);
+                            if let Some(icon) = icon {
+                                item = item.icon(icon);
+                            }
+                            if danger {
+                                item = item.danger();
+                            }
+                            item = item.disabled(!enabled);
+                            let connection = connection.clone();
+                            let shell = shell.clone();
+                            menu = menu.item(item.on_click(move |_, window, cx| {
+                                let _ = shell.update(cx, |this, cx| {
+                                    this.run_connection_menu_action(action, &connection, window, cx);
+                                });
+                            }));
+                        }
+                    }
+                }
+                menu
+            })
     }
 
     pub(super) fn render_workspace_feedback(&self, cx: &mut Context<Self>) -> AnyElement {
