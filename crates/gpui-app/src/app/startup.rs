@@ -37,6 +37,7 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
 
     application().with_assets(assets::AllAssets).run(move |cx| {
         init(cx);
+        super::theme::register_fonts(cx);
         crate::query_workbench::register_sql_editor_languages(cx);
         cx.set_global(copy_port);
         let mut runtime_settings = settings.clone();

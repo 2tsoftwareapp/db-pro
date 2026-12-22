@@ -2,11 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use db_pro_protocol::{RequestId, TaskBridge, UiCommand, UiConnectionDraft, UiConnectionSummary};
-use gpui_kit::assets::IconName as LucideIcon;
-use gpui_kit::component::{
-    button::{Button, ButtonVariants as _},
-    ActiveTheme as _, Sizable as _,
-};
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
 use tokio::runtime::Runtime;
 
@@ -117,11 +114,11 @@ struct MigrationShell {
     left_island_open: bool,
     right_island_open: bool,
     workspace_files_open: bool,
-    show_quick_tour: bool,
-    show_saved_in_explorer: bool,
-    show_create_section: bool,
-    show_cloud_section: bool,
-    show_demo_section: bool,
+    connect_url: Entity<InputState>,
+    connect_url_focused: bool,
+    explorer_filter: Entity<InputState>,
+    _explorer_filter_sub: Subscription,
+    _connect_url_sub: Subscription,
     files_scratches_only: bool,
     attached_project_dir: Option<std::path::PathBuf>,
     pending_open_scratch: Option<(std::path::PathBuf, String)>,
@@ -151,6 +148,26 @@ impl MigrationShell {
                     .is_some_and(|s| s.0.theme.eq_ignore_ascii_case("system"))
             {
                 preferences::apply_theme_preference("system", Some(window), cx);
+            }
+        });
+        let connect_url = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("Paste connection URL (postgres://, mysql://, sqlite://)\u{2026}")
+        });
+        let connect_url_sub = cx.subscribe_in(&connect_url, window, |this, _, event: &InputEvent, window, cx| {
+            match event {
+                InputEvent::PressEnter { .. } => this.submit_connect_url(window, cx),
+                // Redraws the field's focus ring.
+                InputEvent::Focus | InputEvent::Blur => {
+                    this.connect_url_focused = matches!(event, InputEvent::Focus);
+                    cx.notify();
+                }
+                _ => {}
+            }
+        });
+        let explorer_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter data sources..."));
+        let explorer_filter_sub = cx.subscribe(&explorer_filter, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
             }
         });
         let mut shell = Self {
@@ -194,13 +211,13 @@ impl MigrationShell {
             last_query_summaries: HashMap::new(),
             connection_filter: connection_list_view::ConnectionFilter::default(),
             left_island_open: true,
-            right_island_open: true,
+            right_island_open: false,
             workspace_files_open: false,
-            show_quick_tour: true,
-            show_saved_in_explorer: true,
-            show_create_section: true,
-            show_cloud_section: true,
-            show_demo_section: true,
+            connect_url,
+            connect_url_focused: false,
+            explorer_filter,
+            _explorer_filter_sub: explorer_filter_sub,
+            _connect_url_sub: connect_url_sub,
             files_scratches_only: false,
             attached_project_dir: None,
             pending_open_scratch: None,
@@ -353,21 +370,60 @@ impl MigrationShell {
             .read_from_clipboard()
             .and_then(|item| item.text())
             .unwrap_or_default();
-        match db_pro_core::domain::cloud_presets::parse_connection_snippet(&raw) {
-            Ok(parsed) => {
-                let draft = draft_from_parsed_snippet(parsed);
-                self.open_editor_with_draft(draft, window, cx);
-                self.feedback
-                    .notify_success("Imported from Clipboard", "Pre-filled connection from clipboard URL.");
-            }
-            Err(_) => {
-                self.open_new_connection(window, cx);
-                self.feedback.notify_info(
-                    "No connection URL in clipboard",
-                    "Paste a postgres://, mysql://, or sqlite:// URL in Connection Editor.",
-                );
-            }
+        if self.open_connection_from_url(&raw, window, cx) {
+            self.feedback
+                .notify_success("Imported from Clipboard", "Pre-filled connection from clipboard URL.");
+        } else {
+            self.open_new_connection(window, cx);
+            self.feedback.notify_info(
+                "No connection URL in clipboard",
+                "Paste a postgres://, mysql://, or sqlite:// URL in Connection Editor.",
+            );
         }
+    }
+
+    /// Opens the editor pre-filled from a connection URL; `false` when it cannot be parsed.
+    pub(super) fn open_connection_from_url(&mut self, raw: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Ok(parsed) = crate::connection_editor::parse_connection_uri(raw) else {
+            return false;
+        };
+        self.open_editor_with_draft(draft_from_uri(parsed), window, cx);
+        true
+    }
+
+    /// Picks a SQLite file and opens the connection editor filled in for it.
+    pub(super) fn open_local_database(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            let picked = cx
+                .background_executor()
+                .spawn(async {
+                    rfd::FileDialog::new()
+                        .add_filter("SQLite database", &["db", "sqlite", "sqlite3"])
+                        .pick_file()
+                })
+                .await;
+            if let Some(path) = picked {
+                let _ = this.update_in(cx, |shell, window, cx| {
+                    shell.open_editor_with_draft(draft_from_file(&path), window, cx);
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Creates a scratch SQL file and reveals it in the files panel.
+    pub(super) fn new_welcome_scratch(&mut self, cx: &mut Context<Self>) {
+        match demo_db::create_new_scratch_file() {
+            Some(path) => {
+                self.right_island_open = true;
+                self.feedback
+                    .notify_success("Scratch created", path.display().to_string());
+            }
+            None => self
+                .feedback
+                .notify_info("Scratch not created", "The scratches folder could not be written."),
+        }
+        cx.notify();
     }
 
     fn open_editor_with_draft(&mut self, draft: UiConnectionDraft, window: &mut Window, cx: &mut Context<Self>) {
@@ -574,6 +630,10 @@ impl Render for MigrationShell {
         let viewport = window.viewport_size();
         self.last_window_size = Some((viewport.width.as_f32(), viewport.height.as_f32()));
         self.apply_pending_view_state(window, cx);
+        // The kit root resets the rem size every frame, so this only affects the welcome screen.
+        if self.hub_settings.is_none() && self.active_workspace().is_none() && self.editor.is_none() {
+            window.set_rem_size(tokens::welcome_rem_size());
+        }
         let content = self.render_active_view(cx);
         let palette_colors = theme::islands_palette(cx.theme());
 
@@ -777,25 +837,6 @@ impl MigrationShell {
         });
     }
 
-    pub(super) fn render_theme_toggle_button(&self, id: &'static str, cx: &mut Context<Self>) -> AnyElement {
-        let is_dark = cx.theme().is_dark();
-        Button::new(id)
-            .ghost()
-            .small()
-            .icon(if is_dark {
-                gpui_kit::component::Icon::new(LucideIcon::Sun).text_color(cx.theme().yellow)
-            } else {
-                gpui_kit::component::Icon::new(LucideIcon::Moon).text_color(cx.theme().magenta)
-            })
-            .tooltip(if is_dark {
-                "Switch to Islands Light"
-            } else {
-                "Switch to Islands Dark"
-            })
-            .on_click(cx.listener(|this, _, window, cx| this.toggle_theme(window, cx)))
-            .into_any_element()
-    }
-
     pub(super) fn open_hub_settings(&mut self, cx: &mut Context<Self>) {
         let Some(store) = self.settings_store.clone() else {
             return;
@@ -849,23 +890,9 @@ impl MigrationShell {
     }
 }
 
-fn draft_from_parsed_snippet(parsed: db_pro_core::domain::cloud_presets::ParsedConnectionSnippet) -> UiConnectionDraft {
-    use db_pro_core::domain::connection::{DriverType, SslMode};
-    let driver = match parsed.driver {
-        DriverType::Postgres => db_pro_protocol::UiDriver::Postgres,
-        DriverType::Mysql => db_pro_protocol::UiDriver::Mysql,
-        DriverType::SqlServer => db_pro_protocol::UiDriver::SqlServer,
-        DriverType::Oracle => db_pro_protocol::UiDriver::Oracle,
-        DriverType::SQLite => db_pro_protocol::UiDriver::Sqlite,
-        DriverType::MongoDb => db_pro_protocol::UiDriver::MongoDb,
-    };
-    let ssl_mode = match parsed.ssl_mode {
-        Some(SslMode::Disable) => db_pro_protocol::UiSslMode::Disable,
-        Some(SslMode::VerifyCa) => db_pro_protocol::UiSslMode::VerifyCa,
-        Some(SslMode::VerifyFull) => db_pro_protocol::UiSslMode::VerifyFull,
-        _ if driver == db_pro_protocol::UiDriver::Sqlite => db_pro_protocol::UiSslMode::Disable,
-        _ => db_pro_protocol::UiSslMode::Require,
-    };
+fn draft_from_uri(parsed: crate::connection_editor::ParsedUriFields) -> UiConnectionDraft {
+    let driver = parsed.driver;
+    let is_sqlite = driver == db_pro_protocol::UiDriver::Sqlite;
     UiConnectionDraft {
         name: if parsed.database.is_empty() {
             format!("Imported ({})", parsed.host)
@@ -874,16 +901,28 @@ fn draft_from_parsed_snippet(parsed: db_pro_core::domain::cloud_presets::ParsedC
         },
         driver,
         host: parsed.host,
-        port: if parsed.port > 0 {
-            parsed.port.to_string()
-        } else {
-            String::new()
-        },
+        port: if parsed.port == "0" { String::new() } else { parsed.port },
         database: parsed.database,
         username: parsed.username,
         password: parsed.password.unwrap_or_default(),
-        ssl_mode,
-        create_if_missing: driver == db_pro_protocol::UiDriver::Sqlite,
+        ssl_mode: parsed.ssl_mode.unwrap_or(if is_sqlite {
+            db_pro_protocol::UiSslMode::Disable
+        } else {
+            db_pro_protocol::UiSslMode::Require
+        }),
+        create_if_missing: is_sqlite,
+        ..UiConnectionDraft::default()
+    }
+}
+
+fn draft_from_file(path: &std::path::Path) -> UiConnectionDraft {
+    UiConnectionDraft {
+        name: path
+            .file_stem()
+            .map_or_else(|| "SQLite".to_owned(), |stem| stem.to_string_lossy().into_owned()),
+        driver: db_pro_protocol::UiDriver::Sqlite,
+        database: path.to_string_lossy().into_owned(),
+        ssl_mode: db_pro_protocol::UiSslMode::Disable,
         ..UiConnectionDraft::default()
     }
 }
@@ -906,3 +945,7 @@ fn connection_command(
         },
     }
 }
+
+#[cfg(test)]
+#[path = "tests/app_tests.rs"]
+mod tests;

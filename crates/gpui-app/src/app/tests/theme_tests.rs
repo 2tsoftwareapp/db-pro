@@ -9,10 +9,12 @@ fn brand_theme_presets_deserialize_cleanly() {
 
     assert_eq!(light.name.as_ref(), "Islands Light");
     assert_eq!(light.mode, ThemeMode::Light);
-    assert_eq!(light.colors.background.as_deref(), Some("#f3f3f3"));
+    assert_eq!(light.colors.background.as_deref(), Some("#f9f9f9"));
     assert_eq!(light.colors.primary.as_deref(), Some("#2563eb"));
-    assert_eq!(light.colors.sidebar.as_deref(), Some("#ffffff"));
+    assert_eq!(light.colors.sidebar.as_deref(), Some("#f3f3f3"));
     assert!(light.highlight.is_some());
+    assert_eq!(light.font_family.as_deref(), Some("Inter"));
+    assert_eq!(dark.mono_font_family.as_deref(), Some("Geist Mono"));
     assert_eq!((light.radius, light.radius_lg), (Some(4), Some(6)));
 
     assert_eq!(dark.name.as_ref(), "Islands Dark");

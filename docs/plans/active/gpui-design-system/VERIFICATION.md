@@ -10,3 +10,30 @@ After changes (uncommitted):
 - Capture with a temporary `DB_PRO_DATA_DIR`: `query`, `table_preview`, `query_sidebar_empty`,
   dark and light, three sizes. Five of the images were inspected. No empty, loading or error
   panel was visually verified.
+
+Onboarding screen (Stitch "1. Onboarding (Empty State)"), uncommitted:
+- Whole welcome screen rebuilt: title bar, explorer, tab strip, content, status bar.
+- fmt, check, clippy -D warnings clean; 1357 tests passed.
+- Captured `connections` with an empty data dir, dark and light, 1280x800 and 1440x870
+  (the display clamps anything larger, so 1920x1080 is not verified).
+- Buttons, menus, file picker and URL field were not clicked in the running app.
+
+### Onboarding follow-up: Stitch tokens and scale (2026-12-22, uncommitted on main)
+
+- Design rechecked through the Stitch MCP connector (`file_render` of screen 1 at 1280x870).
+- Applied the design's colors to the light and dark theme JSON (affects every screen), a 16px rem
+  on the welcome screen only, and side-by-side drivers / quick actions columns.
+- Removed code left unused by the change (`render_theme_toggle_button`, `text_page_title`, imports).
+- Executed: `cargo +nightly fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`
+  (clean), `cargo test --workspace` (1357 passed, 0 failed).
+- Captures: empty state, dark and light, at 1280x870 and 1440x870; dark at 1280x800 and light at 1280x800.
+- Still open:  1920x1080 and
+  1440x900 not captured (display limit); new buttons, menus, file picker and URL field not clicked.
+
+
+### Bundled fonts (2026-12-22)
+
+- Inter 400/500/600/700 and Geist Mono 400/500 in `crates/gpui-app/assets/fonts` (SIL OFL, licenses
+  alongside), cut from the `google/fonts` variable files with `fonttools varLib.instancer`
+  (Inter at `opsz=14`). The variable files alone rendered every weight as regular.
+- The theme names both families, so the change applies to every screen.

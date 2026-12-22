@@ -29,9 +29,41 @@ pub(crate) fn text_panel_title() -> Rems {
     rems(scale::FONT_SIZE_SUBHEADING / BASE_REM_PX)
 }
 
-#[allow(dead_code)]
-pub(crate) fn text_page_title() -> Rems {
-    rems(scale::FONT_SIZE_SECTION_TITLE / BASE_REM_PX)
+pub(crate) fn welcome_rem_size() -> Pixels {
+    px(scale::WELCOME_REM_SIZE)
+}
+
+/// Fixed-size text for the welcome screen, which renders with its own rem size.
+pub(crate) fn welcome_caption() -> Pixels {
+    px(scale::FONT_SIZE_CAPTION)
+}
+
+pub(crate) fn welcome_ui() -> Pixels {
+    px(scale::FONT_SIZE_UI_LABEL)
+}
+
+pub(crate) fn text_headline() -> Pixels {
+    px(scale::FONT_SIZE_HEADLINE)
+}
+
+pub(crate) fn text_title() -> Pixels {
+    px(scale::FONT_SIZE_TITLE)
+}
+
+pub(crate) fn welcome_drivers_width() -> Pixels {
+    px(scale::WELCOME_DRIVERS_WIDTH)
+}
+
+pub(crate) fn welcome_actions_width() -> Pixels {
+    px(scale::WELCOME_ACTIONS_WIDTH)
+}
+
+pub(crate) fn welcome_content_width() -> Pixels {
+    px(scale::WELCOME_CONTENT_WIDTH)
+}
+
+pub(crate) fn welcome_column_min_width() -> Pixels {
+    px(scale::WELCOME_COLUMN_MIN_WIDTH)
 }
 
 pub(crate) fn radius_xs() -> Pixels {

@@ -4,6 +4,8 @@ use std::rc::Rc;
 
 use db_pro_core::domain::history::Settings;
 use gpui_kit::base::{set_reduce_motion_preference, ReduceMotionPreference};
+use std::borrow::Cow;
+
 use gpui_kit::component::{Theme, ThemeConfig, ThemeMode};
 use gpui_kit::{px, App, Hsla, Window};
 
@@ -22,17 +24,19 @@ const LIGHT_THEME_JSON: &str = r##"{
   "is_default": true,
   "name": "Islands Light",
   "mode": "light",
+  "font.family": "Inter",
   "font.size": 14.0,
+  "mono_font.family": "Geist Mono",
   "mono_font.size": 13.0,
   "radius": 4,
   "radius.lg": 6,
   "colors": {
     "overlay": "#00000073",
-    "background": "#f3f3f3",
+    "background": "#f9f9f9",
     "foreground": "#1b1b1b",
-    "muted.background": "#f3f3f3",
-    "muted.foreground": "#5e5e5e",
-    "border": "#dadada",
+    "muted.background": "#e8e8e8",
+    "muted.foreground": "#474747",
+    "border": "#c6c6c6",
     "input.border": "#c6c6c6",
     "ring": "#2563eb",
     "primary.background": "#2563eb",
@@ -65,14 +69,14 @@ const LIGHT_THEME_JSON: &str = r##"{
     "table.active.background": "#dbeafe",
     "table.active.border": "#2563eb",
     "table.row.border": "#eeeeee",
-    "sidebar.background": "#ffffff",
+    "sidebar.background": "#f3f3f3",
     "sidebar.foreground": "#1b1b1b",
     "sidebar.border": "#dadada",
     "sidebar.accent.background": "#e8e8e8",
     "sidebar.accent.foreground": "#1b1b1b",
     "sidebar.primary.background": "#2563eb",
     "sidebar.primary.foreground": "#ffffff",
-    "title_bar.background": "#f3f3f3",
+    "title_bar.background": "#ffffff",
     "title_bar.border": "#f3f3f3",
     "status_bar.background": "#f3f3f3",
     "status_bar.border": "#f3f3f3",
@@ -143,7 +147,9 @@ const DARK_THEME_JSON: &str = r##"{
   "is_default": true,
   "name": "Islands Dark",
   "mode": "dark",
+  "font.family": "Inter",
   "font.size": 14.0,
+  "mono_font.family": "Geist Mono",
   "mono_font.size": 13.0,
   "radius": 4,
   "radius.lg": 6,
@@ -151,16 +157,16 @@ const DARK_THEME_JSON: &str = r##"{
     "overlay": "#0000008c",
     "background": "#131313",
     "foreground": "#e2e2e2",
-    "muted.background": "#1f1f1f",
-    "muted.foreground": "#9a9a9a",
-    "border": "#333333",
+    "muted.background": "#2a2a2a",
+    "muted.foreground": "#c6c6c6",
+    "border": "#474747",
     "input.border": "#474747",
     "ring": "#2563eb",
     "primary.background": "#2563eb",
     "primary.hover.background": "#3b82f6",
     "primary.active.background": "#1d4ed8",
     "primary.foreground": "#ffffff",
-    "secondary.background": "#2a2a2a",
+    "secondary.background": "#1f1f1f",
     "secondary.hover.background": "#353535",
     "secondary.active.background": "#232323",
     "secondary.foreground": "#e2e2e2",
@@ -193,7 +199,7 @@ const DARK_THEME_JSON: &str = r##"{
     "sidebar.accent.foreground": "#e2e2e2",
     "sidebar.primary.background": "#2563eb",
     "sidebar.primary.foreground": "#ffffff",
-    "title_bar.background": "#131313",
+    "title_bar.background": "#1b1b1b",
     "title_bar.border": "#131313",
     "status_bar.background": "#131313",
     "status_bar.border": "#131313",
@@ -227,8 +233,8 @@ const DARK_THEME_JSON: &str = r##"{
     "base.green": "#10b981",
     "base.yellow": "#f59e0b",
     "base.red": "#f87171",
-    "base.cyan": "#38bdf8",
-    "base.magenta": "#c084fc"
+    "base.cyan": "#22d3ee",
+    "base.magenta": "#a78bfa"
   },
   "highlight": {
     "editor.foreground": "#e2e2e2",
@@ -259,6 +265,21 @@ const DARK_THEME_JSON: &str = r##"{
     }
   }
 }"##;
+
+/// Registers the bundled fonts the theme names (SIL OFL, licenses in `assets/fonts`).
+/// One file per weight: a variable font only yields its default weight here.
+pub(crate) fn register_fonts(cx: &App) {
+    cx.text_system()
+        .add_fonts(vec![
+            Cow::Borrowed(include_bytes!("../../assets/fonts/Inter-400.ttf").as_slice()),
+            Cow::Borrowed(include_bytes!("../../assets/fonts/Inter-500.ttf").as_slice()),
+            Cow::Borrowed(include_bytes!("../../assets/fonts/Inter-600.ttf").as_slice()),
+            Cow::Borrowed(include_bytes!("../../assets/fonts/Inter-700.ttf").as_slice()),
+            Cow::Borrowed(include_bytes!("../../assets/fonts/GeistMono-400.ttf").as_slice()),
+            Cow::Borrowed(include_bytes!("../../assets/fonts/GeistMono-500.ttf").as_slice()),
+        ])
+        .expect("bundled fonts load");
+}
 
 pub(crate) fn build_light_theme_config() -> ThemeConfig {
     serde_json::from_str::<ThemeConfig>(LIGHT_THEME_JSON).expect("valid DB Pro light theme JSON")
@@ -350,11 +371,11 @@ pub(crate) fn driver_short_tag(driver: &str) -> &'static str {
 
 pub(crate) fn driver_accent_color(driver: &str, theme: &Theme) -> Hsla {
     match driver.trim().to_ascii_lowercase().as_str() {
-        "postgres" | "postgresql" => theme.primary,
-        "sqlite" | "sqlite3" => theme.info,
+        "postgres" | "postgresql" => theme.info,
+        "sqlite" | "sqlite3" => theme.success,
         "mysql" => theme.warning,
-        "sql server" | "sqlserver" => theme.danger,
-        "oracle" => theme.danger,
+        "sql server" | "sqlserver" => theme.cyan,
+        "oracle" => theme.magenta,
         "mongodb" => theme.success,
         _ => theme.muted_foreground,
     }
@@ -420,15 +441,9 @@ pub(crate) struct IslandsPalette {
     pub(crate) button_bg: Hsla,
     pub(crate) button_hover_bg: Hsla,
     pub(crate) button_border: Hsla,
-    pub(crate) focus_ring: Hsla,
     pub(crate) badge_teal: Hsla,
     pub(crate) active_pill_bg: Hsla,
     pub(crate) tree_selected_bg: Hsla,
-    pub(crate) tour_bg: Hsla,
-    pub(crate) tour_border: Hsla,
-    pub(crate) tour_title: Hsla,
-    pub(crate) tour_body: Hsla,
-    pub(crate) tour_art_tint: Hsla,
 }
 
 pub(crate) fn islands_palette(theme: &Theme) -> IslandsPalette {
@@ -439,18 +454,30 @@ pub(crate) fn islands_palette(theme: &Theme) -> IslandsPalette {
         button_bg: theme.secondary,
         button_hover_bg: theme.secondary_hover,
         button_border: theme.input,
-        focus_ring: theme.ring,
         badge_teal: theme.cyan,
         active_pill_bg: theme.accent,
         tree_selected_bg: theme.list_active,
-        tour_bg: theme.magenta.opacity(0.12),
-        tour_border: theme.magenta.opacity(0.35),
-        tour_title: theme.foreground,
-        tour_body: theme.muted_foreground,
-        tour_art_tint: theme.magenta.opacity(0.16),
     }
 }
 
 #[cfg(test)]
 #[path = "tests/theme_tests.rs"]
 mod tests;
+
+/// Recessed surface for inputs and the empty-state card (the design's lowest container).
+pub(crate) fn surface_lowest(theme: &gpui_kit::component::Theme) -> Hsla {
+    if theme.is_dark() {
+        gpui_kit::rgb(0x0e0e0e).into()
+    } else {
+        gpui_kit::white()
+    }
+}
+
+/// Card surface: one step off the content background.
+pub(crate) fn surface_card(theme: &gpui_kit::component::Theme) -> Hsla {
+    if theme.is_dark() {
+        theme.sidebar
+    } else {
+        gpui_kit::white()
+    }
+}

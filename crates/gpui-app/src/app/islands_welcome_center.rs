@@ -1,380 +1,538 @@
-//! Center welcome island: primary hero buttons, Quick Tour card, and utility footer bar.
+//! Welcome (onboarding) center: tab strip, connect actions, driver cards and quick actions.
 
+use db_pro_protocol::UiDriver;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
-    menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
+    input::Input,
+    scroll::ScrollableElement as _,
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
 };
-use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _,
+    div, AnyElement, ClickEvent, Context, Hsla, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, Window,
 };
 
-use super::islands_modals::WelcomeModal;
-use super::islands_shell::ISLAND_RADIUS;
-use super::preferences::apply_theme_preference;
-use super::theme::IslandsPalette;
+use super::keybindings::{format_chord_label, resolved_shortcut};
+use super::preferences::AppSettings;
+use super::theme::{driver_accent_color, driver_short_tag, surface_card, surface_lowest};
 use super::tokens;
 use super::MigrationShell;
 
+/// The drivers this build ships, with how each one connects.
+const DRIVER_CARDS: [(UiDriver, &str, &str); 6] = [
+    (UiDriver::Postgres, "PostgreSQL", "Port 5432 \u{b7} TLS"),
+    (UiDriver::Mysql, "MySQL / MariaDB", "Port 3306 \u{b7} TLS"),
+    (UiDriver::Sqlite, "SQLite", "Local .db file"),
+    (UiDriver::SqlServer, "SQL Server", "TDS \u{b7} 1433"),
+    (UiDriver::Oracle, "Oracle", "Port 1521"),
+    (UiDriver::MongoDb, "MongoDB", "Port 27017"),
+];
+
+/// Display label of a command's current shortcut, including user overrides.
+pub(super) fn shortcut_label(command_id: &str, cx: &Context<MigrationShell>) -> String {
+    let overrides = cx
+        .try_global::<AppSettings>()
+        .map(|settings| settings.0.keybindings.clone())
+        .unwrap_or_default();
+    format_chord_label(&resolved_shortcut(&overrides, command_id), cfg!(target_os = "macos"))
+}
+
 impl MigrationShell {
-    pub(super) fn render_center_welcome_island(&self, palette: IslandsPalette, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_center_welcome(&self, cx: &mut Context<Self>) -> AnyElement {
         div()
             .flex_1()
-            .min_w(px(0.))
+            .min_w_0()
             .h_full()
-            .min_h(px(0.))
-            .rounded(px(ISLAND_RADIUS))
-            .bg(palette.island_bg)
-            .border_1()
-            .border_color(palette.island_border)
+            .min_h_0()
             .flex()
             .flex_col()
+            .bg(cx.theme().background)
+            .child(self.render_welcome_tab_strip(cx))
+            .child(
+                div().flex_1().min_h_0().overflow_y_scrollbar().child(
+                    div()
+                        .w_full()
+                        .min_h_full()
+                        .flex()
+                        .flex_col()
+                        .justify_center()
+                        .items_center()
+                        .p_8()
+                        .child(
+                            div()
+                                .w_full()
+                                .max_w(tokens::welcome_content_width())
+                                .flex()
+                                .flex_col()
+                                .gap_6()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_4()
+                                        .pb_4()
+                                        .border_b_1()
+                                        .border_color(cx.theme().border)
+                                        .child(self.render_welcome_header(cx))
+                                        .child(self.render_quick_connect(cx)),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_wrap()
+                                        .items_start()
+                                        .gap_6()
+                                        .child(self.render_driver_cards(cx))
+                                        .child(self.render_quick_actions(cx)),
+                                ),
+                        ),
+                ),
+            )
+            .into_any_element()
+    }
+
+    fn render_welcome_tab_strip(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .items_end()
+            .h_10()
+            .flex_shrink_0()
+            .px_4()
+            .gap_1()
+            .bg(cx.theme().sidebar)
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .h_8()
+                    .px_4()
+                    .rounded_t(cx.theme().radius)
+                    .border_1()
+                    .border_b_0()
+                    .border_color(cx.theme().border)
+                    .bg(cx.theme().background)
+                    .text_size(tokens::welcome_caption())
+                    .font_medium()
+                    .child(Icon::new(LucideIcon::House).xsmall().text_color(cx.theme().info))
+                    .child("Welcome"),
+            )
+            .child(
+                div().h_8().flex().items_center().child(
+                    Button::new("welcome-tab-add")
+                        .ghost()
+                        .size_7()
+                        .icon(LucideIcon::Plus)
+                        .tooltip("New Data Source")
+                        .on_click(cx.listener(|this, _, window, cx| this.open_new_connection(window, cx))),
+                ),
+            )
+            .into_any_element()
+    }
+
+    fn render_welcome_header(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .flex_wrap()
+            .items_end()
             .justify_between()
-            .child(div().h(px(24.)))
+            .gap_4()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .text_size(tokens::welcome_caption())
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_color(cx.theme().muted_foreground)
+                            .child(div().size_1p5().rounded_full().bg(cx.theme().success))
+                            .child(format!(
+                                "DB Pro {} \u{b7} {} native drivers",
+                                env!("CARGO_PKG_VERSION"),
+                                DRIVER_CARDS.len()
+                            )),
+                    )
+                    .child(
+                        div()
+                            .text_size(tokens::text_headline())
+                            .font_semibold()
+                            .child("Start by connecting a data source"),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        secondary_button("welcome-load-sample", cx)
+                            .child(Icon::new(LucideIcon::Play).xsmall().text_color(cx.theme().success))
+                            .child(button_label("Load sample"))
+                            .on_click(cx.listener(|this, _, _, cx| this.launch_demo_sqlite(cx))),
+                    )
+                    .child(
+                        Button::new("welcome-new-data-source")
+                            .primary()
+                            .h_9()
+                            .px_4()
+                            .rounded(cx.theme().radius_lg)
+                            .child(Icon::new(LucideIcon::Cable).xsmall())
+                            .child(button_label("New Data Source"))
+                            .child(mono_hint(shortcut_label("connection.new", cx), cx))
+                            .on_click(cx.listener(|this, _, window, cx| this.open_new_connection(window, cx))),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn render_quick_connect(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
             .child(
                 div()
                     .flex_1()
+                    .min_w_0()
+                    .h_9()
                     .flex()
-                    .flex_col()
                     .items_center()
-                    .justify_center()
-                    .gap_8()
-                    .px_6()
-                    .child(self.render_welcome_primary_buttons(palette, cx))
-                    .when(self.show_quick_tour, |this| {
-                        this.child(self.render_quick_tour_card(palette, cx))
-                    }),
+                    .pl_3()
+                    .rounded(cx.theme().radius_lg)
+                    .border_1()
+                    .border_color(if self.connect_url_focused {
+                        cx.theme().info
+                    } else {
+                        cx.theme().border
+                    })
+                    .bg(surface_lowest(cx.theme()))
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_size(tokens::welcome_caption())
+                    .child(Icon::new(LucideIcon::Link).xsmall().text_color(cx.theme().info))
+                    .child(
+                        div().flex_1().min_w_0().child(
+                            Input::new(&self.connect_url)
+                                .appearance(false)
+                                .text_size(tokens::welcome_caption()),
+                        ),
+                    ),
             )
-            .child(self.render_welcome_bottom_links(palette, cx))
-            .into_any_element()
-    }
-
-    fn render_welcome_primary_buttons(&self, palette: IslandsPalette, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .justify_center()
-            .gap_3()
-            .child(render_hero_button(
-                "welcome-new-agent-session",
-                LucideIcon::Sparkles,
-                "New Agent Session",
-                true,
-                palette,
-                cx.listener(|this, _, window, cx| this.launch_agent_session(window, cx)),
-                cx,
-            ))
-            .child(render_hero_button(
-                "welcome-new-data-source",
-                LucideIcon::Database,
-                "New Data Source",
-                false,
-                palette,
-                cx.listener(|this, _, window, cx| this.open_new_connection(window, cx)),
-                cx,
-            ))
-            .child(render_hero_button(
-                "welcome-online-help",
-                LucideIcon::FileText,
-                "Online Help",
-                false,
-                palette,
-                cx.listener(|this, _, _, cx| {
-                    this.welcome_modal = Some(WelcomeModal::Help);
-                    cx.notify();
-                }),
-                cx,
-            ))
-            .into_any_element()
-    }
-
-    fn render_quick_tour_card(&self, palette: IslandsPalette, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .relative()
-            .w(px(368.))
-            .rounded(px(ISLAND_RADIUS))
-            .bg(palette.tour_bg)
-            .border_1()
-            .border_color(palette.tour_border)
-            .p_5()
-            .overflow_hidden()
-            .child(render_tour_decorative_motif(palette))
             .child(
+                secondary_button("welcome-quick-connect", cx)
+                    .child(button_label("Quick Connect"))
+                    .tooltip("Opens the connection editor filled in from the URL")
+                    .on_click(cx.listener(|this, _, window, cx| this.submit_connect_url(window, cx))),
+            )
+            .into_any_element()
+    }
+
+    pub(super) fn submit_connect_url(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let raw = self.connect_url.read(cx).value().to_string();
+        if raw.trim().is_empty() {
+            return;
+        }
+        if self.open_connection_from_url(&raw, window, cx) {
+            // The URL may carry a password: do not keep it in the field.
+            self.connect_url.update(cx, |input, cx| input.set_value("", window, cx));
+        } else {
+            self.feedback.notify_info(
+                "Unrecognized connection URL",
+                "Use a postgres://, mysql://, or sqlite:// URL.",
+            );
+            cx.notify();
+        }
+    }
+
+    fn render_driver_cards(&self, cx: &mut Context<Self>) -> AnyElement {
+        let cards: Vec<AnyElement> = DRIVER_CARDS
+            .into_iter()
+            .map(|(driver, name, detail)| {
+                let key = name.split(" /").next().unwrap_or(name);
+                let accent = driver_accent_color(key, cx.theme());
                 div()
+                    .id(name)
                     .flex()
-                    .flex_col()
+                    .items_center()
                     .gap_2p5()
-                    .child(self.render_tour_card_header(palette, cx))
+                    .p_2p5()
+                    .rounded(cx.theme().radius_lg)
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .bg(surface_card(cx.theme()))
+                    .cursor_pointer()
+                    .hover(|card| card.border_color(cx.theme().info))
+                    .child(render_icon_tile(LucideIcon::Database, accent, cx))
                     .child(
                         div()
-                            .max_w(px(280.))
-                            .text_size(tokens::text_ui())
-                            .text_color(palette.tour_body)
-                            .child("Learn how to browse database objects, run queries, and work with query results"),
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .text_size(tokens::welcome_ui())
+                                    .font_medium()
+                                    .truncate()
+                                    .child(name),
+                            )
+                            .child(
+                                div()
+                                    .text_size(tokens::welcome_caption())
+                                    .font_family(cx.theme().mono_font_family.clone())
+                                    .text_color(cx.theme().muted_foreground)
+                                    .truncate()
+                                    .child(detail),
+                            ),
                     )
-                    .child(self.render_tour_start_button(palette, cx)),
-            )
-            .into_any_element()
-    }
+                    .child(
+                        div()
+                            .px_1p5()
+                            .py_0p5()
+                            .rounded(cx.theme().radius)
+                            .bg(accent.opacity(0.15))
+                            .text_size(tokens::welcome_caption())
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_color(accent)
+                            .child(driver_short_tag(key)),
+                    )
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.open_new_connection_with_driver(driver, None, window, cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect();
 
-    fn render_tour_card_header(&self, palette: IslandsPalette, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
+        let all = Button::new("welcome-all-sources")
+            .text()
+            .xsmall()
             .child(
                 div()
-                    .text_size(tokens::text_panel_title())
-                    .font_semibold()
-                    .text_color(palette.tour_title)
-                    .child("Take a Quick Tour"),
+                    .text_size(tokens::welcome_caption())
+                    .font_medium()
+                    .text_color(cx.theme().info)
+                    .child("All data sources \u{2192}"),
             )
-            .child(
-                Button::new("welcome-dismiss-tour")
-                    .ghost()
-                    .xsmall()
-                    .icon(Icon::new(LucideIcon::X).text_color(palette.tour_body))
-                    .tooltip("Dismiss")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.show_quick_tour = false;
-                        cx.notify();
-                    })),
-            )
-            .into_any_element()
-    }
+            .on_click(cx.listener(|this, _, window, cx| this.open_all_data_sources_modal(window, cx)))
+            .into_any_element();
 
-    fn render_tour_start_button(&self, _palette: IslandsPalette, cx: &mut Context<Self>) -> AnyElement {
         div()
-            .flex()
-            .items_center()
-            .pt_1()
-            .child(
-                Button::new("welcome-start-tour")
-                    .outline()
-                    .small()
-                    .label("Start Tour")
-                    .on_click(cx.listener(|this, _, _, cx| this.launch_demo_sqlite(cx))),
-            )
-            .into_any_element()
-    }
-
-    fn render_welcome_bottom_links(&self, palette: IslandsPalette, cx: &mut Context<Self>) -> AnyElement {
-        div()
+            .flex_grow(1.0)
+            .flex_shrink(1.0)
+            .flex_basis(tokens::welcome_drivers_width())
+            .min_w(tokens::welcome_column_min_width())
             .flex()
             .flex_col()
-            .items_center()
             .gap_2()
-            .pb_4()
-            .px_4()
-            .child(self.render_footer_links_row(palette, cx))
-            .child(self.render_footer_privacy_note(cx))
+            .child(render_column_heading("POPULAR DRIVERS", all, cx))
+            .child(div().grid().grid_cols(2).gap_2().children(cards))
             .into_any_element()
     }
 
-    fn render_footer_links_row(&self, palette: IslandsPalette, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .justify_center()
-            .gap_5()
-            .child(render_footer_link(
-                "footer-plugins",
-                LucideIcon::Plug,
-                "Plugins",
-                palette,
-                cx.listener(|this, _, _, cx| {
-                    this.welcome_modal = Some(WelcomeModal::Plugins);
-                    cx.notify();
-                }),
-                cx,
-            ))
-            .child(self.render_footer_theme_dropdown(cx))
-            .child(self.render_footer_keymap_dropdown(cx))
-            .child(render_footer_link(
-                "footer-docs",
-                LucideIcon::Compass,
-                "DB Pro Docs",
-                palette,
-                cx.listener(|this, _, _, cx| {
-                    this.welcome_modal = Some(WelcomeModal::Help);
-                    cx.notify();
-                }),
-                cx,
-            ))
-            .into_any_element()
-    }
-
-    fn render_footer_privacy_note(&self, cx: &mut Context<Self>) -> AnyElement {
-        div()
+    fn render_quick_actions(&self, cx: &mut Context<Self>) -> AnyElement {
+        let saved = self.connections.as_ref().map_or(0, Vec::len);
+        let title = if saved == 0 {
+            "No saved connections"
+        } else {
+            "Saved connections"
+        };
+        let hint = div()
             .flex()
             .items_center()
-            .justify_center()
-            .gap_1p5()
-            .text_size(tokens::text_caption())
+            .text_size(tokens::welcome_caption())
+            .font_family(cx.theme().mono_font_family.clone())
             .text_color(cx.theme().muted_foreground)
-            .child("Local-first & private. Error reports are off by default.")
+            .child("Keyboard")
+            .into_any_element();
+
+        div()
+            .flex_grow(1.0)
+            .flex_shrink(1.0)
+            .flex_basis(tokens::welcome_actions_width())
+            .min_w(tokens::welcome_column_min_width())
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(render_column_heading("QUICK ACTIONS", hint, cx))
             .child(
                 div()
-                    .id("footer-configure-telemetry")
-                    .cursor_pointer()
-                    .text_color(cx.theme().link)
-                    .child("Configure…")
-                    .on_click(cx.listener(|this, _, _, cx| this.open_settings_section("data_sharing", false, cx))),
+                    .flex()
+                    .flex_col()
+                    .rounded(cx.theme().radius_lg)
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .bg(surface_card(cx.theme()))
+                    .overflow_hidden()
+                    .child(render_quick_action(
+                        "welcome-action-new",
+                        cx,
+                        Icon::new(LucideIcon::CirclePlus).text_color(cx.theme().info),
+                        "Create new connection",
+                        Some(shortcut_label("connection.new", cx)),
+                        cx.listener(|this, _, window, cx| this.open_new_connection(window, cx)),
+                    ))
+                    .child(div().h_px().bg(cx.theme().border))
+                    .child(render_quick_action(
+                        "welcome-action-open-file",
+                        cx,
+                        Icon::new(LucideIcon::FolderOpen).text_color(cx.theme().warning),
+                        "Open local SQLite file",
+                        None,
+                        cx.listener(|this, _, window, cx| this.open_local_database(window, cx)),
+                    ))
+                    .child(div().h_px().bg(cx.theme().border))
+                    .child(render_quick_action(
+                        "welcome-action-scratch",
+                        cx,
+                        Icon::new(LucideIcon::Terminal).text_color(cx.theme().cyan),
+                        "New scratch SQL file",
+                        None,
+                        cx.listener(|this, _, _, cx| this.new_welcome_scratch(cx)),
+                    ))
+                    .child(div().h_px().bg(cx.theme().border))
+                    .child(render_quick_action(
+                        "welcome-action-palette",
+                        cx,
+                        Icon::new(LucideIcon::Search).text_color(cx.theme().magenta),
+                        "Command palette",
+                        Some(shortcut_label("palette.commands", cx)),
+                        cx.listener(|this, _, window, cx| this.open_command_palette(window, cx)),
+                    )),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .p_3()
+                    .bg(surface_card(cx.theme()))
+                    .rounded(cx.theme().radius_lg)
+                    .border_1()
+                    .border_dashed()
+                    .border_color(cx.theme().border)
+                    .child(
+                        Icon::new(LucideIcon::Clock)
+                            .small()
+                            .text_color(cx.theme().muted_foreground),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .child(div().text_size(tokens::welcome_ui()).font_medium().child(title))
+                            .child(
+                                div()
+                                    .text_size(tokens::welcome_caption())
+                                    .font_family(cx.theme().mono_font_family.clone())
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child("Saved connections appear here"),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_size(tokens::welcome_caption())
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_color(cx.theme().muted_foreground)
+                            .child(format!("{saved} saved")),
+                    ),
             )
             .into_any_element()
     }
-
-    fn render_footer_theme_dropdown(&self, cx: &mut Context<Self>) -> AnyElement {
-        let is_dark = cx.theme().is_dark();
-        let label = if is_dark {
-            "Theme: Islands Dark"
-        } else {
-            "Theme: Islands Light"
-        };
-        let icon = if is_dark { LucideIcon::Moon } else { LucideIcon::Sun };
-        let shell = cx.entity().downgrade();
-
-        Button::new("footer-theme")
-            .ghost()
-            .xsmall()
-            .child(render_footer_dropdown_label(icon, label, cx))
-            .dropdown_menu(move |mut menu: PopupMenu, _, _| {
-                let modes: [(&str, &str, LucideIcon); 3] = [
-                    ("Islands Dark", "dark", LucideIcon::Moon),
-                    ("Islands Light", "light", LucideIcon::Sun),
-                    ("Sync with System", "system", LucideIcon::SunMoon),
-                ];
-                for (title, key, icon) in modes {
-                    let s = shell.clone();
-                    menu = menu.item(PopupMenuItem::new(title).icon(icon).on_click(move |_, window, cx| {
-                        apply_theme_preference(key, Some(window), cx);
-                        let _ = s.update(cx, |_, cx| cx.notify());
-                    }));
-                }
-                menu
-            })
-            .into_any_element()
-    }
-
-    fn render_footer_keymap_dropdown(&self, cx: &mut Context<Self>) -> AnyElement {
-        let label = if cfg!(target_os = "macos") {
-            "Keymap: DB Pro (macOS)"
-        } else {
-            "Keymap: DB Pro"
-        };
-        let shell = cx.entity().downgrade();
-
-        Button::new("footer-keymap")
-            .ghost()
-            .xsmall()
-            .child(render_footer_dropdown_label(LucideIcon::Command, label, cx))
-            .dropdown_menu(move |mut menu: PopupMenu, _, _| {
-                let s1 = shell.clone();
-                menu = menu.item(
-                    PopupMenuItem::new("Keyboard Shortcuts Reference…")
-                        .icon(LucideIcon::Command)
-                        .on_click(move |_, _, cx| {
-                            let _ = s1.update(cx, |this, cx| {
-                                this.welcome_modal = Some(WelcomeModal::Help);
-                                cx.notify();
-                            });
-                        }),
-                );
-                let s2 = shell.clone();
-                menu = menu.item(
-                    PopupMenuItem::new("Customize Keybindings in Settings…")
-                        .icon(LucideIcon::Settings)
-                        .on_click(move |_, _, cx| {
-                            let _ = s2.update(cx, |this, cx| {
-                                this.open_settings_section("keybindings", false, cx);
-                            });
-                        }),
-                );
-                menu
-            })
-            .into_any_element()
-    }
 }
 
-fn render_hero_button(
-    id: &'static str,
-    icon: LucideIcon,
-    label: &'static str,
-    focused: bool,
-    palette: IslandsPalette,
-    on_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
-    _cx: &Context<MigrationShell>,
-) -> AnyElement {
-    Button::new(id)
-        .secondary()
-        .h(px(40.))
-        .px_4()
-        .icon(icon)
-        .label(label)
-        .when(focused, |btn| btn.border_2().border_color(palette.focus_ring))
-        .on_click(on_click)
-        .into_any_element()
-}
-
-fn render_tour_decorative_motif(palette: IslandsPalette) -> AnyElement {
+pub(super) fn render_icon_tile(icon: LucideIcon, accent: Hsla, cx: &Context<MigrationShell>) -> AnyElement {
     div()
-        .absolute()
-        .right(px(14.))
-        .bottom(px(12.))
+        .size_7()
+        .flex_shrink_0()
         .flex()
-        .items_end()
-        .gap_2()
-        .child(
-            Icon::new(LucideIcon::Database)
-                .size(px(28.))
-                .text_color(palette.tour_art_tint),
-        )
-        .child(
-            Icon::new(LucideIcon::Table)
-                .size(px(34.))
-                .text_color(palette.tour_art_tint),
-        )
+        .items_center()
+        .justify_center()
+        .rounded(cx.theme().radius)
+        .border_1()
+        .border_color(accent.opacity(0.25))
+        .bg(accent.opacity(0.15))
+        .child(Icon::new(icon).small().text_color(accent))
         .into_any_element()
 }
 
-fn render_footer_link(
-    id: &'static str,
-    icon: LucideIcon,
-    label: &'static str,
-    _palette: IslandsPalette,
-    on_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
-    _cx: &Context<MigrationShell>,
-) -> AnyElement {
+/// Bordered 36px button on the raised surface.
+pub(super) fn secondary_button(id: &'static str, cx: &Context<MigrationShell>) -> Button {
     Button::new(id)
-        .ghost()
-        .xsmall()
-        .icon(icon)
-        .label(label)
-        .on_click(on_click)
-        .into_any_element()
+        .outline()
+        .h_9()
+        .px_4()
+        .rounded(cx.theme().radius_lg)
+        .bg(cx.theme().secondary)
 }
 
-fn render_footer_dropdown_label(icon: LucideIcon, label: &'static str, cx: &Context<MigrationShell>) -> AnyElement {
+pub(super) fn button_label(label: &'static str) -> gpui_kit::Div {
+    div().text_size(tokens::welcome_caption()).font_medium().child(label)
+}
+
+pub(super) fn mono_hint(text: impl Into<gpui_kit::SharedString>, cx: &Context<MigrationShell>) -> gpui_kit::Div {
+    div()
+        .text_size(tokens::welcome_caption())
+        .font_family(cx.theme().mono_font_family.clone())
+        .child(text.into())
+}
+
+/// Keycap for a keyboard shortcut.
+pub(super) fn keycap(text: String, cx: &Context<MigrationShell>) -> gpui_kit::Div {
+    mono_hint(text, cx)
+        .px_1p5()
+        .py_0p5()
+        .rounded(cx.theme().radius)
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().muted)
+        .text_color(cx.theme().muted_foreground)
+}
+
+fn render_column_heading(title: &'static str, trailing: AnyElement, cx: &Context<MigrationShell>) -> AnyElement {
     div()
         .flex()
         .items_center()
-        .gap_1p5()
-        .child(Icon::new(icon).size(px(13.)).text_color(cx.theme().muted_foreground))
+        .justify_between()
+        .text_size(tokens::welcome_caption())
+        .font_medium()
+        .text_color(cx.theme().muted_foreground)
+        .child(title)
+        .child(trailing)
+        .into_any_element()
+}
+
+fn render_quick_action(
+    id: &'static str,
+    cx: &Context<MigrationShell>,
+    icon: Icon,
+    label: &'static str,
+    shortcut: Option<String>,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
+) -> AnyElement {
+    Button::new(id)
+        .ghost()
+        .w_full()
+        .h_11()
+        .rounded(gpui_kit::Pixels::ZERO)
+        .on_click(on_click)
         .child(
             div()
-                .text_size(tokens::text_caption())
-                .text_color(cx.theme().foreground)
-                .child(label),
-        )
-        .child(
-            Icon::new(LucideIcon::ChevronDown)
-                .size(px(11.))
-                .text_color(cx.theme().muted_foreground),
+                .flex()
+                .items_center()
+                .w_full()
+                .gap_2p5()
+                .child(icon.small())
+                .child(div().flex_1().text_size(tokens::welcome_ui()).child(label))
+                .children(shortcut.map(|keys| keycap(keys, cx))),
         )
         .into_any_element()
 }

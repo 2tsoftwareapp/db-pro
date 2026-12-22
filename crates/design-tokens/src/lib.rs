@@ -97,3 +97,14 @@ pub const DURATION_HOVER_SECS: f32 = 0.140;
 pub const DURATION_OVERLAY_SECS: f32 = 0.180;
 pub const DURATION_TAB_TRANSITION_SECS: f32 = 0.200;
 pub const DURATION_TOAST_DEFAULT_SECS: f32 = 5.0;
+
+// ── Onboarding layout ───────────────────────────────────────────────────────
+
+pub const WELCOME_CONTENT_WIDTH: f32 = 896.0;
+pub const WELCOME_COLUMN_MIN_WIDTH: f32 = 320.0;
+pub const WELCOME_DRIVERS_WIDTH: f32 = 440.0;
+pub const WELCOME_ACTIONS_WIDTH: f32 = 320.0;
+pub const FONT_SIZE_HEADLINE: f32 = 24.0;
+pub const FONT_SIZE_TITLE: f32 = 15.0;
+/// Rem size the onboarding design is drawn against (its spacing steps are multiples of 4px).
+pub const WELCOME_REM_SIZE: f32 = 16.0;

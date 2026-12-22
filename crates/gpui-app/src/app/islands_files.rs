@@ -3,7 +3,6 @@
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
-    label::Label,
     menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
     scroll::ScrollableElement as _,
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
@@ -187,31 +186,43 @@ impl MigrationShell {
             .into_any_element()
     }
 
-    pub(super) fn render_welcome_status_bar(&self, palette: IslandsPalette, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_welcome_status_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         div()
-            .h(px(26.))
+            .h_7()
             .w_full()
-            .bg(palette.shell_bg)
-            .px_3()
+            .flex_shrink_0()
+            .bg(cx.theme().sidebar)
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .px_4()
             .flex()
             .items_center()
             .justify_between()
-            .text_size(tokens::text_badge())
+            .text_size(tokens::welcome_caption())
+            .font_family(cx.theme().mono_font_family.clone())
             .text_color(cx.theme().muted_foreground)
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_1p5()
-                    .child(Icon::new(LucideIcon::Square).size(px(11.)).text_color(cx.theme().blue))
-                    .child(Label::new("default").text_color(cx.theme().muted_foreground)),
+                    .gap_4()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .child(div().size_1p5().rounded_full().bg(cx.theme().border))
+                            .child("Disconnected"),
+                    )
+                    .child("No active connection"),
             )
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_2()
-                    .child(self.render_theme_toggle_button("welcome-status-theme", cx))
+                    .gap_4()
+                    .child("Welcome")
+                    .child("UTF-8")
                     .child(self.render_notifications_bell("welcome-status-bell", cx)),
             )
             .into_any_element()

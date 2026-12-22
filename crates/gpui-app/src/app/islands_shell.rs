@@ -10,14 +10,16 @@ use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{div, px, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _};
 
 use super::command_palette::{PaletteMode, QuickOpenScope};
+use super::islands_modals::WelcomeModal;
+use super::islands_welcome_center::{button_label, keycap, render_icon_tile, secondary_button, shortcut_label};
 use super::preferences::apply_theme_preference;
-use super::theme::{driver_short_tag, islands_palette, IslandsPalette};
+use super::theme::{driver_short_tag, islands_palette, surface_lowest, IslandsPalette};
 use super::tokens;
 use super::workspace_section::WorkspaceSection;
 use super::MigrationShell;
 use crate::files::quick_git_branch_from_head;
 
-pub(super) const LEFT_ISLAND_WIDTH: f32 = 292.0;
+pub(super) const LEFT_ISLAND_WIDTH: f32 = 264.0;
 pub(super) const RIGHT_ISLAND_WIDTH: f32 = 276.0;
 pub(super) const ISLAND_RADIUS: f32 = 10.0;
 
@@ -49,6 +51,9 @@ impl MigrationShell {
         let palette = islands_palette(cx.theme());
         let in_workspace = self.hub_settings.is_none() && self.active_workspace().is_some();
         let active_section = self.active_workspace().map(|ws| ws.section);
+        if self.hub_settings.is_none() && self.active_workspace().is_none() {
+            return self.render_welcome_top_bar(cx);
+        }
         let left = self.render_top_bar_left(in_workspace, palette, cx);
         let center = self.render_center_toolbar(in_workspace, active_section, palette, cx);
         let right = self.render_right_toolbar(in_workspace, cx);
@@ -78,6 +83,119 @@ impl MigrationShell {
                             .child(right),
                     ),
             )
+            .into_any_element()
+    }
+
+    /// Title bar of the welcome screen: sidebar toggle, product, search, theme and AI.
+    fn render_welcome_top_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+        TitleBar::new()
+            .h_11()
+            .bg(cx.theme().sidebar)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .flex_1()
+                    .h_full()
+                    .min_w_0()
+                    .pr_4()
+                    .gap_3()
+                    .child(self.render_welcome_brand(cx))
+                    .child(self.render_welcome_search(cx))
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .gap_2()
+                            .child(
+                                secondary_button("welcome-top-theme", cx)
+                                    .size_8()
+                                    .px_0()
+                                    .child(if cx.theme().is_dark() {
+                                        Icon::new(LucideIcon::Sun).small().text_color(cx.theme().warning)
+                                    } else {
+                                        Icon::new(LucideIcon::Moon).small().text_color(cx.theme().magenta)
+                                    })
+                                    .tooltip("Switch light or dark theme")
+                                    .on_click(cx.listener(|this, _, window, cx| this.toggle_theme(window, cx))),
+                            )
+                            .child(
+                                secondary_button("welcome-ask-ai", cx)
+                                    .h_8()
+                                    .px_3()
+                                    .child(Icon::new(LucideIcon::Sparkles).xsmall().text_color(cx.theme().magenta))
+                                    .child(button_label("Ask AI"))
+                                    .on_click(cx.listener(|this, _, window, cx| this.launch_agent_session(window, cx))),
+                            ),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn render_welcome_brand(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex_1()
+            .flex()
+            .items_center()
+            .gap_2()
+            .text_size(tokens::welcome_ui())
+            .child(
+                Button::new("welcome-toggle-sidebar")
+                    .ghost()
+                    .small()
+                    .icon(LucideIcon::PanelLeft)
+                    .tooltip("Toggle sidebar")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.left_island_open = !this.left_island_open;
+                        cx.notify();
+                    })),
+            )
+            .child(render_icon_tile(LucideIcon::Database, cx.theme().info, cx))
+            .child(div().text_size(tokens::text_title()).font_semibold().child("DB Pro"))
+            .child(div().text_color(cx.theme().muted_foreground).child("/"))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .px_2()
+                    .py_0p5()
+                    .rounded(cx.theme().radius)
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .bg(cx.theme().secondary)
+                    .text_size(tokens::welcome_caption())
+                    .font_medium()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(div().size_1p5().rounded_full().bg(cx.theme().border))
+                    .child("No connection"),
+            )
+            .into_any_element()
+    }
+
+    fn render_welcome_search(&self, cx: &mut Context<Self>) -> AnyElement {
+        Button::new("welcome-search")
+            .outline()
+            .w_80()
+            .h_7()
+            .px_2()
+            .rounded(cx.theme().radius)
+            .bg(surface_lowest(cx.theme()))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .w_full()
+                    .gap_2()
+                    .text_size(tokens::welcome_ui())
+                    .text_color(cx.theme().muted_foreground)
+                    .child(Icon::new(LucideIcon::Search).small().text_color(cx.theme().info))
+                    .child(div().flex_1().child("Search commands, actions..."))
+                    .child(keycap(shortcut_label("palette.commands", cx), cx)),
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.open_command_palette(window, cx)))
             .into_any_element()
     }
 
@@ -115,7 +233,7 @@ impl MigrationShell {
             .into_any_element()
     }
 
-    /// 3-island Welcome / Connections workspace matching the DataGrip Islands UI.
+    /// Onboarding workspace: explorer sidebar, welcome tab and optional files panel.
     pub(super) fn render_islands_welcome(&self, cx: &mut Context<Self>) -> AnyElement {
         let palette = islands_palette(cx.theme());
 
@@ -123,28 +241,27 @@ impl MigrationShell {
             .flex()
             .flex_col()
             .flex_1()
-            .min_h(px(0.))
+            .min_h_0()
             .w_full()
-            .bg(palette.shell_bg)
+            .bg(cx.theme().background)
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .flex_1()
-                    .min_h(px(0.))
+                    .min_h_0()
                     .w_full()
-                    .px(px(6.))
-                    .pb(px(4.))
-                    .gap(px(6.))
+                    .border_t_1()
+                    .border_color(cx.theme().border)
                     .when(self.left_island_open, |this| {
-                        this.child(self.render_left_explorer_island(palette, cx))
+                        this.child(self.render_left_explorer(palette, cx))
                     })
-                    .child(self.render_center_welcome_island(palette, cx))
+                    .child(self.render_center_welcome(cx))
                     .when(self.right_island_open, |this| {
                         this.child(self.render_right_files_island(palette, cx))
                     }),
             )
-            .child(self.render_welcome_status_bar(palette, cx))
+            .child(self.render_welcome_status_bar(cx))
             .into_any_element()
     }
 
@@ -377,7 +494,7 @@ impl MigrationShell {
             .into_any_element()
     }
 
-    fn render_settings_entry_dropdown(&self, in_workspace: bool, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_settings_entry_dropdown(&self, in_workspace: bool, cx: &mut Context<Self>) -> AnyElement {
         let menu_ctx = SettingsEntryContext {
             in_workspace,
             active_conn_id: self.active_workspace_id.clone(),
@@ -386,7 +503,17 @@ impl MigrationShell {
         Button::new("islands-top-settings")
             .ghost()
             .small()
-            .icon(LucideIcon::Settings)
+            .when(in_workspace, |button| button.icon(LucideIcon::Settings))
+            .when(!in_workspace, |button| {
+                button
+                    .flex_1()
+                    .child(
+                        Icon::new(LucideIcon::SlidersHorizontal)
+                            .xsmall()
+                            .text_color(cx.theme().cyan),
+                    )
+                    .child(button_label("Settings"))
+            })
             .tooltip("Settings & Quick Actions")
             .dropdown_menu(move |menu: PopupMenu, window, cx| build_settings_entry_menu(menu, &menu_ctx, window, cx))
             .into_any_element()
@@ -765,6 +892,17 @@ fn build_settings_entry_menu(
             .on_click(move |_, _, cx| {
                 let _ = s4.update(cx, |this, cx| {
                     this.open_settings_section("keybindings", in_workspace, cx)
+                });
+            }),
+    );
+    let help_shell = shell.clone();
+    menu = menu.item(
+        PopupMenuItem::new("Online Help")
+            .icon(LucideIcon::FileText)
+            .on_click(move |_, _, cx| {
+                let _ = help_shell.update(cx, |this, cx| {
+                    this.welcome_modal = Some(WelcomeModal::Help);
+                    cx.notify();
                 });
             }),
     );
