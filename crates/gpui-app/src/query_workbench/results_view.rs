@@ -755,11 +755,13 @@ fn render_empty_results() -> AnyElement {
         .min_h(px(0.))
         .gap_2()
         .child(
-            Empty::new().flex_1().min_h(px(0.)).header(
-                EmptyHeader::new()
-                    .title(EmptyTitle::new().child(Label::new("Run a query to view results")))
-                    .description(EmptyDescription::new().child(Label::new("Rows and execution details appear here."))),
-            ),
+            crate::ui::empty_state(
+                None,
+                "Run a query to view results",
+                "Rows and execution details appear here.",
+            )
+            .flex_1()
+            .min_h(px(0.)),
         )
         .into_any_element()
 }

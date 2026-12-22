@@ -141,7 +141,7 @@ fn design_tokens_scales_preserve_datagrip_parity_invariants() {
     assert!(all_spaces[1..].iter().all(|step| step % GRID_STEP_PX == 0.0));
 
     assert!(std::hint::black_box(RADIUS_BUTTON) <= RADIUS_INPUT);
-    assert_eq!(std::hint::black_box(RADIUS_INPUT), RADIUS_CARD);
+    assert!(std::hint::black_box(RADIUS_INPUT) < RADIUS_CARD);
     assert!(std::hint::black_box(RADIUS_INPUT) < RADIUS_DIALOG);
     assert_eq!(std::hint::black_box(RADIUS_BADGE_PILL), RADIUS_FULL);
 

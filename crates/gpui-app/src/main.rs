@@ -18,7 +18,12 @@ mod security;
 mod server_admin;
 mod settings;
 mod table_copy_port;
+mod ui;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     app::run()
 }
+
+#[cfg(test)]
+#[path = "tests/style_guard_tests.rs"]
+mod style_guard_tests;

@@ -9,17 +9,18 @@ fn brand_theme_presets_deserialize_cleanly() {
 
     assert_eq!(light.name.as_ref(), "Islands Light");
     assert_eq!(light.mode, ThemeMode::Light);
-    assert_eq!(light.colors.background.as_deref(), Some("#eaecf0"));
-    assert_eq!(light.colors.primary.as_deref(), Some("#3574f0"));
+    assert_eq!(light.colors.background.as_deref(), Some("#f3f3f3"));
+    assert_eq!(light.colors.primary.as_deref(), Some("#2563eb"));
     assert_eq!(light.colors.sidebar.as_deref(), Some("#ffffff"));
     assert!(light.highlight.is_some());
+    assert_eq!((light.radius, light.radius_lg), (Some(4), Some(6)));
 
     assert_eq!(dark.name.as_ref(), "Islands Dark");
     assert_eq!(dark.mode, ThemeMode::Dark);
-    assert_eq!(dark.colors.background.as_deref(), Some("#23252a"));
-    assert_eq!(dark.colors.sidebar.as_deref(), Some("#191a1e"));
-    assert_eq!(dark.colors.popover.as_deref(), Some("#26282e"));
-    assert_eq!(dark.colors.success.as_deref(), Some("#10a37f"));
+    assert_eq!(dark.colors.background.as_deref(), Some("#131313"));
+    assert_eq!(dark.colors.sidebar.as_deref(), Some("#1b1b1b"));
+    assert_eq!(dark.colors.popover.as_deref(), Some("#1f1f1f"));
+    assert_eq!(dark.colors.success.as_deref(), Some("#10b981"));
     assert!(dark.highlight.is_some());
 }
 

@@ -11,7 +11,7 @@ use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
 };
 use gpui_kit::{
-    div, hsla, px, AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _,
+    div, px, AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window,
 };
 
@@ -142,7 +142,7 @@ impl MigrationShell {
             .id("welcome-modal-backdrop")
             .absolute()
             .inset_0()
-            .bg(hsla(0., 0., 0., 0.55))
+            .bg(cx.theme().overlay)
             .flex()
             .items_center()
             .justify_center()

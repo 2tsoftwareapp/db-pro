@@ -4,7 +4,6 @@ use gpui_kit::component::{
     alert::Alert,
     button::{Button, ButtonVariants},
     date_picker::DatePicker,
-    empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     input::{Input, Textarea},
     label::Label,
     scroll::ScrollableElement as _,
@@ -996,19 +995,13 @@ fn render_empty_preview(filter_applied: bool, cx: &Context<QueryWorkbench>) -> g
         )
     };
     preview_state(
-        Empty::new()
-            .max_w(px(560.))
-            .header(
-                EmptyHeader::new()
-                    .media(
-                        EmptyMedia::new()
-                            .with_variant(EmptyMediaVariant::Icon)
-                            .child(Icon::new(icon).size(px(20.)).text_color(cx.theme().muted_foreground)),
-                    )
-                    .title(EmptyTitle::new().child(Label::new(title)))
-                    .description(EmptyDescription::new().child(Label::new(description))),
-            )
-            .into_any_element(),
+        crate::ui::empty_state(
+            Some(Icon::new(icon).size(px(20.)).text_color(cx.theme().muted_foreground)),
+            title,
+            description,
+        )
+        .max_w(px(560.))
+        .into_any_element(),
     )
 }
 

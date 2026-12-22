@@ -11,7 +11,7 @@ use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, StyledExt as _,
 };
 use gpui_kit::{
-    div, hsla, px, AnyElement, Context, InteractiveElement as _, IntoElement as _, KeyDownEvent, MouseButton,
+    div, px, AnyElement, Context, InteractiveElement as _, IntoElement as _, KeyDownEvent, MouseButton,
     ParentElement as _, Styled as _,
 };
 
@@ -89,7 +89,7 @@ impl MigrationShell {
             .items_center()
             .justify_center()
             .p_6()
-            .bg(hsla(0., 0., 0., 0.55))
+            .bg(cx.theme().overlay)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| this.request_close_editor(cx)),

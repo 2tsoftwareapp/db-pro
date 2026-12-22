@@ -60,7 +60,7 @@ pub(crate) fn render_value_inspector_dialog(
         .flex()
         .items_center()
         .justify_center()
-        .bg(gpui_kit::hsla(0., 0., 0., 0.45))
+        .bg(cx.theme().overlay)
         .p_6()
         .occlude()
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {

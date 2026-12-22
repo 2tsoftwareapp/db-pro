@@ -1,6 +1,5 @@
-//! Design scale shared by the egui shell and the GPUI app: spacing, radius, type sizes, icon
-//! sizes, strokes, elevation and motion. Plain numbers only, so neither UI toolkit leaks into the
-//! other; each app converts them to its own units.
+//! Design scale for the GPUI app: spacing, radius, type sizes, icon sizes, strokes, elevation
+//! and motion. Plain numbers only; the app converts them to UI units.
 
 // ── 1. Spacing scale (4px base grid) ─────────────────────────────────────────
 
@@ -32,28 +31,28 @@ pub const SHELL_SPLIT_INSET: f32 = SPACE_SM;
 
 // ── 2. Corner radius scale ───────────────────────────────────────────────────
 
-pub const RADIUS_XS: f32 = 4.0;
-pub const RADIUS_SM: f32 = 6.0;
-pub const RADIUS_MD: f32 = 8.0;
-pub const RADIUS_LG: f32 = 12.0;
+pub const RADIUS_XS: f32 = 2.0;
+pub const RADIUS_SM: f32 = 4.0;
+pub const RADIUS_MD: f32 = 6.0;
+pub const RADIUS_LG: f32 = 8.0;
 pub const RADIUS_XL: f32 = 16.0;
 pub const RADIUS_2XL: f32 = 24.0;
 pub const RADIUS_FULL: f32 = 999.0;
 
 // Radius roles. Buttons use 6, fields and cards use 8, dialogs use 12.
 // Component contracts consume these roles; they are not renderer-specific.
-pub const RADIUS_BUTTON: f32 = RADIUS_SM; // 6.0
-pub const RADIUS_ICON_BUTTON: f32 = RADIUS_SM; // 6.0
-pub const RADIUS_INPUT: f32 = RADIUS_MD; // 8.0
-pub const RADIUS_DROPDOWN: f32 = RADIUS_MD; // 8.0
-pub const RADIUS_POPOVER: f32 = RADIUS_MD; // 8.0
-pub const RADIUS_CARD: f32 = RADIUS_MD; // 8.0
-pub const RADIUS_DIALOG: f32 = RADIUS_LG; // 12.0
-pub const RADIUS_COMPOSER: f32 = RADIUS_XL; // 16.0
-pub const RADIUS_BADGE: f32 = RADIUS_FULL; // 999.0
-pub const RADIUS_BADGE_PILL: f32 = RADIUS_FULL; // 999.0
-pub const RADIUS_TOAST: f32 = RADIUS_MD; // 8.0
-pub const RADIUS_CODE_BLOCK: f32 = RADIUS_MD; // 8.0
+pub const RADIUS_BUTTON: f32 = RADIUS_SM;
+pub const RADIUS_ICON_BUTTON: f32 = RADIUS_SM;
+pub const RADIUS_INPUT: f32 = RADIUS_SM;
+pub const RADIUS_DROPDOWN: f32 = RADIUS_MD;
+pub const RADIUS_POPOVER: f32 = RADIUS_MD;
+pub const RADIUS_CARD: f32 = RADIUS_MD;
+pub const RADIUS_DIALOG: f32 = RADIUS_LG;
+pub const RADIUS_COMPOSER: f32 = RADIUS_XL;
+pub const RADIUS_BADGE: f32 = RADIUS_FULL;
+pub const RADIUS_BADGE_PILL: f32 = RADIUS_FULL;
+pub const RADIUS_TOAST: f32 = RADIUS_MD;
+pub const RADIUS_CODE_BLOCK: f32 = RADIUS_MD;
 
 // ── 3. Typography scale & font helpers ───────────────────────────────────────
 

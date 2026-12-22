@@ -846,7 +846,7 @@ fn render_workspace_badge_label(
                 .justify_center()
                 .text_size(tokens::text_badge())
                 .font_semibold()
-                .text_color(gpui_kit::rgb(0xffffff))
+                .text_color(gpui_kit::white())
                 .child(badge_letter.to_owned()),
         )
         .child(

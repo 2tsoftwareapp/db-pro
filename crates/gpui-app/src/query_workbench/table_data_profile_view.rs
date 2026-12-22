@@ -7,8 +7,6 @@ use bigdecimal::BigDecimal;
 use chrono::{DateTime, NaiveDate, NaiveDateTime};
 use db_pro_protocol::{UiCell, UiQueryResult};
 use gpui_kit::component::{
-    empty::{Empty, EmptyDescription, EmptyHeader, EmptyTitle},
-    label::Label,
     scroll::ScrollableElement as _,
     table::{Column, DataTable, TableDelegate, TableState},
     tag::Tag,
@@ -451,14 +449,9 @@ pub(crate) fn render_table_profile_view(
 }
 
 fn render_profile_empty(title: &'static str, description: &'static str) -> AnyElement {
-    Empty::new()
+    crate::ui::empty_state(None, title, description)
         .flex_1()
         .min_h(px(0.))
-        .header(
-            EmptyHeader::new()
-                .title(EmptyTitle::new().child(Label::new(title)))
-                .description(EmptyDescription::new().child(Label::new(description))),
-        )
         .into_any_element()
 }
 

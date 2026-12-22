@@ -1005,29 +1005,23 @@ fn render_empty_table_list(no_tables: bool, cx: &mut Context<QueryWorkbench>) ->
     } else {
         "No matching tables"
     };
-    Empty::new()
-        .header(
-            EmptyHeader::new()
-                .media(
-                    EmptyMedia::new()
-                        .with_variant(EmptyMediaVariant::Icon)
-                        .child(Icon::new(LucideIcon::Table)),
-                )
-                .title(EmptyTitle::new().child(message))
-                .description(EmptyDescription::new().child(if no_tables {
-                    "Reload the schema to check for tables."
-                } else {
-                    "Try another filter or reload the schema."
-                })),
-        )
-        .child(
-            Button::new("empty-reload-schema")
-                .secondary()
-                .small()
-                .label("Reload")
-                .on_click(cx.listener(|this, _, _, cx| this.reload_sidebar_schema(cx))),
-        )
-        .into_any_element()
+    crate::ui::empty_state(
+        Some(Icon::new(LucideIcon::Table)),
+        message,
+        if no_tables {
+            "Reload the schema to check for tables."
+        } else {
+            "Try another filter or reload the schema."
+        },
+    )
+    .child(
+        Button::new("empty-reload-schema")
+            .secondary()
+            .small()
+            .label("Reload")
+            .on_click(cx.listener(|this, _, _, cx| this.reload_sidebar_schema(cx))),
+    )
+    .into_any_element()
 }
 
 fn render_virtual_table_row(
