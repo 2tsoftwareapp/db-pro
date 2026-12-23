@@ -1,123 +1,103 @@
-//! Connection editor modal status chip, feedback banners, discard confirmation, and footer actions.
+//! Test result banner, discard confirmation, and the dialog's footer.
 
+use super::parts::button_label;
+use crate::app::islands_welcome_center::secondary_button;
+use crate::app::theme::error_accent;
 use crate::app::{tokens, ConnectionOperation, MigrationShell};
-use crate::connection_editor::ConnectionEditor;
+use crate::connection_editor::{ConnectionEditor, ConnectionEditorTab};
 use db_pro_protocol::{UiCommand, UiDriver};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
-    label::Label,
     spinner::Spinner,
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
 };
-use gpui_kit::{div, px, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _};
+use gpui_kit::gpui::prelude::FluentBuilder as _;
+use gpui_kit::{div, AnyElement, Context, Hsla, IntoElement as _, ParentElement as _, Styled as _};
 
 impl MigrationShell {
-    pub(super) fn render_inline_test_chip(&self, editor: &ConnectionEditor, cx: &Context<Self>) -> AnyElement {
-        let is_testing = self
-            .pending_connection
-            .as_ref()
-            .is_some_and(|pending| pending.operation == ConnectionOperation::Test);
-        if is_testing {
-            return render_status_chip(
-                Spinner::new().xsmall().color(cx.theme().primary).into_any_element(),
-                "Testing connection…",
-                cx.theme().foreground,
-                cx,
-            );
-        }
-        if editor.test_valid && editor.test_matches_current(cx) {
-            return render_status_chip(
-                Icon::new(LucideIcon::CircleCheck)
-                    .size(px(14.))
-                    .text_color(cx.theme().success)
-                    .into_any_element(),
-                "Connection verified",
-                cx.theme().success,
-                cx,
-            );
-        }
-        if editor.error.is_some() {
-            return render_status_chip(
-                Icon::new(LucideIcon::CircleX)
-                    .size(px(14.))
-                    .text_color(cx.theme().danger)
-                    .into_any_element(),
-                "Check required",
-                cx.theme().danger,
-                cx,
-            );
-        }
-        div().into_any_element()
-    }
-
-    pub(super) fn render_editor_feedback(
-        &self,
-        editor: &ConnectionEditor,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let has_error = editor.error.is_some();
-        let has_success = editor.test_valid && editor.test_matches_current(cx);
-        if !has_error && !has_success && !self.confirm_discard {
-            return None;
-        }
-        let mut feedback = div().flex().flex_col().gap_2().px_5().pb_3();
+    /// The outcome of the last test or save, shown above the active tab.
+    pub(super) fn render_editor_result(&self, editor: &ConnectionEditor, cx: &mut Context<Self>) -> Option<AnyElement> {
         if let Some(error) = editor.error.clone() {
-            feedback = feedback.child(
-                div()
-                    .px_3()
-                    .py_2()
-                    .rounded(cx.theme().radius)
-                    .border_1()
-                    .border_color(cx.theme().danger)
-                    .text_size(tokens::text_caption())
-                    .text_color(cx.theme().danger)
-                    .child(Label::new(error).text_color(cx.theme().danger)),
-            );
+            let hint = (editor.editing_id.is_some() && editor.template.driver != UiDriver::Sqlite)
+                .then(|| "Test connection uses only the password typed here, not the saved one.".to_owned());
+            let actions = self.render_error_actions(cx);
+            return Some(result_banner(
+                LucideIcon::CircleX,
+                error_accent(cx.theme()),
+                "Connection problem",
+                error,
+                hint,
+                Some(actions),
+                cx,
+            ));
         }
-        if has_error && editor.editing_id.is_some() && editor.template.driver != UiDriver::Sqlite {
-            let hint = "Test connection uses only the password typed here, not the saved one.";
-            feedback = feedback.child(
-                div()
-                    .text_size(tokens::text_caption())
-                    .text_color(cx.theme().muted_foreground)
-                    .child(Label::new(hint).text_color(cx.theme().muted_foreground)),
-            );
-        }
-        if has_success {
-            feedback = feedback.child(
-                div()
-                    .px_3()
-                    .py_2()
-                    .rounded(cx.theme().radius)
-                    .border_1()
-                    .border_color(cx.theme().success)
-                    .text_size(tokens::text_caption())
-                    .text_color(cx.theme().success)
-                    .child(
-                        Label::new("Connection test succeeded for the current form values.")
-                            .text_color(cx.theme().success),
-                    ),
-            );
-        }
-        if self.confirm_discard {
-            feedback = feedback.child(self.render_discard_confirmation(cx));
-        }
-        Some(feedback.into_any_element())
+        (editor.test_valid && editor.test_matches_current(cx)).then(|| {
+            result_banner(
+                LucideIcon::CircleCheck,
+                cx.theme().success,
+                "Connection succeeded",
+                "The test passed for the current form values.".to_owned(),
+                None,
+                None,
+                cx,
+            )
+        })
     }
 
-    fn render_discard_confirmation(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// Ways out of a failed test, offered inside the error banner.
+    fn render_error_actions(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .gap_2()
+            .pt_2()
+            .text_color(cx.theme().foreground)
+            .child(
+                Button::new("error-review-host")
+                    .outline()
+                    .small()
+                    .h_7()
+                    .bg(cx.theme().secondary)
+                    .icon(LucideIcon::MapPinPen)
+                    .child(button_label("Review Host"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(editor) = &mut this.editor {
+                            editor.active_tab = ConnectionEditorTab::General;
+                        }
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::new("error-retry-test")
+                    .outline()
+                    .small()
+                    .h_7()
+                    .bg(cx.theme().secondary)
+                    .border_color(error_accent(cx.theme()).opacity(0.4))
+                    .text_color(error_accent(cx.theme()))
+                    .icon(LucideIcon::RefreshCw)
+                    .child(button_label("Retry Test"))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if this.pending_connection.is_none() && this.sync_url_only_before_submit(window, cx) {
+                            this.submit_connection(ConnectionOperation::Test, cx);
+                        }
+                    })),
+            )
+            .into_any_element()
+    }
+
+    pub(super) fn render_discard_confirmation(&self, cx: &mut Context<Self>) -> AnyElement {
         div()
             .flex()
             .items_center()
             .justify_between()
             .gap_3()
-            .px_3()
+            .px_6()
             .py_2()
-            .rounded(cx.theme().radius)
-            .border_1()
+            .border_t_1()
             .border_color(cx.theme().warning)
-            .child(Label::new("Discard unsaved connection changes?"))
+            .text_size(tokens::welcome_ui())
+            .child("Discard unsaved connection changes?")
             .child(
                 div()
                     .flex()
@@ -155,52 +135,60 @@ impl MigrationShell {
             .pending_connection
             .as_ref()
             .is_some_and(|pending| pending.operation == ConnectionOperation::Test);
-        let is_saving = self.pending_connection.as_ref().is_some_and(|pending| {
-            matches!(
-                pending.operation,
-                ConnectionOperation::Apply | ConnectionOperation::SaveAndClose
-            )
-        });
-        let palette = crate::app::theme::islands_palette(cx.theme());
+        let is_saving = pending && !is_testing;
         div()
             .flex()
             .items_center()
             .justify_between()
             .flex_shrink_0()
             .w_full()
-            .px_4()
-            .py_2p5()
+            .px_6()
+            .py_4()
+            .bg(cx.theme().secondary)
             .border_t_1()
-            .border_color(palette.island_border)
-            .bg(palette.shell_bg)
+            .border_color(cx.theme().border)
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_2()
-                    .child(
-                        Button::new("connection-editor-help")
-                            .ghost()
-                            .small()
-                            .icon(LucideIcon::Info)
-                            .tooltip("Connection Shortcuts & Help")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.welcome_modal = Some(crate::app::islands_modals::WelcomeModal::Help);
-                                cx.notify();
-                            })),
-                    )
-                    .child(self.render_test_connection_button(pending, is_testing, cx)),
+                    .gap_3()
+                    .child(self.render_test_connection_button(pending, is_testing, cx))
+                    .children(self.render_test_status(editor, is_testing, cx)),
             )
-            .child(self.render_submit_actions(editor, pending, is_saving, cx))
+            .child(self.render_submit_actions(pending, is_saving, cx))
             .into_any_element()
     }
 
+    fn render_test_status(
+        &self,
+        editor: &ConnectionEditor,
+        is_testing: bool,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        let (icon, label, color) = if is_testing {
+            let spinner = Spinner::new().xsmall().color(cx.theme().primary).into_any_element();
+            (spinner, "Testing connection\u{2026}", cx.theme().foreground)
+        } else if editor.test_valid && editor.test_matches_current(cx) {
+            let icon = Icon::new(LucideIcon::CircleCheck)
+                .xsmall()
+                .text_color(cx.theme().success);
+            (icon.into_any_element(), "Verified", cx.theme().success)
+        } else if editor.error.is_some() {
+            let icon = Icon::new(LucideIcon::CircleX)
+                .xsmall()
+                .text_color(error_accent(cx.theme()));
+            (icon.into_any_element(), "Check required", error_accent(cx.theme()))
+        } else {
+            return None;
+        };
+        Some(render_status_chip(icon, label, color, cx))
+    }
+
     fn render_test_connection_button(&self, pending: bool, is_testing: bool, cx: &mut Context<Self>) -> AnyElement {
-        Button::new("test-connection")
-            .ghost()
-            .small()
-            .label(if is_testing { "Cancel test" } else { "Test Connection" })
-            .text_color(cx.theme().link)
+        secondary_button("test-connection", cx)
+            .text_size(tokens::welcome_caption())
+            .icon(Icon::new(LucideIcon::Activity).text_color(cx.theme().info))
+            .child(button_label(if is_testing { "Cancel test" } else { "Test Connection" }))
             .disabled(pending && !is_testing)
             .on_click(cx.listener(|this, _, window, cx| {
                 if let Some(pending) = this
@@ -224,42 +212,32 @@ impl MigrationShell {
             .into_any_element()
     }
 
-    fn render_submit_actions(
-        &self,
-        _editor: &ConnectionEditor,
-        pending: bool,
-        is_saving: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn render_submit_actions(&self, pending: bool, is_saving: bool, cx: &mut Context<Self>) -> AnyElement {
         div()
             .flex()
             .items_center()
             .gap_2()
             .child(
                 Button::new("cancel-connection-edit")
-                    .secondary()
-                    .small()
-                    .label("Cancel")
+                    .ghost()
+                    .h_9()
+                    .px_4()
+                    .rounded(cx.theme().radius_lg)
+                    .text_size(tokens::welcome_caption())
+                    .text_color(cx.theme().muted_foreground)
+                    .child(button_label("Cancel"))
                     .on_click(cx.listener(|this, _, _, cx| this.request_close_editor(cx))),
-            )
-            .child(
-                Button::new("apply-connection")
-                    .secondary()
-                    .small()
-                    .label("Apply")
-                    .disabled(pending)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        if this.sync_url_only_before_submit(window, cx) {
-                            this.submit_connection(ConnectionOperation::Apply, cx);
-                        }
-                    })),
             )
             .child(
                 Button::new("save-connection")
                     .primary()
-                    .small()
+                    .h_9()
+                    .px_4()
+                    .rounded(cx.theme().radius_lg)
+                    .text_size(tokens::welcome_caption())
+                    .icon(LucideIcon::Check)
                     .loading(is_saving)
-                    .label("OK")
+                    .child(button_label("Save"))
                     .disabled(pending)
                     .on_click(cx.listener(|this, _, window, cx| {
                         if this.sync_url_only_before_submit(window, cx) {
@@ -286,6 +264,46 @@ impl MigrationShell {
     }
 }
 
+fn result_banner(
+    icon: LucideIcon,
+    accent: Hsla,
+    title: &'static str,
+    detail: String,
+    hint: Option<String>,
+    actions: Option<AnyElement>,
+    cx: &Context<MigrationShell>,
+) -> AnyElement {
+    div()
+        .flex()
+        .gap_2()
+        .p_3()
+        .rounded(cx.theme().radius_lg)
+        .border_1()
+        .border_color(accent.opacity(0.4))
+        .bg(accent.opacity(0.1))
+        .text_size(tokens::welcome_ui())
+        .line_height(tokens::dialog_line_body())
+        .child(Icon::new(icon).small().text_color(accent))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .text_size(tokens::welcome_caption())
+                        .font_medium()
+                        .text_color(accent)
+                        .child(title),
+                )
+                .child(detail)
+                .when_some(hint, |view, hint| {
+                    view.child(div().text_color(cx.theme().muted_foreground).child(hint))
+                })
+                .children(actions),
+        )
+        .into_any_element()
+}
+
 fn render_status_chip(
     icon: AnyElement,
     label: &str,
@@ -295,14 +313,16 @@ fn render_status_chip(
     div()
         .flex()
         .items_center()
-        .gap_1p5()
-        .px_2p5()
+        .gap_1()
+        .px_2()
         .py_1()
         .rounded(cx.theme().radius)
-        .bg(cx.theme().secondary)
+        .bg(color.opacity(0.15))
         .border_1()
-        .border_color(cx.theme().border)
-        .text_size(tokens::text_caption())
+        .border_color(color.opacity(0.3))
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_size(tokens::welcome_caption())
+        .line_height(tokens::dialog_line_caption())
         .text_color(color)
         .child(icon)
         .child(label.to_owned())

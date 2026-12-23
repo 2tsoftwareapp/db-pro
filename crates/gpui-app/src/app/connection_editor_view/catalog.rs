@@ -1,0 +1,238 @@
+//! Left column of the dialog: the searchable list of bundled drivers.
+
+use db_pro_protocol::UiDriver;
+use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::component::{
+    input::Input, scroll::ScrollableElement as _, ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
+};
+use gpui_kit::gpui::prelude::FluentBuilder as _;
+use gpui_kit::{
+    div, AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _,
+};
+
+use crate::app::theme::{driver_accent_color, driver_short_tag, surface_lowest};
+use crate::app::{tokens, MigrationShell};
+use crate::connection_editor::{ConnectionEditor, DriverGroup};
+
+use super::parts::{tile, TileKind};
+
+pub(super) const DIALOG_DRIVERS: [(&str, UiDriver); 6] = [
+    ("PostgreSQL", UiDriver::Postgres),
+    ("MySQL / MariaDB", UiDriver::Mysql),
+    ("SQLite", UiDriver::Sqlite),
+    ("Microsoft SQL Server", UiDriver::SqlServer),
+    ("Oracle", UiDriver::Oracle),
+    ("MongoDB", UiDriver::MongoDb),
+];
+
+const GROUPS: [(DriverGroup, &str); 3] = [
+    (DriverGroup::All, "All 6"),
+    (DriverGroup::Sql, "SQL"),
+    (DriverGroup::NoSql, "NoSQL"),
+];
+
+pub(super) fn driver_key(driver: UiDriver) -> &'static str {
+    match driver {
+        UiDriver::Postgres => "postgres",
+        UiDriver::Mysql => "mysql",
+        UiDriver::SqlServer => "sqlserver",
+        UiDriver::Sqlite => "sqlite",
+        UiDriver::Oracle => "oracle",
+        UiDriver::MongoDb => "mongodb",
+    }
+}
+
+/// Drivers of `group` whose name contains `query`, ignoring case.
+pub(super) fn matching_drivers(group: DriverGroup, query: &str) -> Vec<(&'static str, UiDriver)> {
+    let query = query.trim().to_ascii_lowercase();
+    DIALOG_DRIVERS
+        .into_iter()
+        .filter(|(label, driver)| {
+            let in_group = match group {
+                DriverGroup::All => true,
+                DriverGroup::Sql => *driver != UiDriver::MongoDb,
+                DriverGroup::NoSql => *driver == UiDriver::MongoDb,
+            };
+            in_group && label.to_ascii_lowercase().contains(&query)
+        })
+        .collect()
+}
+
+impl MigrationShell {
+    pub(super) fn render_driver_catalog(&self, editor: &ConnectionEditor, cx: &mut Context<Self>) -> AnyElement {
+        let query = editor.driver_filter_input.read(cx).value().to_string();
+        let drivers = matching_drivers(editor.driver_group, &query);
+        let (sql, nosql): (Vec<_>, Vec<_>) = drivers.into_iter().partition(|(_, d)| *d != UiDriver::MongoDb);
+        let mut list = div().flex().flex_col().gap_4().px_4().pt_2().pb_4();
+        for (title, rows) in [("SQL DATABASES", sql), ("DOCUMENT & NOSQL", nosql)] {
+            if rows.is_empty() {
+                continue;
+            }
+            let mut group = div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(group_heading(title, rows.len(), cx));
+            for (label, driver) in rows {
+                group = group.child(driver_row(label, driver, editor.template.driver == driver, cx));
+            }
+            list = list.child(group);
+        }
+        div()
+            .w(tokens::dialog_catalog_width())
+            .flex_shrink_0()
+            .h_full()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .bg(surface_lowest(cx.theme()))
+            .border_r_1()
+            .border_color(cx.theme().border)
+            .child(self.render_catalog_search(editor, cx))
+            .child(div().flex_1().min_h_0().overflow_y_scrollbar().child(list))
+            .into_any_element()
+    }
+
+    fn render_catalog_search(&self, editor: &ConnectionEditor, cx: &mut Context<Self>) -> AnyElement {
+        let mut chips = div().flex().flex_wrap().gap_1p5();
+        for (group, label) in GROUPS {
+            chips = chips.child(group_chip(group, label, editor.driver_group == group, cx));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .px_4()
+            .pt_4()
+            .pb_2()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(
+                Input::new(&editor.driver_filter_input)
+                    .prefix(Icon::new(LucideIcon::Search).small())
+                    .h_9()
+                    .rounded(cx.theme().radius_lg)
+                    .bg(cx.theme().secondary)
+                    .text_size(tokens::welcome_ui()),
+            )
+            .child(chips)
+            .into_any_element()
+    }
+}
+
+fn group_chip(group: DriverGroup, label: &'static str, active: bool, cx: &mut Context<MigrationShell>) -> AnyElement {
+    let info = cx.theme().info;
+    div()
+        .id(label)
+        .px_2()
+        .py_0p5()
+        .rounded(cx.theme().radius)
+        .border_1()
+        .cursor_pointer()
+        .text_size(tokens::welcome_caption())
+        .line_height(tokens::dialog_line_label())
+        .font_medium()
+        .when(active, |chip| {
+            chip.bg(info.opacity(0.15))
+                .border_color(info.opacity(0.3))
+                .text_color(info)
+        })
+        .when(!active, |chip| {
+            chip.bg(cx.theme().secondary)
+                .border_color(cx.theme().border)
+                .text_color(cx.theme().muted_foreground)
+        })
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if let Some(editor) = &mut this.editor {
+                editor.driver_group = group;
+            }
+            cx.notify();
+        }))
+        .child(label)
+        .into_any_element()
+}
+
+pub(super) fn driver_icon(driver: UiDriver) -> LucideIcon {
+    match driver {
+        UiDriver::Postgres => LucideIcon::Rows3,
+        UiDriver::Mysql | UiDriver::SqlServer => LucideIcon::Server,
+        UiDriver::Sqlite | UiDriver::Oracle => LucideIcon::Database,
+        UiDriver::MongoDb => LucideIcon::Leaf,
+    }
+}
+
+fn group_heading(title: &'static str, count: usize, cx: &Context<MigrationShell>) -> AnyElement {
+    div()
+        .flex()
+        .justify_between()
+        .px_1()
+        .text_size(tokens::welcome_caption())
+        .line_height(tokens::dialog_line_caption())
+        .text_color(cx.theme().muted_foreground)
+        .child(div().font_medium().child(title))
+        .child(count.to_string())
+        .into_any_element()
+}
+
+fn driver_row(label: &'static str, driver: UiDriver, selected: bool, cx: &mut Context<MigrationShell>) -> AnyElement {
+    let accent = driver_accent_color(driver_key(driver), cx.theme());
+    div()
+        .id(driver_key(driver))
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .px_2()
+        .rounded(cx.theme().radius_lg)
+        .cursor_pointer()
+        .line_height(tokens::dialog_line_body())
+        .when(selected, |row| {
+            row.py(tokens::dialog_row_padding())
+                .border_1()
+                .bg(cx.theme().info.opacity(0.15))
+                .border_color(cx.theme().info.opacity(0.3))
+        })
+        .when(!selected, |row| {
+            row.py_1p5()
+                .text_color(cx.theme().muted_foreground)
+                .hover(|row| row.bg(cx.theme().secondary))
+        })
+        .on_click(cx.listener(move |this, _, window, cx| {
+            if let Some(editor) = &mut this.editor {
+                editor.switch_driver(driver, window, cx);
+            }
+            cx.notify();
+        }))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .min_w_0()
+                .child(tile(driver_icon(driver), accent, TileKind::Row, cx))
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(tokens::welcome_ui())
+                        .when(selected, |name| name.font_semibold())
+                        .child(label),
+                ),
+        )
+        .child(
+            div()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_size(tokens::welcome_caption())
+                .text_color(if selected {
+                    cx.theme().info
+                } else {
+                    cx.theme().muted_foreground
+                })
+                .child(driver_short_tag(driver_key(driver))),
+        )
+        .into_any_element()
+}
+
+#[cfg(test)]
+#[path = "tests/catalog_tests.rs"]
+mod tests;

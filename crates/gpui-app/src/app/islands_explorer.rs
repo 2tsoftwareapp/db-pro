@@ -292,7 +292,7 @@ impl MigrationShell {
     ) -> AnyElement {
         let pinned_id = pinned_default_connection_id(cx);
         let mut list = div().flex().flex_col().gap_1p5();
-        for conn in connections.iter().take(6) {
+        for conn in connections {
             list = list.child(self.render_saved_connection_row(conn, pinned_id.as_deref(), palette, cx));
         }
 

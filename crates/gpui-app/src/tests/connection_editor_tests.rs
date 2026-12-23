@@ -1,9 +1,6 @@
 use db_pro_protocol::{UiConnectionDraft, UiDriver, UiSslMode};
 
-use super::{
-    apply_parsed_uri_to_draft, default_port_for_driver, format_connection_url_preview, parse_connection_uri,
-    ConnectionEditorTab, DialogCategory,
-};
+use super::{apply_parsed_uri_to_draft, default_port_for_driver, format_connection_url_preview, parse_connection_uri};
 
 #[test]
 fn default_ports_cover_all_supported_drivers() {
@@ -92,13 +89,4 @@ fn format_connection_url_preview_omits_password() {
         ..UiConnectionDraft::default()
     };
     assert_eq!(format_connection_url_preview(&sqlite), "sqlite:///tmp/demo.db");
-}
-
-#[test]
-fn dialog_category_and_tab_enums_are_distinct() {
-    assert_ne!(DialogCategory::DataSources, DialogCategory::Drivers);
-    assert_ne!(DialogCategory::Cloud, DialogCategory::Options);
-    assert_ne!(ConnectionEditorTab::General, ConnectionEditorTab::Options);
-    assert_ne!(ConnectionEditorTab::SshSsl, ConnectionEditorTab::Schemas);
-    assert_ne!(ConnectionEditorTab::Schemas, ConnectionEditorTab::Advanced);
 }

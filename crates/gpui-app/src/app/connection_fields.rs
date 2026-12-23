@@ -1,10 +1,11 @@
+use crate::app::theme::surface_lowest;
 use crate::app::tokens;
 use db_pro_protocol::{UiConnectionDraft, UiDriver, UiSslMode};
 use gpui_kit::component::{
     input::{Input, Textarea},
     label::Label,
-    Sizable as _,
 };
+use gpui_kit::component::{StyledExt as _, Theme};
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{div, px, AnyElement, IntoElement as _, ParentElement as _, Styled as _};
 
@@ -32,30 +33,30 @@ pub(super) fn field_visible(key: FieldKey, draft: &UiConnectionDraft) -> bool {
     }
 }
 
-pub(super) fn render_field(field: &FieldInput, driver: UiDriver) -> AnyElement {
-    let control = render_field_control(field);
-    div()
-        .flex()
-        .flex_col()
-        .gap_1p5()
-        .flex_1()
-        .min_w(px(240.))
-        .child(Label::new(field.key.label_for_driver(driver)))
-        .child(control)
-        .into_any_element()
-}
-
-pub(super) fn render_field_control(field: &FieldInput) -> AnyElement {
+/// The bare input for `field`, filled with `fill` so it reads as a well inside its card.
+pub(super) fn render_field_control(field: &FieldInput, theme: &Theme) -> AnyElement {
+    let (fill, radius) = (surface_lowest(theme), theme.radius_lg);
     match &field.state {
         FieldState::Single(state) => {
-            let input = Input::new(state).small();
+            // Inputs size their own text, so it is set here rather than on a wrapper.
+            let size = if matches!(field.key, FieldKey::Name | FieldKey::Group | FieldKey::Tags) {
+                tokens::welcome_ui()
+            } else {
+                tokens::welcome_caption()
+            };
+            let input = Input::new(state).h_9().rounded(radius).bg(fill).text_size(size);
             if field.key == FieldKey::Password {
                 input.mask_toggle().w_full().into_any_element()
             } else {
                 input.w_full().into_any_element()
             }
         }
-        FieldState::Multi(state) => Textarea::new(state).h(px(80.)).w_full().into_any_element(),
+        FieldState::Multi(state) => Textarea::new(state)
+            .h(px(80.))
+            .w_full()
+            .rounded(radius)
+            .bg(fill)
+            .into_any_element(),
     }
 }
 
@@ -63,10 +64,12 @@ pub(super) fn render_path_field(
     field: &FieldInput,
     driver: UiDriver,
     browse_button: AnyElement,
-    muted_foreground: gpui_kit::gpui::Hsla,
+    theme: &Theme,
 ) -> AnyElement {
+    let (muted, fill) = (theme.muted_foreground, surface_lowest(theme));
+    let radius = theme.radius_lg;
     let FieldState::Single(state) = &field.state else {
-        return render_field(field, driver);
+        return render_field_control(field, theme);
     };
     div()
         .flex()
@@ -74,25 +77,36 @@ pub(super) fn render_path_field(
         .gap_1p5()
         .flex_1()
         .min_w(px(240.))
-        .child(Label::new(field.key.label_for_driver(driver)))
+        .text_size(tokens::welcome_caption())
+        .child(
+            div()
+                .line_height(tokens::dialog_line_label())
+                .font_medium()
+                .text_color(muted)
+                .child(field.key.label_for_driver(driver)),
+        )
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap_2()
                 .w_full()
-                .child(Input::new(state).small().flex_1())
+                .child(
+                    div().flex_1().font_family(theme.mono_font_family.clone()).child(
+                        Input::new(state)
+                            .h_9()
+                            .rounded(radius)
+                            .bg(fill)
+                            .text_size(tokens::welcome_caption()),
+                    ),
+                )
                 .child(browse_button),
         )
         .when(field.key == FieldKey::Database, |view| {
             view.child(
                 div()
-                    .text_size(tokens::text_caption())
-                    .text_color(muted_foreground)
-                    .child(
-                        Label::new("Choose an existing file or enter a path to create one.")
-                            .text_color(muted_foreground),
-                    ),
+                    .text_color(muted)
+                    .child(Label::new("Choose an existing file or enter a path to create one.").text_color(muted)),
             )
         })
         .into_any_element()

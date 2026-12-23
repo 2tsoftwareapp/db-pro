@@ -1,9 +1,7 @@
+use super::parts::button_label;
 use db_pro_protocol::UiDriver;
-use gpui_kit::component::{
-    button::{Button, ButtonVariants},
-    ActiveTheme as _,
-};
-use gpui_kit::{AnyElement, AppContext as _, Context, IntoElement as _};
+use gpui_kit::component::{button::Button, ActiveTheme as _};
+use gpui_kit::{AnyElement, AppContext as _, Context, IntoElement as _, ParentElement as _, Styled as _};
 
 use super::{super::connection_fields, super::MigrationShell};
 use crate::connection_editor::{FieldInput, FieldKey};
@@ -19,8 +17,12 @@ pub(super) fn render_path_field(field: &FieldInput, driver: UiDriver, cx: &mut C
         _ => ("sqlite-database-browse", "Choose SQLite database file"),
     };
     let browse_button = Button::new(id)
-        .label("Browse…")
-        .secondary()
+        .child(button_label("Browse"))
+        .outline()
+        .h_9()
+        .px_2p5()
+        .rounded(cx.theme().radius_lg)
+        .bg(cx.theme().secondary)
         .on_click(cx.listener(move |_, _, window, cx| {
             let window = window.window_handle();
             cx.spawn(async move |this, cx| {
@@ -40,7 +42,7 @@ pub(super) fn render_path_field(field: &FieldInput, driver: UiDriver, cx: &mut C
         }))
         .into_any_element();
 
-    connection_fields::render_path_field(field, driver, browse_button, cx.theme().muted_foreground)
+    connection_fields::render_path_field(field, driver, browse_button, cx.theme())
 }
 
 fn apply_selected_path(

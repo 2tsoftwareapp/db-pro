@@ -42,6 +42,62 @@ pub(crate) fn welcome_ui() -> Pixels {
     px(scale::FONT_SIZE_UI_LABEL)
 }
 
+pub(crate) fn dialog_width() -> Pixels {
+    px(scale::DIALOG_WIDTH)
+}
+
+pub(crate) fn dialog_catalog_width() -> Pixels {
+    px(scale::DIALOG_CATALOG_WIDTH)
+}
+
+pub(crate) fn dialog_environment_width() -> Pixels {
+    px(scale::DIALOG_ENVIRONMENT_WIDTH)
+}
+
+pub(crate) fn dialog_auth_width() -> Pixels {
+    px(scale::DIALOG_AUTH_WIDTH)
+}
+
+pub(crate) fn dialog_tls_mode_width() -> Pixels {
+    px(scale::DIALOG_TLS_MODE_WIDTH)
+}
+
+pub(crate) fn dialog_port_width() -> Pixels {
+    px(scale::DIALOG_PORT_WIDTH)
+}
+
+pub(crate) fn dialog_ssh_port_width() -> Pixels {
+    px(scale::DIALOG_SSH_PORT_WIDTH)
+}
+
+pub(crate) fn dialog_database_width() -> Pixels {
+    px(scale::DIALOG_DATABASE_WIDTH)
+}
+
+pub(crate) fn dialog_tab_height() -> Pixels {
+    px(scale::DIALOG_TAB_HEIGHT)
+}
+
+pub(crate) fn dialog_row_padding() -> Pixels {
+    px(scale::DIALOG_ROW_PADDING)
+}
+
+pub(crate) fn dialog_line_label() -> Pixels {
+    px(scale::DIALOG_LINE_LABEL)
+}
+
+pub(crate) fn dialog_line_caption() -> Pixels {
+    px(scale::DIALOG_LINE_CAPTION)
+}
+
+pub(crate) fn dialog_line_body() -> Pixels {
+    px(scale::DIALOG_LINE_BODY)
+}
+
+pub(crate) fn dialog_line_title() -> Pixels {
+    px(scale::DIALOG_LINE_TITLE)
+}
+
 pub(crate) fn text_headline() -> Pixels {
     px(scale::FONT_SIZE_HEADLINE)
 }
@@ -76,6 +132,10 @@ pub(crate) fn radius_sm() -> Pixels {
 
 pub(crate) fn radius_md() -> Pixels {
     px(scale::RADIUS_MD)
+}
+
+pub(crate) fn radius_lg() -> Pixels {
+    px(scale::RADIUS_LG)
 }
 
 pub(crate) fn radius_full() -> Pixels {

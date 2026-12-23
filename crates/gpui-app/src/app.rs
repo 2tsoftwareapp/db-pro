@@ -631,7 +631,7 @@ impl Render for MigrationShell {
         self.last_window_size = Some((viewport.width.as_f32(), viewport.height.as_f32()));
         self.apply_pending_view_state(window, cx);
         // The kit root resets the rem size every frame, so this only affects the welcome screen.
-        if self.hub_settings.is_none() && self.active_workspace().is_none() && self.editor.is_none() {
+        if self.hub_settings.is_none() && self.active_workspace().is_none() {
             window.set_rem_size(tokens::welcome_rem_size());
         }
         let content = self.render_active_view(cx);

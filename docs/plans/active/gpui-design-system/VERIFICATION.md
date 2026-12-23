@@ -37,3 +37,32 @@ Onboarding screen (Stitch "1. Onboarding (Empty State)"), uncommitted:
   alongside), cut from the `google/fonts` variable files with `fonttools varLib.instancer`
   (Inter at `opsz=14`). The variable files alone rendered every weight as regular.
 - The theme names both families, so the change applies to every screen.
+
+## Screen 2: Create Connection dialog
+
+Gates: `cargo +nightly fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
+`cargo test --workspace`.
+
+Captured dark and light: General at 1280x800, 1280x870 and 1440x900; SSH / SSL, Options, SQLite and
+the connection error state at 1280x870.
+
+Not verified: clicking through the dialog (driver switch, tab switch, Paste URI, Browse, Test, Save),
+the 1920x1080 size (the test display clamps windows), and the testing/success states.
+
+### Second pass against the Stitch screens
+
+Rendered the General, SSH / TLS and Options-error screens and aligned surfaces, inputs, chips, row
+and tile sizes, driver icons, endpoint strip, TLS badge, error actions and card order. Captured
+General, SSH / SSL and Options in dark and light at 1280x870.
+
+Not captured (display was off): the last header height, driver row gap, mono file paths and empty
+endpoint text.
+
+### Third pass: measured against the design
+
+Measured the three Stitch pages with their own `tailwind.config.js` in headless Chrome at 1280x870
+and applied sizes, line heights, radii, icon sizes and type sizes. Compared 2x crops side by side:
+General, SSH / SSL and Options (dark); General also in light. SSH and Options captured before the
+checkbox label alignment change.
+
+Gates: fmt, workspace clippy, gpui and design-token tests, cc-scan on the dialog folder.

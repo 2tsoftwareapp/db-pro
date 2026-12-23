@@ -473,6 +473,15 @@ pub(crate) fn surface_lowest(theme: &gpui_kit::component::Theme) -> Hsla {
     }
 }
 
+/// Accent for a failed connection: the design's rose in dark, the theme's red in light.
+pub(crate) fn error_accent(theme: &gpui_kit::component::Theme) -> Hsla {
+    if theme.is_dark() {
+        gpui_kit::rgb(0xfb7185).into()
+    } else {
+        theme.danger
+    }
+}
+
 /// Card surface: one step off the content background.
 pub(crate) fn surface_card(theme: &gpui_kit::component::Theme) -> Hsla {
     if theme.is_dark() {

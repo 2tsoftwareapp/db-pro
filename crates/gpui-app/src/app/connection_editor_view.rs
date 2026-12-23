@@ -1,36 +1,38 @@
-//! DataGrip-style "Data Sources and Drivers" modal dialog: fixed-height 3-column
-//! master-detail layout (category rail, Data Sources / Drivers list, tabbed detail form)
-//! so switching tabs or categories never changes the modal height.
+//! "Data Sources" modal dialog: header, driver catalog on the left, tabbed form on the right,
+//! and a fixed footer, so switching tabs never changes the dialog's height.
 
-use crate::app::theme::islands_palette;
+use crate::app::theme::surface_card;
 use crate::app::tokens;
 use gpui_kit::assets::IconName as LucideIcon;
-use gpui_kit::component::{
-    button::{Button, ButtonVariants},
-    label::Label,
-    ActiveTheme as _, Sizable as _, StyledExt as _,
-};
+use gpui_kit::component::{button::Button, ActiveTheme as _, StyledExt as _};
 use gpui_kit::{
-    div, px, AnyElement, Context, InteractiveElement as _, IntoElement as _, KeyDownEvent, MouseButton,
+    div, relative, AnyElement, Context, InteractiveElement as _, IntoElement as _, KeyDownEvent, MouseButton,
     ParentElement as _, Styled as _,
 };
 
 use super::{ConnectionOperation, MigrationShell};
 use crate::connection_editor::ConnectionEditor;
 
+#[path = "connection_editor_view/catalog.rs"]
+mod catalog;
+#[path = "connection_editor_view/detail.rs"]
+mod detail;
 #[path = "connection_editor_view/feedback.rs"]
 mod feedback;
-#[path = "connection_editor_view/master_list.rs"]
-mod master_list;
+#[path = "connection_editor_view/general.rs"]
+mod general;
+#[path = "connection_editor_view/options.rs"]
+mod options;
+#[path = "connection_editor_view/parts.rs"]
+mod parts;
 #[path = "connection_editor_view/path_picker.rs"]
 mod path_picker;
 #[path = "connection_editor_view/pickers.rs"]
 mod pickers;
-#[path = "connection_editor_view/tabs.rs"]
-mod tabs;
+#[path = "connection_editor_view/ssh_tls.rs"]
+mod ssh_tls;
 
-const MODAL_WIDTH: f32 = 940.0;
-const MODAL_HEIGHT: f32 = 640.0;
+use parts::{badge, tile, TileKind};
 
 impl MigrationShell {
     pub(super) fn render_connection_editor_modal(
@@ -38,47 +40,33 @@ impl MigrationShell {
         editor: ConnectionEditor,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let palette = islands_palette(cx.theme());
         let card = div()
             .id("connection-editor-modal-card")
             .flex()
             .flex_col()
-            .w(px(MODAL_WIDTH))
+            .w(tokens::dialog_width())
             .max_w_full()
-            .h(px(MODAL_HEIGHT))
-            .max_h_full()
-            .rounded(px(12.))
+            .h(relative(0.9))
+            .rounded(tokens::radius_lg())
             .border_1()
-            .border_color(palette.island_border)
-            .bg(palette.island_bg)
+            .border_color(cx.theme().border)
+            .bg(surface_card(cx.theme()))
             .text_color(cx.theme().foreground)
             .shadow_lg()
             .overflow_hidden()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(self.render_editor_header(&editor, cx))
+            .child(self.render_editor_header(cx))
             .child(
                 div()
                     .flex()
-                    .flex_row()
                     .flex_1()
-                    .min_h(px(0.))
+                    .min_h_0()
                     .w_full()
                     .overflow_hidden()
-                    .child(self.render_dialog_category_rail(&editor, cx))
-                    .child(self.render_dialog_master_list(&editor, cx))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .h_full()
-                            .min_h(px(0.))
-                            .overflow_hidden()
-                            .child(self.render_editor_body(&editor, cx))
-                            .children(self.render_editor_feedback(&editor, cx)),
-                    ),
+                    .child(self.render_driver_catalog(&editor, cx))
+                    .child(self.render_editor_detail(&editor, cx)),
             )
+            .children(self.confirm_discard.then(|| self.render_discard_confirmation(cx)))
             .child(self.render_editor_footer(&editor, cx));
 
         div()
@@ -88,7 +76,7 @@ impl MigrationShell {
             .flex()
             .items_center()
             .justify_center()
-            .p_6()
+            .px_6()
             .bg(cx.theme().overlay)
             .on_mouse_down(
                 MouseButton::Left,
@@ -115,42 +103,58 @@ impl MigrationShell {
             .into_any_element()
     }
 
-    fn render_editor_header(&self, editor: &ConnectionEditor, cx: &mut Context<Self>) -> AnyElement {
-        let palette = islands_palette(cx.theme());
+    fn render_editor_header(&self, cx: &mut Context<Self>) -> AnyElement {
+        let info = cx.theme().info;
         div()
             .flex()
             .items_center()
             .justify_between()
-            .h(px(38.))
             .flex_shrink_0()
-            .px_4()
-            .bg(palette.shell_bg)
+            .px_6()
+            .py_4()
+            .bg(cx.theme().secondary)
             .border_b_1()
-            .border_color(palette.island_border)
-            .child(div().w(px(140.)))
+            .border_color(cx.theme().border)
             .child(
                 div()
-                    .text_size(tokens::text_ui())
-                    .font_semibold()
-                    .text_color(cx.theme().foreground)
-                    .child(Label::new("Data Sources and Drivers")),
-            )
-            .child(
-                div()
-                    .w(px(140.))
                     .flex()
                     .items_center()
-                    .justify_end()
                     .gap_2()
-                    .child(self.render_inline_test_chip(editor, cx))
+                    .child(tile(LucideIcon::Cable, info, TileKind::Header, cx))
                     .child(
-                        Button::new("close-connection-modal")
-                            .ghost()
-                            .xsmall()
-                            .icon(LucideIcon::X)
-                            .tooltip("Close (Esc)")
-                            .on_click(cx.listener(|this, _, _, cx| this.request_close_editor(cx))),
+                        div()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .text_size(tokens::text_title())
+                                            .line_height(tokens::dialog_line_title())
+                                            .font_semibold()
+                                            .child("Data Sources"),
+                                    )
+                                    .child(badge("6 drivers", info, cx)),
+                            )
+                            .child(
+                                div()
+                                    .text_size(tokens::welcome_ui())
+                                    .line_height(tokens::dialog_line_body())
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child("SQL and document databases, local or over TLS and SSH"),
+                            ),
                     ),
+            )
+            .child(
+                Button::new("close-connection-modal")
+                    .outline()
+                    .size_8()
+                    .rounded(cx.theme().radius_lg)
+                    .bg(cx.theme().secondary)
+                    .icon(LucideIcon::X)
+                    .tooltip("Close")
+                    .on_click(cx.listener(|this, _, _, cx| this.request_close_editor(cx))),
             )
             .into_any_element()
     }

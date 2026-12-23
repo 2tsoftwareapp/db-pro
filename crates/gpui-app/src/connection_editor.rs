@@ -99,7 +99,7 @@ impl FieldKey {
             Self::Port => "5432",
             Self::Database => "Database",
             Self::Username => "Database user",
-            Self::Password => "Stored securely by the operating system",
+            Self::Password => "Stored in keychain",
             Self::Group => "Team or project",
             Self::Tags => "analytics, reporting",
             Self::SshHost => "bastion.example.com",
@@ -187,23 +187,21 @@ pub(crate) struct FieldInput {
     pub(crate) state: FieldState,
 }
 
+/// Driver families the dialog's catalog can be narrowed to.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum DialogCategory {
+pub(crate) enum DriverGroup {
     #[default]
-    DataSources,
-    Drivers,
-    Cloud,
-    Options,
+    All,
+    Sql,
+    NoSql,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum ConnectionEditorTab {
     #[default]
     General,
-    Options,
     SshSsl,
-    Schemas,
-    Advanced,
+    Options,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -211,15 +209,6 @@ pub(crate) enum SavePasswordMode {
     #[default]
     Forever,
     Session,
-}
-
-impl SavePasswordMode {
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::Forever => "Forever",
-            Self::Session => "Session",
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -245,18 +234,6 @@ impl ConnectionColorTag {
         Self::Teal,
     ];
 
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::None => "Color",
-            Self::Blue => "Cobalt",
-            Self::Green => "Emerald",
-            Self::Amber => "Amber",
-            Self::Red => "Rose",
-            Self::Purple => "Violet",
-            Self::Teal => "Teal",
-        }
-    }
-
     pub(crate) fn swatch_color(self, theme: &Theme) -> Option<Hsla> {
         match self {
             Self::None => None,
@@ -273,12 +250,11 @@ impl ConnectionColorTag {
 #[derive(Clone)]
 pub(crate) struct ConnectionEditor {
     pub(crate) template: UiConnectionDraft,
-    pub(crate) category: DialogCategory,
+    pub(crate) driver_group: DriverGroup,
     pub(crate) active_tab: ConnectionEditorTab,
     pub(crate) url_only_mode: bool,
     pub(crate) save_password_mode: SavePasswordMode,
     pub(crate) color_tag: ConnectionColorTag,
-    pub(crate) selected_driver: UiDriver,
     pub(crate) fields: Vec<FieldInput>,
     pub(crate) uri_input: Entity<InputState>,
     pub(crate) driver_filter_input: Entity<InputState>,
@@ -315,9 +291,8 @@ impl ConnectionEditor {
                 .default_value(exc)
         });
         Self {
-            selected_driver: draft.driver,
             template: draft.clone(),
-            category: DialogCategory::DataSources,
+            driver_group: DriverGroup::All,
             active_tab: ConnectionEditorTab::General,
             url_only_mode: false,
             save_password_mode: SavePasswordMode::Forever,
@@ -414,7 +389,6 @@ impl ConnectionEditor {
         self.uri_error = None;
         self.url_only_mode = false;
         self.active_tab = ConnectionEditorTab::General;
-        self.selected_driver = draft.driver;
         self.template = draft.clone();
         self.baseline = draft;
         self.editing_id = editing_id;
@@ -445,7 +419,6 @@ impl ConnectionEditor {
 
     pub(crate) fn switch_driver<T: 'static>(&mut self, driver: UiDriver, window: &mut Window, cx: &mut Context<T>) {
         self.template.driver = driver;
-        self.selected_driver = driver;
         if self.editing_id.is_none()
             && !matches!(driver, UiDriver::Sqlite | UiDriver::MongoDb)
             && self.template.ssl_mode == UiSslMode::Disable
@@ -476,7 +449,6 @@ impl ConnectionEditor {
             self.uri_error = Some(err.clone());
         })?;
         self.template.driver = parsed.driver;
-        self.selected_driver = parsed.driver;
         if let Some(ssl) = parsed.ssl_mode {
             self.template.ssl_mode = ssl;
         }

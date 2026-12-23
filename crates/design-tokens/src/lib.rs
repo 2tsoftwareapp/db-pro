@@ -106,5 +106,27 @@ pub const WELCOME_DRIVERS_WIDTH: f32 = 440.0;
 pub const WELCOME_ACTIONS_WIDTH: f32 = 320.0;
 pub const FONT_SIZE_HEADLINE: f32 = 24.0;
 pub const FONT_SIZE_TITLE: f32 = 15.0;
+/// Connection dialog, drawn at a 1280px window.
+pub const DIALOG_WIDTH: f32 = 1024.0;
+pub const DIALOG_CATALOG_WIDTH: f32 = 320.0;
+pub const DIALOG_ENVIRONMENT_WIDTH: f32 = 150.0;
+pub const DIALOG_AUTH_WIDTH: f32 = 140.0;
+pub const DIALOG_TLS_MODE_WIDTH: f32 = 172.0;
+pub const DIALOG_PORT_WIDTH: f32 = 90.0;
+pub const DIALOG_SSH_PORT_WIDTH: f32 = 96.0;
+pub const DIALOG_DATABASE_WIDTH: f32 = 180.0;
+pub const DIALOG_TILE_ROW: f32 = 24.0;
+pub const DIALOG_TILE_HEADER: f32 = 32.0;
+pub const DIALOG_TILE_HEADING: f32 = 36.0;
+pub const DIALOG_ICON_ROW: f32 = 14.0;
+pub const DIALOG_ICON_FIELD: f32 = 15.0;
+pub const DIALOG_ICON_CARD: f32 = 16.0;
+pub const DIALOG_ICON_HEADER: f32 = 18.0;
+pub const DIALOG_TAB_HEIGHT: f32 = 22.0;
+pub const DIALOG_ROW_PADDING: f32 = 5.0;
+pub const DIALOG_LINE_LABEL: f32 = 14.0;
+pub const DIALOG_LINE_CAPTION: f32 = 16.0;
+pub const DIALOG_LINE_BODY: f32 = 18.0;
+pub const DIALOG_LINE_TITLE: f32 = 20.0;
 /// Rem size the onboarding design is drawn against (its spacing steps are multiples of 4px).
 pub const WELCOME_REM_SIZE: f32 = 16.0;
