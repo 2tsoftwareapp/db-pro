@@ -355,10 +355,10 @@ fn postgres_live_fixture() -> Option<(ConnectionConfig, String)> {
     ))
 }
 
-async fn postgres_lock_wait_repro(cancel_before_drop: bool) -> bool {
+async fn postgres_lock_wait_repro(cancel_before_drop: bool) -> Option<bool> {
     let Some((config, password)) = postgres_live_fixture() else {
         eprintln!("skipping PostgreSQL cancellation-order proof: DB_PRO_TEST_PG_* fixture is not configured");
-        return true;
+        return None;
     };
     let connector = std::sync::Arc::new(PostgresConnector::new());
     let handle = connector
@@ -450,25 +450,29 @@ async fn postgres_lock_wait_repro(cancel_before_drop: bool) -> bool {
         .await;
     drop(locker);
     connector.disconnect(&handle).await.expect("fixture disconnect");
-    exists
+    Some(exists)
 }
 
 #[tokio::test]
 #[ignore = "requires a disposable PostgreSQL fixture configured with DB_PRO_TEST_PG_*"]
 async fn postgres_lock_wait_negative_control_drop_without_backend_cancel_commits_live() {
-    assert!(
-        !postgres_lock_wait_repro(false).await,
-        "negative control: dropping the client future without backend cancellation allows the locked DROP to commit"
-    );
+    if let Some(exists) = postgres_lock_wait_repro(false).await {
+        assert!(
+            !exists,
+            "negative control: dropping the client future without backend cancellation allows the locked DROP to commit"
+        );
+    }
 }
 
 #[tokio::test]
 #[ignore = "requires a disposable PostgreSQL fixture configured with DB_PRO_TEST_PG_*"]
 async fn postgres_cancel_before_drop_prevents_locked_drop_commit_live() {
-    assert!(
-        postgres_lock_wait_repro(true).await,
-        "backend cancellation before dropping the client future must prevent the locked DROP"
-    );
+    if let Some(exists) = postgres_lock_wait_repro(true).await {
+        assert!(
+            exists,
+            "backend cancellation before dropping the client future must prevent the locked DROP"
+        );
+    }
 }
 
 #[tokio::test]
