@@ -2,7 +2,7 @@
 Type=Application
 Name=DB Pro
 Comment=Native database IDE
-Exec=db-pro-native
+Exec=db-pro-gpui
 Icon=db-pro
 Terminal=false
 Categories=Development;Database;Utility;
