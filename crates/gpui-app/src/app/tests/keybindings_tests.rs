@@ -238,3 +238,31 @@ fn keystroke_recorder_and_conflict_peers_work() {
     let peers = conflict_peer_titles(&overrides, "settings.open");
     assert_eq!(peers, vec!["Quick Open (alternate)"]);
 }
+
+fn control_keystroke(key: &str, key_char: Option<&str>, shift: bool) -> Keystroke {
+    Keystroke {
+        modifiers: Modifiers {
+            control: true,
+            shift,
+            ..Modifiers::default()
+        },
+        key: key.to_owned(),
+        key_char: key_char.map(str::to_owned),
+    }
+}
+
+#[test]
+fn chord_requires_exactly_its_modifiers() {
+    let copy = parse_chord("mod+c").unwrap();
+    assert!(copy.matches_keystroke(&control_keystroke("c", None, false), false));
+    assert!(!copy.matches_keystroke(&control_keystroke("c", None, true), false));
+    assert!(!copy.matches_keystroke(&control_keystroke("c", None, false), true));
+}
+
+#[test]
+fn zoom_in_accepts_plus_with_or_without_shift() {
+    let zoom_in = parse_chord("mod+=").unwrap();
+    assert!(zoom_in.matches_keystroke(&control_keystroke("=", None, false), false));
+    assert!(zoom_in.matches_keystroke(&control_keystroke("=", Some("+"), true), false));
+    assert!(!zoom_in.matches_keystroke(&control_keystroke("-", None, false), false));
+}
