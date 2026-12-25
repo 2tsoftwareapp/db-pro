@@ -1,6 +1,7 @@
 //! Read-only DDL of the open table or view, for `TablePreviewMode::Ddl`.
 
 use db_pro_core::domain::schema::{DdlSource, RelationDdl};
+use db_pro_core::domain::sql_syntax::{tokenize_sql, SqlSyntaxDialect, SqlTokenKind};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     alert::Alert,
@@ -11,7 +12,9 @@ use gpui_kit::component::{
     tag::Tag,
     ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _,
 };
-use gpui_kit::{div, px, AnyElement, ClipboardItem, Context, IntoElement, ParentElement as _, Styled as _};
+use gpui_kit::{
+    div, px, AnyElement, ClipboardItem, Context, HighlightStyle, IntoElement, ParentElement as _, Styled as _,
+};
 
 use super::tab_state::configured_editor_font_size;
 use super::table_data_preview::{TableDataPreview, TablePreviewMode};
@@ -312,4 +315,36 @@ fn render_ddl_error(error: &str, cx: &mut Context<QueryWorkbench>) -> AnyElement
                 })),
         )
         .into_any_element()
+}
+
+/// Highlights for a read-only SQL preview outside the DDL Viewer's own editor, such as the
+/// generated-SQL review before a staged edit is submitted.
+pub(super) fn sql_highlights(
+    sql: &str,
+    driver: &str,
+    cx: &gpui_kit::App,
+) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
+    let dialect = SqlSyntaxDialect::from_driver_name(driver);
+    let theme = cx.theme();
+    tokenize_sql(sql, dialect)
+        .into_iter()
+        .filter_map(|token| {
+            let color = match token.kind {
+                SqlTokenKind::Keyword => Some(theme.blue),
+                SqlTokenKind::Function => Some(theme.cyan),
+                SqlTokenKind::Type => Some(theme.magenta),
+                SqlTokenKind::String | SqlTokenKind::DollarQuote => Some(theme.green),
+                SqlTokenKind::Number => Some(theme.yellow),
+                SqlTokenKind::Comment => Some(theme.muted_foreground),
+                _ => None,
+            }?;
+            Some((
+                token.range.0..token.range.1,
+                HighlightStyle {
+                    color: Some(color),
+                    ..Default::default()
+                },
+            ))
+        })
+        .collect()
 }

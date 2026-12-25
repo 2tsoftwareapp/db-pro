@@ -1,6 +1,7 @@
 //! RuntimeEvent → UiEvent mapping.
 use super::super::*;
 
+use super::row_condition::map_statement_preview;
 use super::translate_cmd::*;
 use super::translate_map::*;
 
@@ -246,6 +247,10 @@ pub fn translate_event(event: RuntimeEvent) -> Option<UiEvent> {
         RuntimeEvent::OperationCompleted { request_id, operation } => {
             translate_operation_completed(request_id, operation)
         }
+        RuntimeEvent::TableChangesPreviewed { request_id, statements } => Some(UiEvent::TableChangesPreviewed {
+            request_id: ui_request_id(request_id),
+            statements: statements.into_iter().map(map_statement_preview).collect(),
+        }),
         RuntimeEvent::TableChangesFailed {
             request_id,
             code,

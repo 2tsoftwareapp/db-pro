@@ -121,7 +121,7 @@ pub(super) enum CellMove {
     Previous,
 }
 
-pub(super) fn navigate_cell(
+fn navigate_cell(
     row: usize,
     column: usize,
     row_count: usize,
@@ -143,6 +143,19 @@ pub(super) fn navigate_cell(
         CellMove::Previous if row > 0 => Some((row - 1, column_count - 1)),
         CellMove::Previous => None,
     }
+}
+
+/// Moves between the rows and columns on screen, given by their positions in the loaded rows.
+pub(super) fn navigate_shown(
+    (row, column): (usize, usize),
+    rows: &[usize],
+    columns: &[usize],
+    movement: CellMove,
+) -> Option<(usize, usize)> {
+    let row = rows.iter().position(|shown| *shown == row)?;
+    let column = columns.iter().position(|shown| *shown == column)?;
+    let (row, column) = navigate_cell(row, column, rows.len(), columns.len(), movement)?;
+    Some((rows[row], columns[column]))
 }
 
 impl RecordNavigation {

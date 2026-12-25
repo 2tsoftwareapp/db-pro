@@ -1,4 +1,5 @@
 //! UI ↔ runtime command/event translation.
+mod row_condition;
 mod schema_diagram_layout;
 mod table_mutation;
 #[path = "translate_cmd.rs"]

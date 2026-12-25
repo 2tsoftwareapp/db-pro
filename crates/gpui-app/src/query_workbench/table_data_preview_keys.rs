@@ -2,12 +2,13 @@
 
 use gpui_kit::{Context, KeyDownEvent, Modifiers, Window};
 
-use super::table_data_grid::{navigate_cell, CellMove};
-use super::table_data_preview::{self, TableDataPreview, TablePreviewMode};
+use super::table_data_grid::{navigate_shown, CellMove};
+use super::table_data_preview::{self, TablePreviewMode};
 use super::QueryWorkbench;
 
 impl QueryWorkbench {
-    fn handle_table_preview_escape(&mut self) -> bool {
+    /// Closes the innermost thing that is open, or returns false when only the grid is left.
+    pub(super) fn handle_table_preview_escape(&mut self) -> bool {
         if self.value_inspector.is_some() {
             self.value_inspector = None;
             return true;
@@ -17,20 +18,37 @@ impl QueryWorkbench {
         };
         if preview.edit.editing_cell().is_some() {
             preview.edit.cancel_edit();
+            preview.table_state = None;
             return true;
         }
-        if preview.record_inspector_row.take().is_some() {
+        if preview.edit.delete_confirmation_open() {
+            preview.edit.close_delete_confirmation();
             return true;
         }
         if preview.edit.insert_form().is_some() {
             preview.edit.cancel_insert_form();
             return true;
         }
-        if preview.edit.editing_cell().is_none() && preview.edit.staged_count() == 0 {
-            self.close_table_preview();
+        if preview.edit.review_open {
+            preview.edit.review_open = false;
+            preview.edit.return_focus = true;
             return true;
         }
         false
+    }
+
+    /// The filter boxes and the row search type into themselves, so only Escape and Save leave them.
+    fn handle_filter_box_key(&mut self, key: &str, modifiers: &Modifiers) -> bool {
+        if has_primary_modifier(modifiers) && key == "s" {
+            self.save_table_preview_edits();
+            return true;
+        }
+        let Some(preview) = self.table_preview.as_mut().filter(|_| key == "escape") else {
+            return false;
+        };
+        preview.edit.return_focus = true;
+        preview.table_state = None;
+        true
     }
 
     pub(super) fn handle_table_preview_key(
@@ -52,6 +70,13 @@ impl QueryWorkbench {
             }
             return key == "escape";
         }
+        if self
+            .table_preview
+            .as_ref()
+            .is_some_and(|preview| preview.filter_box_focused(window, cx))
+        {
+            return self.handle_filter_box_key(&key, modifiers);
+        }
         if key == "escape" {
             return self.handle_table_preview_escape();
         }
@@ -66,11 +91,29 @@ impl QueryWorkbench {
             .table_preview
             .as_ref()
             .is_some_and(|preview| preview.edit.editing_cell().is_some());
-        if editing {
-            self.handle_preview_editing_key(&key, modifiers.shift, cx)
-        } else {
-            self.handle_preview_navigation_key(&key, modifiers.shift)
+        if !editing {
+            return self.handle_preview_navigation_key(&key, modifiers.shift, cx);
         }
+        if key == "enter" {
+            self.stage_table_preview_cell_edit(cx);
+        }
+        key == "enter"
+    }
+
+    /// Enter stages and Escape gives up, while the cell editor has the keyboard.
+    pub(super) fn handle_inline_editor_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
+        let handled = match event.keystroke.key.as_str() {
+            "enter" => {
+                self.stage_table_preview_cell_edit(cx);
+                true
+            }
+            "escape" => self.handle_table_preview_escape(),
+            _ => false,
+        };
+        if handled {
+            cx.notify();
+        }
+        handled
     }
 
     /// Shortcuts that need the platform's primary modifier (⌘ on macOS, Ctrl elsewhere).
@@ -79,11 +122,11 @@ impl QueryWorkbench {
             "c" => self.copy_table_preview_selection(shift, cx),
             "v" => {
                 if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                    self.paste_table_preview_cells(&text);
+                    self.paste_table_preview_cells(&text, cx);
                 }
             }
             "a" => self.select_all_preview_cells(cx),
-            "s" => self.apply_table_preview_edits(),
+            "s" => self.save_table_preview_edits(),
             "n" if shift => self.stage_selected_preview_cell_as_null(),
             "r" if shift => self.toggle_preview_record_mode(),
             _ => return false,
@@ -91,19 +134,9 @@ impl QueryWorkbench {
         true
     }
 
-    fn handle_preview_editing_key(&mut self, key: &str, shift: bool, cx: &mut Context<Self>) -> bool {
-        match key {
-            "enter" => self.stage_table_preview_cell_edit(cx),
-            "tab" if shift => self.stage_and_edit_adjacent_cell(CellMove::Previous, cx),
-            "tab" => self.stage_and_edit_adjacent_cell(CellMove::Next, cx),
-            _ => return false,
-        }
-        true
-    }
-
-    fn handle_preview_navigation_key(&mut self, key: &str, shift: bool) -> bool {
+    fn handle_preview_navigation_key(&mut self, key: &str, shift: bool, cx: &Context<Self>) -> bool {
         if let Some(movement) = arrow_movement(key).filter(|_| shift) {
-            return self.extend_preview_selection(movement);
+            return self.extend_preview_selection(movement, cx);
         }
         match key {
             "delete" => self.toggle_table_preview_selected_row_delete(),
@@ -117,7 +150,8 @@ impl QueryWorkbench {
         let Some(preview) = &mut self.table_preview else {
             return;
         };
-        let (_, columns) = result_size(preview);
+        let columns = preview.result.as_ref().map_or(0, |result| result.columns.len());
+        let first_column = preview.visible_columns().first().copied().unwrap_or(0);
         let visible_rows = table_data_preview::visible_preview_rows(preview, cx);
         if preview.quick_filter.read(cx).value().trim().is_empty() {
             preview.selection.select_all(visible_rows.len(), columns);
@@ -125,24 +159,14 @@ impl QueryWorkbench {
             preview.selection.select_visible_rows(&visible_rows, columns);
         }
         if let Some(&row) = visible_rows.first().filter(|_| columns > 0) {
-            preview.edit.select_cell(row, 0);
+            preview.edit.select_cell(row, first_column);
         }
         if let Some(table) = &preview.table_state {
             let selection = preview.selection.clone();
             table.update(cx, |table, cx| {
                 table.delegate_mut().set_selection(selection);
-                table.refresh(cx);
+                cx.notify();
             });
-        }
-    }
-
-    fn stage_selected_preview_cell_as_null(&mut self) {
-        let Some(preview) = &mut self.table_preview else {
-            return;
-        };
-        if let Some((row, column)) = preview.edit.selected_cell() {
-            preview.edit.begin_edit(row, column);
-            self.stage_table_preview_cell_as_null();
         }
     }
 
@@ -158,7 +182,7 @@ impl QueryWorkbench {
         self.set_table_preview_mode(mode);
     }
 
-    fn inspect_active_preview_cell(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn inspect_active_preview_cell(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let active_cell = self
             .table_preview
             .as_ref()
@@ -169,15 +193,16 @@ impl QueryWorkbench {
     }
 
     /// Returns whether a preview was there to handle the movement.
-    fn extend_preview_selection(&mut self, movement: CellMove) -> bool {
+    fn extend_preview_selection(&mut self, movement: CellMove, cx: &Context<Self>) -> bool {
         let Some(preview) = &mut self.table_preview else {
             return false;
         };
-        let (rows, columns) = result_size(preview);
+        let rows = table_data_preview::visible_preview_rows(preview, cx);
+        let columns = preview.visible_columns();
         let target = preview
             .edit
             .selected_cell()
-            .and_then(|(row, column)| navigate_cell(row, column, rows, columns, movement));
+            .and_then(|cell| navigate_shown(cell, &rows, &columns, movement));
         if let Some((row, column)) = target {
             preview.selection.select_cell(row, column, true, false);
             preview.edit.select_cell(row, column);
@@ -187,28 +212,25 @@ impl QueryWorkbench {
         true
     }
 
-    fn stage_and_edit_adjacent_cell(&mut self, movement: CellMove, cx: &mut Context<Self>) {
+    pub(super) fn stage_and_edit_adjacent_cell(&mut self, movement: CellMove, cx: &mut Context<Self>) {
         let editing_cell = self
             .table_preview
             .as_ref()
             .and_then(|preview| preview.edit.editing_cell());
         self.stage_table_preview_cell_edit(cx);
-        let Some((row, column)) = editing_cell else {
+        let (Some(cell), Some(preview)) = (editing_cell, &self.table_preview) else {
             return;
         };
-        let (rows, columns) = self.table_preview.as_ref().map_or((0, 0), result_size);
-        if let Some((row, column)) = navigate_cell(row, column, rows, columns, movement) {
+        if preview.edit.has_open_draft() {
+            return;
+        }
+        let rows = table_data_preview::visible_preview_rows(preview, cx);
+        if let Some((row, column)) = navigate_shown(cell, &rows, &preview.visible_columns(), movement) {
             self.select_table_preview_cell(row, column, cx);
             self.begin_table_preview_cell_edit();
         }
+        cx.notify();
     }
-}
-
-fn result_size(preview: &TableDataPreview) -> (usize, usize) {
-    preview
-        .result
-        .as_ref()
-        .map_or((0, 0), |result| (result.rows.len(), result.columns.len()))
 }
 
 fn has_primary_modifier(modifiers: &Modifiers) -> bool {

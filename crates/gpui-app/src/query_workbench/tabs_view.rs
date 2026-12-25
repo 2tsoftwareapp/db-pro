@@ -132,8 +132,11 @@ impl QueryWorkbench {
 
     /// What the script holds, or what its latest run is doing.
     fn tab_bar_summary(&self, cx: &App) -> Option<(String, Hsla)> {
-        if self.table_preview.is_some() {
-            return None;
+        if let Some(preview) = &self.table_preview {
+            preview.result.as_ref()?;
+            let rows = super::table_pages::grouped(preview.total_rows);
+            let noun = if preview.total_rows == 1 { "row" } else { "rows" };
+            return Some((format!("{rows} {noun}"), cx.theme().muted_foreground));
         }
         let tab = self.active_tab();
         if let Some((index, total)) = tab.script_progress() {
@@ -342,8 +345,8 @@ fn build_table_tab_item(key: TableTabKey, label: String, shows_ddl: bool, cx: &m
                         .small()
                         .icon(LucideIcon::X)
                         .tooltip("Close table")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.close_table_tab(&key);
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.request_close_table_tab(&key, window, cx);
                             cx.notify();
                         })),
                 ),

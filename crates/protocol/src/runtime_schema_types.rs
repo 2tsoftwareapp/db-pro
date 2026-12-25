@@ -154,28 +154,52 @@ pub struct UiTableDependency {
     pub details: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub enum UiTableFilterOperator {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UiCompareOperator {
     Equals,
     NotEquals,
-    #[default]
-    Contains,
-    StartsWith,
-    EndsWith,
-    GreaterThan,
-    GreaterThanOrEqual,
     LessThan,
     LessThanOrEqual,
-    IsNull,
-    IsNotNull,
+    GreaterThan,
+    GreaterThanOrEqual,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UiTableDataFilter {
-    pub column: String,
+pub struct UiConditionColumn {
+    pub name: String,
     pub data_type: String,
-    pub operator: UiTableFilterOperator,
-    pub value: String,
+}
+
+/// A parsed grid filter. Values are literals as typed, without quotes; the
+/// adapter converts them with the column type and binds them as parameters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UiRowCondition {
+    Compare {
+        column: UiConditionColumn,
+        operator: UiCompareOperator,
+        value: String,
+    },
+    InList {
+        column: UiConditionColumn,
+        values: Vec<String>,
+    },
+    Like {
+        column: UiConditionColumn,
+        pattern: String,
+        case_insensitive: bool,
+    },
+    IsNull(UiConditionColumn),
+    All(Vec<UiRowCondition>),
+    Any(Vec<UiRowCondition>),
+    Not(Box<UiRowCondition>),
+}
+
+/// One statement a staged change would run, with its bind values as text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiStatementPreview {
+    pub change_index: usize,
+    pub sql: String,
+    pub params: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

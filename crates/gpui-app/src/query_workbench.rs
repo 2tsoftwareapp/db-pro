@@ -52,6 +52,10 @@ mod result_sort;
 mod result_state;
 mod results_view;
 mod routine_debug;
+mod row_filter;
+mod row_filter_lexer;
+mod row_filter_list;
+mod row_filter_suggest;
 mod run_state;
 mod saved_queries;
 mod schema;
@@ -85,12 +89,15 @@ mod sql_file_actions;
 mod statement_lens;
 mod statement_sections;
 mod tab_state;
+mod table_columns;
+mod table_data_cells;
 mod table_data_ddl_view;
 mod table_data_edit;
 mod table_data_edit_actions;
 mod table_data_edit_view;
 mod table_data_filter;
 mod table_data_filter_view;
+mod table_data_footer;
 mod table_data_grid;
 mod table_data_preview;
 mod table_data_preview_keys;
@@ -99,9 +106,16 @@ mod table_data_profile_view;
 mod table_data_record_view;
 mod table_data_structure_view;
 mod table_data_table;
+mod table_data_toolbar;
 mod table_ddl;
 mod table_ddl_summary;
 mod table_ddl_summary_view;
+mod table_discard_dialog;
+mod table_grid_menu;
+mod table_inspector_view;
+mod table_links;
+mod table_pages;
+mod table_review_actions;
 mod table_tabs;
 mod tabs;
 mod tabs_view;
@@ -113,6 +127,7 @@ pub(crate) use shell_surface::{LibraryPanel, WorkbenchSurface};
 use sql_editor_features::{SqlDefinitionProvider, SqlHoverProvider};
 pub(crate) use tab_state::register_sql_editor_languages;
 use tab_state::QueryTab;
+pub(crate) use table_data_cells::register_table_cell_keys;
 
 const DEFAULT_SIDEBAR_WIDTH: f32 = 268.;
 
@@ -163,6 +178,32 @@ enum OutputTab {
     Errors,
 }
 
+/// `2 staged · Not submitted · Row 3, Col 4 (status)`
+fn table_status_summary(preview: &table_data_preview::TableDataPreview) -> String {
+    if preview.mode == table_data_preview::TablePreviewMode::Ddl {
+        return format!("{}.{} · DDL · Read-only", preview.schema, preview.table);
+    }
+    let mut parts = Vec::new();
+    let staged = preview.edit.staged_count();
+    if preview.edit.conflict().is_some() {
+        parts.push("1 conflict · Submit disabled".to_owned());
+    }
+    if staged > 0 {
+        parts.push(format!("{staged} staged · Not submitted"));
+    }
+    if preview.edit.has_open_draft() {
+        parts.push("Editing".to_owned());
+    }
+    let focused = preview.edit.selected_cell().and_then(|(row, column)| {
+        let name = &preview.result.as_ref()?.columns.get(column)?.name;
+        let position = preview.visible_columns().iter().position(|shown| *shown == column)?;
+        let row = preview.offset + row as u64 + 1;
+        Some(format!("Row {row}, Col {} ({name})", position + 1))
+    });
+    parts.push(focused.unwrap_or_else(|| format!("{}.{}", preview.schema, preview.table)));
+    parts.join(" · ")
+}
+
 impl EventEmitter<WorkbenchEvent> for QueryWorkbench {}
 
 pub(crate) struct QueryWorkbench {
@@ -208,6 +249,8 @@ pub(crate) struct QueryWorkbench {
     /// Left-to-right order of every open table tab (visible and parked).
     table_tab_order: Vec<table_tabs::TableTabKey>,
     ddl_summary_hidden: bool,
+    table_inspector_open: bool,
+    table_discard_dialog: Option<table_discard_dialog::TableDiscardDialog>,
     show_schema_overview: bool,
     schema_overview_filter: Entity<InputState>,
     sidebar: sidebar_view::SchemaSidebar,
@@ -305,6 +348,8 @@ impl QueryWorkbench {
             parked_previews: Vec::new(),
             table_tab_order: Vec::new(),
             ddl_summary_hidden: false,
+            table_inspector_open: true,
+            table_discard_dialog: None,
             show_schema_overview: false,
             sidebar,
             sidebar_collapsed: false,
@@ -759,20 +804,12 @@ impl QueryWorkbench {
     /// Returns a context-specific status summary when a non-SQL subview (Table Preview
     /// or ER Diagram) is active, or `None` when the SQL editor is active.
     pub(crate) fn subview_status_summary(&self) -> Option<String> {
-        if let Some(preview) = &self.table_preview {
-            if preview.mode == table_data_preview::TablePreviewMode::Ddl {
-                return Some(format!("{}.{} · DDL · Read-only", preview.schema, preview.table));
-            }
-            let staged = preview.edit.staged_count();
-            let suffix = if staged > 0 {
-                format!(" · {staged} pending")
-            } else {
-                String::new()
-            };
-            return Some(format!(
-                "{}.{} · {} rows{suffix}",
-                preview.schema, preview.table, preview.total_rows
-            ));
+        if let Some(preview) = self
+            .table_preview
+            .as_ref()
+            .filter(|_| self.schema_diagram_focus.is_none())
+        {
+            return Some(table_status_summary(preview));
         }
         if self.schema_diagram_focus.is_some() {
             return Some(format!(

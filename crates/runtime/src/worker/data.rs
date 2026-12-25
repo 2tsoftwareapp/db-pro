@@ -1,4 +1,4 @@
-use db_pro_core::application::sql_builder::{SortClause, TableFilter};
+use db_pro_core::application::sql_builder::{RowCondition, SortClause};
 use db_pro_core::application::TableDataMutation;
 use db_pro_core::domain::query::CellValue;
 
@@ -11,7 +11,7 @@ pub(super) struct LoadTableDataArgs {
     pub(super) table: String,
     pub(super) limit: u64,
     pub(super) offset: u64,
-    pub(super) filters: Vec<TableFilter>,
+    pub(super) condition: Option<RowCondition>,
     pub(super) sorts: Vec<SortClause>,
 }
 
@@ -71,13 +71,21 @@ impl Worker {
             table,
             limit,
             offset,
-            filters,
+            condition,
             sorts,
         } = args;
         let event = match self
             .runtime
             .table_data_api()
-            .fetch_rows(&connection_id, &schema, &table, &filters, &sorts, limit, offset)
+            .fetch_rows(
+                &connection_id,
+                &schema,
+                &table,
+                condition.as_ref(),
+                &sorts,
+                limit,
+                offset,
+            )
             .await
         {
             Ok((result, total_rows)) => RuntimeEvent::TableDataLoaded {
@@ -208,6 +216,28 @@ impl Worker {
                 message: failure.error.message,
                 statement_index: failure.statement_index,
                 rolled_back: failure.rolled_back,
+            },
+        };
+        let _ = self.event_tx.send(event).await;
+    }
+
+    pub(super) async fn preview_table_changes(&self, args: ApplyTableChangesArgs) {
+        let ApplyTableChangesArgs {
+            request_id,
+            connection_id,
+            schema,
+            table,
+            changes,
+        } = args;
+        let event = match self
+            .runtime
+            .table_data_api()
+            .preview_mutations(&connection_id, &schema, &table, &changes)
+        {
+            Ok(statements) => RuntimeEvent::TableChangesPreviewed { request_id, statements },
+            Err(error) => RuntimeEvent::Failed {
+                request_id,
+                message: error.message,
             },
         };
         let _ = self.event_tx.send(event).await;

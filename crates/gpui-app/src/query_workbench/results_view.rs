@@ -807,7 +807,7 @@ fn render_row_number(number: usize, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn is_temporal_column(data_type: &str) -> bool {
+pub(super) fn is_temporal_column(data_type: &str) -> bool {
     let name = data_type.trim().to_ascii_uppercase();
     name.starts_with("TIMESTAMP") || name.starts_with("DATE") || name == "TIME" || name.starts_with("TIME ")
 }

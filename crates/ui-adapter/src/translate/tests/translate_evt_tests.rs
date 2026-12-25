@@ -110,35 +110,6 @@ fn test_ui_cell_to_domain_datetime_and_date() {
 }
 
 #[test]
-fn table_filter_operator_maps_to_parameterized_sql_filter_kind() {
-    let filter = map_table_data_filter(UiTableDataFilter {
-        column: "amount".to_owned(),
-        data_type: "BIGINT".to_owned(),
-        operator: UiTableFilterOperator::GreaterThanOrEqual,
-        value: "100".to_owned(),
-    });
-    assert!(matches!(filter.op, FilterOp::Gte));
-    assert!(matches!(filter.value, CellValue::Int64(100)));
-
-    let decimal_filter = map_table_data_filter(UiTableDataFilter {
-        column: "price".to_owned(),
-        data_type: "NUMERIC(20,4)".to_owned(),
-        operator: UiTableFilterOperator::Equals,
-        value: "1234567890123456.1234".to_owned(),
-    });
-    assert!(matches!(decimal_filter.value, CellValue::Decimal(value) if value == "1234567890123456.1234"));
-
-    let null_filter = map_table_data_filter(UiTableDataFilter {
-        column: "deleted_at".to_owned(),
-        data_type: "TIMESTAMPTZ".to_owned(),
-        operator: UiTableFilterOperator::IsNull,
-        value: String::new(),
-    });
-    assert!(matches!(null_filter.op, FilterOp::IsNull));
-    assert!(matches!(null_filter.value, CellValue::Null));
-}
-
-#[test]
 fn map_table_info_preserves_check_constraints_for_native_ui() {
     use db_pro_core::domain::schema::{CheckConstraint, Table, TableInfo};
 

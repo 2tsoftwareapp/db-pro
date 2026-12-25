@@ -1,126 +1,70 @@
-use crate::app::tokens;
-use std::collections::HashSet;
+//! Rows of an open table as the grid draws them.
+//!
+//! The grid shows a state column first, then the visible columns. Rows and columns are
+//! addressed outside this file by their position in the loaded page, never by where they
+//! are on screen.
+
+use std::collections::{HashMap, HashSet};
 
 use db_pro_protocol::{UiCell, UiQueryResult, UiTableDataSort, UiTableInfo};
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
-    date_picker::DatePicker,
-    input::{Input, InputState, Textarea, TextareaState},
-    label::Label,
-    menu::{PopupMenu, PopupMenuItem},
+    menu::ContextMenuExt as _,
     table::{Column, ColumnSort, TableDelegate, TableState},
+    tag::Tag,
     ActiveTheme as _, Sizable as _,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, TextAlign,
-    WeakEntity, Window,
+    div, AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
+    Pixels, Styled as _, TextAlign, WeakEntity, Window,
 };
 
-use super::results_view::{is_numeric_column, render_typed_grid_cell, row_matches_filter};
+use super::results_view::row_matches_filter;
+use super::table_data_cells::{
+    column_looks, key_icon, render_default_cell, render_grid_cell, ColumnLook, InlineEditor,
+};
+use super::table_data_edit::review::RowState;
 use super::table_data_grid::GridSelection;
+use super::table_data_preview::preview_cell_text;
+use super::table_grid_menu::{build_grid_menu, grid_menu_entries};
 use super::QueryWorkbench;
+use crate::app::tokens;
+
+/// The grid shows the row number and state before the table's own columns.
+const STATE_COLUMNS: usize = 1;
 
 pub(super) struct TableDataRows {
-    result: UiQueryResult,
-    sort: Option<UiTableDataSort>,
-    workbench: WeakEntity<QueryWorkbench>,
-    pk_columns: HashSet<String>,
-    fk_columns: HashSet<String>,
-    generated_columns: HashSet<String>,
-    staged_cells: HashSet<(usize, usize)>,
-    deleted_rows: HashSet<usize>,
-    inserted_rows: Vec<Vec<UiCell>>,
-    selection: GridSelection,
-    editing_cell: Option<(usize, usize)>,
-    editor: Option<Entity<InputState>>,
-    binary_editor: Option<Entity<TextareaState>>,
-    editor_hint: super::table_data_edit::values::CellEditorHint,
-    enum_labels: Vec<String>,
-    date_picker: Option<Entity<gpui_kit::component::date_picker::DatePickerState>>,
-    editing_invalid: bool,
+    data: TableDataRowsParams,
+    looks: Vec<ColumnLook>,
     filter: String,
     visible_indices: Option<Vec<usize>>,
 }
 
-pub(super) struct TableDataRowsParams<'a> {
+pub(super) struct TableDataRowsParams {
     pub(super) result: UiQueryResult,
-    pub(super) sort: Option<UiTableDataSort>,
+    /// Data columns on screen, left to right.
+    pub(super) columns: Vec<usize>,
+    pub(super) sorts: Vec<UiTableDataSort>,
     pub(super) workbench: WeakEntity<QueryWorkbench>,
-    pub(super) table_info: Option<&'a UiTableInfo>,
     pub(super) staged_cells: HashSet<(usize, usize)>,
-    pub(super) deleted_rows: HashSet<usize>,
-    pub(super) inserted_rows: Vec<Vec<UiCell>>,
+    pub(super) row_states: Vec<RowState>,
+    pub(super) inserted_rows: Vec<Vec<Option<UiCell>>>,
     pub(super) selection: GridSelection,
-    pub(super) editing_cell: Option<(usize, usize)>,
-    pub(super) editor: Option<Entity<InputState>>,
-    pub(super) binary_editor: Option<Entity<TextareaState>>,
-    pub(super) editor_hint: super::table_data_edit::values::CellEditorHint,
-    pub(super) date_picker: Option<Entity<gpui_kit::component::date_picker::DatePickerState>>,
-    pub(super) editing_invalid: bool,
+    pub(super) editor: Option<InlineEditor>,
+    pub(super) can_edit: bool,
+    /// Number of rows on the pages before this one.
+    pub(super) offset: u64,
+    /// Widths set by hand, by column name.
+    pub(super) widths: HashMap<String, Pixels>,
 }
 
 impl TableDataRows {
-    pub(super) fn new(params: TableDataRowsParams<'_>) -> Self {
-        let TableDataRowsParams {
-            result,
-            sort,
-            workbench,
-            table_info,
-            staged_cells,
-            deleted_rows,
-            inserted_rows,
-            selection,
-            editing_cell,
-            editor,
-            binary_editor,
-            editor_hint,
-            date_picker,
-            editing_invalid,
-        } = params;
-        let pk_columns = table_info
-            .and_then(|info| info.primary_key.as_ref())
-            .map(|cols| cols.iter().cloned().collect())
-            .unwrap_or_default();
-        let fk_columns = table_info
-            .map(|info| {
-                info.foreign_keys
-                    .iter()
-                    .flat_map(|fk| fk.from_columns.iter().cloned())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let generated_columns = table_info
-            .map(|info| {
-                info.columns
-                    .iter()
-                    .filter(|column| column.is_generated || column.is_identity)
-                    .map(|column| column.name.clone())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let enum_labels = editing_cell
-            .and_then(|(_, column)| table_info?.columns.get(column))
-            .map(|column| column.enum_labels.clone())
-            .unwrap_or_default();
+    pub(super) fn new(data: TableDataRowsParams, info: Option<&UiTableInfo>) -> Self {
         Self {
-            result,
-            sort,
-            workbench,
-            pk_columns,
-            fk_columns,
-            generated_columns,
-            staged_cells,
-            deleted_rows,
-            inserted_rows,
-            selection,
-            editing_cell,
-            editor,
-            binary_editor,
-            editor_hint,
-            enum_labels,
-            date_picker,
-            editing_invalid,
+            looks: column_looks(&data.result, info),
+            data,
             filter: String::new(),
             visible_indices: None,
         }
@@ -133,496 +77,393 @@ impl TableDataRows {
             return;
         }
         let needle = &self.filter;
-        let indices: Vec<usize> = self
-            .result
-            .rows
-            .iter()
-            .enumerate()
-            .filter(|(_, row)| row_matches_filter(row, needle))
-            .map(|(idx, _)| idx)
-            .collect();
-        self.visible_indices = Some(indices);
+        let rows = self.data.result.rows.iter().enumerate();
+        self.visible_indices = Some(
+            rows.filter(|(_, row)| row_matches_filter(row, needle))
+                .map(|(index, _)| index)
+                .collect(),
+        );
     }
 
     pub(super) fn actual_row_index(&self, display_row: usize) -> Option<usize> {
-        if display_row >= self.visible_rows_count() {
-            return None;
-        }
         if let Some(visible) = &self.visible_indices {
             return visible.get(display_row).copied();
         }
-        (display_row < self.result.rows.len()).then_some(display_row)
+        (display_row < self.data.result.rows.len()).then_some(display_row)
+    }
+
+    pub(super) fn data_column(&self, display_column: usize) -> Option<usize> {
+        self.data
+            .columns
+            .get(display_column.checked_sub(STATE_COLUMNS)?)
+            .copied()
+    }
+
+    /// Where a loaded cell is on screen, unless it is filtered out or hidden.
+    pub(super) fn display_cell(&self, (row, column): (usize, usize)) -> Option<(usize, usize)> {
+        let row = match &self.visible_indices {
+            Some(visible) => visible.iter().position(|visible| *visible == row)?,
+            None => row,
+        };
+        let column = self.data.columns.iter().position(|shown| *shown == column)?;
+        (row < self.visible_rows_count()).then_some((row, column + STATE_COLUMNS))
     }
 
     pub(super) fn total_rows_count(&self) -> usize {
-        self.result.rows.len()
+        self.data.result.rows.len()
     }
 
     pub(super) fn visible_rows_count(&self) -> usize {
-        self.visible_indices.as_ref().map_or(self.result.rows.len(), Vec::len)
+        self.visible_indices
+            .as_ref()
+            .map_or(self.data.result.rows.len(), Vec::len)
     }
 
     pub(super) fn result(&self) -> &UiQueryResult {
-        &self.result
+        &self.data.result
     }
 
     pub(super) fn set_selection(&mut self, selection: GridSelection) {
-        self.selection = selection;
+        self.data.selection = selection;
+    }
+
+    /// Names the widths of the columns on screen, leaving out the state column.
+    pub(super) fn named_widths(&self, widths: &[Pixels]) -> Vec<(String, Pixels)> {
+        let columns = self.data.columns.iter().zip(widths.iter().skip(STATE_COLUMNS));
+        columns
+            .map(|(column, width)| (self.data.result.columns[*column].name.clone(), *width))
+            .collect()
+    }
+
+    fn row_state(&self, row: usize) -> RowState {
+        self.data.row_states.get(row).copied().unwrap_or(RowState::Clean)
+    }
+
+    /// States are named only when some row has one, so a plain page stays compact.
+    fn names_states(&self) -> bool {
+        !self.data.inserted_rows.is_empty() || self.data.row_states.iter().any(|state| *state != RowState::Clean)
+    }
+
+    fn inserted_row(&self, display_row: usize) -> Option<&Vec<Option<UiCell>>> {
+        let index = display_row.checked_sub(self.visible_rows_count())?;
+        self.data.inserted_rows.get(index)
+    }
+
+    fn column_sort(&self, name: &str) -> ColumnSort {
+        match self.data.sorts.iter().find(|sort| sort.column == name) {
+            Some(sort) if sort.descending => ColumnSort::Descending,
+            Some(_) => ColumnSort::Ascending,
+            None => ColumnSort::Default,
+        }
+    }
+
+    fn render_state(&self, display_row: usize, cx: &App) -> AnyElement {
+        let inserted = self.inserted_row(display_row).is_some();
+        let row = self.actual_row_index(display_row);
+        let state = row.map_or(RowState::Clean, |row| self.row_state(row));
+        let number = match row {
+            Some(row) => (self.data.offset + row as u64 + 1).to_string(),
+            None => "+".to_owned(),
+        };
+        let tag = if inserted {
+            Some(Tag::success().child("New row"))
+        } else {
+            match state {
+                RowState::Clean => None,
+                RowState::Modified => Some(Tag::warning().child("Modified")),
+                RowState::Deleted => Some(Tag::danger().child("Deleted")),
+                RowState::Conflict => Some(Tag::danger().child("Conflict")),
+            }
+        };
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .size_full()
+            .px_2()
+            .text_size(tokens::text_caption())
+            .font_family(cx.theme().mono_font_family.clone())
+            .text_color(cx.theme().muted_foreground)
+            .child(number)
+            .children(tag.map(|tag| tag.outline().xsmall()))
+            .into_any_element()
+    }
+
+    fn render_value(&self, display_row: usize, row: usize, column: usize, cx: &App) -> Option<AnyElement> {
+        let cell = self.data.result.rows.get(row)?.get(column)?;
+        let look = self.looks.get(column)?;
+        let state = self.row_state(row);
+        let staged = self.data.staged_cells.contains(&(row, column));
+        let conflicting = staged && state == RowState::Conflict;
+        let selected = self.data.selection.contains(row, column);
+        let colors = cx.theme().colors;
+        let marker = if conflicting { colors.danger } else { colors.warning };
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .size_full()
+                .when(staged, |cell| cell.bg(marker.alpha(0.16)))
+                .when(selected, |cell| cell.bg(colors.primary.alpha(0.14)))
+                .when(!conflicting, |cell| {
+                    cell.border_r_1().border_color(colors.table_row_border)
+                })
+                .when(conflicting, |cell| cell.border_1().border_color(colors.danger))
+                .when(look.is_read_only && !look.is_primary_key, |cell| cell.opacity(0.75))
+                .when(state == RowState::Deleted, |cell| cell.line_through().opacity(0.6))
+                .when(staged, |cell| {
+                    cell.child(div().ml_1().size_1p5().flex_shrink_0().rounded_full().bg(marker))
+                })
+                .when(look.is_foreign_key && *cell != UiCell::Null, |cell| {
+                    cell.child(self.render_link_button(display_row, row, column))
+                })
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .child(render_grid_cell(cell, look, cx)),
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn render_data_cell(&self, display_row: usize, column: usize, cx: &App) -> AnyElement {
+        if let Some(row) = self.inserted_row(display_row) {
+            return match (row.get(column), self.looks.get(column)) {
+                (Some(Some(cell)), Some(look)) => render_grid_cell(cell, look, cx),
+                _ => render_default_cell(cx),
+            };
+        }
+        let Some(row) = self.actual_row_index(display_row) else {
+            return div().into_any_element();
+        };
+        let editor = self.data.editor.as_ref().filter(|editor| editor.cell == (row, column));
+        editor
+            .and_then(|editor| editor.render(self.looks.get(column), &self.data.workbench, cx))
+            .or_else(|| self.render_value(display_row, row, column, cx))
+            .unwrap_or_else(|| div().into_any_element())
+    }
+
+    /// Adds the right-click menu. The table's own menu never opens from a selectable cell,
+    /// because the cell stops the press before the table sees it.
+    fn with_menu(
+        &self,
+        content: AnyElement,
+        (display_row, index): (usize, usize),
+        (row, column): (usize, Option<usize>),
+    ) -> AnyElement {
+        let (state, can_edit) = (self.row_state(row), self.data.can_edit);
+        let (on_press, workbench) = (self.data.workbench.clone(), self.data.workbench.clone());
+        div()
+            .id((
+                "grid-cell-menu",
+                display_row * self.data.result.columns.len().max(index + 1) + index,
+            ))
+            .size_full()
+            .on_mouse_down(MouseButton::Right, move |_, _, cx| {
+                let _ = on_press.update(cx, |this, cx| this.select_grid_target(row, column, cx));
+            })
+            .child(content)
+            .context_menu(move |menu, _, _| build_grid_menu(menu, grid_menu_entries(state, can_edit), &workbench))
+            .into_any_element()
+    }
+
+    fn render_link_button(&self, display_row: usize, row: usize, column: usize) -> AnyElement {
+        let workbench = self.data.workbench.clone();
+        Button::new((
+            "open-foreign-row",
+            display_row * self.data.result.columns.len() + column,
+        ))
+        .ghost()
+        .xsmall()
+        .icon(LucideIcon::SquareArrowOutUpRight)
+        .tooltip("Open the referenced row")
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            let _ = workbench.update(cx, |this, cx| this.open_foreign_row(row, column, window, cx));
+        })
+        .into_any_element()
     }
 }
 
 impl TableDelegate for TableDataRows {
     fn columns_count(&self, _: &App) -> usize {
-        self.result.columns.len() + 1
+        self.data.columns.len() + STATE_COLUMNS
     }
 
     fn rows_count(&self, _: &App) -> usize {
-        self.visible_rows_count() + self.inserted_rows.len()
+        self.visible_rows_count() + self.data.inserted_rows.len()
     }
 
     fn column(&self, index: usize, _: &App) -> Column {
-        if index == 0 {
-            let mut column = Column::new("row-state", "#");
-            column.width = px(44.);
-            return column;
+        if index < STATE_COLUMNS {
+            let width = if self.names_states() {
+                tokens::grid_row_state_width()
+            } else {
+                tokens::grid_row_number_width()
+            };
+            return Column::new("row-state", "#")
+                .width(width)
+                .min_width(width)
+                .p_0()
+                .fixed_left()
+                .resizable(false)
+                .movable(false);
         }
-        let Some(column) = self.result.columns.get(index - 1) else {
+        let Some(data_index) = self.data_column(index) else {
             return Column::new(format!("column-{index}"), "Column");
         };
-        let sort = self
-            .sort
-            .as_ref()
-            .filter(|sort| sort.column == column.name)
-            .map(|sort| {
-                if sort.descending {
-                    ColumnSort::Descending
-                } else {
-                    ColumnSort::Ascending
-                }
-            })
-            .unwrap_or(ColumnSort::Default);
-        let is_pk = self.pk_columns.contains(&column.name);
-        let is_fk = self.fk_columns.contains(&column.name);
-        let label = match (is_pk, is_fk) {
-            (true, true) => format!("{} · PK/FK · {}", column.name, column.data_type),
-            (true, false) => format!("{} · PK · {}", column.name, column.data_type),
-            (false, true) => format!("{} · FK · {}", column.name, column.data_type),
-            (false, false) => format!("{} · {}", column.name, column.data_type),
+        let (column, look) = (&self.data.result.columns[data_index], &self.looks[data_index]);
+        let header_chars = column.name.chars().count() + look.type_label.chars().count();
+        let fitting = if look.is_temporal {
+            tokens::query_temporal_column_width()
+        } else {
+            tokens::grid_column_width(header_chars)
         };
-        let label_width = (label.chars().count() as f32 * 8.5 + 48.0).clamp(140.0, 280.0);
-        let mut column = Column::new(format!("column-{index}"), label).sort(sort);
-        column.width = px(label_width);
-        if is_numeric_column(&self.result.columns[index - 1].data_type) {
-            column.align = TextAlign::Right;
+        let mut shown = Column::new(format!("column-{data_index}"), column.name.clone())
+            .width(self.data.widths.get(&column.name).copied().unwrap_or(fitting))
+            .sort(self.column_sort(&column.name))
+            .p_0()
+            .movable(false);
+        if look.is_numeric {
+            shown.align = TextAlign::Right;
         }
-        column
+        shown
+    }
+
+    fn render_th(&mut self, index: usize, _: &mut Window, cx: &mut Context<TableState<Self>>) -> impl IntoElement {
+        let header = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .size_full()
+            .min_w_0()
+            .gap_2()
+            .px_2()
+            .text_size(tokens::text_caption());
+        let Some(data_index) = self.data_column(index) else {
+            return header
+                .text_color(cx.theme().muted_foreground)
+                .child("#")
+                .when(self.names_states(), |header| header.child("State"));
+        };
+        let (column, look) = (&self.data.result.columns[data_index], &self.looks[data_index]);
+        let sorted = self.column_sort(&column.name) != ColumnSort::Default;
+        header
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .min_w_0()
+                    .children(key_icon(look.is_primary_key, look.is_foreign_key, cx))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(if sorted { cx.theme().blue } else { cx.theme().foreground })
+                            .child(column.name.clone()),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_color(type_color(look, cx))
+                    .child(look.type_label.clone()),
+            )
     }
 
     fn render_tr(
         &mut self,
-        row_ix: usize,
+        display_row: usize,
         _: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) -> gpui_kit::Stateful<gpui_kit::Div> {
-        let row = div().id(("table-data-row", row_ix));
-        if let Some(inserted_row) = row_ix.checked_sub(self.visible_rows_count()) {
-            return if inserted_row < self.inserted_rows.len() {
-                row.bg(cx.theme().success.alpha(0.10))
-            } else {
-                row
-            };
+        let row = div().id(("table-data-row", display_row));
+        let colors = cx.theme().colors;
+        if self.inserted_row(display_row).is_some() {
+            return row.bg(colors.success.alpha(0.10));
         }
-        let actual_row = self.actual_row_index(row_ix).unwrap_or(row_ix);
-        if self.deleted_rows.contains(&actual_row) {
-            row.bg(cx.theme().danger.alpha(0.10))
-        } else if self.selection.rows().contains(&actual_row) {
-            row.bg(cx.theme().accent.alpha(0.08))
-        } else {
-            row
+        let Some(actual_row) = self.actual_row_index(display_row) else {
+            return row;
+        };
+        match self.row_state(actual_row) {
+            RowState::Deleted => row.bg(colors.danger.alpha(0.08)),
+            RowState::Conflict => row.bg(colors.danger.alpha(0.14)),
+            _ if self.data.selection.rows().contains(&actual_row) => row.bg(colors.primary.alpha(0.08)),
+            _ => row,
         }
     }
 
     fn perform_sort(
         &mut self,
-        column_index: usize,
+        index: usize,
         sort: ColumnSort,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) {
-        let Some(column) = column_index
-            .checked_sub(1)
-            .and_then(|index| self.result.columns.get(index))
-            .map(|column| column.name.clone())
-        else {
+        let Some(data_index) = self.data_column(index) else {
             return;
         };
+        let column = self.data.result.columns[data_index].name.clone();
         let sort = match sort {
-            ColumnSort::Ascending => Some(UiTableDataSort {
-                column,
-                descending: false,
-            }),
-            ColumnSort::Descending => Some(UiTableDataSort {
-                column,
-                descending: true,
-            }),
+            ColumnSort::Ascending => Some(false),
+            ColumnSort::Descending => Some(true),
             ColumnSort::Default => None,
-        };
-        if let Some(workbench) = self.workbench.upgrade() {
-            workbench.update(cx, |workbench, _| workbench.sort_table_preview(sort));
         }
-    }
-
-    fn context_menu(
-        &mut self,
-        _row_ix: usize,
-        menu: PopupMenu,
-        _: &mut Window,
-        _cx: &mut Context<TableState<Self>>,
-    ) -> PopupMenu {
-        let copy = self.workbench.clone();
-        let copy_headers = self.workbench.clone();
-        let paste = self.workbench.clone();
-        let edit = self.workbench.clone();
-        let set_null = self.workbench.clone();
-        let inspect = self.workbench.clone();
-        let delete = self.workbench.clone();
-        let refresh = self.workbench.clone();
-        let filter = self.workbench.clone();
-        let duplicate = self.workbench.clone();
-        menu.item(PopupMenuItem::new("Copy").on_click(move |_, _, cx| {
-            if let Some(workbench) = copy.upgrade() {
-                workbench.update(cx, |this, cx| this.copy_table_preview_selection(false, cx));
-            }
-        }))
-        .item(PopupMenuItem::new("Copy with headers").on_click(move |_, _, cx| {
-            if let Some(workbench) = copy_headers.upgrade() {
-                workbench.update(cx, |this, cx| this.copy_table_preview_selection(true, cx));
-            }
-        }))
-        .item(PopupMenuItem::new("Paste").on_click(move |_, _, cx| {
-            let text = cx.read_from_clipboard().and_then(|item| item.text());
-            if let (Some(workbench), Some(text)) = (paste.upgrade(), text) {
-                workbench.update(cx, |this, _| this.paste_table_preview_cells(&text));
-            }
-        }))
-        .separator()
-        .item(PopupMenuItem::new("Edit cell").on_click(move |_, _, cx| {
-            if let Some(workbench) = edit.upgrade() {
-                workbench.update(cx, |this, _| this.begin_table_preview_cell_edit());
-            }
-        }))
-        .item(PopupMenuItem::new("Set NULL").on_click(move |_, _, cx| {
-            if let Some(workbench) = set_null.upgrade() {
-                workbench.update(cx, |this, _| {
-                    if let Some(preview) = &mut this.table_preview {
-                        if let Some((row, column)) = preview.edit.selected_cell() {
-                            preview.edit.begin_edit(row, column);
-                        }
-                    }
-                    this.stage_table_preview_cell_as_null();
-                });
-            }
-        }))
-        .item(PopupMenuItem::new("Set DEFAULT").disabled(true))
-        .item(
-            PopupMenuItem::new("Open value inspector").on_click(move |_, window, cx| {
-                if let Some(workbench) = inspect.upgrade() {
-                    workbench.update(cx, |this, cx| {
-                        if let Some((row, column)) = this
-                            .table_preview
-                            .as_ref()
-                            .and_then(|preview| preview.edit.selected_cell())
-                        {
-                            this.open_table_preview_cell_inspector(row, column, window, cx);
-                        }
-                    });
-                }
-            }),
-        )
-        .separator()
-        .item(
-            PopupMenuItem::new("Filter by this value (=)").on_click(move |_, _, cx| {
-                if let Some(workbench) = filter.upgrade() {
-                    workbench.update(cx, |this, cx| {
-                        this.filter_table_preview_by_selected_value();
-                        cx.notify();
-                    });
-                }
-            }),
-        )
-        .item(PopupMenuItem::new("Duplicate row").on_click(move |_, window, cx| {
-            if let Some(workbench) = duplicate.upgrade() {
-                workbench.update(cx, |this, cx| {
-                    this.duplicate_selected_table_preview_row(window, cx);
-                    cx.notify();
-                });
-            }
-        }))
-        .item(PopupMenuItem::new("Delete row(s)").danger().on_click(move |_, _, cx| {
-            if let Some(workbench) = delete.upgrade() {
-                workbench.update(cx, |this, _| this.toggle_table_preview_selected_row_delete());
-            }
-        }))
-        .item(PopupMenuItem::new("Refresh").on_click(move |_, _, cx| {
-            if let Some(workbench) = refresh.upgrade() {
-                workbench.update(cx, |this, cx| {
-                    this.reload_table_preview();
-                    cx.notify();
-                });
-            }
-        }))
+        .map(|descending| UiTableDataSort { column, descending });
+        let _ = self
+            .data
+            .workbench
+            .update(cx, |workbench, cx| workbench.sort_table_preview(sort, window, cx));
     }
 
     fn render_td(
         &mut self,
-        row_index: usize,
-        column_index: usize,
+        display_row: usize,
+        index: usize,
         _: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
-        if row_index >= self.visible_rows_count() {
-            let Some(row) = self.inserted_rows.get(row_index - self.visible_rows_count()) else {
-                return gpui_kit::div().into_any_element();
-            };
-            if column_index == 0 {
-                return div()
-                    .w_full()
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(cx.theme().success)
-                    .child(Label::new("+"))
-                    .into_any_element();
-            }
-            return row
-                .get(column_index - 1)
-                .map(|cell| render_typed_grid_cell(cell, cx))
-                .unwrap_or_else(|| gpui_kit::div().into_any_element());
+        let column = self.data_column(index);
+        let content = match column {
+            Some(column) => self.render_data_cell(display_row, column, cx),
+            None => self.render_state(display_row, cx),
+        };
+        match self.actual_row_index(display_row) {
+            Some(row) => self.with_menu(content, (display_row, index), (row, column)),
+            None => content,
         }
-        let Some(actual_row) = self.actual_row_index(row_index) else {
-            return gpui_kit::div().into_any_element();
-        };
-        if column_index == 0 {
-            let deleted = self.deleted_rows.contains(&actual_row);
-            let modified = self.staged_cells.iter().any(|(row, _)| *row == actual_row);
-            let row_number = actual_row + 1;
-            let state = if deleted {
-                "−"
-            } else if modified {
-                "•"
-            } else {
-                ""
-            };
-            return div()
-                .w_full()
-                .h_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .gap_1()
-                .text_size(tokens::text_caption())
-                .text_color(cx.theme().muted_foreground)
-                .child(Label::new(row_number.to_string()))
-                .child(Label::new(state.to_owned()).text_color(cx.theme().accent))
-                .into_any_element();
-        }
-        let data_column = column_index - 1;
-        if self.editing_cell == Some((actual_row, data_column)) {
-            if let Some(editor) = self.editor.as_ref() {
-                let workbench = self.workbench.clone();
-                let mut inline = div()
-                    .w_full()
-                    .h_full()
-                    .border_1()
-                    .border_color(if self.editing_invalid {
-                        cx.theme().danger
-                    } else {
-                        cx.theme().accent
-                    })
-                    .child(
-                        if self.editor_hint == super::table_data_edit::values::CellEditorHint::Boolean {
-                            let true_editor = editor.clone();
-                            let false_editor = editor.clone();
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_1()
-                                .child(
-                                    Button::new("inline-bool-true")
-                                        .secondary()
-                                        .small()
-                                        .label("true")
-                                        .on_click(cx.listener(move |_, _, window, cx| {
-                                            true_editor.update(cx, |input, cx| input.set_value("true", window, cx));
-                                        })),
-                                )
-                                .child(
-                                    Button::new("inline-bool-false")
-                                        .secondary()
-                                        .small()
-                                        .label("false")
-                                        .on_click(cx.listener(move |_, _, window, cx| {
-                                            false_editor.update(cx, |input, cx| input.set_value("false", window, cx));
-                                        })),
-                                )
-                                .into_any_element()
-                        } else if self.editor_hint == super::table_data_edit::values::CellEditorHint::Enum {
-                            let mut choices = div().flex().items_center().gap_1().overflow_x_hidden();
-                            for (index, label) in self.enum_labels.iter().enumerate() {
-                                let editor = editor.clone();
-                                let label_value = label.clone();
-                                choices = choices.child(
-                                    Button::new(format!("inline-enum-{index}"))
-                                        .secondary()
-                                        .small()
-                                        .label(label.clone())
-                                        .on_click(cx.listener(move |_, _, window, cx| {
-                                            editor.update(cx, |input, cx| {
-                                                input.set_value(label_value.clone(), window, cx)
-                                            });
-                                        })),
-                                );
-                            }
-                            choices.into_any_element()
-                        } else {
-                            Input::new(editor).w_full().into_any_element()
-                        },
-                    );
-                if let Some(picker) = self.date_picker.as_ref() {
-                    inline = inline.child(DatePicker::new(picker).small());
-                    if matches!(
-                        self.editor_hint,
-                        super::table_data_edit::values::CellEditorHint::Date
-                            | super::table_data_edit::values::CellEditorHint::DateTime
-                    ) {
-                        let editor = editor.clone();
-                        let is_datetime = self.editor_hint == super::table_data_edit::values::CellEditorHint::DateTime;
-                        inline = inline.child(
-                            Button::new("inline-date-now")
-                                .secondary()
-                                .small()
-                                .label(if is_datetime { "Now" } else { "Today" })
-                                .on_click(cx.listener(move |_, _, window, cx| {
-                                    let value = if is_datetime {
-                                        super::table_data_edit::values::now_iso_timestamp()
-                                    } else {
-                                        super::table_data_edit::values::today_iso_date()
-                                    };
-                                    editor.update(cx, |input, cx| input.set_value(value, window, cx));
-                                })),
-                        );
-                    }
-                }
-                if let Some(binary) = self.binary_editor.as_ref() {
-                    inline = inline.child(Textarea::new(binary).h(px(96.)).w_full());
-                }
-                let inline = inline
-                    .on_key_down(cx.listener(move |_, event: &gpui_kit::KeyDownEvent, _, cx| {
-                        if event.keystroke.key.eq_ignore_ascii_case("enter") {
-                            if let Some(workbench) = workbench.upgrade() {
-                                workbench.update(cx, |workbench, cx| workbench.stage_table_preview_cell_edit(cx));
-                            }
-                            cx.stop_propagation();
-                        } else if event.keystroke.key.eq_ignore_ascii_case("escape") {
-                            if let Some(workbench) = workbench.upgrade() {
-                                workbench.update(cx, |workbench, _| {
-                                    if let Some(preview) = &mut workbench.table_preview {
-                                        preview.edit.cancel_edit();
-                                        preview.table_state = None;
-                                    }
-                                });
-                            }
-                            cx.stop_propagation();
-                        }
-                    }))
-                    .into_any_element();
-                return inline;
-            }
-            if let Some(binary) = self.binary_editor.as_ref() {
-                return Textarea::new(binary).h(px(96.)).w_full().into_any_element();
-            }
-        }
-        let Some(cell) = self.result.rows.get(actual_row).and_then(|row| row.get(data_column)) else {
-            return gpui_kit::div().into_any_element();
-        };
-        let is_dirty = self.staged_cells.contains(&(actual_row, data_column));
-        let is_selected = self.selection.contains(actual_row, data_column);
-        let read_only = self.pk_columns.is_empty()
-            || self
-                .result
-                .columns
-                .get(data_column)
-                .is_some_and(|column| self.generated_columns.contains(&column.name));
-        let rendered = if read_only {
-            div()
-                .text_color(cx.theme().muted_foreground)
-                .child(render_typed_grid_cell(cell, cx))
-                .into_any_element()
-        } else {
-            render_typed_grid_cell(cell, cx)
-        };
-        let rendered_cell = if is_dirty || is_selected {
-            div()
-                .w_full()
-                .h_full()
-                .flex()
-                .items_center()
-                .gap_1()
-                .px_1()
-                .when(is_selected, |cell| {
-                    cell.border_1()
-                        .border_color(cx.theme().accent)
-                        .bg(cx.theme().accent.alpha(0.12))
-                })
-                .when(is_dirty, |cell| {
-                    cell.child(
-                        div()
-                            .w(px(5.))
-                            .h(px(5.))
-                            .flex_shrink_0()
-                            .rounded_full()
-                            .bg(cx.theme().accent),
-                    )
-                })
-                .child(div().flex_1().min_w(px(0.)).child(rendered))
-                .when(self.deleted_rows.contains(&actual_row), |cell| cell.line_through())
-                .into_any_element()
-        } else {
-            div()
-                .w_full()
-                .h_full()
-                .when(self.deleted_rows.contains(&actual_row), |cell| cell.line_through())
-                .child(rendered)
-                .into_any_element()
-        };
-        div().w_full().h_full().child(rendered_cell).into_any_element()
     }
 
-    fn cell_label(&self, row_index: usize, column_index: usize, _: &App) -> Option<gpui_kit::SharedString> {
-        if row_index >= self.visible_rows_count() {
-            return self
-                .inserted_rows
-                .get(row_index - self.visible_rows_count())?
-                .get(column_index.checked_sub(1)?)
-                .map(cell_text)
-                .map(Into::into);
-        }
-        let actual_row = self.actual_row_index(row_index)?;
-        let column_index = column_index.checked_sub(1)?;
-        self.result
-            .rows
-            .get(actual_row)
-            .and_then(|row| row.get(column_index))
-            .map(cell_text)
-            .map(Into::into)
+    fn cell_label(&self, display_row: usize, index: usize, _: &App) -> Option<gpui_kit::SharedString> {
+        let column = self.data_column(index)?;
+        let text = match self.inserted_row(display_row) {
+            Some(row) => row
+                .get(column)?
+                .as_ref()
+                .map_or_else(|| "DEFAULT".to_owned(), preview_cell_text),
+            None => {
+                let row = self.actual_row_index(display_row)?;
+                preview_cell_text(self.data.result.rows.get(row)?.get(column)?)
+            }
+        };
+        Some(text.into())
     }
 }
 
-fn cell_text(cell: &UiCell) -> String {
-    match cell {
-        UiCell::Null => "NULL".to_owned(),
-        UiCell::Boolean(value) => value.to_string(),
-        UiCell::Number(value) | UiCell::Text(value) | UiCell::Json(value) | UiCell::Bytes(value) => value.clone(),
+fn type_color(look: &ColumnLook, cx: &App) -> gpui_kit::Hsla {
+    if !look.enum_labels.is_empty() {
+        cx.theme().magenta
+    } else if look.is_temporal {
+        cx.theme().cyan
+    } else if look.type_label.starts_with("bool") {
+        cx.theme().success
+    } else {
+        cx.theme().muted_foreground
     }
 }
