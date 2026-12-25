@@ -125,6 +125,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: ". -> target-build"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Load PostgreSQL fixtures
         run: |
@@ -241,6 +242,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: ". -> target-build"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: cargo build gpui app (release)
         run: cargo build --release --locked -p db-pro-gpui
@@ -260,6 +262,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: ". -> target-build"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: cargo build db-pro-gpui
         run: cargo build --locked -p db-pro-gpui --all-targets
