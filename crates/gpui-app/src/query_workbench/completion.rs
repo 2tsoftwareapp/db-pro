@@ -1,5 +1,6 @@
 use std::{cell::RefCell, collections::HashSet, rc::Rc};
 
+use db_pro_core::domain::{connection::DriverType, sql_error_fix::KnownSqlNames, sql_functions::sql_function_doc};
 use db_pro_protocol::UiSchemaSummary;
 use gpui_kit::component::input::{CompletionProvider, Rope, RopeExt};
 use gpui_kit::{App, Result, Task, Window};
@@ -27,11 +28,21 @@ pub(super) struct SqlCompletionProvider {
 struct CompletionCatalog {
     schema: Option<Rc<UiSchemaSummary>>,
     active_schema: Option<String>,
+    driver: Option<DriverType>,
 }
 
 impl SqlCompletionProvider {
-    pub(super) fn update(&self, schema: Option<Rc<UiSchemaSummary>>, active_schema: Option<String>) {
-        *self.catalog.borrow_mut() = CompletionCatalog { schema, active_schema };
+    pub(super) fn update(
+        &self,
+        driver: Option<DriverType>,
+        schema: Option<Rc<UiSchemaSummary>>,
+        active_schema: Option<String>,
+    ) {
+        *self.catalog.borrow_mut() = CompletionCatalog {
+            schema,
+            active_schema,
+            driver,
+        };
     }
 }
 
@@ -41,6 +52,43 @@ pub(super) fn floor_char_boundary(source: &str, offset: usize) -> usize {
 
 pub(super) fn resolve_table_ref(statement: &str, identifier: &str) -> Option<(Option<String>, String)> {
     catalog::resolve_table_ref(statement, identifier)
+}
+
+/// Schema names a failed statement could have meant: any table of the active
+/// schema, and the columns of the tables the statement reads.
+pub(super) fn known_sql_names(provider: &SqlCompletionProvider, statement: &str) -> KnownSqlNames {
+    let catalog = provider.catalog.borrow();
+    let Some(schema) = catalog.schema.as_ref() else {
+        return KnownSqlNames::default();
+    };
+    let in_active_schema = |name: &str| {
+        catalog
+            .active_schema
+            .as_deref()
+            .is_none_or(|active| active.eq_ignore_ascii_case(name))
+    };
+    let tables = schema.table_details.iter().map(|table| (&table.schema, &table.name));
+    let views = schema.views.iter().map(|view| (&view.schema, &view.name));
+    let refs = extract_statement_refs(statement);
+    let columns = schema.table_details.iter().filter(|table| {
+        refs.aliases.iter().any(|alias| {
+            alias.table.eq_ignore_ascii_case(&table.name)
+                && alias.schema.as_deref().map_or_else(
+                    || in_active_schema(&table.schema),
+                    |name| name.eq_ignore_ascii_case(&table.schema),
+                )
+        })
+    });
+    KnownSqlNames {
+        tables: tables
+            .chain(views)
+            .filter(|(schema, _)| in_active_schema(schema))
+            .map(|(_, name)| name.clone())
+            .collect(),
+        columns: columns
+            .flat_map(|table| table.columns.iter().map(|column| column.name.clone()))
+            .collect(),
+    }
 }
 
 impl CompletionProvider for SqlCompletionProvider {
@@ -135,7 +183,18 @@ impl SqlCompletionProvider {
     }
 
     pub(super) fn hover_at(&self, source: &str, offset: usize) -> Option<String> {
+        if is_in_string_or_comment(source, floor_char_boundary(source, offset.min(source.len()))) {
+            return None;
+        }
         let catalog = self.catalog.borrow();
+        if let Some(name) = super::sql_editor_features::called_function_at(source, offset) {
+            return super::sql_editor_features::function_hover_markdown(
+                catalog.schema.as_deref(),
+                catalog.active_schema.as_deref(),
+                catalog.driver.and_then(|driver| sql_function_doc(driver, &name)),
+                &name,
+            );
+        }
         let target = super::sql_editor_features::resolve_table_target(
             source,
             offset,

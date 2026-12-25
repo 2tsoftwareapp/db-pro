@@ -67,6 +67,21 @@ pub struct ConstraintViolationDetails {
     pub message: String,
 }
 
+/// Owned payload of a failure the database reported for one statement.
+///
+/// Boxed at the variant for the same size budget as
+/// [`ConstraintViolationDetails`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StatementErrorDetails {
+    pub message: String,
+    /// One-based character position inside the statement text.
+    pub position: Option<usize>,
+    /// Five-character SQLSTATE, when the engine has one.
+    pub sqlstate: Option<String>,
+    /// The engine's own suggestion. Never filled with text DB Pro made up.
+    pub hint: Option<String>,
+}
+
 /// Unified error taxonomy for the entire application.
 ///
 /// Every error that crosses a service or transport boundary must be converted
@@ -100,8 +115,8 @@ pub enum DbError {
     #[error("query syntax error: {0}")]
     QuerySyntax(String),
 
-    #[error("query syntax error: {message}")]
-    QuerySyntaxAt { message: String, position: usize },
+    #[error("query syntax error: {}", .0.message)]
+    QuerySyntaxReported(Box<StatementErrorDetails>),
 
     #[error("permission denied: {0}")]
     PermissionDenied(String),
@@ -115,8 +130,8 @@ pub enum DbError {
     #[error("query failed: {0}")]
     QueryFailed(String),
 
-    #[error("query failed: {message}")]
-    QueryFailedAt { message: String, position: usize },
+    #[error("query failed: {}", .0.message)]
+    QueryFailedReported(Box<StatementErrorDetails>),
 
     // ── Schema / Introspection ──────────────────────────────────
     #[error("introspection failed: {0}")]
@@ -177,11 +192,11 @@ impl DbError {
             Self::ConnectionTimeout(_) => "DB_CONNECTION_TIMEOUT",
             Self::DatabaseNotFound(_) => "DB_DATABASE_NOT_FOUND",
             Self::SslError(_) => "DB_SSL_ERROR",
-            Self::QuerySyntax(_) | Self::QuerySyntaxAt { .. } => "QUERY_SYNTAX_ERROR",
+            Self::QuerySyntax(_) | Self::QuerySyntaxReported(_) => "QUERY_SYNTAX_ERROR",
             Self::PermissionDenied(_) => "QUERY_PERMISSION_DENIED",
             Self::QueryTimeout { .. } => "QUERY_TIMEOUT",
             Self::QueryCancelled => "QUERY_CANCELLED",
-            Self::QueryFailed(_) | Self::QueryFailedAt { .. } => "QUERY_FAILED",
+            Self::QueryFailed(_) | Self::QueryFailedReported(_) => "QUERY_FAILED",
             Self::IntrospectionFailed(_) => "INTROSPECTION_FAILED",
             Self::SchemaFailed(_) => "SCHEMA_FAILED",
             Self::Unsupported(_) => "OPERATION_UNSUPPORTED",
@@ -207,11 +222,11 @@ impl DbError {
             Self::ConnectionTimeout(_) => "error.db.connection_timeout",
             Self::DatabaseNotFound(_) => "error.db.database_not_found",
             Self::SslError(_) => "error.db.ssl_error",
-            Self::QuerySyntax(_) | Self::QuerySyntaxAt { .. } => "error.query.syntax",
+            Self::QuerySyntax(_) | Self::QuerySyntaxReported(_) => "error.query.syntax",
             Self::PermissionDenied(_) => "error.query.permission",
             Self::QueryTimeout { .. } => "error.query.timeout",
             Self::QueryCancelled => "error.query.cancelled",
-            Self::QueryFailed(_) | Self::QueryFailedAt { .. } => "error.query.failed",
+            Self::QueryFailed(_) | Self::QueryFailedReported(_) => "error.query.failed",
             Self::IntrospectionFailed(_) => "error.introspection.failed",
             Self::SchemaFailed(_) => "error.schema.failed",
             Self::Unsupported(_) => "error.operation.unsupported",
@@ -252,12 +267,12 @@ impl DbError {
             | Self::SslError(_) => ErrorCategory::Connection,
 
             Self::QuerySyntax(_)
-            | Self::QuerySyntaxAt { .. }
+            | Self::QuerySyntaxReported(_)
             | Self::PermissionDenied(_)
             | Self::QueryTimeout { .. }
             | Self::QueryCancelled
             | Self::QueryFailed(_)
-            | Self::QueryFailedAt { .. } => ErrorCategory::Query,
+            | Self::QueryFailedReported(_) => ErrorCategory::Query,
 
             Self::IntrospectionFailed(_) | Self::SchemaFailed(_) | Self::Unsupported(_) => ErrorCategory::Schema,
 
@@ -273,11 +288,23 @@ impl DbError {
         }
     }
 
-    pub fn position(&self) -> Option<usize> {
+    fn statement_details(&self) -> Option<&StatementErrorDetails> {
         match self {
-            Self::QuerySyntaxAt { position, .. } | Self::QueryFailedAt { position, .. } => Some(*position),
+            Self::QuerySyntaxReported(details) | Self::QueryFailedReported(details) => Some(details),
             _ => None,
         }
+    }
+
+    pub fn position(&self) -> Option<usize> {
+        self.statement_details().and_then(|details| details.position)
+    }
+
+    pub fn sqlstate(&self) -> Option<&str> {
+        self.statement_details().and_then(|details| details.sqlstate.as_deref())
+    }
+
+    pub fn hint(&self) -> Option<&str> {
+        self.statement_details().and_then(|details| details.hint.as_deref())
     }
 }
 

@@ -1,4 +1,5 @@
 use crate::QueryApi;
+use db_pro_core::domain::error::DbError;
 
 use super::*;
 
@@ -34,6 +35,22 @@ pub(super) struct ExplainQueryArgs {
     pub(super) analyze: bool,
     pub(super) schema: Option<String>,
     pub(super) session_id: Option<String>,
+}
+
+/// Report each statement a script starts. Progress is advisory: when the event
+/// queue is full the report is dropped, never the result.
+fn statement_progress(
+    request_id: RuntimeRequestId,
+    event_tx: mpsc::Sender<RuntimeEvent>,
+) -> db_pro_core::application::QueryProgress {
+    Arc::new(move |statement_index| {
+        if let Err(error) = event_tx.try_send(RuntimeEvent::QueryStatementStarted {
+            request_id,
+            statement_index,
+        }) {
+            tracing::debug!(request_id = request_id.0, %error, "statement progress was not delivered");
+        }
+    })
 }
 
 impl Worker {
@@ -75,13 +92,7 @@ impl Worker {
                         max_rows,
                     ),
                 ) => result,
-                _ = cancel_rx => Err(crate::DbErrorDto {
-                    code: "QUERY_CANCELLED".to_owned(),
-                    message: "Query cancelled".to_owned(),
-                    message_id: "error.query.cancelled".to_owned(),
-                    retryable: false,
-                    position: None,
-                }),
+                _ = cancel_rx => Err(DbError::QueryCancelled.into()),
             };
             let event = match result {
                 Ok(page) => RuntimeEvent::QueryCompleted {
@@ -124,19 +135,17 @@ impl Worker {
             );
         let event_tx = self.event_tx.clone();
         let query_cancellations = Arc::clone(&self.query_cancellations);
+        let progress = statement_progress(request_id, event_tx.clone());
         tokio::spawn(async move {
             let result = tokio::select! {
                 result = db_pro_core::application::with_query_session(
                     session_id.as_deref(),
-                    query_api.execute_multi(&connection_id, &sql, None, schema.as_deref()),
+                    db_pro_core::application::with_query_progress(
+                        progress,
+                        query_api.execute_multi(&connection_id, &sql, None, schema.as_deref()),
+                    ),
                 ) => result,
-                _ = cancel_rx => Err(crate::DbErrorDto {
-                    code: "QUERY_CANCELLED".to_owned(),
-                    message: "Query cancelled".to_owned(),
-                    message_id: "error.query.cancelled".to_owned(),
-                    retryable: false,
-                    position: None,
-                }),
+                _ = cancel_rx => Err(DbError::QueryCancelled.into()),
             };
             let event = match result {
                 Ok(output) => RuntimeEvent::QueryMultiCompleted { request_id, output },
@@ -182,13 +191,7 @@ impl Worker {
                     session_id.as_deref(),
                     query_api.explain(&connection_id, &sql, &params, analyze, schema.as_deref()),
                 ) => result,
-                _ = cancel_rx => Err(crate::DbErrorDto {
-                    code: "QUERY_CANCELLED".to_owned(),
-                    message: "Query cancelled".to_owned(),
-                    message_id: "error.query.cancelled".to_owned(),
-                    retryable: false,
-                    position: None,
-                }),
+                _ = cancel_rx => Err(DbError::QueryCancelled.into()),
             };
             let event = match result {
                 Ok(plan) => match serde_json::to_string_pretty(&plan) {

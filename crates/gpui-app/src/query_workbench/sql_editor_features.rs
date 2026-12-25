@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use db_pro_core::domain::sql_functions::SqlFunctionDoc;
 use db_pro_protocol::UiSchemaSummary;
 use gpui_kit::component::input::{DefinitionProvider, HoverProvider, Rope};
 use gpui_kit::{App, Result, Task, Window};
@@ -138,6 +139,50 @@ pub(super) fn table_hover_markdown(schema: &UiSchemaSummary, target: &TableTarge
         .iter()
         .any(|view| view.schema.eq_ignore_ascii_case(&target.schema) && view.name.eq_ignore_ascii_case(&target.name))
         .then(|| format!("**View**\n\n`{}.{}`", target.schema, target.name))
+}
+
+/// Name of the function call under `offset`: an identifier directly followed by `(`.
+pub(super) fn called_function_at(source: &str, offset: usize) -> Option<String> {
+    let (_, end, name) = identifier_at_offset(source, offset)?;
+    source[end..].trim_start().starts_with('(').then_some(name)
+}
+
+/// Hover card for a call. A routine of the open schema wins over the built-in
+/// reference, because it is what the engine would run first by name.
+pub(super) fn function_hover_markdown(
+    schema: Option<&UiSchemaSummary>,
+    active_schema: Option<&str>,
+    built_in: Option<&SqlFunctionDoc>,
+    name: &str,
+) -> Option<String> {
+    let routine = schema.and_then(|schema| {
+        schema.functions.iter().find(|function| {
+            function.name.eq_ignore_ascii_case(name)
+                && active_schema.is_none_or(|active| function.schema.eq_ignore_ascii_case(active))
+        })
+    });
+    if let Some(routine) = routine {
+        let returns = if routine.data_type.trim().is_empty() {
+            String::new()
+        } else {
+            format!(" → `{}`", routine.data_type)
+        };
+        let mut facts = vec![routine.routine_type.to_lowercase()];
+        facts.extend(
+            [&routine.language, &routine.volatility]
+                .into_iter()
+                .filter(|fact| !fact.trim().is_empty())
+                .map(|fact| fact.to_lowercase()),
+        );
+        return Some(format!(
+            "`{}.{}({})`{returns}\n\n{}",
+            routine.schema,
+            routine.name,
+            routine.identity_arguments,
+            facts.join(" · ")
+        ));
+    }
+    built_in.map(|doc| format!("`{}` → `{}`\n\n{}", doc.signature, doc.returns, doc.summary))
 }
 
 pub(super) fn table_target_uri(target: &TableTarget) -> Uri {

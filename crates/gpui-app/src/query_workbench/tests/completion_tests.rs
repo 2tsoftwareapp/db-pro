@@ -1,8 +1,9 @@
 use std::rc::Rc;
 
+use db_pro_core::domain::connection::DriverType;
 use db_pro_protocol::{UiSchemaColumn, UiSchemaForeignKey, UiSchemaSummary, UiTableSummary};
 
-use super::SqlCompletionProvider;
+use super::{known_sql_names, SqlCompletionProvider};
 
 fn sample_schema() -> Rc<UiSchemaSummary> {
     Rc::new(UiSchemaSummary {
@@ -75,7 +76,11 @@ fn sample_schema() -> Rc<UiSchemaSummary> {
 #[test]
 fn resolves_table_alias_dot_columns() {
     let provider = SqlCompletionProvider::default();
-    provider.update(Some(sample_schema()), Some("public".to_owned()));
+    provider.update(
+        Some(DriverType::Postgres),
+        Some(sample_schema()),
+        Some("public".to_owned()),
+    );
     let sql = "SELECT u. FROM public.users u";
     let cursor = "SELECT u.".len();
     let items = provider.complete(sql, cursor, true);
@@ -87,7 +92,11 @@ fn resolves_table_alias_dot_columns() {
 #[test]
 fn suggests_cte_names_and_columns() {
     let provider = SqlCompletionProvider::default();
-    provider.update(Some(sample_schema()), Some("public".to_owned()));
+    provider.update(
+        Some(DriverType::Postgres),
+        Some(sample_schema()),
+        Some("public".to_owned()),
+    );
     let sql = "WITH active_users AS (SELECT id, email FROM users) SELECT active_users. FROM ";
     let cursor_dot = "WITH active_users AS (SELECT id, email FROM users) SELECT active_users.".len();
     let dot_items = provider.complete(sql, cursor_dot, true);
@@ -105,7 +114,11 @@ fn suggests_cte_names_and_columns() {
 #[test]
 fn suggests_fk_join_conditions_in_join_and_on_contexts() {
     let provider = SqlCompletionProvider::default();
-    provider.update(Some(sample_schema()), Some("public".to_owned()));
+    provider.update(
+        Some(DriverType::Postgres),
+        Some(sample_schema()),
+        Some("public".to_owned()),
+    );
 
     let join_sql = "SELECT * FROM users u JOIN ";
     let join_items = provider.complete(join_sql, join_sql.len(), true);
@@ -129,7 +142,11 @@ fn suggests_fk_join_conditions_in_join_and_on_contexts() {
 #[test]
 fn unclosed_cte_does_not_panic_and_infers_partial_columns() {
     let provider = SqlCompletionProvider::default();
-    provider.update(Some(sample_schema()), Some("public".to_owned()));
+    provider.update(
+        Some(DriverType::Postgres),
+        Some(sample_schema()),
+        Some("public".to_owned()),
+    );
 
     let bare = "WITH cte AS (";
     let bare_items = provider.complete(bare, bare.len(), true);
@@ -138,4 +155,43 @@ fn unclosed_cte_does_not_panic_and_infers_partial_columns() {
     let partial = "WITH cte AS (SELECT id, name FROM users";
     let partial_items = provider.complete(partial, partial.len(), true);
     assert!(!partial_items.is_empty());
+}
+
+#[test]
+fn hover_explains_a_called_function_but_not_a_string_or_a_column() {
+    let provider = SqlCompletionProvider::default();
+    provider.update(
+        Some(DriverType::Postgres),
+        Some(sample_schema()),
+        Some("public".to_owned()),
+    );
+    let sql = "SELECT count(*), 'count(1)' FROM users";
+    let call = provider.hover_at(sql, sql.find("count(*").expect("call") + 1);
+    assert!(call.is_some_and(|text| text.contains("count(")), "a call is documented");
+    assert_eq!(provider.hover_at(sql, sql.find("count(1").expect("text") + 1), None);
+}
+
+#[test]
+fn function_docs_follow_the_engine() {
+    let provider = SqlCompletionProvider::default();
+    let sql = "SELECT date_trunc('day', now())";
+    let offset = sql.find("date_trunc").expect("call") + 2;
+    provider.update(Some(DriverType::Postgres), None, None);
+    assert!(provider.hover_at(sql, offset).is_some());
+    provider.update(Some(DriverType::SQLite), None, None);
+    assert_eq!(provider.hover_at(sql, offset), None);
+}
+
+#[test]
+fn names_known_for_a_fix_come_from_the_tables_of_the_statement() {
+    let provider = SqlCompletionProvider::default();
+    provider.update(
+        Some(DriverType::Postgres),
+        Some(sample_schema()),
+        Some("public".to_owned()),
+    );
+    let known = known_sql_names(&provider, "SELECT emial FROM users");
+    assert!(known.tables.iter().any(|name| name == "orders"));
+    assert!(known.columns.iter().any(|name| name == "email"));
+    assert!(!known.columns.iter().any(|name| name == "user_id"));
 }

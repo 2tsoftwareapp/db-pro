@@ -2,6 +2,7 @@ use super::{
     classify_statement, format_transaction_failure, transaction_control_rejection, MultiQueryError, MultiQueryResult,
     QueryService, StatementClass, StatementResultKind,
 };
+use crate::application::report_statement_started;
 use crate::domain::connection::{ConnectionId, DriverType};
 use crate::domain::query::QueryResult;
 use crate::domain::safety::{
@@ -133,6 +134,7 @@ impl MultiQueryExecution<'_> {
                 return self.finish(results, result_kinds, Some((index, MultiQueryError::message(message))));
             }
 
+            report_statement_started(index);
             match classify_statement(statement, self.driver) {
                 StatementClass::Read => match if self.revocation.is_some() {
                     self.service
@@ -142,7 +144,9 @@ impl MultiQueryExecution<'_> {
                 } else {
                     self.service.connector.query(self.handle, statement, &[]).await
                 } {
-                    Ok(result) => {
+                    Ok(mut result) => {
+                        // Not every connector times its own reads.
+                        result.duration_ms = statement_started_at.elapsed().as_millis() as u64;
                         if let Err(error) = result.validate() {
                             return self.finish(results, result_kinds, Some((index, MultiQueryError::message(error))));
                         }

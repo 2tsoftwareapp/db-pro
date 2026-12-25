@@ -41,6 +41,20 @@ pub(super) fn raw_statement_ranges(sql: &str, driver: DriverType) -> (Vec<Range<
     (ranges, body_terminators)
 }
 
+/// Every statement of a script, trimmed the way [`statement_range_at_byte_offset`]
+/// trims one. The order and count match `split_statements_for_driver`, so an
+/// index into one is an index into the other.
+pub fn statement_ranges_for_driver(sql: &str, driver: DriverType) -> Vec<Range<usize>> {
+    raw_statement_ranges(sql, driver)
+        .0
+        .into_iter()
+        .filter_map(|range| {
+            let end = range.start + sql[range.clone()].trim_end().len();
+            first_sql_byte(sql, range, driver).map(|first| first..end)
+        })
+        .collect()
+}
+
 /// Return the statement range at a UTF-8 byte offset, trimmed to the statement's
 /// own text (leading whitespace/comments and trailing whitespace excluded). A cursor
 /// in whitespace between statements selects the preceding statement; comment text

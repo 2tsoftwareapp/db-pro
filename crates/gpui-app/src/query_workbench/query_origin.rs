@@ -2,11 +2,17 @@
 
 use std::ops::Range;
 
+use super::statement_sections::{sections_in, StatementSection};
+
 /// The SQL text sent for execution and where it starts in the editor buffer.
 #[derive(Debug, Clone)]
 pub(super) struct QueryOrigin {
     pub(super) sql: String,
     pub(super) is_script: bool,
+    /// Byte offset of `sql` in the editor buffer.
+    pub(super) start: usize,
+    /// Whole statements of the editor inside `sql`, in execution order.
+    pub(super) targets: Vec<StatementSection>,
     start_line: usize,
     start_column: usize,
 }
@@ -21,9 +27,18 @@ impl QueryOrigin {
         Self {
             sql: text.trim().to_owned(),
             is_script: false,
+            start,
+            targets: Vec::new(),
             start_line: before.matches('\n').count(),
             start_column: last_line_chars(before),
         }
+    }
+
+    /// Remember which editor sections this text covers.
+    pub(super) fn with_targets(mut self, sections: &[StatementSection]) -> Self {
+        // The buffer keeps the separator that `sql` may leave out.
+        self.targets = sections_in(sections, &(self.start..self.start + self.sql.len()));
+        self
     }
 
     #[allow(clippy::wrong_self_convention)]

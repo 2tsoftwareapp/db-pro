@@ -1,14 +1,15 @@
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
-    Disableable as _, Sizable as _,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _,
 };
-use gpui_kit::{Context, IntoElement, Window};
+use gpui_kit::gpui::prelude::FluentBuilder as _;
+use gpui_kit::{Context, IntoElement, Styled as _, Window};
 
 use super::QueryWorkbench;
 
 impl QueryWorkbench {
-    pub(super) fn render_format_action(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_format_action(&self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let tooltip = if cfg!(target_os = "macos") {
             "Format SQL (⌘⇧F)"
         } else {
@@ -17,8 +18,8 @@ impl QueryWorkbench {
         Button::new("format-query")
             .ghost()
             .small()
-            .icon(LucideIcon::WandSparkles)
-            .label("Format")
+            .icon(Icon::new(LucideIcon::TextAlignStart).text_color(cx.theme().cyan))
+            .when(!compact, |button| button.label("Format SQL"))
             .tooltip(tooltip)
             .disabled(self.active_tab().running_request.is_some())
             .on_click(cx.listener(|this, _, window, cx| {

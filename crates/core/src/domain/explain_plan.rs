@@ -18,6 +18,8 @@ pub struct QueryPlanNode {
     pub relation: Option<String>,
     pub alias: Option<String>,
     pub index_name: Option<String>,
+    /// What the node works on: its sort or group key, join condition or filter.
+    pub detail: Option<String>,
     pub startup_cost: Option<f64>,
     pub total_cost: Option<f64>,
     pub plan_rows: Option<f64>,
@@ -202,6 +204,7 @@ pub fn parse_sqlite_explain_json(value: &Value) -> Option<QueryPlan> {
             actual_loops: None,
             shared_hit_blocks: None,
             shared_read_blocks: None,
+            detail: None,
             children: roots,
             findings: Vec::new(),
         }
@@ -269,6 +272,7 @@ fn sqlite_node(detail: &str) -> QueryPlanNode {
     } else {
         None
     };
+    let remainder = sqlite_remainder(detail, &node_type, relation.as_deref(), index_name.as_deref());
     QueryPlanNode {
         node_type,
         relation,
@@ -283,9 +287,25 @@ fn sqlite_node(detail: &str) -> QueryPlanNode {
         actual_loops: None,
         shared_hit_blocks: None,
         shared_read_blocks: None,
+        detail: remainder,
         children: Vec::new(),
         findings: Vec::new(),
     }
+}
+
+/// What the detail says beyond the operation, the relation and the index, such
+/// as `TEMP B-TREE FOR ORDER BY` or `(user_id=?)`.
+fn sqlite_remainder(detail: &str, node_type: &str, relation: Option<&str>, index: Option<&str>) -> Option<String> {
+    let mut rest = detail.strip_prefix(node_type)?.trim_start();
+    if let Some(relation) = relation {
+        rest = rest.strip_prefix("TABLE ").unwrap_or(rest);
+        rest = rest.strip_prefix(relation)?.trim_start();
+    }
+    let rest = match index {
+        Some(index) => rest.split_once(index).map_or(rest, |(_, after)| after),
+        None => rest,
+    };
+    Some(rest.trim().to_owned()).filter(|rest| !rest.is_empty())
 }
 
 fn extract_postgres_plan_object(value: &Value) -> Option<&Value> {
@@ -336,6 +356,7 @@ fn parse_postgres_node(
         relation: json_string(obj.get("Relation Name")),
         alias: json_string(obj.get("Alias")),
         index_name: json_string(obj.get("Index Name")),
+        detail: postgres_node_detail(value),
         startup_cost: json_f64(obj.get("Startup Cost")),
         total_cost: json_f64(obj.get("Total Cost")),
         plan_rows: json_f64(obj.get("Plan Rows")),
@@ -347,6 +368,27 @@ fn parse_postgres_node(
         shared_read_blocks: json_f64(obj.get("Shared Read Blocks")),
         children,
         findings: postgres_observations(value),
+    })
+}
+
+/// The first property that says what a node does, in the planner's own words.
+fn postgres_node_detail(value: &Value) -> Option<String> {
+    [
+        ("Sort Key", "Key"),
+        ("Group Key", "Group Key"),
+        ("Hash Cond", "Cond"),
+        ("Merge Cond", "Cond"),
+        ("Index Cond", "Cond"),
+        ("Join Filter", "Filter"),
+        ("Filter", "Filter"),
+    ]
+    .into_iter()
+    .find_map(|(property, label)| {
+        let text = match value.get(property)? {
+            Value::Array(keys) => keys.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "),
+            other => other.as_str()?.to_owned(),
+        };
+        (!text.is_empty()).then(|| format!("{label}: {text}"))
     })
 }
 

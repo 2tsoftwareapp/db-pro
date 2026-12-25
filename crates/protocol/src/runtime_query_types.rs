@@ -100,6 +100,7 @@ pub struct UiQueryError {
     pub position: Option<usize>,
     pub detail: Option<String>,
     pub hint: Option<String>,
+    pub sqlstate: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

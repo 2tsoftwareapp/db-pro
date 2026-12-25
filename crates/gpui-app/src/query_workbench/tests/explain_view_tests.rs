@@ -1,8 +1,8 @@
 //! Tests for `../explain_view.rs`.
 
 use super::{
-    calculate_row_skew, flame_bar_metrics, node_runtime_stat_text, node_stat_text, parse_explain_plan,
-    should_render_flame_bar, summarize_node_metrics, ExplainBarSeverity, ExplainViewMode,
+    calculate_row_skew, flame_bar_metrics, node_runtime_stat_text, node_stat_text, parse_explain_plan, plan_message,
+    plan_totals, should_render_flame_bar, summarize_node_metrics, ExplainBarSeverity, ExplainViewMode,
 };
 
 #[test]
@@ -83,4 +83,25 @@ fn parse_explain_plan_supports_postgres_and_sqlite_json_and_rejects_plain_text()
     assert_eq!(sqlite_plan.root.index_name.as_deref(), Some("idx_orders_user"));
 
     assert!(parse_explain_plan("Seq Scan on orders  (cost=0.00..10.00 rows=100 width=8)").is_none());
+}
+
+#[test]
+fn plan_line_reports_only_what_the_plan_contains() {
+    let analyzed = parse_explain_plan(
+        r#"[{"Plan": {"Node Type": "Index Scan", "Index Name": "idx_a", "Total Cost": 4.5,
+            "Actual Total Time": 1.5, "Actual Rows": 3, "Actual Loops": 1,
+            "Shared Hit Blocks": 128, "Shared Read Blocks": 0},
+            "Planning Time": 0.42, "Execution Time": 13.78}]"#,
+    )
+    .unwrap();
+    assert_eq!(
+        plan_message(&analyzed, Some(1)),
+        "§1 executed and explained; uses idx_a · Planning: 0.42 ms · Exec: 13.78 ms · Buffers: shared hit=128"
+    );
+    let sqlite = parse_explain_plan(r#"[{"id": 2, "parent": 0, "detail": "SCAN t"}]"#).unwrap();
+    assert_eq!(plan_totals(&sqlite), "");
+    assert_eq!(
+        plan_message(&sqlite, None),
+        "Statement explained; no index named in the plan"
+    );
 }
