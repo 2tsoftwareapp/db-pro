@@ -201,3 +201,11 @@ pub const IMPORT_MAPPING_COL_WIDTH: f32 = 160.0;
 pub const IMPORT_MAPPING_SAMPLE_WIDTH: f32 = 140.0;
 pub const IMPORT_MAPPING_TYPE_WIDTH: f32 = 110.0;
 pub const IMPORT_MAPPING_CHECK_WIDTH: f32 = 24.0;
+
+// ── View / materialized view layout ─────────────────────────────────────────
+
+/// Zeroes a flex child's `min-height`/`min-width` so it can shrink below its content
+/// (e.g. inside a scrollable column) instead of overflowing its parent.
+pub const FLEX_MIN_CROSS_AXIS: f32 = 0.0;
+/// Minimum height for the view/materialized view definition's SQL editor.
+pub const VIEW_DEFINITION_EDITOR_MIN_HEIGHT: f32 = 120.0;

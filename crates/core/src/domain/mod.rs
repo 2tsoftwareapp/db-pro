@@ -45,4 +45,5 @@ pub mod table_fill;
 pub mod transaction_control;
 pub mod transfer;
 pub mod user;
+pub mod view_plan;
 pub mod write_target;

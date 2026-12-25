@@ -298,11 +298,50 @@ fn build_view_statements(
                 &def.name,
             )])
         }
+        // A plain view can be redefined in place with CREATE OR REPLACE when the
+        // caller asked for it (PostgreSQL only — the request is rejected for
+        // other drivers before it reaches this builder, see `unsupported_reason`
+        // in object_mutation_service.rs for the SQLite case). Otherwise, and for
+        // every materialized view (PostgreSQL has no CREATE OR REPLACE for
+        // those), redefining means DROP + CREATE.
+        (ObjectDefinition::View(def), ObjectAction::Alter)
+        | (ObjectDefinition::MaterializedView(def), ObjectAction::Alter)
+            if !def.materialized && def.replace =>
+        {
+            Ok(vec![ddl_builder::build_create_or_replace_view(
+                dialect,
+                &def.schema,
+                &def.name,
+                &def.select_sql,
+            )
+            .map_err(MutationError::Build)?])
+        }
+        (ObjectDefinition::View(def), ObjectAction::Alter)
+        | (ObjectDefinition::MaterializedView(def), ObjectAction::Alter)
+            if !def.materialized =>
+        {
+            Ok(vec![
+                ddl_builder::build_drop_view(dialect, &def.schema, &def.name),
+                ddl_builder::build_create_view(dialect, &def.schema, &def.name, &def.select_sql)
+                    .map_err(MutationError::Build)?,
+            ])
+        }
+        (ObjectDefinition::MaterializedView(def), ObjectAction::Alter)
+        | (ObjectDefinition::View(def), ObjectAction::Alter)
+            if def.materialized =>
+        {
+            Ok(vec![
+                ddl_builder::build_drop_materialized_view(dialect, &def.schema, &def.name),
+                ddl_builder::build_create_materialized_view(dialect, &def.schema, &def.name, &def.select_sql)
+                    .map_err(MutationError::Build)?,
+            ])
+        }
         (ObjectDefinition::MaterializedView(def), ObjectAction::Refresh) => {
             Ok(vec![ddl_builder::build_refresh_materialized_view(
                 dialect,
                 &def.schema,
                 &def.name,
+                def.concurrently,
             )])
         }
         _ => Err(unsupported(request)),
