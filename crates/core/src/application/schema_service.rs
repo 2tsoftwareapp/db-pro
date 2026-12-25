@@ -8,7 +8,7 @@ use crate::domain::schema::{IntrospectResult, TableInfo};
 use crate::ports::{ConnectionRepository, DbConnector, IntrospectionCache};
 
 use super::registry::ConnectionRegistry;
-use super::sql_policy::{placeholder_remains, split_statements_for_driver};
+use super::sql_policy::{placeholder_remains, reject_multi_statement, split_statements_for_driver};
 use schema_script::{build_relation_ddl, build_schema_ddl};
 use schema_table_info::build_table_info;
 
@@ -222,6 +222,29 @@ impl SchemaService {
         }
 
         Ok(affected)
+    }
+
+    /// Runs one statement outside a transaction, for DDL the server refuses inside one.
+    pub async fn execute_standalone_ddl(&self, connection_id: &ConnectionId, sql: &str) -> Result<(), DbError> {
+        reject_unexpanded_placeholder(sql)?;
+        let driver = self.driver(connection_id).await?;
+        reject_multi_statement(sql, driver)?;
+        let policy = self.safety_policy_for(connection_id).await?;
+        validate_against_policy_for_driver(sql, &policy, driver).map_err(DbError::QueryFailed)?;
+        let handle = self
+            .registry
+            .get(connection_id)
+            .ok_or_else(|| DbError::ConnectionFailed(format!("connection {connection_id} is not active")))?;
+        let result = self.connector.execute(&handle, sql, &[]).await;
+        // Even a failed concurrent build can leave an index behind, so the cache goes either way.
+        if let Err(e) = self.cache.invalidate(connection_id).await {
+            tracing::warn!("failed to invalidate cache after standalone DDL: {e}");
+        }
+        result.map(|_| ())
+    }
+
+    pub async fn driver(&self, connection_id: &ConnectionId) -> Result<DriverType, DbError> {
+        Ok(self.connection_config(connection_id).await?.driver)
     }
 
     pub async fn invalidate_cache(&self, connection_id: &ConnectionId) -> Result<(), DbError> {

@@ -13,6 +13,7 @@ pub mod run_config_repository;
 pub mod saved_query_repository;
 pub mod secret_store;
 pub mod settings_repository;
+pub mod table_properties_reader;
 pub mod user_manager;
 pub mod workspace_repository;
 
@@ -39,6 +40,7 @@ pub use run_config_repository::RunConfigRepository;
 pub use saved_query_repository::SavedQueryRepository;
 pub use secret_store::SecretStore;
 pub use settings_repository::SettingsRepository;
+pub use table_properties_reader::TablePropertiesReader;
 pub use user_manager::UserManager;
 pub use workspace_repository::WorkspaceRepository;
 
@@ -62,5 +64,7 @@ pub use run_config_repository::MockRunConfigRepository;
 pub use saved_query_repository::MockSavedQueryRepository;
 #[cfg(test)]
 pub use secret_store::MockSecretStore;
+#[cfg(test)]
+pub use table_properties_reader::MockTablePropertiesReader;
 #[cfg(test)]
 pub use user_manager::MockUserManager;

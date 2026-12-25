@@ -1,0 +1,381 @@
+//! Table properties against a real PostgreSQL server: read, plan, apply, read again.
+//! DATABASE_URL=postgres://user:password@localhost:5432/database \
+//! cargo test -p db-pro-infrastructure --test table_properties_live -- --ignored
+//! Needs a superuser, because it creates roles. Everything it creates has a unique name.
+
+use std::sync::Arc;
+
+use db_pro_core::application::table_design::plan_design;
+use db_pro_core::domain::connection::{ConnectionConfig, ConnectionHandle, DriverType, SslMode};
+use db_pro_core::domain::table_design::{ChangeOptions, DesignTarget, ObjectChange, StagedChange, TableChange};
+use db_pro_core::domain::table_properties::*;
+use db_pro_core::ports::{DbConnector, TablePropertiesReader};
+use db_pro_infrastructure::postgres::connector::PostgresConnector;
+use db_pro_infrastructure::postgres::table_properties::PostgresTablePropertiesReader;
+
+struct Fixture {
+    connector: Arc<PostgresConnector>,
+    handle: ConnectionHandle,
+    reader: PostgresTablePropertiesReader,
+    schema: String,
+}
+
+fn config() -> (ConnectionConfig, String) {
+    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL must name a disposable PostgreSQL database");
+    let rest = url.strip_prefix("postgres://").expect("postgres:// URL");
+    let (authority, database) = rest.rsplit_once('/').expect("database");
+    let (auth, host_port) = authority.rsplit_once('@').expect("username");
+    let (username, password) = auth.split_once(':').unwrap_or((auth, ""));
+    let (host, port) = host_port.rsplit_once(':').unwrap_or((host_port, "5432"));
+    let config = ConnectionConfig {
+        name: "table-properties".into(),
+        host: host.into(),
+        port: port.parse().expect("port"),
+        database: database.into(),
+        username: username.into(),
+        driver: DriverType::Postgres,
+        ssl_mode: SslMode::Disable,
+        ssh_tunnel: None,
+        ssh_profile_id: None,
+        ssl_root_cert_path: None,
+        ssl_client_cert_path: None,
+        ssl_client_key_path: None,
+        query_timeout_ms: 30_000,
+        // The reader must not depend on the row limit.
+        max_rows: 1,
+        color: None,
+        tags: vec![],
+        group: None,
+        favorite: false,
+        environment: Default::default(),
+        readonly: false,
+        create_if_missing: false,
+        mongo: None,
+    };
+    (config, password.to_owned())
+}
+
+impl Fixture {
+    async fn new() -> Self {
+        let (config, password) = config();
+        let connector = Arc::new(PostgresConnector::new());
+        let handle = connector.connect(&config, &password).await.expect("connect");
+        let schema = format!("props_{}", uuid::Uuid::new_v4().simple());
+        let fixture = Self {
+            reader: PostgresTablePropertiesReader::new(Arc::clone(&connector) as Arc<dyn DbConnector>),
+            connector,
+            handle,
+            schema,
+        };
+        fixture.run(SETUP).await;
+        fixture
+    }
+
+    /// Runs statements separated by blank lines, with `$S` standing for the test schema.
+    async fn run(&self, script: &str) {
+        let statements: Vec<_> = script
+            .split("\n\n")
+            .map(|statement| statement.trim().replace("$S", &self.schema))
+            .collect();
+        self.connector
+            .execute_batch(&self.handle, &statements)
+            .await
+            .expect("fixture SQL");
+    }
+
+    async fn read(&self) -> TableProperties {
+        self.reader
+            .read(&self.handle, &self.schema, "Orders")
+            .await
+            .expect("read")
+    }
+
+    async fn apply(&self, change: TableChange, options: ChangeOptions) -> TableProperties {
+        let target = DesignTarget {
+            driver: DriverType::Postgres,
+            schema: self.schema.clone(),
+            table: "Orders".into(),
+            columns: self
+                .read()
+                .await
+                .columns
+                .into_iter()
+                .map(|column| column.name)
+                .collect(),
+        };
+        let plan = plan_design(&target, &[StagedChange { change, options }]).expect("plan");
+        if !plan.transactional.is_empty() {
+            self.connector
+                .execute_batch(&self.handle, &plan.transactional)
+                .await
+                .unwrap_or_else(|error| panic!("{error}\n{}", plan.script()));
+        }
+        for statement in &plan.standalone {
+            self.connector
+                .execute(&self.handle, statement, &[])
+                .await
+                .unwrap_or_else(|error| panic!("{error}\n{statement}"));
+        }
+        self.read().await
+    }
+
+    async fn finish(self) {
+        self.run("DROP SCHEMA $S CASCADE\n\nDROP ROLE \"$S member\"\n\nDROP ROLE \"$S Reader\"")
+            .await;
+    }
+}
+
+const SETUP: &str = r#"
+CREATE SCHEMA $S
+
+CREATE ROLE "$S Reader"
+
+CREATE ROLE "$S member" IN ROLE "$S Reader"
+
+CREATE TABLE $S.customers (id int PRIMARY KEY, region text)
+
+CREATE TABLE $S."Orders" (
+    id bigint GENERATED BY DEFAULT AS IDENTITY,
+    customer_id int NOT NULL,
+    "Status" text COLLATE "C" DEFAULT 'new' NOT NULL,
+    total numeric(10,2),
+    doubled numeric GENERATED ALWAYS AS (total * 2) STORED,
+    CONSTRAINT "Orders_pk" PRIMARY KEY (id) INCLUDE (total),
+    CONSTRAINT total_positive CHECK (total > 0),
+    CONSTRAINT orders_customer FOREIGN KEY (customer_id) REFERENCES $S.customers ON DELETE CASCADE
+)
+
+COMMENT ON TABLE $S."Orders" IS 'All orders'
+
+COMMENT ON CONSTRAINT total_positive ON $S."Orders" IS 'no refunds'
+
+CREATE TABLE $S.lines (order_id bigint REFERENCES $S."Orders" ON DELETE SET NULL)
+
+CREATE INDEX by_status ON $S."Orders" ("Status" DESC, lower("Status")) INCLUDE (total) WHERE total > 5
+
+CREATE FUNCTION $S.touch() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN new; END'
+
+CREATE TRIGGER touch BEFORE INSERT OR UPDATE OF "Status" ON $S."Orders"
+    FOR EACH ROW WHEN (new.total > 1) EXECUTE FUNCTION $S.touch('a', 'b')
+
+CREATE CONSTRAINT TRIGGER late AFTER DELETE ON $S."Orders" DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION $S.touch()
+
+INSERT INTO $S.customers SELECT i, 'r' || i % 3 FROM generate_series(1, 50) i
+
+INSERT INTO $S."Orders" (customer_id, "Status", total)
+    SELECT 1 + i % 50, CASE WHEN i % 4 = 0 THEN 'done' ELSE 'new' END, i FROM generate_series(1, 400) i
+
+GRANT SELECT ON $S."Orders" TO "$S Reader" WITH GRANT OPTION
+
+GRANT INSERT ON $S."Orders" TO "$S Reader"
+
+ANALYZE $S."Orders"
+"#;
+
+fn find<'a, T>(items: &'a [T], matches: impl Fn(&T) -> bool) -> &'a T {
+    items.iter().find(|item| matches(item)).expect("object")
+}
+
+#[tokio::test]
+#[ignore = "requires DATABASE_URL"]
+async fn reads_every_section() {
+    let fixture = Fixture::new().await;
+    let table = fixture.read().await;
+
+    assert_eq!(table.overview.comment.as_deref(), Some("All orders"));
+    assert_eq!(table.overview.estimated_rows, Some(400));
+    assert!(table.overview.last_analyze.is_some());
+    assert!(table.overview.table_bytes > Some(0));
+
+    let names: Vec<_> = table.columns.iter().map(|column| column.name.as_str()).collect();
+    assert_eq!(names, ["id", "customer_id", "Status", "total", "doubled"]);
+    assert_eq!(table.columns[0].identity.as_deref(), Some("BY DEFAULT"));
+    assert_eq!(table.columns[2].collation.as_deref(), Some("pg_catalog.\"C\""));
+    assert!(table.columns[4].generated);
+
+    assert_eq!(table.constraints.len(), 2);
+    assert_eq!(table.constraints[0].spec.kind, ConstraintKind::PrimaryKey);
+    assert_eq!(table.constraints[0].spec.options, "INCLUDE (total)");
+    assert_eq!(table.constraints[0].index_method.as_deref(), Some("btree"));
+    assert_eq!(table.constraints[1].spec.comment.as_deref(), Some("no refunds"));
+
+    let key = &table.foreign_keys[0];
+    assert_eq!(key.spec.ref_columns, ["id"]);
+    assert_eq!(key.spec.on_delete, "CASCADE");
+    assert!(!key.indexed);
+    assert_eq!(table.inbound[0].table, "lines");
+    assert_eq!(table.inbound[0].on_delete, "SET NULL");
+
+    let index = find(&table.indexes, |index| index.spec.name == "by_status");
+    assert_eq!(index.spec.options, "INCLUDE (total)");
+    assert!(index.valid && index.bytes > Some(0));
+
+    let late = find(&table.triggers, |trigger| trigger.spec.name == "late");
+    assert!(late.locked.is_some());
+    assert_eq!(late.spec.events, "DELETE");
+
+    let status = &table.statistics[2];
+    assert_eq!(status.distinct, Some(2.0));
+    assert_eq!(status.common_values[0].value, "new");
+    assert!(table.statistics[0].histogram_buckets > 0);
+    assert_eq!(table.statistics[0].distinct, Some(400.0));
+
+    let access = table.access.expect("access");
+    let reader = format!("{} Reader", fixture.schema);
+    let direct: Vec<_> = access.grants.iter().filter(|g| g.spec.role == reader).collect();
+    assert_eq!(direct.len(), 2);
+    assert!(direct[0].spec.grantable && !direct[1].spec.grantable);
+    let member = find(&access.grants, |g| g.spec.role.ends_with(" member"));
+    assert_eq!(member.origin, GrantOrigin::Inherited);
+    assert_eq!(member.via.as_ref(), Some(&reader));
+    assert_eq!(access.grants[0].origin, GrantOrigin::Owner);
+    assert!(access.roles.contains(&reader));
+    fixture.finish().await;
+}
+
+#[tokio::test]
+#[ignore = "requires DATABASE_URL"]
+async fn applied_columns_and_constraints_read_back_as_planned() {
+    let fixture = Fixture::new().await;
+    let table = fixture.read().await;
+
+    let from = table.columns[2].clone();
+    let to = ColumnSpec {
+        name: "state".into(),
+        data_type: "character varying(20)".into(),
+        nullable: true,
+        default: Some("'open'::character varying".into()),
+        comment: Some("back\\slash and 'quote'".into()),
+        ..from.clone()
+    };
+    let change = TableChange::Column(ObjectChange::Alter { from, to: to.clone() });
+    // The trigger names the column, so the server refuses the change until it is gone.
+    fixture.run("DROP TRIGGER touch ON $S.\"Orders\"").await;
+    let table = fixture.apply(change, ChangeOptions::default()).await;
+    assert_eq!(table.columns[2], to);
+
+    let from = find(&table.constraints, |c| c.spec.name == "total_positive")
+        .spec
+        .clone();
+    let to = ConstraintSpec {
+        expression: "(total > (1)::numeric) AND (total < (1000)::numeric)".into(),
+        validated: false,
+        ..from.clone()
+    };
+    let change = TableChange::Constraint(ObjectChange::Alter { from, to: to.clone() });
+    let table = fixture.apply(change, ChangeOptions::default()).await;
+    let read = &find(&table.constraints, |c| c.spec.name == "total_positive").spec;
+    assert_eq!(*read, to);
+
+    let from = table.foreign_keys[0].spec.clone();
+    let to = ForeignKeySpec {
+        on_update: "RESTRICT".into(),
+        on_delete: "SET NULL".into(),
+        match_clause: "MATCH FULL".into(),
+        deferrable: true,
+        ..from.clone()
+    };
+    let change = TableChange::ForeignKey(ObjectChange::Alter { from, to: to.clone() });
+    let table = fixture.apply(change, ChangeOptions::default()).await;
+    assert_eq!(table.foreign_keys[0].spec, to);
+    fixture.finish().await;
+}
+
+#[tokio::test]
+#[ignore = "requires DATABASE_URL"]
+async fn applied_indexes_and_triggers_read_back_as_planned() {
+    let fixture = Fixture::new().await;
+    let table = fixture.read().await;
+
+    let from = find(&table.indexes, |i| i.spec.name == "by_status").spec.clone();
+    let to = IndexSpec {
+        keys: "customer_id, total DESC".into(),
+        options: String::new(),
+        comment: Some("covers lookups".into()),
+        ..from.clone()
+    };
+    let change = TableChange::Index(ObjectChange::Alter { from, to: to.clone() });
+    let options = ChangeOptions {
+        concurrently: true,
+        ..ChangeOptions::default()
+    };
+    let table = fixture.apply(change, options).await;
+    let index = find(&table.indexes, |i| i.spec.name == "by_status");
+    assert_eq!(index.spec.keys, to.keys);
+    assert_eq!(index.spec.comment, to.comment);
+    assert_eq!(table.indexes.len(), 2);
+
+    let from = find(&table.triggers, |t| t.spec.name == "touch").spec.clone();
+    let to = TriggerSpec {
+        timing: "AFTER".into(),
+        events: "INSERT OR DELETE OR UPDATE OF customer_id, \"Status\"".into(),
+        condition: None,
+        mode: TriggerMode::Always,
+        comment: Some("audit".into()),
+        ..from.clone()
+    };
+    let change = TableChange::Trigger(ObjectChange::Alter { from, to: to.clone() });
+    let table = fixture.apply(change, ChangeOptions::default()).await;
+    assert_eq!(find(&table.triggers, |t| t.spec.name == "touch").spec, to);
+    fixture.finish().await;
+}
+
+#[tokio::test]
+#[ignore = "requires DATABASE_URL"]
+async fn applied_access_changes_read_back_as_planned() {
+    let fixture = Fixture::new().await;
+    let on = RowSecurity {
+        enabled: true,
+        forced: true,
+    };
+    let change = TableChange::RowSecurity {
+        from: RowSecurity::default(),
+        to: on,
+    };
+    let table = fixture.apply(change, ChangeOptions::default()).await;
+    assert_eq!(table.access.expect("access").security, on);
+
+    let reader = format!("{} Reader", fixture.schema);
+    let policy = PolicySpec {
+        name: "own; rows".into(),
+        permissive: false,
+        command: "UPDATE".into(),
+        roles: vec![reader.clone()],
+        using_expr: Some("(customer_id = 1)".into()),
+        check_expr: Some("(total > (0)::numeric)".into()),
+        comment: Some("mine".into()),
+    };
+    let change = TableChange::Policy(ObjectChange::Create(policy.clone()));
+    let table = fixture.apply(change, ChangeOptions::default()).await;
+    assert_eq!(table.access.expect("access").policies, std::slice::from_ref(&policy));
+
+    let to = PolicySpec {
+        name: "everyone".into(),
+        roles: vec![],
+        ..policy.clone()
+    };
+    let change = TableChange::Policy(ObjectChange::Alter {
+        from: policy,
+        to: to.clone(),
+    });
+    let table = fixture.apply(change, ChangeOptions::default()).await;
+    let access = table.access.expect("access");
+    assert_eq!(access.policies, [to]);
+
+    let from = find(&access.grants, |g| g.spec.role == reader && g.spec.grantable)
+        .spec
+        .clone();
+    let to = GrantSpec {
+        privileges: vec!["DELETE".into(), "SELECT".into()],
+        grantable: false,
+        ..from.clone()
+    };
+    let change = TableChange::Grant(ObjectChange::Alter { from, to });
+    let access = fixture.apply(change, ChangeOptions::default()).await.access;
+    let grants = access.expect("access").grants;
+    let direct: Vec<_> = grants.iter().filter(|g| g.spec.role == reader).collect();
+    assert_eq!(direct.len(), 1);
+    assert_eq!(direct[0].spec.privileges, ["DELETE", "INSERT", "SELECT"]);
+    fixture.finish().await;
+}
