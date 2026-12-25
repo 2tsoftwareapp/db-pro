@@ -57,12 +57,14 @@ impl QueryWorkbench {
     /// A run must not start while a tab's transaction has failed, or the
     /// connection has no verified outcome yet.
     pub(super) fn recovery_run_blocker(&self) -> Option<&'static str> {
-        if self
-            .session_lost
-            .as_ref()
-            .is_some_and(|lost| !lost.verified && lost.reconnect_request.is_none())
-        {
-            return Some("Reconnect, and verify the outcome, before running more statements.");
+        if let Some(lost) = self.session_lost.as_ref() {
+            if !lost.verified {
+                return Some(if lost.reconnect_request.is_some() {
+                    "Reconnecting — wait for the new session before running more statements."
+                } else {
+                    "Reconnect, and verify the outcome, before running more statements."
+                });
+            }
         }
         if self.active_tab().tx_ledger.has_failed() {
             return Some("Roll back the failed transaction before running more statements.");
@@ -122,7 +124,13 @@ impl QueryWorkbench {
         let filter = target
             .row_key
             .iter()
-            .map(|(column, value)| format!("{column} = {value}"))
+            .map(|(column, value)| {
+                format!(
+                    "{} = {}",
+                    super::row_filter::column_text(column),
+                    super::row_filter::text_literal(value)
+                )
+            })
             .collect::<Vec<_>>()
             .join(" AND ");
         let key: TableTabKey = (target.schema, target.table);
