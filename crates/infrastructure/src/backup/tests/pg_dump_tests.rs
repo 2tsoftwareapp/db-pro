@@ -1,12 +1,34 @@
 //! Tests for `../pg_dump.rs` (moved out of the source file).
 use super::*;
 
+/// Writes an executable script from a child process. If this process held the write handle, a
+/// parallel test forking at that moment would inherit it and running the script would fail with
+/// "Text file busy".
+async fn write_fake_tool(path: &Path, script: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let status = Command::new("/bin/sh")
+        .args(["-c", r#"printf '%s' "$2" > "$1" && chmod 700 "$1""#, "sh"])
+        .arg(path)
+        .arg(script)
+        .status()
+        .await?;
+    assert!(status.success(), "failed to write {}", path.display());
+    Ok(())
+}
+
 #[test]
 fn psql_version_parser_requires_an_explicit_supported_major_and_minor() {
     assert_eq!(psql_version("psql (PostgreSQL) 17.12\n"), Some((17, 12)));
     assert_eq!(psql_version("psql (PostgreSQL) 18.0"), Some((18, 0)));
     assert_eq!(psql_version("psql (PostgreSQL) 16.15"), Some((16, 15)));
+    assert_eq!(
+        psql_version("psql (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)\n"),
+        Some((18, 7))
+    );
+    assert_eq!(psql_version("psql (PostgreSQL) 17.12 (Homebrew)"), Some((17, 12)));
     assert_eq!(psql_version("psql (PostgreSQL) 17.11devel"), None);
+    assert_eq!(psql_version("psql (PostgreSQL) 18.6rc1 (Debian 18.6~rc1-1)"), None);
+    assert_eq!(psql_version("psql (PostgreSQL) 18.7 (Debian"), None);
+    assert_eq!(psql_version("psql (PostgreSQL) 18.7 (Debian\nunexpected)"), None);
     assert_eq!(psql_version("psql (PostgreSQL) 17devel"), None);
     assert_eq!(psql_version("psql (PostgreSQL) 17"), None);
     assert_eq!(psql_version("psql (PostgreSQL) unknown"), None);
@@ -16,8 +38,6 @@ fn psql_version_parser_requires_an_explicit_supported_major_and_minor() {
 
 #[tokio::test]
 async fn plain_restore_tool_check_rejects_old_or_unrecognized_clients() -> Result<(), Box<dyn std::error::Error>> {
-    use std::os::unix::fs::PermissionsExt as _;
-
     for (version, exit_code, accepted) in [
         ("psql (PostgreSQL) 16.15", 0, false),
         ("psql (PostgreSQL) 17.0", 0, false),
@@ -28,6 +48,8 @@ async fn plain_restore_tool_check_rejects_old_or_unrecognized_clients() -> Resul
         ("psql (PostgreSQL) 18.5", 0, false),
         ("psql (PostgreSQL) 18.6", 0, true),
         ("psql (PostgreSQL) 19.0", 0, true),
+        ("psql (PostgreSQL) 18.7 (Ubuntu 18.7-0ubuntu0.26.04.1)", 0, true),
+        ("psql (PostgreSQL) 18.3 (Ubuntu 18.3-1)", 0, false),
         ("psql (PostgreSQL) 17devel", 0, false),
         ("psql (PostgreSQL) 17.11devel", 0, false),
         ("psql (PostgreSQL) 18.6rc1", 0, false),
@@ -37,12 +59,11 @@ async fn plain_restore_tool_check_rejects_old_or_unrecognized_clients() -> Resul
         ("psql (PostgreSQL) 17.12", 1, false),
     ] {
         let path = std::env::temp_dir().join(format!("db-pro-psql-version-{}", uuid::Uuid::new_v4()));
-        tokio::fs::write(
+        write_fake_tool(
             &path,
-            format!("#!/bin/sh\nprintf '%s\\n' '{version}'\nexit {exit_code}\n"),
+            &format!("#!/bin/sh\nprintf '%s\\n' '{version}'\nexit {exit_code}\n"),
         )
         .await?;
-        tokio::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).await?;
         let result = PgDumpEngine::check_plain_restore_tool(&path).await;
         tokio::fs::remove_file(path).await?;
         assert_eq!(result.is_ok(), accepted, "version {version:?}: {result:?}");
@@ -52,8 +73,6 @@ async fn plain_restore_tool_check_rejects_old_or_unrecognized_clients() -> Resul
 
 #[tokio::test]
 async fn custom_restore_tool_check_requires_archive_validation_fix() -> Result<(), Box<dyn std::error::Error>> {
-    use std::os::unix::fs::PermissionsExt as _;
-
     for (version, exit_code, accepted) in [
         ("pg_restore (PostgreSQL) 16.16", 0, false),
         ("pg_restore (PostgreSQL) 17.11", 0, false),
@@ -61,6 +80,8 @@ async fn custom_restore_tool_check_requires_archive_validation_fix() -> Result<(
         ("pg_restore (PostgreSQL) 18.6", 0, false),
         ("pg_restore (PostgreSQL) 18.7", 0, true),
         ("pg_restore (PostgreSQL) 19.0", 0, true),
+        ("pg_restore (PostgreSQL) 18.7 (Ubuntu 18.7-0ubuntu0.26.04.1)", 0, true),
+        ("pg_restore (PostgreSQL) 18.6 (Debian 18.6-1.pgdg13+1)", 0, false),
         ("pg_restore (PostgreSQL) 17.12devel", 0, false),
         ("pg_restore (PostgreSQL) 18.7devel", 0, false),
         ("pg_restore (PostgreSQL) 19.0devel", 0, false),
@@ -74,12 +95,11 @@ async fn custom_restore_tool_check_requires_archive_validation_fix() -> Result<(
         ("pg_restore (PostgreSQL) 18.7", 1, false),
     ] {
         let path = std::env::temp_dir().join(format!("db-pro-pg-restore-version-{}", uuid::Uuid::new_v4()));
-        tokio::fs::write(
+        write_fake_tool(
             &path,
-            format!("#!/bin/sh\nprintf '%s\\n' '{version}'\nexit {exit_code}\n"),
+            &format!("#!/bin/sh\nprintf '%s\\n' '{version}'\nexit {exit_code}\n"),
         )
         .await?;
-        tokio::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).await?;
         let result = PgDumpEngine::check_custom_restore_tool(&path).await;
         tokio::fs::remove_file(path).await?;
         assert_eq!(result.is_ok(), accepted, "version {version:?}: {result:?}");
@@ -91,8 +111,6 @@ async fn custom_restore_tool_check_requires_archive_validation_fix() -> Result<(
 #[tokio::test]
 async fn custom_restore_preflight_rejects_old_tool_before_connection_side_effects(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    use std::os::unix::fs::PermissionsExt as _;
-
     const CHILD_ENV: &str = "DB_PRO_RESTORE_PREFLIGHT_CHILD";
     const ROOT_ENV: &str = "DB_PRO_RESTORE_PREFLIGHT_ROOT";
     const TOOL_LOG_ENV: &str = "DB_PRO_RESTORE_PREFLIGHT_TOOL_LOG";
@@ -145,20 +163,18 @@ async fn custom_restore_preflight_rejects_old_tool_before_connection_side_effect
     let ssh = bin.join("ssh");
     let tool_log = root.join("pg_restore.log");
     let ssh_log = root.join("ssh.log");
-    tokio::fs::write(
+    write_fake_tool(
         &pg_restore,
-        format!(
+        &format!(
             "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"${TOOL_LOG_ENV}\"\nprintf '%s\\n' 'pg_restore (PostgreSQL) 17.11'\n"
         ),
     )
     .await?;
-    tokio::fs::write(
+    write_fake_tool(
         &ssh,
-        format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"${SSH_LOG_ENV}\"\nexit 1\n"),
+        &format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"${SSH_LOG_ENV}\"\nexit 1\n"),
     )
     .await?;
-    tokio::fs::set_permissions(&pg_restore, std::fs::Permissions::from_mode(0o700)).await?;
-    tokio::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o700)).await?;
 
     let output = Command::new(std::env::current_exe()?)
         .args(["--exact", TEST_NAME, "--nocapture"])
