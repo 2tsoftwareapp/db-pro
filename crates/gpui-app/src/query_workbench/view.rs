@@ -185,6 +185,7 @@ impl Render for QueryWorkbench {
         let peek_structure = self.render_peek_structure_overlay(cx);
         let vgroup_dialog = self.render_vgroup_dialog_overlay(cx);
         let destroy_dialog = self.render_destroy_overlay(cx);
+        let discard_dialog = self.render_table_discard_overlay(cx);
         let go_to_line = self.render_go_to_line_overlay(cx);
 
         div()
@@ -197,6 +198,7 @@ impl Render for QueryWorkbench {
             .children(peek_structure)
             .children(vgroup_dialog)
             .children(destroy_dialog)
+            .children(discard_dialog)
             .children(go_to_line)
     }
 }
@@ -274,7 +276,7 @@ impl QueryWorkbench {
             return padded_surface(self.render_schema_overview(cx).into_any_element());
         }
         let body = if self.table_preview.is_some() {
-            padded_surface(self.render_table_data_preview(window, cx).into_any_element())
+            self.render_table_data_preview(window, cx).into_any_element()
         } else {
             self.render_query_surface(window, cx)
         };

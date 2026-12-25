@@ -36,11 +36,26 @@ impl SqlDialect for PostgresDialect {
         format!("\"{escaped}\"")
     }
 
+    fn text_ilike(&self, column: &str, placeholder: &str) -> Option<String> {
+        Some(format!("CAST({column} AS TEXT) ILIKE {placeholder} ESCAPE '\\'"))
+    }
+
+    /// Values without a native bind form (enums, inet, ranges, domains) and all
+    /// temporal values are sent as text and cast by the server. That keeps the
+    /// column's own operators, and reads a time without a zone the way psql does.
+    fn filter_operand(&self, placeholder: &str, data_type: &str, param: QueryParam) -> (String, QueryParam) {
+        let (QueryParam::Text(text) | QueryParam::DateTime(text) | QueryParam::Time(text)) = param else {
+            return (placeholder.to_owned(), param);
+        };
+        let operand = super::type_cast::text_cast(placeholder, data_type).unwrap_or_else(|| placeholder.to_owned());
+        (operand, QueryParam::Text(text))
+    }
+
     fn update_value_matches(&self, column: &str, placeholder: &str, data_type: &str) -> String {
         if data_type.eq_ignore_ascii_case("json") || data_type.eq_ignore_ascii_case("jsonb") {
             format!("({column})::jsonb = ({placeholder})::jsonb")
         } else {
-            format!("{column} = {placeholder}")
+            format!("{column} = {}", super::type_cast::edit_operand(placeholder, data_type))
         }
     }
 
@@ -50,7 +65,7 @@ impl SqlDialect for PostgresDialect {
         } else if data_type.eq_ignore_ascii_case("jsonb") {
             "jsonb"
         } else {
-            return placeholder.to_owned();
+            return super::type_cast::edit_operand(placeholder, data_type);
         };
         format!("({placeholder})::{cast}")
     }

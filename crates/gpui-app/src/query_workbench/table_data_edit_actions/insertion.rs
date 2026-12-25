@@ -14,12 +14,7 @@ impl QueryWorkbench {
         let Some(preview) = &mut self.table_preview else {
             return;
         };
-        if preview.request_id.is_some()
-            || preview.edit.is_pending()
-            || preview.edit.outcome_unknown
-            || preview.edit.conflict_requires_discard
-            || preview.edit.editing_cell().is_some()
-        {
+        if preview.request_id.is_some() || !preview.edit.accepts_changes() || preview.edit.editing_cell().is_some() {
             return;
         }
         let Some(columns) = preview.table_info.as_ref().map(|info| info.columns.clone()) else {

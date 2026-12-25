@@ -12,7 +12,9 @@
 
 use db_pro_core::application::query_service::QueryService;
 use db_pro_core::application::registry::ConnectionRegistry;
-use db_pro_core::application::sql_builder::{build_count, build_update_with_original, FilterOp, TableFilter};
+use db_pro_core::application::sql_builder::{
+    build_count, build_typed_insert, build_update_with_original, FilterOp, TableFilter,
+};
 use db_pro_core::application::with_query_session;
 use db_pro_core::domain::connection::{Connection, ConnectionConfig, ConnectionHandle, DriverType, SslMode};
 use db_pro_core::domain::error::DbError;
@@ -228,6 +230,58 @@ async fn pg_staged_update_conflicts_after_an_external_same_field_change() {
         .execute(&handle, &format!("DROP TABLE public.{table}"), &[])
         .await
         .expect("drop fixture table");
+    connector.disconnect(&handle).await.expect("disconnect");
+}
+
+#[tokio::test]
+#[ignore = "requires the disposable PostgreSQL integration fixture"]
+async fn pg_enum_and_null_cells_can_be_updated_and_inserted() {
+    let (connector, handle) = setup().await;
+    let table = format!("dbpro_enum_{}", uuid::Uuid::new_v4().simple());
+    let ddl =
+        format!("CREATE TABLE public.{table} (id BIGINT PRIMARY KEY, status order_status NOT NULL, price NUMERIC)");
+    connector.execute(&handle, &ddl, &[]).await.expect("create table");
+
+    let dialect = connector.dialect(&handle).expect("dialect");
+    let text = |value: &str| CellValue::Text(value.into());
+    let insert = build_typed_insert(
+        dialect.as_ref(),
+        &format!("public.{table}"),
+        &["id".into(), "status".into(), "price".into()],
+        &["bigint".into(), "order_status".into(), "numeric".into()],
+        &[CellValue::Int64(1), text("pending"), CellValue::Null],
+    )
+    .expect("build insert");
+    let update = build_update_with_original(
+        dialect.as_ref(),
+        "public",
+        &table,
+        &["status".into()],
+        &[text("shipped")],
+        &[text("pending")],
+        &["order_status".into()],
+        &["id".into()],
+        &[CellValue::Int64(1)],
+    )
+    .expect("build update");
+    let statements = [insert, update].map(|(sql, params)| ParameterizedTransactionStatement {
+        sql,
+        params,
+        expect_affected_rows: true,
+        max_affected_rows: Some(1),
+    });
+    connector
+        .execute_parameterized_transaction(&handle, &statements)
+        .await
+        .expect("an enum value and a numeric NULL reach their columns");
+
+    let read = format!("SELECT status::text FROM public.{table}");
+    let row = connector.query(&handle, &read, &[]).await.expect("read back");
+    assert!(matches!(&row.rows[0].0[0], CellValue::Text(value) if value == "shipped"));
+    connector
+        .execute(&handle, &format!("DROP TABLE public.{table}"), &[])
+        .await
+        .expect("drop table");
     connector.disconnect(&handle).await.expect("disconnect");
 }
 

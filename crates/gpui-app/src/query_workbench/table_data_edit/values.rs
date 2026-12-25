@@ -1,3 +1,5 @@
+use std::num::IntErrorKind;
+
 use bigdecimal::BigDecimal;
 use db_pro_protocol::{UiCell, MAX_CELL_TEXT_BYTES};
 
@@ -179,14 +181,20 @@ fn parse_temporal(value: &str, kind: &str) -> Result<UiCell, String> {
 fn parse_integer(value: &str, data_type: &str, kind: &str) -> Result<UiCell, String> {
     let parsed = if kind.contains("smallint") || kind.contains("int2") {
         value.parse::<i16>().map(i64::from)
-    } else if kind == "int" || kind.contains("integer") || kind.contains("int4") {
+    } else if kind == "int" || kind.contains("int4") {
         value.parse::<i32>().map(i64::from)
     } else {
+        // "integer" too: it holds 64 bits in SQLite, and PostgreSQL checks its own range.
         value.parse::<i64>()
     };
     parsed
         .map(|value| UiCell::Number(value.to_string()))
-        .map_err(|_| format!("{value} is outside the range of {data_type}"))
+        .map_err(|error| match error.kind() {
+            IntErrorKind::PosOverflow | IntErrorKind::NegOverflow => {
+                format!("{value} is outside the range of {data_type}")
+            }
+            _ => format!("'{value}' is not a whole number"),
+        })
 }
 
 fn parse_decimal(value: &str, data_type: &str) -> Result<UiCell, String> {
@@ -220,30 +228,31 @@ fn decimal_constraints(data_type: &str) -> Option<(u64, i64)> {
 }
 
 fn parse_timestamp(value: &str, kind: &str) -> Result<UiCell, String> {
-    let timezone = kind.contains("timestamptz")
-        || kind.contains("with time zone")
-        || kind.contains("time zone")
-        || kind.contains("timezone");
-    let valid = if timezone {
-        chrono::DateTime::parse_from_rfc3339(value).is_ok()
-            || chrono::DateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%.f %:z").is_ok()
-    } else {
-        [
-            "%Y-%m-%d %H:%M:%S%.f",
-            "%Y-%m-%dT%H:%M:%S%.f",
-            "%Y-%m-%d %H:%M:%S",
-            "%Y-%m-%dT%H:%M:%S",
-        ]
-        .iter()
-        .any(|format| chrono::NaiveDateTime::parse_from_str(value, format).is_ok())
-    };
-    valid.then(|| UiCell::Text(value.to_owned())).ok_or_else(|| {
-        if timezone {
-            format!("{value} is not a valid timestamp with timezone")
-        } else {
-            format!("{value} is not a valid timestamp")
+    if has_time_zone(kind) {
+        if chrono::DateTime::parse_from_rfc3339(value).is_ok() {
+            return Ok(UiCell::Text(value.to_owned()));
         }
-    })
+        return chrono::DateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%.f %:z")
+            .map(|value| UiCell::Text(value.to_rfc3339()))
+            .map_err(|_| format!("{value} needs a date, a time and a zone, such as 2026-01-31T09:30:00+07:00"));
+    }
+    let valid = [
+        "%Y-%m-%d %H:%M:%S%.f",
+        "%Y-%m-%dT%H:%M:%S%.f",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%dT%H:%M:%S",
+    ]
+    .iter()
+    .any(|format| chrono::NaiveDateTime::parse_from_str(value, format).is_ok());
+    valid
+        .then(|| UiCell::Text(value.to_owned()))
+        .ok_or_else(|| format!("{value} is not a valid timestamp"))
+}
+
+fn has_time_zone(kind: &str) -> bool {
+    kind.contains("timestamptz")
+        || (kind.contains("time zone") && !kind.contains("without time zone"))
+        || kind.contains("timezone")
 }
 
 fn parse_time(value: &str) -> Result<UiCell, String> {
@@ -290,6 +299,7 @@ pub(in crate::query_workbench) enum CellEditorHint {
     Boolean,
     Date,
     DateTime,
+    ZonedDateTime,
     Json,
     Binary,
 }
@@ -302,6 +312,9 @@ pub(in crate::query_workbench) fn editor_hint(data_type: &str, current_raw: &str
     if kind.contains("bool") {
         return CellEditorHint::Boolean;
     }
+    if kind.contains("timestamp") && has_time_zone(&kind) {
+        return CellEditorHint::ZonedDateTime;
+    }
     if kind.contains("timestamp") || kind.contains("datetime") {
         return CellEditorHint::DateTime;
     }
@@ -311,20 +324,24 @@ pub(in crate::query_workbench) fn editor_hint(data_type: &str, current_raw: &str
     if kind.contains("json") {
         return CellEditorHint::Json;
     }
-    let trimmed = current_raw.trim();
     if is_text_type(&kind) {
-        if looks_like_iso_datetime(trimmed) {
-            return CellEditorHint::DateTime;
-        }
-        if looks_like_iso_date(trimmed) {
-            return CellEditorHint::Date;
-        }
-        if (trimmed.starts_with('{') && trimmed.ends_with('}')) || (trimmed.starts_with('[') && trimmed.ends_with(']'))
-        {
-            return CellEditorHint::Json;
-        }
+        return text_hint(current_raw.trim());
     }
     CellEditorHint::Plain
+}
+
+/// SQLite keeps dates and JSON in text columns, so the value itself decides the editor.
+fn text_hint(value: &str) -> CellEditorHint {
+    let wrapped = |open, close| value.starts_with(open) && value.ends_with(close);
+    if looks_like_iso_datetime(value) {
+        CellEditorHint::DateTime
+    } else if looks_like_iso_date(value) {
+        CellEditorHint::Date
+    } else if wrapped('{', '}') || wrapped('[', ']') {
+        CellEditorHint::Json
+    } else {
+        CellEditorHint::Plain
+    }
 }
 
 pub(super) fn enum_value(raw: &str, labels: &[String]) -> Result<UiCell, String> {
@@ -354,9 +371,21 @@ pub(in crate::query_workbench) fn now_iso_timestamp() -> String {
     chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()
 }
 
+pub(in crate::query_workbench) fn now_zoned_timestamp() -> String {
+    chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false)
+}
+
+/// A picked wall-clock time with this computer's offset at that moment.
+pub(super) fn zoned_timestamp(picked: &str) -> Option<String> {
+    let naive = chrono::NaiveDateTime::parse_from_str(picked, "%Y-%m-%d %H:%M:%S").ok()?;
+    let local = naive.and_local_timezone(chrono::Local).earliest()?;
+    Some(local.to_rfc3339_opts(chrono::SecondsFormat::Secs, false))
+}
+
 pub(in crate::query_workbench) fn format_cell_preview(cell: &UiCell) -> String {
     match cell {
         UiCell::Null => "NULL".to_owned(),
+        UiCell::Text(v) if v.is_empty() => "''".to_owned(),
         UiCell::Boolean(v) => v.to_string(),
         UiCell::Number(v) | UiCell::Text(v) | UiCell::Json(v) => {
             if v.chars().count() > 48 {
@@ -369,3 +398,7 @@ pub(in crate::query_workbench) fn format_cell_preview(cell: &UiCell) -> String {
         UiCell::Bytes(v) => format!("BLOB ({} chars)", v.len()),
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/table_data_edit_values_tests.rs"]
+mod tests;

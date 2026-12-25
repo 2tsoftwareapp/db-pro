@@ -8,6 +8,7 @@ use db_pro_core::application::result_export::{
 };
 pub(crate) use db_pro_core::application::result_export::{ExportFormat, ExportNullMode};
 use db_pro_protocol::{UiCell, UiColumn, UiQueryResult};
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants, DropdownButton},
     menu::{PopupMenu, PopupMenuItem},
@@ -299,7 +300,9 @@ impl QueryWorkbench {
                 Button::new("export-preview-csv")
                     .ghost()
                     .small()
-                    .label("Export CSV")
+                    .icon(LucideIcon::Download)
+                    .label("Export")
+                    .tooltip("Export the loaded rows as CSV")
                     .on_click(cx.listener(|this, _, _, cx| this.export_table_preview_as(ExportFormat::Csv, cx))),
             )
             .dropdown_menu(move |mut menu: PopupMenu, _, _| {

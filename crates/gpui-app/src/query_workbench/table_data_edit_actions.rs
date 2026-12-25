@@ -1,5 +1,6 @@
 use db_pro_protocol::UiCommand;
-use gpui_kit::{App, Context};
+use gpui_kit::component::input::InputState;
+use gpui_kit::{App, Context, Entity};
 
 use super::QueryWorkbench;
 
@@ -25,6 +26,28 @@ impl QueryWorkbench {
         }
     }
 
+    pub(super) fn use_typed_insert_value(&mut self, index: usize, input: &Entity<InputState>) {
+        if let Some(preview) = &mut self.table_preview {
+            preview.edit.use_typed_insert_value(index, input);
+        }
+    }
+
+    /// Selects what was clicked: one cell, or the whole row from its number.
+    pub(super) fn select_grid_target(&mut self, row: usize, column: Option<usize>, cx: &mut Context<Self>) {
+        match column {
+            Some(column) if self.is_active_table_cell(row, column) => {}
+            Some(column) => self.select_table_preview_cell(row, column, cx),
+            None => self.select_table_preview_row(row, cx),
+        }
+        cx.notify();
+    }
+
+    fn is_active_table_cell(&self, row: usize, column: usize) -> bool {
+        self.table_preview.as_ref().is_some_and(|preview| {
+            preview.edit.selected_cell() == Some((row, column)) && preview.selection.contains(row, column)
+        })
+    }
+
     pub(super) fn select_table_preview_cell(&mut self, row: usize, column: usize, cx: &mut Context<Self>) {
         let table = if let Some(preview) = &mut self.table_preview {
             preview.edit.select_cell(row, column);
@@ -40,7 +63,7 @@ impl QueryWorkbench {
         if let Some((table, selection)) = table {
             table.update(cx, |table, cx| {
                 table.delegate_mut().set_selection(selection);
-                table.refresh(cx);
+                cx.notify();
             });
         }
     }
@@ -48,10 +71,11 @@ impl QueryWorkbench {
     pub(super) fn select_table_preview_row(&mut self, row: usize, cx: &mut Context<Self>) {
         let table = if let Some(preview) = &mut self.table_preview {
             let columns = preview.result.as_ref().map_or(0, |result| result.columns.len());
+            let first_column = preview.visible_columns().first().copied().unwrap_or(0);
             preview.selection.select_row(row, columns, false, false);
             preview.record_view_row = row;
             if columns > 0 {
-                preview.edit.select_cell(row, 0);
+                preview.edit.select_cell(row, first_column);
             }
             preview
                 .table_state
@@ -63,7 +87,7 @@ impl QueryWorkbench {
         if let Some((table, selection)) = table {
             table.update(cx, |table, cx| {
                 table.delegate_mut().set_selection(selection);
-                table.refresh(cx);
+                cx.notify();
             });
         }
     }
@@ -73,12 +97,7 @@ impl QueryWorkbench {
             return;
         }
         if let Some(preview) = &mut self.table_preview {
-            if preview.request_id.is_some()
-                || preview.edit.is_pending()
-                || preview.edit.has_open_draft()
-                || preview.edit.outcome_unknown
-                || preview.edit.conflict_requires_discard
-            {
+            if preview.request_id.is_some() || !preview.edit.accepts_changes() || preview.edit.has_open_draft() {
                 return;
             }
             preview.edit.begin_edit(row, column);
@@ -96,12 +115,7 @@ impl QueryWorkbench {
         let Some((row, column)) = preview.edit.selected_cell() else {
             return;
         };
-        if preview.request_id.is_some()
-            || preview.edit.is_pending()
-            || preview.edit.has_open_draft()
-            || preview.edit.outcome_unknown
-            || preview.edit.conflict_requires_discard
-        {
+        if preview.request_id.is_some() || !preview.edit.accepts_changes() || preview.edit.has_open_draft() {
             return;
         }
         if preview.table_info.is_none() {
@@ -139,23 +153,6 @@ impl QueryWorkbench {
         }
     }
 
-    pub(super) fn stage_table_preview_cell_as_null(&mut self) {
-        let Some(preview) = &mut self.table_preview else {
-            return;
-        };
-        let Some((row, column)) = preview.edit.editing_cell() else {
-            return;
-        };
-        let (Some(result), Some(info)) = (preview.result.as_ref(), preview.table_info.as_ref()) else {
-            preview.edit.error = Some("Table data or structure is still loading".to_owned());
-            return;
-        };
-        match preview.edit.stage_null(result, info, row, column) {
-            Ok(()) => preview.table_state = None,
-            Err(error) => preview.edit.error = Some(error),
-        }
-    }
-
     pub(super) fn toggle_table_preview_selected_row_delete(&mut self) {
         if self.connection.readonly {
             return;
@@ -164,11 +161,8 @@ impl QueryWorkbench {
             return;
         };
         if preview.request_id.is_some()
-            || preview.edit.is_pending()
-            || preview.edit.outcome_unknown
-            || preview.edit.conflict_requires_discard
-            || preview.edit.editing_cell().is_some()
-            || preview.edit.insert_form().is_some()
+            || !preview.edit.accepts_changes()
+            || preview.edit.has_open_draft()
             || preview.edit.delete_confirmation_open()
         {
             return;
@@ -180,8 +174,9 @@ impl QueryWorkbench {
             preview.edit.error = Some("Table data or structure is still loading".to_owned());
             return;
         };
-        if let Err(error) = preview.edit.toggle_row_delete(result, info, row) {
-            preview.edit.error = Some(error);
+        match preview.edit.toggle_row_delete(result, info, row) {
+            Ok(()) => preview.table_state = None,
+            Err(error) => preview.edit.error = Some(error),
         }
     }
 
@@ -192,7 +187,8 @@ impl QueryWorkbench {
         }
     }
 
-    pub(super) fn apply_table_preview_edits(&mut self) {
+    /// Sends the reviewed changes, after one more question when rows would be deleted.
+    pub(super) fn submit_table_preview_edits(&mut self) {
         if self.connection.readonly {
             return;
         }
@@ -278,11 +274,9 @@ impl QueryWorkbench {
     }
 }
 
-fn preview_can_apply(preview: &super::table_data_preview::TableDataPreview) -> bool {
+pub(super) fn preview_can_apply(preview: &super::table_data_preview::TableDataPreview) -> bool {
     preview.request_id.is_none()
-        && !preview.edit.is_pending()
-        && !preview.edit.outcome_unknown
-        && !preview.edit.conflict_requires_discard
+        && preview.edit.accepts_changes()
         && !preview.edit.delete_confirmation_open()
         && !preview.edit.has_open_draft()
         && preview.table_info.is_some()

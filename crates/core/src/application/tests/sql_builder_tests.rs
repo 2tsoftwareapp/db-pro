@@ -89,6 +89,43 @@ fn update_predicates_compare_staged_values_and_handle_null_without_binding_it() 
 }
 
 #[test]
+fn a_null_written_to_a_typed_column_is_spelled_out_and_not_bound() {
+    let columns = ["name".to_owned(), "price".to_owned(), "stock".to_owned()];
+    let types = ["text".to_owned(), "numeric".to_owned(), "integer".to_owned()];
+    let values = [CellValue::Text("Pen".into()), CellValue::Null, CellValue::Int64(3)];
+    let (insert, insert_params) = build_typed_insert(&DollarNDialect, r#""items""#, &columns, &types, &values).unwrap();
+    assert_eq!(
+        insert,
+        r#"INSERT INTO "items" ("name", "price", "stock") VALUES ($1, NULL, $2)"#
+    );
+    assert!(matches!(
+        insert_params.as_slice(),
+        [QueryParam::Text(_), QueryParam::Int64(3)]
+    ));
+
+    let (update, update_params) = build_update_with_original(
+        &DollarNDialect,
+        "",
+        "items",
+        &columns[1..2],
+        &[CellValue::Null],
+        &[CellValue::Int64(5)],
+        &types[1..2],
+        &["id".into()],
+        &[CellValue::Int64(7)],
+    )
+    .unwrap();
+    assert_eq!(
+        update,
+        r#"UPDATE "items" SET "price" = NULL WHERE "id" = $1 AND "price" = $2"#
+    );
+    assert!(matches!(
+        update_params.as_slice(),
+        [QueryParam::Int64(7), QueryParam::Int64(5)]
+    ));
+}
+
+#[test]
 fn select_no_filters_no_sorts() {
     let (sql, params) = build_select(&QuestionDialect, "public", "users", &[], &[], 50, 0).unwrap();
     assert_eq!(sql, r#"SELECT * FROM "public"."users" LIMIT ? OFFSET ?"#);

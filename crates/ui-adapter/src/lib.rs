@@ -1,6 +1,6 @@
 //! Framework-neutral mapping between UI protocol messages and runtime commands/events.
 
-use db_pro_core::application::sql_builder::{FilterOp, SortClause, SortDir, TableFilter};
+use db_pro_core::application::sql_builder::{SortClause, SortDir};
 use db_pro_core::domain::query::CellValue;
 use db_pro_protocol::*;
 use db_pro_runtime::{RuntimeCommand, RuntimeEvent, RuntimeRequestId};

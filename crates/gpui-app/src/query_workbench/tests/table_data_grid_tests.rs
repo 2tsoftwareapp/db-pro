@@ -66,6 +66,15 @@ fn keyboard_navigation_moves_between_cells_and_wraps_for_tab() {
 }
 
 #[test]
+fn navigation_skips_hidden_columns_and_filtered_rows() {
+    let (rows, columns) = ([1, 4], [0, 3]);
+    assert_eq!(navigate_shown((1, 0), &rows, &columns, CellMove::Right), Some((1, 3)));
+    assert_eq!(navigate_shown((1, 3), &rows, &columns, CellMove::Next), Some((4, 0)));
+    assert_eq!(navigate_shown((4, 3), &rows, &columns, CellMove::Down), None);
+    assert_eq!(navigate_shown((2, 0), &rows, &columns, CellMove::Down), None);
+}
+
+#[test]
 fn tsv_round_trip_preserves_tabs_quotes_and_newlines() {
     let rows = vec![
         vec!["plain".to_owned(), "tab\tvalue".to_owned()],
