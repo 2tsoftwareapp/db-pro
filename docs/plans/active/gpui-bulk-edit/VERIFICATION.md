@@ -21,6 +21,9 @@ test. After it, clippy ran again for the changed crate, and the full test suite 
 After the first review, clippy and the tests ran again for the two crates that changed (`db-pro-gpui`: 391 passed,
 `db-pro-runtime`: 77 passed, 1 ignored), not for the whole workspace.
 
+After the filter fix, workspace clippy, cc-scan and the tests of `db-pro-gpui` and `db-pro-infrastructure` ran again.
+The only failure is the test named above.
+
 ## Runtime (Linux, Xvfb, software Vulkan, debug build)
 
 | Check | Provider | Result |
@@ -38,6 +41,8 @@ After the first review, clippy and the tests ran again for the two crates that c
 | AI errors: HTTP 500, unusable value, no provider, stopped request, field edited meanwhile | both | PASS |
 | Read-only connection: checkboxes and bulk actions are disabled | PostgreSQL 16 | PASS |
 | Searching the loaded rows clears the ticks on screen as well; the header box follows the shown rows | PostgreSQL 16 | PASS |
+| "Filter Value" on a numeric NaN, then on a float `-inf`, returns the matching rows | PostgreSQL 16 | PASS |
+| "Filter Value" on text stored in a numeric column | SQLite | PASS |
 | Escape closes the panel; Delete marks the ticked rows | both | PASS |
 
 AI requests went to a local HTTPS stand-in that returns fixed values, through the app's real provider client.

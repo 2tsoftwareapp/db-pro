@@ -70,6 +70,13 @@ impl FilterColumn {
         }
     }
 
+    fn is_fractional(&self) -> bool {
+        let data_type = self.data_type.trim().to_ascii_lowercase();
+        ["numeric", "decimal", "real", "float", "double"]
+            .iter()
+            .any(|name| data_type.starts_with(name))
+    }
+
     fn condition_column(&self) -> UiConditionColumn {
         UiConditionColumn {
             name: self.name.clone(),
@@ -88,6 +95,17 @@ pub(super) struct FilterSchema {
 impl FilterSchema {
     pub(super) fn is_postgres(&self) -> bool {
         self.driver == DriverType::Postgres
+    }
+
+    /// Whether a number column can hold `value` although it is not a finite number.
+    fn stores_in_number_column(&self, column: &FilterColumn, value: &str) -> bool {
+        match self.driver {
+            // SQLite keeps text it cannot convert in a column of any type.
+            DriverType::SQLite => true,
+            // NaN, Infinity and -Infinity.
+            DriverType::Postgres => column.is_fractional() && value.parse::<f64>().is_ok(),
+            _ => false,
+        }
     }
 
     pub(super) fn column(&self, name: &str, exact: bool) -> Option<&FilterColumn> {
@@ -178,7 +196,10 @@ pub(super) fn equals_text(column: &FilterColumn, value: Option<&str>) -> String 
     let name = column_text(&column.name);
     match value {
         None => format!("{name} IS NULL"),
-        Some(value) if matches!(column.kind(), ColumnKind::Number | ColumnKind::Boolean) => {
+        Some(value)
+            if column.kind() == ColumnKind::Boolean
+                || is_finite_number(value) && column.kind() == ColumnKind::Number =>
+        {
             format!("{name} = {value}")
         }
         Some(value) => format!("{name} = {}", text_literal(value)),
@@ -527,12 +548,16 @@ fn compare(column: &FilterColumn, operator: UiCompareOperator, value: String) ->
     }
 }
 
+fn is_finite_number(value: &str) -> bool {
+    value.parse::<f64>().is_ok_and(f64::is_finite)
+}
+
 /// The value in the form the column's type expects, or why it cannot be compared.
 fn check_literal(schema: &FilterSchema, column: &FilterColumn, value: String) -> Result<String, String> {
     match column.kind() {
         ColumnKind::Number => {
             let value = value.trim().to_owned();
-            if value.parse::<f64>().is_ok_and(f64::is_finite) {
+            if is_finite_number(&value) || schema.stores_in_number_column(column, &value) {
                 Ok(value)
             } else {
                 Err(format!("{} is a number column; '{value}' is not a number", column.name))

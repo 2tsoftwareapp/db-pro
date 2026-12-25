@@ -20,5 +20,7 @@ None known.
 - A problem with the form was shown under the grid instead of in the panel, and suggested an action the form
   does not have.
 - Searching the loaded rows dropped the ticks, but the grid went on showing them.
+- "Filter Value" on NaN or Infinity (PostgreSQL), or on text in a number column (SQLite), wrote a condition that the
+  WHERE box refused. Left open by the data grid screen.
 - Hints in empty fields repeated the data type and looked like values.
 - AI Fill asked for a value of SQLite's `INTEGER PRIMARY KEY`, which the database numbers itself.

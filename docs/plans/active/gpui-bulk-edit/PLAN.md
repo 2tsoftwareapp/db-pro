@@ -1,7 +1,7 @@
 # GPUI bulk edit and AI Fill
 
 State: REVIEW
-Branch: `claude/project-thread-0izxv6`, on top of the data grid (#671)
+Branch: `claude/project-thread-0izxv6`, from `main` after the data grid (#671)
 
 ## Goal
 Screen 5 of 22 in the Stitch migration (project 12872578328774344113, screen 09): add, change and delete several

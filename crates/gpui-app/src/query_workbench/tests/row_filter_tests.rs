@@ -198,6 +198,25 @@ fn a_cell_value_becomes_a_filter_that_parses_back() {
 }
 
 #[test]
+fn special_values_in_a_number_column_can_be_filtered() {
+    let postgres = orders(DriverType::Postgres);
+    let total = postgres.column("total", true).expect("column");
+    for value in ["NaN", "Infinity", "-Infinity", "inf"] {
+        let text = equals_text(total, Some(value));
+        assert_eq!(text, format!("total = '{value}'"));
+        assert!(parse_where(&postgres, &text).is_ok(), "{text}");
+    }
+    for refused in ["id = 'NaN'", "total = 'abc'"] {
+        assert!(parse_where(&postgres, refused).is_err(), "{refused}");
+    }
+    let sqlite = orders(DriverType::SQLite);
+    let text = equals_text(sqlite.column("total", true).expect("column"), Some("n/a"));
+    assert_eq!(text, "total = 'n/a'");
+    assert!(parse_where(&sqlite, &text).is_ok());
+    assert!(parse_where(&orders(DriverType::Mysql), "total = 'NaN'").is_err());
+}
+
+#[test]
 fn adding_a_predicate_keeps_the_meaning_of_an_or_filter() {
     let schema = orders(DriverType::Postgres);
     assert_eq!(with_predicate(&schema, "", "id = 1"), "id = 1");
