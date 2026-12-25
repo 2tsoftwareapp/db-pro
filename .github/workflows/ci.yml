@@ -3,11 +3,24 @@ name: CI
 on:
   pull_request:
     branches: [main]
+  # Runs on main build the optimized binary and save the caches that pull
+  # requests restore: a pull request can read main's caches but not another
+  # pull request's.
+  push:
+    branches: [main]
   workflow_dispatch:
+
+# A new push to a pull request cancels the run it replaces. Runs on main finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: "-Dwarnings"
+  # No debug info in CI: faster compiles and smaller caches. Panic messages
+  # keep their file and line; only backtrace frames lose theirs.
+  CARGO_PROFILE_DEV_DEBUG: "0"
 
 jobs:
   security-audit:
@@ -106,16 +119,12 @@ jobs:
           toolchain: 1.100.1
           components: rustfmt, clippy
 
+      # .cargo/config.toml puts intermediates in target-build, so that is the
+      # directory to cache; target/ only holds final binaries.
       - name: Cargo cache
-        uses: actions/cache@v4
+        uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          workspaces: ". -> target-build"
 
       - name: Load PostgreSQL fixtures
         run: |
@@ -200,6 +209,39 @@ jobs:
         if: always()
         run: kill "${DB_PRO_SSHD_PID:-}" 2>/dev/null || true
 
+      # Type-checks the release profile, where cfg(debug_assertions) code is
+      # absent. The optimized build is the separate release-build job.
+      - name: cargo check gpui app (release)
+        run: cargo check --release --locked -p db-pro-gpui
+
+  # Takes over 10 minutes, so pull requests skip it while development is moving
+  # fast. To run it on pull requests again, set the repository variable
+  # CI_RELEASE_BUILD_ON_PR to "true"; no commit is needed.
+  release-build:
+    name: Release build
+    if: github.event_name != 'pull_request' || vars.CI_RELEASE_BUILD_ON_PR == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libgl1-mesa-dev \
+            libfontconfig1-dev libxcb1-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libdbus-1-dev pkg-config
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target-build"
+
       - name: cargo build gpui app (release)
         run: cargo build --release --locked -p db-pro-gpui
 
@@ -213,6 +255,11 @@ jobs:
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target-build"
 
       - name: cargo build db-pro-gpui
         run: cargo build --locked -p db-pro-gpui --all-targets
