@@ -9,11 +9,16 @@ use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
-use gpui_kit::{div, px, AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _};
+use gpui_kit::{
+    div, px, AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Window,
+};
 
 use super::tab_state::QueryTab;
 use super::table_tabs::{table_tab_labels, TableTabKey};
+use super::tabs::{close_tab_indices, CloseTabScope};
 use super::QueryWorkbench;
+
+type TabMenuAction = fn(&mut QueryWorkbench, usize, &mut Window, &mut Context<QueryWorkbench>);
 
 impl QueryWorkbench {
     pub(super) fn render_query_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -26,25 +31,12 @@ impl QueryWorkbench {
         for (key, label) in self.table_tab_order.iter().zip(labels) {
             children.push(build_table_tab_item(key.clone(), label, cx));
         }
-        let active_index = self
-            .active_table_key()
-            .and_then(|active| self.table_tab_order.iter().position(|key| *key == active))
-            .map(|position| order.len() + position)
-            .unwrap_or_else(|| {
-                order
-                    .iter()
-                    .position(|index| *index == self.active_tab_index)
-                    .unwrap_or(0)
-            });
         let click_order = order.clone();
-        let menu_order = order.clone();
-        let pinned_tabs = self.tabs.iter().map(|tab| tab.pinned).collect::<Vec<_>>();
-        let view = cx.entity().downgrade();
         let tab_bar = TabBar::new("query-document-tabs")
             .folder()
             .menu(true)
-            .max_width(gpui_kit::px(210.))
-            .selected_index(active_index)
+            .max_width(px(210.))
+            .selected_index(self.active_display_index(&order))
             .children(children)
             .on_click(cx.listener(move |this, display_index: &usize, _, cx| {
                 if let Some(index) = click_order.get(*display_index) {
@@ -54,146 +46,151 @@ impl QueryWorkbench {
                 }
                 cx.notify();
             }))
-            .context_menu(move |display_index, mut menu: PopupMenu, _, _| {
-                let Some(&index) = menu_order.get(display_index) else {
-                    return menu;
-                };
-                let pinned = pinned_tabs[index];
-                let rename_view = view.clone();
-                menu = menu.item(PopupMenuItem::new("Rename").on_click(move |_, window, cx| {
-                    let _ = rename_view.update(cx, |this, cx| this.begin_rename_query_tab(index, window, cx));
-                }));
-                let pin_view = view.clone();
-                menu = menu.item(
-                    PopupMenuItem::new(if pinned { "Unpin" } else { "Pin" }).on_click(move |_, _, cx| {
-                        let _ = pin_view.update(cx, |this, cx| {
-                            if let Some(tab) = this.tabs.get_mut(index) {
-                                tab.pinned = !tab.pinned;
-                            }
-                            cx.notify();
-                        });
-                    }),
-                );
-                let duplicate_view = view.clone();
-                menu = menu.item(PopupMenuItem::new("Duplicate").on_click(move |_, window, cx| {
-                    let _ = duplicate_view.update(cx, |this, cx| {
-                        this.duplicate_query_tab(index, window, cx);
-                        cx.notify();
-                    });
-                }));
-                let close_view = view.clone();
-                menu = menu.item(PopupMenuItem::new("Close").on_click(move |_, window, cx| {
-                    let _ = close_view.update(cx, |this, cx| {
-                        this.select_query_tab(index);
-                        this.request_close_query_tab(window, cx);
-                        cx.notify();
-                    });
-                }));
-                let others_view = view.clone();
-                let others_order = menu_order.clone();
-                menu = menu.item(PopupMenuItem::new("Close Others").on_click(move |_, window, cx| {
-                    let _ = others_view.update(cx, |this, cx| {
-                        this.select_query_tab(index);
-                        let ids = super::tabs::close_tab_indices(
-                            display_index,
-                            others_order.len(),
-                            super::tabs::CloseTabScope::Others,
-                        )
-                        .into_iter()
-                        .map(|i| this.tabs[others_order[i]].id.clone())
-                        .collect();
-                        this.close_query_tabs(ids, window, cx);
-                        cx.notify();
-                    });
-                }));
-                let right_view = view.clone();
-                let right_order = menu_order.clone();
-                menu.item(PopupMenuItem::new("Close to the Right").on_click(move |_, window, cx| {
-                    let _ = right_view.update(cx, |this, cx| {
-                        this.select_query_tab(index);
-                        let ids = super::tabs::close_tab_indices(
-                            display_index,
-                            right_order.len(),
-                            super::tabs::CloseTabScope::ToTheRight,
-                        )
-                        .into_iter()
-                        .map(|i| this.tabs[right_order[i]].id.clone())
-                        .collect();
-                        this.close_query_tabs(ids, window, cx);
-                        cx.notify();
-                    });
-                }))
-            })
-            .suffix(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .pr_1()
-                    .when(!self.closed_tabs.is_empty(), |row| {
-                        let tooltip = if cfg!(target_os = "macos") {
-                            "Reopen closed tab (⌘⇧T)"
-                        } else {
-                            "Reopen closed tab (Ctrl+Shift+T)"
-                        };
-                        row.child(
-                            Button::new("reopen-query-tab")
-                                .ghost()
-                                .small()
-                                .icon(LucideIcon::RotateCcw)
-                                .tooltip(tooltip)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.reopen_closed_tab(window, cx);
-                                    cx.notify();
-                                })),
-                        )
-                    })
-                    .child(
-                        Button::new("new-query-tab")
-                            .ghost()
-                            .small()
-                            .icon(LucideIcon::Plus)
-                            .tooltip("New query tab")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.add_query_tab(window, cx);
-                                cx.notify();
-                            })),
-                    ),
-            );
+            .context_menu(self.query_tab_context_menu(order, cx))
+            .suffix(self.render_tab_bar_actions(cx));
         div()
             .flex()
             .flex_col()
             .w_full()
             .child(tab_bar)
-            .when_some(self.rename_tab_id.as_ref(), |row, _| {
+            .when(self.rename_tab_id.is_some(), |column| {
+                column.child(self.render_tab_rename_form(cx))
+            })
+    }
+
+    /// Position of the active tab in the bar: query tabs in display order, then table tabs.
+    fn active_display_index(&self, order: &[usize]) -> usize {
+        let table_position = self
+            .active_table_key()
+            .and_then(|active| self.table_tab_order.iter().position(|key| *key == active));
+        match table_position {
+            Some(position) => order.len() + position,
+            None => order
+                .iter()
+                .position(|index| *index == self.active_tab_index)
+                .unwrap_or(0),
+        }
+    }
+
+    fn query_tab_context_menu(
+        &self,
+        order: Vec<usize>,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(usize, PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+        let pinned_tabs = self.tabs.iter().map(|tab| tab.pinned).collect::<Vec<_>>();
+        let view = cx.entity().downgrade();
+        move |display_index, menu, _, _| {
+            let Some(&index) = order.get(display_index) else {
+                return menu;
+            };
+            let item = |label: &'static str, action: TabMenuAction| {
+                let view = view.clone();
+                PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                    let _ = view.update(cx, |this, cx| {
+                        action(this, index, window, cx);
+                        cx.notify();
+                    });
+                })
+            };
+            let close_item = |label: &'static str, scope: CloseTabScope| {
+                let view = view.clone();
+                let closing = close_tab_indices(display_index, order.len(), scope)
+                    .into_iter()
+                    .map(|position| order[position])
+                    .collect::<Vec<_>>();
+                PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                    let _ = view.update(cx, |this, cx| {
+                        this.select_query_tab(index);
+                        let ids = closing.iter().map(|&closing| this.tabs[closing].id.clone()).collect();
+                        this.close_query_tabs(ids, window, cx);
+                        cx.notify();
+                    });
+                })
+            };
+            let pin_label = if pinned_tabs[index] { "Unpin" } else { "Pin" };
+            menu.item(item("Rename", |this, index, window, cx| {
+                this.begin_rename_query_tab(index, window, cx);
+            }))
+            .item(item(pin_label, |this, index, _, _| {
+                if let Some(tab) = this.tabs.get_mut(index) {
+                    tab.pinned = !tab.pinned;
+                }
+            }))
+            .item(item("Duplicate", |this, index, window, cx| {
+                this.duplicate_query_tab(index, window, cx);
+            }))
+            .item(item("Close", |this, index, window, cx| {
+                this.select_query_tab(index);
+                this.request_close_query_tab(window, cx);
+            }))
+            .item(close_item("Close Others", CloseTabScope::Others))
+            .item(close_item("Close to the Right", CloseTabScope::ToTheRight))
+        }
+    }
+
+    fn render_tab_bar_actions(&self, cx: &Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .pr_1()
+            .when(!self.closed_tabs.is_empty(), |row| {
+                let tooltip = if cfg!(target_os = "macos") {
+                    "Reopen closed tab (⌘⇧T)"
+                } else {
+                    "Reopen closed tab (Ctrl+Shift+T)"
+                };
                 row.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .px_2()
-                        .py_1()
-                        .child(div().w(px(260.)).child(Input::new(&self.rename_query_name)))
-                        .child(
-                            Button::new("confirm-query-tab-rename")
-                                .primary()
-                                .label("Rename")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.finish_rename_query_tab(cx);
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            Button::new("cancel-query-tab-rename")
-                                .ghost()
-                                .label("Cancel")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.rename_tab_id = None;
-                                    cx.notify();
-                                })),
-                        ),
+                    Button::new("reopen-query-tab")
+                        .ghost()
+                        .small()
+                        .icon(LucideIcon::RotateCcw)
+                        .tooltip(tooltip)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.reopen_closed_tab(window, cx);
+                            cx.notify();
+                        })),
                 )
             })
+            .child(
+                Button::new("new-query-tab")
+                    .ghost()
+                    .small()
+                    .icon(LucideIcon::Plus)
+                    .tooltip("New query tab")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.add_query_tab(window, cx);
+                        cx.notify();
+                    })),
+            )
+    }
+
+    fn render_tab_rename_form(&self, cx: &Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .px_2()
+            .py_1()
+            .child(div().w(px(260.)).child(Input::new(&self.rename_query_name)))
+            .child(
+                Button::new("confirm-query-tab-rename")
+                    .primary()
+                    .label("Rename")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.finish_rename_query_tab(cx);
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::new("cancel-query-tab-rename")
+                    .ghost()
+                    .label("Cancel")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.rename_tab_id = None;
+                        cx.notify();
+                    })),
+            )
     }
 
     pub(super) fn render_close_confirmation(&self, cx: &mut Context<Self>) -> impl IntoElement {

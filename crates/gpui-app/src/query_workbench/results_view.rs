@@ -392,8 +392,20 @@ impl QueryWorkbench {
     }
 
     fn render_result_toolbar(&self, statement: &UiStatementOutput, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(self.render_result_summary(statement, cx))
+            .child(self.render_result_actions(statement, cx))
+            .into_any_element()
+    }
+
+    fn render_result_summary(&self, statement: &UiStatementOutput, cx: &Context<Self>) -> gpui_kit::Div {
         let summary_text = self.filtered_statement_summary(statement, cx);
-        let left = div()
+        div()
             .flex()
             .items_center()
             .gap_2()
@@ -409,141 +421,114 @@ impl QueryWorkbench {
                         .w(px(190.))
                         .child(Input::new(&self.active_tab().result_filter).small()),
                 )
-            });
+            })
+    }
 
-        let mut right = div().flex().items_center().gap_1p5();
-        let can_fetch = statement.result_set.is_some()
-            && self.active_tab().selected_pinned_result.is_none()
-            && self.active_tab().query_result_truncated
-            && self.active_tab().fetchable_query.is_some()
-            && self.active_tab().running_request.is_none();
-        if can_fetch {
-            right = right
-                .child(
-                    Button::new("fetch-next-query-page")
-                        .secondary()
-                        .small()
-                        .label("Fetch next page")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.fetch_next_page();
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    Button::new("fetch-all-query-rows")
-                        .secondary()
-                        .small()
-                        .label("Fetch all")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.request_fetch_all();
-                            cx.notify();
-                        })),
-                );
+    fn render_result_actions(&self, statement: &UiStatementOutput, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let has_result_set = statement.result_set.is_some();
+        let mut actions = div().flex().items_center().gap_1p5();
+        if has_result_set && self.can_fetch_more_rows() {
+            actions = actions.children(render_fetch_actions(cx));
         }
-        if let Some((request_id, statement_index)) = self.active_tab().selected_pinned_result {
-            right = right.child(
-                Button::new("unpin-query-result")
-                    .ghost()
-                    .small()
-                    .icon(LucideIcon::PinOff)
-                    .label("Unpin")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.unpin_result(request_id, statement_index);
-                        cx.notify();
-                    })),
-            );
-        } else {
-            let request_id = self.active_tab().output_request;
-            let statement_index = self.active_tab().selected_statement;
-            let already_pinned = request_id.is_some_and(|request_id| {
-                self.active_tab()
-                    .pinned_results
-                    .iter()
-                    .any(|pin| pin.request_id == request_id && pin.statement_index == statement_index)
-            });
-            right = right.child(
-                Button::new("pin-query-result")
-                    .ghost()
-                    .small()
-                    .icon(LucideIcon::Pin)
-                    .label(if already_pinned { "Pinned" } else { "Pin" })
-                    .disabled(
-                        already_pinned
-                            || request_id.is_none()
-                            || self.active_tab().pinned_results.len() >= super::result_state::MAX_PINNED_RESULTS,
-                    )
-                    .tooltip(
-                        if self.active_tab().pinned_results.len() >= super::result_state::MAX_PINNED_RESULTS {
-                            "Maximum of five pinned results per query tab"
-                        } else {
-                            "Keep this result when the next query runs"
-                        },
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        if this.pin_current_result().is_err() {
-                            this.push_toast(
-                                FeedbackLevel::Warning,
-                                "Pin limit reached",
-                                "Unpin or close a saved result before pinning another.",
-                            );
-                        }
-                        cx.notify();
-                    })),
-            );
+        actions = actions.child(self.render_pin_action(cx));
+        if !has_result_set {
+            return actions;
         }
-        if statement.result_set.is_some() {
-            if !self.chart.visible {
-                right = self.append_selection_actions(right, cx);
-                let record_active = self.record_inspector_row.is_some();
-                let default_row = self.active_tab().selected_cell.map_or(0, |(row, _)| row);
-                right = right.child(
-                    Button::new("result-toggle-record")
-                        .ghost()
-                        .small()
-                        .icon(LucideIcon::PanelRight)
-                        .label("Record")
-                        .tooltip("Toggle Record View")
-                        .when(record_active, |btn| btn.text_color(cx.theme().primary))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.record_inspector_row = if this.record_inspector_row.is_some() {
-                                None
-                            } else {
-                                Some(default_row)
-                            };
-                            cx.notify();
-                        })),
-                );
-            }
-            let chart_label = if self.chart.visible { "Table" } else { "Chart" };
-            let chart_icon = if self.chart.visible {
-                LucideIcon::Table
+        if !self.chart.visible {
+            actions = self
+                .append_selection_actions(actions, cx)
+                .child(self.render_record_toggle(cx));
+        }
+        actions
+            .child(self.render_chart_toggle(cx))
+            .child(self.render_export_action(cx))
+    }
+
+    fn can_fetch_more_rows(&self) -> bool {
+        let tab = self.active_tab();
+        tab.selected_pinned_result.is_none()
+            && tab.query_result_truncated
+            && tab.fetchable_query.is_some()
+            && tab.running_request.is_none()
+    }
+
+    fn render_pin_action(&self, cx: &Context<Self>) -> Button {
+        let tab = self.active_tab();
+        if let Some((request_id, statement_index)) = tab.selected_pinned_result {
+            return Button::new("unpin-query-result")
+                .ghost()
+                .small()
+                .icon(LucideIcon::PinOff)
+                .label("Unpin")
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.unpin_result(request_id, statement_index);
+                    cx.notify();
+                }));
+        }
+        let already_pinned = tab.output_request.is_some_and(|request_id| {
+            tab.pinned_results
+                .iter()
+                .any(|pin| pin.request_id == request_id && pin.statement_index == tab.selected_statement)
+        });
+        let limit_reached = tab.pinned_results.len() >= super::result_state::MAX_PINNED_RESULTS;
+        Button::new("pin-query-result")
+            .ghost()
+            .small()
+            .icon(LucideIcon::Pin)
+            .label(if already_pinned { "Pinned" } else { "Pin" })
+            .disabled(already_pinned || tab.output_request.is_none() || limit_reached)
+            .tooltip(if limit_reached {
+                "Maximum of five pinned results per query tab"
             } else {
-                LucideIcon::ChartPie
-            };
-            right = right
-                .child(
-                    Button::new("toggle-chart")
-                        .ghost()
-                        .small()
-                        .icon(chart_icon)
-                        .label(chart_label)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.chart.visible = !this.chart.visible;
-                            cx.notify();
-                        })),
-                )
-                .child(self.render_export_action(cx));
-        }
+                "Keep this result when the next query runs"
+            })
+            .on_click(cx.listener(|this, _, _, cx| {
+                if this.pin_current_result().is_err() {
+                    this.push_toast(
+                        FeedbackLevel::Warning,
+                        "Pin limit reached",
+                        "Unpin or close a saved result before pinning another.",
+                    );
+                }
+                cx.notify();
+            }))
+    }
 
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .child(left)
-            .child(right)
-            .into_any_element()
+    fn render_record_toggle(&self, cx: &Context<Self>) -> Button {
+        let default_row = self.active_tab().selected_cell.map_or(0, |(row, _)| row);
+        Button::new("result-toggle-record")
+            .ghost()
+            .small()
+            .icon(LucideIcon::PanelRight)
+            .label("Record")
+            .tooltip("Toggle Record View")
+            .when(self.record_inspector_row.is_some(), |button| {
+                button.text_color(cx.theme().primary)
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.record_inspector_row = match this.record_inspector_row {
+                    Some(_) => None,
+                    None => Some(default_row),
+                };
+                cx.notify();
+            }))
+    }
+
+    fn render_chart_toggle(&self, cx: &Context<Self>) -> Button {
+        let (icon, label) = if self.chart.visible {
+            (LucideIcon::Table, "Table")
+        } else {
+            (LucideIcon::ChartPie, "Chart")
+        };
+        Button::new("toggle-chart")
+            .ghost()
+            .small()
+            .icon(icon)
+            .label(label)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.chart.visible = !this.chart.visible;
+                cx.notify();
+            }))
     }
 
     fn active_result_data(&self) -> Option<(db_pro_protocol::RequestId, Rc<UiQueryExecutionOutput>, usize)> {
@@ -745,6 +730,26 @@ impl QueryWorkbench {
         );
         Some(drawer)
     }
+}
+
+fn render_fetch_actions(cx: &Context<QueryWorkbench>) -> [Button; 2] {
+    let next_page = Button::new("fetch-next-query-page")
+        .secondary()
+        .small()
+        .label("Fetch next page")
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.fetch_next_page();
+            cx.notify();
+        }));
+    let all_rows = Button::new("fetch-all-query-rows")
+        .secondary()
+        .small()
+        .label("Fetch all")
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.request_fetch_all();
+            cx.notify();
+        }));
+    [next_page, all_rows]
 }
 
 fn render_empty_results() -> AnyElement {

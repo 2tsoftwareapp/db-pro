@@ -17,7 +17,7 @@ use gpui_kit::{
     div,
     gpui::prelude::FluentBuilder as _,
     px, Anchor, AnyElement, Context, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
-    ParentElement as _, Render, Styled as _, Window,
+    ParentElement as _, Render, Styled as _, WeakEntity, Window,
 };
 
 pub(super) use super::results_view::QueryResultTable;
@@ -210,113 +210,36 @@ impl QueryWorkbench {
 
     fn render_overflow_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
         let view = cx.entity().downgrade();
-        let script_label = if cfg!(target_os = "macos") {
-            "Run Script (⌘⇧↵)"
-        } else {
-            "Run Script (Ctrl+Shift+Enter)"
-        };
-        let save_label = if cfg!(target_os = "macos") {
-            "Save query (⌘S / ⌘⇧S)"
-        } else {
-            "Save query (Ctrl+S / Ctrl+Shift+S)"
-        };
         Button::new("query-overflow-button")
             .ghost()
             .small()
             .icon(LucideIcon::Ellipsis)
             .tooltip("More query actions")
-            .dropdown_menu(move |mut menu: PopupMenu, window, cx| {
-                let script_view = view.clone();
-                menu = menu.item(PopupMenuItem::new(script_label).icon(LucideIcon::ScrollText).on_click(
-                    move |_, _, cx| {
-                        let _ = script_view.update(cx, |this, cx| {
-                            this.run_script(cx);
-                            cx.notify();
-                        });
-                    },
-                ));
-                let prediction_view = view.clone();
-                menu = menu.item(PopupMenuItem::new("Suggest SQL").icon(LucideIcon::Sparkles).on_click(
-                    move |_, _, cx| {
-                        let _ = prediction_view.update(cx, |this, cx| {
-                            this.request_prediction(cx);
-                            cx.notify();
-                        });
-                    },
-                ));
+            .dropdown_menu(move |menu: PopupMenu, window, cx| {
+                let [run_script, suggest_sql, file_actions @ ..] = overflow_actions();
+                let menu = [run_script, suggest_sql]
+                    .into_iter()
+                    .fold(menu, |menu, action| menu.item(action.menu_item(&view)));
                 let snippets_view = view.clone();
-                menu = menu.submenu_with_icon(
+                let menu = menu.submenu_with_icon(
                     Some(Icon::new(LucideIcon::Code)),
                     "Snippets",
                     window,
                     cx,
-                    move |mut submenu, _, _| {
-                        for (name, template) in SQL_SNIPPETS {
-                            let snippet_view = snippets_view.clone();
-                            submenu = submenu.item(PopupMenuItem::new(name).on_click(move |_, window, cx| {
-                                let _ = snippet_view
-                                    .update(cx, |this, cx| this.insert_snippet_template(template, window, cx));
-                            }));
-                        }
-                        submenu
-                    },
+                    move |submenu, _, _| append_snippet_items(submenu, &snippets_view),
                 );
-                let save_view = view.clone();
-                menu = menu.item(PopupMenuItem::new(save_label).icon(LucideIcon::Save).on_click(
-                    move |_, window, cx| {
-                        let _ = save_view.update(cx, |this, cx| {
-                            this.save_as_open = !this.save_as_open;
-                            if this.save_as_open {
-                                this.saved_query_name.update(cx, |input, cx| input.focus(window, cx));
-                            }
-                            cx.notify();
-                        });
-                    },
-                ));
-                let open_file_view = view.clone();
-                menu = menu.item(
-                    PopupMenuItem::new("Open SQL file…")
-                        .icon(LucideIcon::FolderOpen)
-                        .on_click(move |_, window, cx| {
-                            let _ = open_file_view.update(cx, |this, cx| this.open_sql_file_dialog(window, cx));
-                        }),
-                );
-                let save_file_view = view.clone();
-                menu = menu.item(PopupMenuItem::new("Save SQL file").icon(LucideIcon::Save).on_click(
-                    move |_, window, cx| {
-                        let _ = save_file_view.update(cx, |this, cx| this.save_sql_file(window, cx));
-                    },
-                ));
-                let save_file_as_view = view.clone();
-                menu = menu.item(
-                    PopupMenuItem::new("Save As file…")
-                        .icon(LucideIcon::FileOutput)
-                        .on_click(move |_, window, cx| {
-                            let _ = save_file_as_view.update(cx, |this, cx| this.save_sql_file_as(window, cx));
-                        }),
-                );
-                let saved_view = view.clone();
-                menu = menu.item(PopupMenuItem::new("Saved queries").icon(LucideIcon::Bookmark).on_click(
-                    move |_, _, cx| {
-                        let _ = saved_view.update(cx, |this, cx| {
-                            this.saved_queries_expanded = !this.saved_queries_expanded;
-                            cx.notify();
-                        });
-                    },
-                ));
-                let history_view = view.clone();
-                menu.item(
-                    PopupMenuItem::new("History")
-                        .icon(LucideIcon::Clock)
-                        .on_click(move |_, _, cx| {
-                            let _ = history_view.update(cx, |this, cx| {
-                                this.query_history_expanded = !this.query_history_expanded;
-                                cx.notify();
-                            });
-                        }),
-                )
+                file_actions
+                    .into_iter()
+                    .fold(menu, |menu, action| menu.item(action.menu_item(&view)))
             })
             .into_any_element()
+    }
+
+    fn toggle_save_query_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.save_as_open = !self.save_as_open;
+        if self.save_as_open {
+            self.saved_query_name.update(cx, |input, cx| input.focus(window, cx));
+        }
     }
 
     fn render_secondary_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -576,6 +499,79 @@ impl QueryWorkbench {
             query_editor_height(window, !tab.query_parameters.discovered().is_empty())
         }
     }
+}
+
+struct OverflowAction {
+    label: &'static str,
+    icon: LucideIcon,
+    run: fn(&mut QueryWorkbench, &mut Window, &mut Context<QueryWorkbench>),
+}
+
+impl OverflowAction {
+    fn menu_item(self, view: &WeakEntity<QueryWorkbench>) -> PopupMenuItem {
+        let view = view.clone();
+        PopupMenuItem::new(self.label)
+            .icon(self.icon)
+            .on_click(move |_, window, cx| {
+                let _ = view.update(cx, |this, cx| {
+                    (self.run)(this, window, cx);
+                    cx.notify();
+                });
+            })
+    }
+}
+
+/// Overflow menu actions in display order. The Snippets submenu sits after the first two.
+fn overflow_actions() -> [OverflowAction; 8] {
+    let is_macos = cfg!(target_os = "macos");
+    let action = |label, icon, run| OverflowAction { label, icon, run };
+    [
+        action(
+            if is_macos {
+                "Run Script (⌘⇧↵)"
+            } else {
+                "Run Script (Ctrl+Shift+Enter)"
+            },
+            LucideIcon::ScrollText,
+            |this, _, cx| this.run_script(cx),
+        ),
+        action("Suggest SQL", LucideIcon::Sparkles, |this, _, cx| {
+            this.request_prediction(cx);
+        }),
+        action(
+            if is_macos {
+                "Save query (⌘S / ⌘⇧S)"
+            } else {
+                "Save query (Ctrl+S / Ctrl+Shift+S)"
+            },
+            LucideIcon::Save,
+            |this, window, cx| this.toggle_save_query_form(window, cx),
+        ),
+        action("Open SQL file…", LucideIcon::FolderOpen, |this, window, cx| {
+            this.open_sql_file_dialog(window, cx);
+        }),
+        action("Save SQL file", LucideIcon::Save, |this, window, cx| {
+            this.save_sql_file(window, cx);
+        }),
+        action("Save As file…", LucideIcon::FileOutput, |this, window, cx| {
+            this.save_sql_file_as(window, cx);
+        }),
+        action("Saved queries", LucideIcon::Bookmark, |this, _, _| {
+            this.saved_queries_expanded = !this.saved_queries_expanded;
+        }),
+        action("History", LucideIcon::Clock, |this, _, _| {
+            this.query_history_expanded = !this.query_history_expanded;
+        }),
+    ]
+}
+
+fn append_snippet_items(menu: PopupMenu, view: &WeakEntity<QueryWorkbench>) -> PopupMenu {
+    SQL_SNIPPETS.iter().fold(menu, |menu, &(name, template)| {
+        let view = view.clone();
+        menu.item(PopupMenuItem::new(name).on_click(move |_, window, cx| {
+            let _ = view.update(cx, |this, cx| this.insert_snippet_template(template, window, cx));
+        }))
+    })
 }
 
 fn render_lint_popover(issues: &[SqlLintIssue], cx: &gpui_kit::App) -> AnyElement {

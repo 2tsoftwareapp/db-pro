@@ -6,6 +6,7 @@ use db_pro_protocol::{RequestId, UiEvent, UiQueryExecutionOutput, UiQueryResult,
 use gpui_kit::Context;
 
 use super::{
+    query_origin::QueryOrigin,
     result_state::{build_messages, statement_summary, QueryMessage, MAX_MESSAGE_LINES},
     QueryWorkbench,
 };
@@ -47,122 +48,111 @@ impl QueryWorkbench {
     }
 
     pub(super) fn on_execution_event(&mut self, event: &UiEvent) -> bool {
-        let Some(index) = self.tabs.iter().position(|tab| {
-            let request_id = match event {
-                UiEvent::QueryCompleted { request_id, .. }
-                | UiEvent::QueryMultiCompleted { request_id, .. }
-                | UiEvent::QueryFailedDetailed { request_id, .. }
-                | UiEvent::QueryFailed { request_id, .. }
-                | UiEvent::QueryCancelled { request_id } => *request_id,
-                _ => return false,
-            };
-            tab.running_request == Some(request_id)
-        }) else {
+        let Some(request_id) = execution_request_id(event) else {
+            return false;
+        };
+        let Some(index) = self.tabs.iter().position(|tab| tab.running_request == Some(request_id)) else {
             return false;
         };
         self.settle_execution_transaction(index, event);
-        let query_origin = self.tabs[index].running_query_origin.take();
-        let failure_statement = statement_summary(&self.tabs[index].running_sql);
-        let failure_duration = self.tabs[index]
-            .running_started_at
-            .map_or(0, |start| start.elapsed().as_millis() as u64);
-        if let UiEvent::QueryMultiCompleted { output, .. } = event {
-            self.append_messages(index, output, query_origin.as_ref());
-        } else if let UiEvent::QueryCompleted { result, messages, .. } = event {
-            let has_result_set = !result.columns.is_empty();
-            let output = UiQueryExecutionOutput {
-                statements: vec![UiStatementOutput {
-                    statement_index: 0,
-                    result_set: has_result_set.then(|| result.clone()),
-                    affected_rows: (!has_result_set).then_some(result.row_count),
-                    duration_ms: result.duration_ms,
-                    message: (!messages.is_empty()).then(|| messages.join("\n")),
-                    error: None,
-                }],
-                total_duration_ms: result.duration_ms,
-            };
-            self.append_messages(index, &output, query_origin.as_ref());
-        }
-        let failure = match event {
-            UiEvent::QueryFailedDetailed {
-                code,
-                message,
-                position,
-                ..
-            } => {
-                let location = position
-                    .zip(query_origin.as_ref())
-                    .and_then(|(position, origin)| origin.line_column(position));
-                Some(format_query_error(code, message, *position, location))
+        let origin = self.tabs[index].running_query_origin.take();
+        self.log_execution_messages(index, event, origin.as_ref());
+        self.with_active_tab(index, |this| {
+            this.apply_execution_event(event, origin.as_ref());
+            this.dispatch_pending_manual_query();
+        });
+        true
+    }
+
+    /// Runs `action` with the tab at `index` active, then restores the active tab.
+    fn with_active_tab(&mut self, index: usize, action: impl FnOnce(&mut Self)) {
+        let active_index = std::mem::replace(&mut self.active_tab_index, index);
+        action(self);
+        self.active_tab_index = active_index;
+    }
+
+    fn log_execution_messages(&mut self, index: usize, event: &UiEvent, origin: Option<&QueryOrigin>) {
+        match event {
+            UiEvent::QueryMultiCompleted { output, .. } => self.append_messages(index, output, origin),
+            UiEvent::QueryCompleted { result, messages, .. } => {
+                let message = (!messages.is_empty()).then(|| messages.join("\n"));
+                self.append_messages(index, &single_statement_output(result, message), origin);
             }
-            UiEvent::QueryFailed { message, .. } => Some(message.clone()),
-            UiEvent::QueryCancelled { .. } => Some("Query cancelled".to_owned()),
-            _ => None,
-        };
-        if let Some(error) = failure {
-            self.push_messages(
-                index,
-                [QueryMessage {
-                    timestamp_ms: now_ms(),
-                    statement: failure_statement,
-                    duration_ms: failure_duration,
-                    row_summary: None,
-                    server_messages: Vec::new(),
-                    error: Some(error),
-                }],
-            );
+            _ => {
+                if let Some(error) = execution_failure(event, origin) {
+                    self.log_execution_failure(index, error);
+                }
+            }
         }
-        let active_index = self.active_tab_index;
-        self.active_tab_index = index;
-        let handled = match event {
+    }
+
+    fn log_execution_failure(&mut self, index: usize, error: String) {
+        let tab = &self.tabs[index];
+        let message = QueryMessage {
+            timestamp_ms: now_ms(),
+            statement: statement_summary(&tab.running_sql),
+            duration_ms: tab
+                .running_started_at
+                .map_or(0, |start| start.elapsed().as_millis() as u64),
+            row_summary: None,
+            server_messages: Vec::new(),
+            error: Some(error),
+        };
+        self.push_messages(index, [message]);
+    }
+
+    fn apply_execution_event(&mut self, event: &UiEvent, origin: Option<&QueryOrigin>) {
+        match event {
             UiEvent::QueryCompleted {
                 request_id,
                 result,
                 truncated,
                 ..
-            } => self.on_single_query_completed(*request_id, result, *truncated),
-            UiEvent::QueryMultiCompleted { request_id, output } => self.on_query_completed(*request_id, output, false),
+            } => {
+                self.on_single_query_completed(*request_id, result, *truncated);
+            }
+            UiEvent::QueryMultiCompleted { request_id, output } => {
+                self.on_query_completed(*request_id, output, false);
+            }
             UiEvent::QueryFailedDetailed {
                 code,
                 message,
                 position,
                 ..
             } => {
-                let location = position
-                    .zip(query_origin.as_ref())
-                    .and_then(|(position, origin)| origin.line_column(position));
-                let current_version = self.tabs[index].running_text_version == Some(self.tabs[index].text_version);
-                self.tabs[index].pending_editor_jump = location
-                    .filter(|_| current_version)
-                    .map(|(line, column)| (line, column, format!("{code}: {message}")));
-                self.on_query_failed(format_query_error(code, message, *position, location))
-            }
-            UiEvent::QueryFailed { message, .. } => self.on_query_failed(message.clone()),
-            UiEvent::QueryCancelled { .. } => {
+                let location = error_location(*position, origin);
                 let tab = self.active_tab_mut();
-                tab.running_request = None;
-                tab.running_query_origin = None;
-                tab.status = "Query cancelled".to_owned();
-                self.reload_query_history();
-                true
+                let is_current_text = tab.running_text_version == Some(tab.text_version);
+                tab.pending_editor_jump = location
+                    .filter(|_| is_current_text)
+                    .map(|(line, column)| (line, column, format!("{code}: {message}")));
+                self.on_query_failed(format_query_error(code, message, *position, location));
             }
-            _ => false,
-        };
-        if self.tabs[index].pending_manual_query.is_some() {
-            if self.tabs[index].in_transaction {
-                let pending = self.tabs[index].pending_manual_query.take();
-                if let Some(query) = pending {
-                    let active_index = self.active_tab_index;
-                    self.active_tab_index = index;
-                    self.dispatch(query);
-                    self.active_tab_index = active_index;
-                }
-            } else if self.tabs[index].running_request.is_none() {
-                self.tabs[index].pending_manual_query = None;
+            UiEvent::QueryFailed { message, .. } => {
+                self.on_query_failed(message.clone());
             }
+            UiEvent::QueryCancelled { .. } => self.on_query_cancelled(),
+            _ => {}
         }
-        self.active_tab_index = active_index;
-        handled
+    }
+
+    fn on_query_cancelled(&mut self) {
+        let tab = self.active_tab_mut();
+        tab.running_request = None;
+        tab.status = "Query cancelled".to_owned();
+        self.reload_query_history();
+    }
+
+    /// Sends the query that waited for `BEGIN`, or drops it when the transaction did not open.
+    fn dispatch_pending_manual_query(&mut self) {
+        let tab = self.active_tab_mut();
+        if tab.in_transaction {
+            if let Some(query) = tab.pending_manual_query.take() {
+                self.dispatch(query);
+            }
+        } else if tab.running_request.is_none() {
+            tab.pending_manual_query = None;
+        }
     }
 
     fn settle_execution_transaction(&mut self, index: usize, event: &UiEvent) {
@@ -204,18 +194,11 @@ impl QueryWorkbench {
     }
 
     fn on_single_query_completed(&mut self, request_id: RequestId, result: &UiQueryResult, truncated: bool) -> bool {
-        let has_result_set = !result.columns.is_empty();
-        let output = UiQueryExecutionOutput {
-            statements: vec![UiStatementOutput {
-                statement_index: 0,
-                result_set: has_result_set.then(|| result.clone()),
-                affected_rows: (!has_result_set).then_some(result.row_count),
-                duration_ms: result.duration_ms,
-                message: (!has_result_set).then(|| format!("{} rows affected", result.row_count)),
-                error: None,
-            }],
-            total_duration_ms: result.duration_ms,
-        };
+        let message = result
+            .columns
+            .is_empty()
+            .then(|| format!("{} rows affected", result.row_count));
+        let output = single_statement_output(result, message);
         self.on_query_completed(request_id, &output, truncated)
     }
 
@@ -250,6 +233,57 @@ impl QueryWorkbench {
         tab.status = "Query failed".to_owned();
         self.reload_query_history();
         true
+    }
+}
+
+fn execution_request_id(event: &UiEvent) -> Option<RequestId> {
+    match event {
+        UiEvent::QueryCompleted { request_id, .. }
+        | UiEvent::QueryMultiCompleted { request_id, .. }
+        | UiEvent::QueryFailedDetailed { request_id, .. }
+        | UiEvent::QueryFailed { request_id, .. }
+        | UiEvent::QueryCancelled { request_id } => Some(*request_id),
+        _ => None,
+    }
+}
+
+fn execution_failure(event: &UiEvent, origin: Option<&QueryOrigin>) -> Option<String> {
+    match event {
+        UiEvent::QueryFailedDetailed {
+            code,
+            message,
+            position,
+            ..
+        } => Some(format_query_error(
+            code,
+            message,
+            *position,
+            error_location(*position, origin),
+        )),
+        UiEvent::QueryFailed { message, .. } => Some(message.clone()),
+        UiEvent::QueryCancelled { .. } => Some("Query cancelled".to_owned()),
+        _ => None,
+    }
+}
+
+fn error_location(position: Option<usize>, origin: Option<&QueryOrigin>) -> Option<(usize, usize)> {
+    position
+        .zip(origin)
+        .and_then(|(position, origin)| origin.line_column(position))
+}
+
+fn single_statement_output(result: &UiQueryResult, message: Option<String>) -> UiQueryExecutionOutput {
+    let has_result_set = !result.columns.is_empty();
+    UiQueryExecutionOutput {
+        statements: vec![UiStatementOutput {
+            statement_index: 0,
+            result_set: has_result_set.then(|| result.clone()),
+            affected_rows: (!has_result_set).then_some(result.row_count),
+            duration_ms: result.duration_ms,
+            message,
+            error: None,
+        }],
+        total_duration_ms: result.duration_ms,
     }
 }
 
