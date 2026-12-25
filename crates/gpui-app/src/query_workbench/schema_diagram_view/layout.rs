@@ -33,6 +33,8 @@ pub(super) struct RelationEdge {
     pub(super) target_schema: String,
     pub(super) target_table: String,
     pub(super) target_columns: Vec<String>,
+    pub(super) on_update: String,
+    pub(super) on_delete: String,
 }
 
 pub(super) struct DiagramLayout {
@@ -181,6 +183,8 @@ fn relation_edges(
                     target_schema: foreign_key.to_schema.clone(),
                     target_table: foreign_key.to_table.clone(),
                     target_columns: foreign_key.to_columns.clone(),
+                    on_update: foreign_key.on_update.clone(),
+                    on_delete: foreign_key.on_delete.clone(),
                 });
             }
         }
@@ -190,4 +194,106 @@ fn relation_edges(
 
 pub(super) fn focused_table<'a>(summary: &'a UiSchemaSummary, layout: &DiagramLayout) -> &'a UiTableSummary {
     &summary.table_details[layout.focus_index]
+}
+
+#[cfg(test)]
+fn test_fixture_column(name: &str, is_primary_key: bool) -> db_pro_protocol::UiSchemaColumn {
+    db_pro_protocol::UiSchemaColumn {
+        name: name.to_owned(),
+        data_type: "integer".to_owned(),
+        nullable: false,
+        is_primary_key,
+    }
+}
+
+#[cfg(test)]
+fn test_fixture_users_table() -> UiTableSummary {
+    UiTableSummary {
+        schema: "public".to_owned(),
+        name: "users".to_owned(),
+        row_count: Some(5),
+        columns: vec![test_fixture_column("id", true)],
+        foreign_keys: vec![],
+    }
+}
+
+/// `orders` references `users` twice: one `ON DELETE CASCADE`, one with no
+/// reported rule, so tests can exercise both the happy path and the fallback.
+#[cfg(test)]
+fn test_fixture_orders_table() -> UiTableSummary {
+    use db_pro_protocol::UiSchemaForeignKey;
+
+    UiTableSummary {
+        schema: "public".to_owned(),
+        name: "orders".to_owned(),
+        row_count: Some(10),
+        columns: vec![
+            test_fixture_column("id", true),
+            test_fixture_column("user_id", false),
+            test_fixture_column("reviewer_id", false),
+        ],
+        foreign_keys: vec![
+            UiSchemaForeignKey {
+                name: "fk_orders_user".to_owned(),
+                from_columns: vec!["user_id".to_owned()],
+                to_schema: "public".to_owned(),
+                to_table: "users".to_owned(),
+                to_columns: vec!["id".to_owned()],
+                on_update: "NO ACTION".to_owned(),
+                on_delete: "CASCADE".to_owned(),
+            },
+            UiSchemaForeignKey {
+                name: "fk_orders_reviewer".to_owned(),
+                from_columns: vec!["reviewer_id".to_owned()],
+                to_schema: "public".to_owned(),
+                to_table: "users".to_owned(),
+                to_columns: vec!["id".to_owned()],
+                on_update: String::new(),
+                on_delete: String::new(),
+            },
+        ],
+    }
+}
+
+/// Self-referential `categories.parent_id -> categories.id`.
+#[cfg(test)]
+fn test_fixture_categories_table() -> UiTableSummary {
+    use db_pro_protocol::UiSchemaForeignKey;
+
+    UiTableSummary {
+        schema: "public".to_owned(),
+        name: "categories".to_owned(),
+        row_count: Some(3),
+        columns: vec![test_fixture_column("id", true), test_fixture_column("parent_id", false)],
+        foreign_keys: vec![UiSchemaForeignKey {
+            name: "fk_categories_parent".to_owned(),
+            from_columns: vec!["parent_id".to_owned()],
+            to_schema: "public".to_owned(),
+            to_table: "categories".to_owned(),
+            to_columns: vec!["id".to_owned()],
+            on_update: String::new(),
+            on_delete: "SET NULL".to_owned(),
+        }],
+    }
+}
+
+/// Shared fixture for diagram submodule tests: see the per-table builders above
+/// for what each table and its foreign keys look like.
+#[cfg(test)]
+pub(super) fn test_fixture_schema() -> UiSchemaSummary {
+    UiSchemaSummary {
+        schemas: vec!["public".to_owned()],
+        tables: vec!["users".to_owned(), "orders".to_owned(), "categories".to_owned()],
+        columns: vec![],
+        table_details: vec![
+            test_fixture_users_table(),
+            test_fixture_orders_table(),
+            test_fixture_categories_table(),
+        ],
+        indexes: vec![],
+        views: vec![],
+        triggers: vec![],
+        functions: vec![],
+        sequences: vec![],
+    }
 }

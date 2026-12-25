@@ -112,6 +112,8 @@ pub(crate) enum CaptureState {
     TableTabs,
     TableTabsSwitch,
     ErDiagram,
+    ErDiagramInspector,
+    ErDiagramEntities,
     SavedTasks,
     Settings,
     SettingsPlugins,
@@ -153,6 +155,8 @@ impl CaptureState {
             "mongodb_error" | "mongodb-error" => Some(Self::MongoDbError),
             "mongodb_empty" | "mongodb-empty" => Some(Self::MongoDbEmpty),
             "er_diagram" | "er-diagram" => Some(Self::ErDiagram),
+            "er_diagram_inspector" | "er-diagram-inspector" => Some(Self::ErDiagramInspector),
+            "er_diagram_entities" | "er-diagram-entities" => Some(Self::ErDiagramEntities),
             "saved_tasks" | "saved-tasks" | "tasks" => Some(Self::SavedTasks),
             "settings" => Some(Self::Settings),
             "settings_plugins" | "settings-plugins" => Some(Self::SettingsPlugins),
@@ -639,7 +643,9 @@ impl MigrationShell {
             | CaptureState::TableDdl
             | CaptureState::TableTabs
             | CaptureState::TableTabsSwitch
-            | CaptureState::ErDiagram => {
+            | CaptureState::ErDiagram
+            | CaptureState::ErDiagramInspector
+            | CaptureState::ErDiagramEntities => {
                 self.apply_table_or_diagram_capture(state, &query, is_named, window, cx);
             }
             _ => self.apply_shell_section_capture(state, window, cx),
@@ -729,6 +735,20 @@ impl MigrationShell {
             CaptureState::ErDiagram => {
                 query.update(cx, |workbench, cx| {
                     workbench.open_capture_er_diagram(&first_schema, &first_table, cx);
+                });
+                self.start_capture_settle(cx);
+            }
+            CaptureState::ErDiagramInspector => {
+                query.update(cx, |workbench, cx| {
+                    workbench.open_capture_er_diagram(&first_schema, &first_table, cx);
+                    workbench.select_first_er_diagram_relationship(cx);
+                });
+                self.start_capture_settle(cx);
+            }
+            CaptureState::ErDiagramEntities => {
+                query.update(cx, |workbench, cx| {
+                    workbench.open_capture_er_diagram(&first_schema, &first_table, cx);
+                    workbench.show_er_diagram_entities_tab(cx);
                 });
                 self.start_capture_settle(cx);
             }

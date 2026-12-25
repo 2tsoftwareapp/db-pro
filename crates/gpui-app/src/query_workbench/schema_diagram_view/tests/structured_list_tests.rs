@@ -1,0 +1,87 @@
+use super::super::layout::{test_fixture_schema, DiagramLayout};
+use super::{edge_cardinality, matching_edge_indices, matching_node_indices};
+
+#[test]
+fn empty_query_matches_every_edge_and_node() {
+    let summary = test_fixture_schema();
+    let layout = DiagramLayout::build(&summary, "public", "orders").expect("layout");
+
+    assert_eq!(matching_edge_indices(&summary, &layout, "").len(), layout.edges.len());
+    assert_eq!(matching_node_indices(&summary, &layout, "").len(), layout.nodes.len());
+}
+
+#[test]
+fn query_matches_constraint_name_case_insensitively() {
+    let summary = test_fixture_schema();
+    let layout = DiagramLayout::build(&summary, "public", "orders").expect("layout");
+
+    let matches = matching_edge_indices(&summary, &layout, "fk_orders_reviewer");
+    assert_eq!(matches.len(), 1);
+    assert_eq!(layout.edges[matches[0]].name, "fk_orders_reviewer");
+}
+
+#[test]
+fn query_matches_endpoint_table_and_column_names() {
+    let summary = test_fixture_schema();
+    let layout = DiagramLayout::build(&summary, "public", "orders").expect("layout");
+
+    // "users" is the target table of both edges in this scope.
+    assert_eq!(matching_edge_indices(&summary, &layout, "users").len(), 2);
+    // "reviewer_id" only appears as the source column of one edge.
+    assert_eq!(matching_edge_indices(&summary, &layout, "reviewer_id").len(), 1);
+}
+
+#[test]
+fn query_with_no_match_returns_an_empty_list() {
+    let summary = test_fixture_schema();
+    let layout = DiagramLayout::build(&summary, "public", "orders").expect("layout");
+
+    assert!(matching_edge_indices(&summary, &layout, "no-such-thing").is_empty());
+    assert!(matching_node_indices(&summary, &layout, "no-such-thing").is_empty());
+}
+
+#[test]
+fn node_query_matches_schema_and_table_name() {
+    let summary = test_fixture_schema();
+    let layout = DiagramLayout::build(&summary, "public", "orders").expect("layout");
+
+    assert_eq!(matching_node_indices(&summary, &layout, "orders").len(), 1);
+    assert_eq!(
+        matching_node_indices(&summary, &layout, "public").len(),
+        layout.nodes.len()
+    );
+}
+
+#[test]
+fn cardinality_is_many_to_one_for_a_plain_foreign_key() {
+    let summary = test_fixture_schema();
+    let layout = DiagramLayout::build(&summary, "public", "orders").expect("layout");
+    let edge = layout
+        .edges
+        .iter()
+        .find(|edge| edge.name == "fk_orders_user")
+        .expect("fk_orders_user edge");
+
+    assert_eq!(edge_cardinality(&summary, edge), "N : 1");
+}
+
+#[test]
+fn cardinality_is_one_to_one_when_source_columns_are_the_primary_key() {
+    use super::super::layout::RelationEdge;
+
+    let summary = test_fixture_schema();
+    // `orders.id` is that table's primary key, so an edge keyed on it is 1:1,
+    // not the usual many-rows-per-parent N:1.
+    let edge = RelationEdge {
+        source_index: 1,
+        target_index: 0,
+        name: "fk_orders_primary_profile".to_owned(),
+        source_columns: vec!["id".to_owned()],
+        target_schema: "public".to_owned(),
+        target_table: "users".to_owned(),
+        target_columns: vec!["id".to_owned()],
+        on_update: String::new(),
+        on_delete: String::new(),
+    };
+    assert_eq!(edge_cardinality(&summary, &edge), "1 : 1");
+}

@@ -732,6 +732,8 @@ fn map_foreign_key(foreign_key: db_pro_runtime::ForeignKeySummary) -> UiSchemaFo
         to_schema: foreign_key.to_schema,
         to_table: foreign_key.to_table,
         to_columns: foreign_key.to_columns,
+        on_update: foreign_key.on_update,
+        on_delete: foreign_key.on_delete,
     }
 }
 

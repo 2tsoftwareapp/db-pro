@@ -4,6 +4,7 @@ use std::cell::Cell;
 use db_pro_protocol::UiCommand;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
+    input::Input,
     label::Label,
     scroll::ScrollableElement as _,
     ActiveTheme as _, Disableable as _, IconName, Selectable as _, Sizable as _,
@@ -17,17 +18,17 @@ use super::QueryWorkbench;
 use edges::{compute_edge_routes, render_edge_labels, render_relation_edges};
 use layout::{focused_table, DiagramLayout, CANVAS_HEIGHT, CANVAS_WIDTH, NODE_HEIGHT, NODE_WIDTH};
 use minimap::render_minimap;
-use relations::render_relationships;
 use table_node::NodeRenderContext;
 use zoom::{adjust_zoom, scroll_zoom, DEFAULT_ZOOM, MAX_ZOOM, MIN_ZOOM};
 
 mod edges;
+mod inspector;
 mod layout;
 mod minimap;
 pub(in crate::query_workbench) mod node_drag;
 pub(in crate::query_workbench) mod pan;
 mod persistence;
-mod relations;
+pub(in crate::query_workbench) mod structured_list;
 mod table_node;
 mod zoom;
 
@@ -86,7 +87,16 @@ impl QueryWorkbench {
         let pan = self.schema_diagram_pan.offset();
         let focus = focused_table(summary, &layout);
         let layers = self.build_diagram_layers(summary, &layout, (zoom, pan), cx);
-        let relationships = render_relationships(summary, &layout, cx);
+        let structured_list = self.render_structured_list(summary, &layout, cx);
+        let inspector = self.render_relationship_inspector(summary, &layout, cx);
+        let canvas_row = {
+            let mut row = div().flex().flex_1().min_h(px(0.)).gap_2();
+            row = row.child(self.render_diagram_canvas(layers, cx));
+            if let Some(inspector) = inspector {
+                row = row.child(inspector);
+            }
+            row
+        };
 
         div()
             .flex()
@@ -96,15 +106,62 @@ impl QueryWorkbench {
             .gap_3()
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 if event.keystroke.key.eq_ignore_ascii_case("escape") {
-                    this.schema_diagram_focus = None;
+                    if this.schema_diagram_selected_edge.is_some() {
+                        this.schema_diagram_selected_edge = None;
+                    } else {
+                        this.schema_diagram_focus = None;
+                    }
                     cx.stop_propagation();
                     cx.notify();
                 }
             }))
             .child(self.render_diagram_header(&focus.schema, &focus.name, &layout, zoom, cx))
+            .child(self.render_diagram_filter_bar(&layout, cx))
             .child(self.render_diagram_layout_status(cx))
-            .child(self.render_diagram_canvas(layers, cx))
-            .child(relationships)
+            .child(canvas_row)
+            .child(structured_list)
+            .into_any_element()
+    }
+
+    fn render_diagram_filter_bar(&self, layout: &DiagramLayout, cx: &mut Context<Self>) -> AnyElement {
+        let query_empty = self.schema_diagram_filter.read(cx).value().trim().is_empty();
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .w(tokens::grid_search_width())
+                            .child(Input::new(&self.schema_diagram_filter).aria_label("Filter entities or keys")),
+                    )
+                    .children(if query_empty {
+                        None
+                    } else {
+                        Some(
+                            Button::new("clear-diagram-filter")
+                                .secondary()
+                                .small()
+                                .label("Clear")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.schema_diagram_filter
+                                        .update(cx, |input, cx| input.set_value("", window, cx));
+                                    cx.notify();
+                                })),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .text_size(tokens::text_caption())
+                    .text_color(cx.theme().muted_foreground)
+                    .child(Label::new(diagram_scope_summary(layout)).text_color(cx.theme().muted_foreground)),
+            )
             .into_any_element()
     }
 
@@ -289,6 +346,27 @@ impl QueryWorkbench {
                         cx.notify();
                     })),
             )
+    }
+
+    /// Selects the first relationship in the current diagram scope so the
+    /// Relationship Inspector panel has something to show (used by the capture harness).
+    pub(crate) fn select_first_er_diagram_relationship(&mut self, cx: &mut Context<Self>) {
+        let Some((schema, table)) = self.schema_diagram_focus.clone() else {
+            return;
+        };
+        let Some(summary) = self.active_tab().query_schema.summary.as_ref() else {
+            return;
+        };
+        if let Some(layout) = DiagramLayout::build(summary, &schema, &table) {
+            self.schema_diagram_selected_edge = (!layout.edges.is_empty()).then_some(0);
+        }
+        cx.notify();
+    }
+
+    /// Switches the structured list to its "Entities" tab (used by the capture harness).
+    pub(crate) fn show_er_diagram_entities_tab(&mut self, cx: &mut Context<Self>) {
+        self.schema_diagram_list_tab = structured_list::StructuredListTab::Entities;
+        cx.notify();
     }
 
     fn fit_schema_diagram_to_view(&mut self) {
@@ -554,4 +632,12 @@ fn diagram_summary(layout: &DiagramLayout) -> String {
         );
     }
     format!("{} relationships · {related_tables} related tables", layout.edges.len())
+}
+
+fn diagram_scope_summary(layout: &DiagramLayout) -> String {
+    format!(
+        "Scope: {} tables, {} FKs · read-only",
+        layout.nodes.len(),
+        layout.edges.len()
+    )
 }
