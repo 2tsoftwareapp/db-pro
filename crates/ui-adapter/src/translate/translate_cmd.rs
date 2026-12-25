@@ -265,6 +265,8 @@ pub fn translate_command(command: UiCommand) -> Option<RuntimeCommand> {
         | UiCommand::ListPrivileges { .. }
         | UiCommand::ListEffectivePrivileges { .. }
         | UiCommand::ListTableRls { .. }
+        | UiCommand::LoadTableProperties { .. }
+        | UiCommand::ApplyTableDesign { .. }
         | UiCommand::AlterRole { .. }
         | UiCommand::UpdateRolePassword { .. }
         | UiCommand::ListMemberships { .. }
@@ -790,6 +792,8 @@ pub(crate) fn translate_execution_command(command: UiCommand) -> Option<RuntimeC
         | UiCommand::ListPrivileges { .. }
         | UiCommand::ListEffectivePrivileges { .. }
         | UiCommand::ListTableRls { .. }
+        | UiCommand::LoadTableProperties { .. }
+        | UiCommand::ApplyTableDesign { .. }
         | UiCommand::AlterRole { .. }
         | UiCommand::UpdateRolePassword { .. }
         | UiCommand::ListMemberships { .. }
@@ -1283,6 +1287,26 @@ fn map_access_control_command(command: UiCommand) -> Option<RuntimeCommand> {
             connection_id,
             schema,
             table,
+        }),
+        UiCommand::LoadTableProperties {
+            request_id,
+            connection_id,
+            schema,
+            table,
+        } => Some(RuntimeCommand::LoadTableProperties {
+            request_id: runtime_request_id(request_id),
+            connection_id,
+            schema,
+            table,
+        }),
+        UiCommand::ApplyTableDesign {
+            request_id,
+            connection_id,
+            plan,
+        } => Some(RuntimeCommand::ApplyTableDesign {
+            request_id: runtime_request_id(request_id),
+            connection_id,
+            plan,
         }),
         UiCommand::AlterRole {
             request_id,

@@ -17,8 +17,8 @@ pub use agent_orchestrator::{AgentRunOrchestrator, AgentWorkflowEvent};
 pub use api::{
     AuditApi, BackupApi, ColumnSummary, ConnectionApi, ConnectionSummary, DataDiffApi, DbErrorDto, ExportApi,
     ForeignKeySummary, FunctionSummary, IndexSummary, MonitoringApi, PostgresApi, QueryApi, QueryFolderSummary, RlsApi,
-    RoutineParameterSummary, SavedQuerySummary, SchemaApi, SchemaSummary, TableDataApi, TableMutationFailure,
-    TableSummary, TriggerSummary, UserApi, ViewSummary,
+    RoutineParameterSummary, SavedQuerySummary, SchemaApi, SchemaSummary, TableDataApi, TableDesignApi,
+    TableMutationFailure, TableSummary, TriggerSummary, UserApi, ViewSummary,
 };
 pub use data_dir::{choose_data_dir, resolve_data_dir};
 pub use db_pro_core::domain::agent_workflow::AgentExecutionContext;
@@ -31,7 +31,7 @@ use std::sync::Arc;
 use db_pro_core::application::{
     AuditService, BackupService, ConnectionRegistry, ConnectionService, DataDiffService, DocumentService,
     ExportService, ExtensionRegistry, MonitoringService, QueryService, RlsService, SchemaService, TableDataService,
-    UserService,
+    TableDesignService, UserService,
 };
 use db_pro_core::domain::extension::example_diagnostics_extension;
 use db_pro_core::ports::SecretStore;
@@ -41,10 +41,12 @@ use db_pro_infrastructure::connector::CompositeConnector;
 use db_pro_infrastructure::meta::store::SQLiteMetaStore;
 use db_pro_infrastructure::postgres::monitoring::PostgresMonitoringPort;
 use db_pro_infrastructure::postgres::rls_manager::PostgresRlsManager;
+use db_pro_infrastructure::postgres::table_properties::PostgresTablePropertiesReader;
 use db_pro_infrastructure::postgres::user_manager::PostgresUserManager;
 use db_pro_infrastructure::secret::keyring_vault::KeyringVault;
 pub use db_pro_infrastructure::secret::keyring_vault::SecretStorageStatus;
 use db_pro_infrastructure::sqlite::monitoring::SqliteMonitoringPort;
+use db_pro_infrastructure::sqlite::table_properties::SqliteTablePropertiesReader;
 pub use secret_status::is_dev_secret_store_path;
 use thiserror::Error;
 
@@ -64,6 +66,7 @@ pub struct DbProRuntime {
     backup: Arc<BackupService>,
     users: Arc<UserService>,
     rls: Arc<RlsService>,
+    table_design: Arc<TableDesignService>,
     monitoring: Arc<MonitoringService>,
     audit: Arc<AuditService>,
     extensions: Arc<ExtensionRegistry>,
@@ -239,6 +242,12 @@ impl DbProRuntime {
             Arc::clone(&registry),
             Box::new(meta_store.clone()),
         ));
+        let table_design = Arc::new(TableDesignService::new(
+            Arc::clone(&schema),
+            Arc::clone(&registry),
+            Box::new(PostgresTablePropertiesReader::new(connector.clone())),
+            Box::new(SqliteTablePropertiesReader::new(connector.clone())),
+        ));
         let connector_for_monitor: Arc<dyn db_pro_core::ports::DbConnector> = connector.clone();
         let monitoring = Arc::new(MonitoringService::new(
             Box::new(PostgresMonitoringPort::new(Arc::clone(&connector_for_monitor))),
@@ -271,6 +280,7 @@ impl DbProRuntime {
             backup,
             users,
             rls,
+            table_design,
             monitoring,
             audit,
             extensions,
@@ -356,6 +366,10 @@ impl DbProRuntime {
 
     pub fn rls_api(&self) -> RlsApi {
         RlsApi::new(self.rls())
+    }
+
+    pub fn table_design_api(&self) -> TableDesignApi {
+        TableDesignApi::new(Arc::clone(&self.table_design))
     }
 
     pub fn monitoring(&self) -> Arc<MonitoringService> {
