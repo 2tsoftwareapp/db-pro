@@ -134,7 +134,7 @@ impl TableDataEdit {
     }
 
     fn after_revert(&mut self) {
-        self.delete_confirmation_open = false;
+        self.close_delete_confirmation();
         self.error = None;
         self.return_focus = true;
         if self.staged_count() == 0 {

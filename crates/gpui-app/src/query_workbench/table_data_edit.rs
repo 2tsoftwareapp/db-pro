@@ -10,15 +10,20 @@ use gpui_kit::{App, AppContext as _, Context, Entity, Focusable as _, Subscripti
 
 use super::QueryWorkbench;
 
+pub(in crate::query_workbench) mod batch;
+mod bulk;
 pub(in crate::query_workbench) mod conflict;
-mod deletion;
+pub(in crate::query_workbench) mod deletion;
 mod identity;
-pub(in crate::query_workbench) mod insertion;
+mod insertion;
+pub(in crate::query_workbench) mod panel;
 pub(in crate::query_workbench) mod review;
+pub(in crate::query_workbench) mod row_form;
 pub(in crate::query_workbench) mod values;
 use conflict::StagedConflict;
 use identity::{editable_column, row_key};
-use insertion::{InsertChange, InsertRowForm};
+use insertion::InsertChange;
+use panel::RowPanel;
 use values::CellEditorHint;
 
 #[cfg(test)]
@@ -69,8 +74,11 @@ pub(super) struct TableDataEdit {
     staged: Vec<RowChange>,
     staged_deletes: Vec<RowKey>,
     staged_inserts: Vec<InsertChange>,
-    insert_form: Option<InsertRowForm>,
+    /// The form beside the grid that adds or changes rows.
+    panel: Option<RowPanel>,
     delete_confirmation_open: bool,
+    delete_phrase_input: Option<Entity<InputState>>,
+    _delete_phrase_typed: Option<Subscription>,
     pub(super) review_open: bool,
     pub(super) apply_request: Option<RequestId>,
     pub(super) outcome_unknown: bool,
@@ -96,8 +104,10 @@ impl TableDataEdit {
             staged: Vec::new(),
             staged_deletes: Vec::new(),
             staged_inserts: Vec::new(),
-            insert_form: None,
+            panel: None,
             delete_confirmation_open: false,
+            delete_phrase_input: None,
+            _delete_phrase_typed: None,
             review_open: false,
             apply_request: None,
             outcome_unknown: false,
@@ -145,7 +155,7 @@ impl TableDataEdit {
     }
 
     pub(super) fn has_open_draft(&self) -> bool {
-        self.editing_cell.is_some() || self.insert_form.is_some()
+        self.editing_cell.is_some() || self.panel.is_some()
     }
 
     pub(super) fn staged_cell_count(&self) -> usize {
@@ -516,7 +526,8 @@ impl TableDataEdit {
     pub(super) fn clear(&mut self) {
         self.staged.clear();
         self.clear_deletes();
-        self.clear_inserts();
+        self.staged_inserts.clear();
+        self.panel = None;
         self.return_focus |= self.review_open;
         self.review_open = false;
         self.outcome_unknown = false;

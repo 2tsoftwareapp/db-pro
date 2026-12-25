@@ -138,8 +138,8 @@ pub const QUERY_PLAN_MESSAGES_WIDTH: f32 = 400.0;
 // ── Data grid ───────────────────────────────────────────────────────────────
 
 /// Row number column; it grows when it also names the state of staged rows.
-pub const GRID_ROW_NUMBER_WIDTH: f32 = 72.0;
-pub const GRID_ROW_STATE_WIDTH: f32 = 148.0;
+pub const GRID_ROW_NUMBER_WIDTH: f32 = 88.0;
+pub const GRID_ROW_STATE_WIDTH: f32 = 168.0;
 pub const GRID_COLUMN_MIN_WIDTH: f32 = 128.0;
 pub const GRID_COLUMN_MAX_WIDTH: f32 = 280.0;
 /// Average advance of the header font, used to fit a column to its header.
@@ -155,6 +155,10 @@ pub const EXPORT_PANEL_WIDTH: f32 = 340.0;
 pub const GRID_REVIEW_HEIGHT: f32 = 248.0;
 pub const GRID_DIALOG_WIDTH: f32 = 448.0;
 pub const GRID_DIALOG_LIST_HEIGHT: f32 = 176.0;
+pub const GRID_ROW_PANEL_WIDTH: f32 = 448.0;
+pub const GRID_FIELD_WIDTH: f32 = 204.0;
+pub const GRID_BATCH_HEIGHT: f32 = 280.0;
+pub const GRID_PHRASE_WIDTH: f32 = 160.0;
 pub const GRID_JSON_HEIGHT: f32 = 192.0;
 
 // ── Onboarding layout ───────────────────────────────────────────────────────

@@ -10,15 +10,16 @@ use db_pro_protocol::{UiCell, UiQueryResult, UiTableDataSort, UiTableInfo};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
+    checkbox::Checkbox,
     menu::ContextMenuExt as _,
     table::{Column, ColumnSort, TableDelegate, TableState},
     tag::Tag,
-    ActiveTheme as _, Sizable as _,
+    ActiveTheme as _, Disableable as _, Sizable as _,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
-    Pixels, Styled as _, TextAlign, WeakEntity, Window,
+    Pixels, StatefulInteractiveElement as _, Styled as _, TextAlign, WeakEntity, Window,
 };
 
 use super::results_view::row_matches_filter;
@@ -54,6 +55,8 @@ pub(super) struct TableDataRowsParams {
     pub(super) selection: GridSelection,
     pub(super) editor: Option<InlineEditor>,
     pub(super) can_edit: bool,
+    /// Whether rows can be ticked now; an open form keeps the rows it was opened for.
+    pub(super) can_check: bool,
     /// Number of rows on the pages before this one.
     pub(super) offset: u64,
     /// Widths set by hand, by column name.
@@ -140,6 +143,10 @@ impl TableDataRows {
             .collect()
     }
 
+    fn is_highlighted(&self, row: usize) -> bool {
+        self.data.selection.rows().contains(&row) || self.data.selection.checked().contains(&row)
+    }
+
     fn row_state(&self, row: usize) -> RowState {
         self.data.row_states.get(row).copied().unwrap_or(RowState::Clean)
     }
@@ -183,15 +190,53 @@ impl TableDataRows {
         div()
             .flex()
             .items_center()
-            .justify_between()
             .gap_2()
             .size_full()
             .px_2()
             .text_size(tokens::text_caption())
             .font_family(cx.theme().mono_font_family.clone())
             .text_color(cx.theme().muted_foreground)
+            .children(row.map(|row| self.render_row_check(row)))
             .child(number)
+            .child(div().flex_1())
             .children(tag.map(|tag| tag.outline().xsmall()))
+            .into_any_element()
+    }
+
+    /// The tick of one row. The press stays here, so the row is not selected as well.
+    fn render_row_check(&self, row: usize) -> AnyElement {
+        let workbench = self.data.workbench.clone();
+        div()
+            .id(("row-check-area", row))
+            .flex_shrink_0()
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(
+                Checkbox::new(("row-check", row))
+                    .small()
+                    .accessibility_label("Tick this row for bulk actions")
+                    .checked(self.data.selection.checked().contains(&row))
+                    .disabled(!self.data.can_check)
+                    .on_click(move |_, _, cx| {
+                        let _ = workbench.update(cx, |this, cx| this.toggle_row_check(row, cx));
+                    }),
+            )
+            .into_any_element()
+    }
+
+    fn render_all_check(&self) -> AnyElement {
+        let workbench = self.data.workbench.clone();
+        let shown = self.visible_rows_count();
+        let shown_rows = (0..shown).filter_map(|row| self.actual_row_index(row));
+        let checked = self.data.selection.checked_among(shown_rows);
+        Checkbox::new("all-rows-check")
+            .small()
+            .accessibility_label("Tick every row on this page")
+            .checked(checked > 0 && checked == shown)
+            .indeterminate(checked > 0 && checked < shown)
+            .disabled(!self.data.can_check || shown == 0)
+            .on_click(move |_, _, cx| {
+                let _ = workbench.update(cx, |this, cx| this.toggle_all_row_checks(cx));
+            })
             .into_any_element()
     }
 
@@ -351,7 +396,9 @@ impl TableDelegate for TableDataRows {
         let Some(data_index) = self.data_column(index) else {
             return header
                 .text_color(cx.theme().muted_foreground)
+                .child(self.render_all_check())
                 .child("#")
+                .child(div().flex_1())
                 .when(self.names_states(), |header| header.child("State"));
         };
         let (column, look) = (&self.data.result.columns[data_index], &self.looks[data_index]);
@@ -399,7 +446,7 @@ impl TableDelegate for TableDataRows {
         match self.row_state(actual_row) {
             RowState::Deleted => row.bg(colors.danger.alpha(0.08)),
             RowState::Conflict => row.bg(colors.danger.alpha(0.14)),
-            _ if self.data.selection.rows().contains(&actual_row) => row.bg(colors.primary.alpha(0.08)),
+            _ if self.is_highlighted(actual_row) => row.bg(colors.primary.alpha(0.08)),
             _ => row,
         }
     }

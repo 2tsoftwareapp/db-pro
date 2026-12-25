@@ -510,6 +510,13 @@ pub enum RuntimeCommand {
     CancelSqlPrediction {
         request_id: RuntimeRequestId,
     },
+    RequestTableFill {
+        request_id: RuntimeRequestId,
+        fill: db_pro_core::domain::table_fill::TableFillRequest,
+    },
+    CancelTableFill {
+        request_id: RuntimeRequestId,
+    },
 }
 
 #[derive(Debug)]
@@ -775,6 +782,14 @@ pub enum RuntimeEvent {
         document_version: u64,
         anchor: usize,
         replacement_range: (usize, usize),
+        message: String,
+    },
+    TableFillReady {
+        request_id: RuntimeRequestId,
+        rows_json: String,
+    },
+    TableFillFailed {
+        request_id: RuntimeRequestId,
         message: String,
     },
     Failed {
