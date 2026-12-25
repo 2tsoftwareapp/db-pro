@@ -149,3 +149,15 @@ fn picked_rows_follow_the_sort_and_do_not_survive_a_filter() {
     assert_eq!(rows.count(ExportScope::Matching), Some(1));
     assert_eq!(rows.count(ExportScope::Loaded), Some(4));
 }
+
+#[test]
+fn a_complete_table_export_waits_for_an_open_transaction() {
+    let source = UiExportSource::Table {
+        schema: "public".into(),
+        table: "orders".into(),
+        condition: None,
+        sorts: Vec::new(),
+    };
+    assert!(outside_transaction(source.clone(), false).is_ok());
+    assert_eq!(outside_transaction(source, true).err(), Some(OPEN_TRANSACTION));
+}

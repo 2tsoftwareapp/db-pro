@@ -30,6 +30,7 @@ const NULL_MODES: [(ExportNullMode, &str); 2] = [
     (ExportNullMode::PostgresSentinel, r"\N"),
     (ExportNullMode::EmptyString, "Empty field"),
 ];
+const OPEN_TRANSACTION: &str = "Commit or roll back first. The export reads on its own connection.";
 /// Long values make a preview slow to draw and hard to read.
 const MAX_PREVIEW_CHARS: usize = 160;
 
@@ -184,7 +185,7 @@ impl QueryWorkbench {
     /// Rows of the open result or table.
     pub(super) fn export_rows<'a>(&'a self, cx: &'a App) -> Option<ExportRows<'a>> {
         match &self.table_preview {
-            Some(preview) => table_export_rows(preview, cx),
+            Some(preview) => table_export_rows(preview, self.holds_transaction(), cx),
             None => {
                 let tab = self.active_tab();
                 let table = tab.result_table.as_ref()?;
@@ -206,7 +207,7 @@ impl QueryWorkbench {
             return Err("Wait for the running query to finish.");
         }
         if tab.in_transaction {
-            return Err("Commit or roll back first. The export reads on its own connection.");
+            return Err(OPEN_TRANSACTION);
         }
         let query = tab
             .fetchable_query
@@ -357,23 +358,32 @@ impl QueryWorkbench {
     }
 }
 
-fn table_export_rows<'a>(preview: &'a TableDataPreview, cx: &'a App) -> Option<ExportRows<'a>> {
+/// A complete export reads on its own connection, which does not see uncommitted changes.
+fn outside_transaction(source: UiExportSource, in_transaction: bool) -> Result<UiExportSource, &'static str> {
+    if in_transaction {
+        return Err(OPEN_TRANSACTION);
+    }
+    Ok(source)
+}
+
+fn table_export_rows<'a>(preview: &'a TableDataPreview, in_transaction: bool, cx: &'a App) -> Option<ExportRows<'a>> {
     let result = preview.result.as_ref()?;
     // Rows that just arrived have no grid yet, and so no search over them either.
     let grid = preview.table_state.as_ref();
     let matching = grid.and_then(|grid| grid.read(cx).delegate().matching_rows());
+    let source = UiExportSource::Table {
+        schema: preview.schema.clone(),
+        table: preview.table.clone(),
+        condition: preview.filter.condition().cloned(),
+        sorts: preview.filter.load_order(),
+    };
     Some(ExportRows {
         result,
         order: None,
         matching,
         selected: in_screen_order(&preview.selection.touched_rows(), matching, result.rows.len()),
         total: Some(preview.total_rows),
-        complete: Ok(UiExportSource::Table {
-            schema: preview.schema.clone(),
-            table: preview.table.clone(),
-            condition: preview.filter.condition().cloned(),
-            sorts: preview.filter.load_order(),
-        }),
+        complete: outside_transaction(source, in_transaction),
     })
 }
 
