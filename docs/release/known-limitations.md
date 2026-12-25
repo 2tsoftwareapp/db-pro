@@ -286,7 +286,7 @@ parameterized transactions onto a query-tab lease (blocked by **ERROR 1295** on 
 | Target issue | N/A |
 | Safe release-note wording | "Apple Silicon macOS, Windows x86_64 and Linux x86_64 portable archives; unsigned; no installers" |
 | Must not contradict | `0.1.0-packaging.md`, release notes, readiness |
-| Evidence | `.github/workflows/release.yml` (matrix pins `macos-14`), `docs/release/0.1.0-packaging.md`, `docs/release/risk-register.md` `R-PKG-DEFER` / `R003`. **Release-pipeline verification (2026-09-14, final):** the final run `34860902181` built and packaged all three targets green for the candidate `85a7fa3` (`BUILD_VERIFIED`), with the archives' member lists and checksums independently reproduced; Windows/Linux remain `RUNTIME_UNVERIFIED` (no host) and the interactive GUI smoke is `NOT VERIFIED` (`14-install-smoke.txt` §7.7). Final artifact values: `docs/release/0.1.0-readiness.md` / `0.1.0-handoff.md` §3 |
+| Evidence | `.github/workflows/release.yml` (matrix pins `macos-15`), `docs/release/0.1.0-packaging.md`, `docs/release/risk-register.md` `R-PKG-DEFER` / `R003`. **Release-pipeline verification (2026-09-14, final):** the final run `34860902181` built and packaged all three targets green for the candidate `85a7fa3` (`BUILD_VERIFIED`), with the archives' member lists and checksums independently reproduced; Windows/Linux remain `RUNTIME_UNVERIFIED` (no host) and the interactive GUI smoke is `NOT VERIFIED` (`14-install-smoke.txt` §7.7). Final artifact values: `docs/release/0.1.0-readiness.md` / `0.1.0-handoff.md` §3 |
 
 ## LIM-018: Application state location and first-launch credential prompt
 
