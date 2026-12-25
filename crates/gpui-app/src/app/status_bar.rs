@@ -31,6 +31,8 @@ pub(crate) struct StatusBarSnapshot {
     pub(crate) last_feedback: Option<(FeedbackLevel, String)>,
     pub(crate) query_summary: Option<String>,
     pub(crate) cursor_position: Option<(usize, usize)>,
+    /// `§n` of the statement under the cursor, when the script has several.
+    pub(crate) cursor_statement: Option<usize>,
     pub(crate) schema_summary: Option<String>,
     /// Whether this section can show the files panel next to it.
     pub(crate) files_panel: bool,
@@ -73,6 +75,7 @@ impl MigrationShell {
             last_feedback: self.status_feedback(),
             query_summary,
             cursor_position,
+            cursor_statement: on_sql_editor.then(|| query.cursor_statement(cx)).flatten(),
             schema_summary,
             files_panel: shows_files_panel(workspace.section),
             ui_zoom: super::preferences::current_ui_zoom(cx),
@@ -246,10 +249,13 @@ impl MigrationShell {
                     .child(render_status_sep(cx))
             })
             .when_some(snapshot.cursor_position, |this, (line, col)| {
+                let statement = snapshot
+                    .cursor_statement
+                    .map_or_else(String::new, |number| format!("§{number} · "));
                 this.child(
                     div()
                         .text_color(cx.theme().muted_foreground)
-                        .child(format!("Ln {line}, Col {col}")),
+                        .child(format!("{statement}Ln {line}, Col {col}")),
                 )
                 .child(render_status_sep(cx))
             })

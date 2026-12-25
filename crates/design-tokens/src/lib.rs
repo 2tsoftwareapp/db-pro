@@ -110,6 +110,20 @@ pub const SHELL_SEARCH_WIDTH: f32 = 344.0;
 pub const SHELL_CONNECTION_MAX_WIDTH: f32 = 280.0;
 pub const SHELL_FILES_WIDTH: f32 = 296.0;
 
+// ── Query editor layout ─────────────────────────────────────────────────────
+
+pub const QUERY_LIMIT_WIDTH: f32 = 116.0;
+pub const QUERY_FILTER_WIDTH: f32 = 176.0;
+/// Distance between a statement's controls and the right edge of the editor.
+pub const QUERY_LENS_INSET: f32 = 20.0;
+/// Below this editor width a statement shows Run without the Logic button.
+pub const QUERY_LENS_FULL_WIDTH: f32 = 640.0;
+pub const QUERY_ROW_NUMBER_WIDTH: f32 = 80.0;
+pub const QUERY_COLUMN_WIDTH: f32 = 180.0;
+/// Fits an ISO timestamp with its time zone.
+pub const QUERY_TEMPORAL_COLUMN_WIDTH: f32 = 232.0;
+pub const QUERY_PLAN_MESSAGES_WIDTH: f32 = 400.0;
+
 // ── Onboarding layout ───────────────────────────────────────────────────────
 
 pub const WELCOME_CONTENT_WIDTH: f32 = 896.0;

@@ -193,3 +193,39 @@ pub(crate) fn shell_text(cx: &App) -> Pixels {
 pub(crate) fn shell_caption(cx: &App) -> Pixels {
     shell(scale::FONT_SIZE_CAPTION, cx)
 }
+
+pub(crate) fn query_limit_width() -> Pixels {
+    px(scale::QUERY_LIMIT_WIDTH)
+}
+
+pub(crate) fn query_filter_width() -> Pixels {
+    px(scale::QUERY_FILTER_WIDTH)
+}
+
+pub(crate) fn query_lens_inset() -> Pixels {
+    px(scale::QUERY_LENS_INSET)
+}
+
+pub(crate) fn query_frame_inset() -> Pixels {
+    px(scale::SPACE_XXS)
+}
+
+pub(crate) fn query_lens_full_width() -> Pixels {
+    px(scale::QUERY_LENS_FULL_WIDTH)
+}
+
+pub(crate) fn query_row_number_width() -> Pixels {
+    px(scale::QUERY_ROW_NUMBER_WIDTH)
+}
+
+pub(crate) fn query_column_width() -> Pixels {
+    px(scale::QUERY_COLUMN_WIDTH)
+}
+
+pub(crate) fn query_temporal_column_width() -> Pixels {
+    px(scale::QUERY_TEMPORAL_COLUMN_WIDTH)
+}
+
+pub(crate) fn query_plan_messages_width() -> Pixels {
+    px(scale::QUERY_PLAN_MESSAGES_WIDTH)
+}

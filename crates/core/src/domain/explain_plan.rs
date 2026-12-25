@@ -272,6 +272,7 @@ fn sqlite_node(detail: &str) -> QueryPlanNode {
     } else {
         None
     };
+    let remainder = sqlite_remainder(detail, &node_type, relation.as_deref(), index_name.as_deref());
     QueryPlanNode {
         node_type,
         relation,
@@ -286,10 +287,25 @@ fn sqlite_node(detail: &str) -> QueryPlanNode {
         actual_loops: None,
         shared_hit_blocks: None,
         shared_read_blocks: None,
-        detail: None,
+        detail: remainder,
         children: Vec::new(),
         findings: Vec::new(),
     }
+}
+
+/// What the detail says beyond the operation, the relation and the index, such
+/// as `TEMP B-TREE FOR ORDER BY` or `(user_id=?)`.
+fn sqlite_remainder(detail: &str, node_type: &str, relation: Option<&str>, index: Option<&str>) -> Option<String> {
+    let mut rest = detail.strip_prefix(node_type)?.trim_start();
+    if let Some(relation) = relation {
+        rest = rest.strip_prefix("TABLE ").unwrap_or(rest);
+        rest = rest.strip_prefix(relation)?.trim_start();
+    }
+    let rest = match index {
+        Some(index) => rest.split_once(index).map_or(rest, |(_, after)| after),
+        None => rest,
+    };
+    Some(rest.trim().to_owned()).filter(|rest| !rest.is_empty())
 }
 
 fn extract_postgres_plan_object(value: &Value) -> Option<&Value> {

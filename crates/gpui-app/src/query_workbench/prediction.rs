@@ -248,7 +248,7 @@ impl QueryWorkbench {
             return panel.into_any_element();
         }
         let muted = cx.theme().muted_foreground;
-        panel = panel.child(
+        panel = panel.px_4().py_2().child(
             div()
                 .text_size(tokens::text_caption())
                 .text_color(muted)

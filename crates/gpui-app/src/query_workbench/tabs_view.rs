@@ -10,13 +10,15 @@ use gpui_kit::component::{
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Window,
+    div, px, AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
+    Window,
 };
 
 use super::tab_state::QueryTab;
 use super::table_tabs::{table_tab_labels, TableTabKey};
 use super::tabs::{close_tab_indices, CloseTabScope};
 use super::QueryWorkbench;
+use crate::app::{theme::error_accent, tokens};
 
 type TabMenuAction = fn(&mut QueryWorkbench, usize, &mut Window, &mut Context<QueryWorkbench>);
 
@@ -128,12 +130,50 @@ impl QueryWorkbench {
         }
     }
 
+    /// What the script holds, or what its latest run is doing.
+    fn tab_bar_summary(&self, cx: &App) -> Option<(String, Hsla)> {
+        if self.table_preview.is_some() {
+            return None;
+        }
+        let tab = self.active_tab();
+        if let Some((index, total)) = tab.script_progress() {
+            let text = match tab.executed_section_number(index) {
+                Some(number) if total == 1 => format!("Executing §{number}"),
+                _ => format!("Executing {} of {total}", index + 1),
+            };
+            return Some((text, cx.theme().blue));
+        }
+        if let Some(failure) = &tab.failure {
+            let place = failure
+                .section
+                .map_or_else(String::new, |section| format!(" in §{section}"));
+            return Some((format!("1 error{place}"), error_accent(cx.theme())));
+        }
+        let count = tab.sections.len();
+        (count > 0).then(|| {
+            let noun = if count == 1 { "statement" } else { "statements" };
+            (
+                format!("{count} {noun} · {}", self.connection.driver),
+                cx.theme().muted_foreground,
+            )
+        })
+    }
+
     fn render_tab_bar_actions(&self, cx: &Context<Self>) -> impl IntoElement {
         div()
             .flex()
             .items_center()
             .gap_1()
             .pr_1()
+            .children(self.tab_bar_summary(cx).map(|(text, color)| {
+                div()
+                    .px_2()
+                    .text_size(tokens::text_caption())
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_color(color)
+                    .whitespace_nowrap()
+                    .child(text)
+            }))
             .when(!self.closed_tabs.is_empty(), |row| {
                 let tooltip = if cfg!(target_os = "macos") {
                     "Reopen closed tab (⌘⇧T)"
@@ -208,6 +248,8 @@ impl QueryWorkbench {
             .items_center()
             .justify_between()
             .gap_2()
+            .mx_4()
+            .my_2()
             .px_3()
             .py_1p5()
             .rounded(cx.theme().radius)
@@ -247,7 +289,7 @@ impl QueryWorkbench {
 
 fn build_query_tab_item(index: usize, tab: &QueryTab, allow_close: bool, cx: &mut Context<QueryWorkbench>) -> Tab {
     let mut item = Tab::new().label(tab.title.clone());
-    if let Some(prefix) = tab_status_prefix(tab) {
+    if let Some(prefix) = tab_status_prefix(tab, cx) {
         item = item.prefix(prefix);
     }
     if allow_close || tab.is_dirty(cx) {
@@ -307,16 +349,21 @@ fn build_table_tab_item(key: TableTabKey, label: String, cx: &mut Context<QueryW
         )
 }
 
-fn tab_status_prefix(tab: &QueryTab) -> Option<AnyElement> {
+fn tab_status_prefix(tab: &QueryTab, cx: &App) -> Option<AnyElement> {
+    let color = if tab.running_request.is_some() {
+        cx.theme().blue
+    } else if tab.failure.is_some() {
+        error_accent(cx.theme())
+    } else {
+        cx.theme().muted_foreground
+    };
     Some(
         div()
             .flex()
             .items_center()
             .gap_1()
-            .child(gpui_kit::component::Icon::new(LucideIcon::FileCode).xsmall())
-            .when(tab.pinned, |row| {
-                row.child(gpui_kit::component::Icon::new(LucideIcon::Pin).xsmall())
-            })
+            .child(Icon::new(LucideIcon::FileCode).xsmall().text_color(color))
+            .when(tab.pinned, |row| row.child(Icon::new(LucideIcon::Pin).xsmall()))
             .when(tab.in_transaction || tab.pending_transaction.is_some(), |row| {
                 row.child(Tag::warning().outline().xsmall().child("TX"))
             })

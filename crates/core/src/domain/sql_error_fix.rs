@@ -210,7 +210,7 @@ impl<'a> SqlNames<'a> {
                 SqlTokenKind::Identifier | SqlTokenKind::Keyword | SqlTokenKind::Function | SqlTokenKind::Type => {
                     match paths.last_mut() {
                         Some(path) if after_dot => path.push(start..end),
-                        _ => paths.push(vec![start..end]),
+                        _ => paths.push(std::iter::once(start..end).collect()),
                     }
                     after_dot = false;
                 }

@@ -36,8 +36,10 @@ pub async fn run_introspection(pool: &sqlx::PgPool) -> Result<IntrospectResult, 
 /// Matching is deliberately narrow: a message this list does not name is a real
 /// failure and must not be retried behind the user's back.
 fn is_transient_catalog_error(error: &DbError) -> bool {
-    let DbError::QueryFailed(message) = error else {
-        return false;
+    let message = match error {
+        DbError::QueryFailed(message) => message,
+        DbError::QueryFailedReported(details) => &details.message,
+        _ => return false,
     };
     [
         "cache lookup failed",

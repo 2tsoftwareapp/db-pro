@@ -23,10 +23,13 @@ use gpui_kit::{
 
 use super::{
     completion::SqlCompletionProvider,
+    extras::TabPlan,
     highlighter::{apply_sql_lint_decorations, build_sql_lint_decorations, sql_highlighter_factory, SqlLintIssue},
     keyboard::subscribe_editor,
+    query_failure::StatementFailure,
     result_state::QueryMessage,
     snippet_session::SnippetSession,
+    statement_sections::{StatementRuns, StatementSection},
     view::QueryResultTable,
     PendingQuery, QueryParameters, QuerySchema, SqlDefinitionProvider, SqlHoverProvider,
 };
@@ -44,10 +47,17 @@ pub(super) struct QueryTab {
     pub(super) completion: Rc<SqlCompletionProvider>,
     pub(super) file_binding: super::sql_file::SqlFileBinding,
     _keyboard: Subscription,
-    _editor_observation: Subscription,
     pub(super) lint_decorations: RangeDecorationCollection,
-    pub(super) statement_decorations: RangeDecorationCollection,
-    pub(super) statement_highlight_key: Option<(usize, u64, bool)>,
+    /// Statements of the script; `sections_version` is the text they came from.
+    pub(super) sections: Rc<Vec<StatementSection>>,
+    pub(super) sections_version: Option<u64>,
+    pub(super) runs: StatementRuns,
+    /// Sections of the latest run, indexed like its output statements.
+    pub(super) executed_sections: Vec<StatementSection>,
+    pub(super) failure: Option<StatementFailure>,
+    pub(super) plan: Option<TabPlan>,
+    /// Result page to open once a larger fetch completes.
+    pub(super) pending_result_page: Option<usize>,
     pub(super) text_version: u64,
     pub(super) pending_editor_jump: Option<(usize, usize, String)>,
     pub(super) clear_diagnostic_pending: bool,
@@ -147,9 +157,6 @@ impl QueryTab {
         let lint_decorations = editor.update(cx, |state, cx| {
             state.create_range_decorations_collection(Vec::new(), cx)
         });
-        let statement_decorations = editor.update(cx, |state, cx| {
-            state.create_range_decorations_collection(Vec::new(), cx)
-        });
         let keyboard = subscribe_editor(&editor, id.clone(), window, cx);
         let result_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter visible rows…"));
         let filter_tab_id = id.clone();
@@ -158,10 +165,6 @@ impl QueryTab {
                 workbench.sync_result_filter(&filter_tab_id, cx);
                 cx.notify();
             }
-        });
-        let observed_id = id.clone();
-        let editor_observation = cx.observe(&editor, move |workbench, _, cx| {
-            workbench.refresh_statement_highlight(&observed_id, cx);
         });
         let mut tab = Self {
             id,
@@ -175,10 +178,14 @@ impl QueryTab {
             completion,
             file_binding: super::sql_file::SqlFileBinding::default(),
             _keyboard: keyboard,
-            _editor_observation: editor_observation,
             lint_decorations,
-            statement_decorations,
-            statement_highlight_key: None,
+            sections: Rc::default(),
+            sections_version: None,
+            runs: StatementRuns::default(),
+            executed_sections: Vec::new(),
+            failure: None,
+            plan: None,
+            pending_result_page: None,
             text_version: 0,
             pending_editor_jump: None,
             clear_diagnostic_pending: false,
@@ -245,6 +252,7 @@ impl QueryTab {
             return;
         }
         self.driver = driver.to_owned();
+        self.sections_version = None;
         let dialect = SqlSyntaxDialect::from_driver_name(driver);
         self.editor.update(cx, |editor, cx| {
             editor.set_highlighter_factory(sql_highlighter_factory(dialect), cx);
@@ -286,7 +294,6 @@ impl QueryTab {
         self.text_version = self.text_version.wrapping_add(1);
         self.pending_editor_jump = None;
         self.clear_diagnostic_pending = false;
-        self.statement_highlight_key = None;
         self.editor.update(cx, |editor, _| {
             if let Some(diagnostics) = editor.diagnostics_mut() {
                 diagnostics.clear();

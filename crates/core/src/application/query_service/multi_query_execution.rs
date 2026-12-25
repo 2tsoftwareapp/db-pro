@@ -144,7 +144,9 @@ impl MultiQueryExecution<'_> {
                 } else {
                     self.service.connector.query(self.handle, statement, &[]).await
                 } {
-                    Ok(result) => {
+                    Ok(mut result) => {
+                        // Not every connector times its own reads.
+                        result.duration_ms = statement_started_at.elapsed().as_millis() as u64;
                         if let Err(error) = result.validate() {
                             return self.finish(results, result_kinds, Some((index, MultiQueryError::message(error))));
                         }

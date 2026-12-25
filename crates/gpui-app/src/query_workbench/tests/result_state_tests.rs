@@ -4,6 +4,10 @@ use super::*;
 fn statement_summary_uses_verb_and_table_and_truncates() {
     assert_eq!(statement_summary("SELECT id FROM users"), "SELECT users");
     assert_eq!(
+        statement_summary("-- copied from staging\n/* from old */ SELECT id FROM users"),
+        "SELECT users"
+    );
+    assert_eq!(
         statement_summary("UPDATE very_long_customer_table_name SET active = 1"),
         "UPDATE very_long_customer_t…"
     );
@@ -39,6 +43,7 @@ fn message_log_records_row_counts_duration_and_query_origin_error_location() {
                 position: Some(8),
                 detail: None,
                 hint: None,
+                sqlstate: None,
             }),
         }],
         total_duration_ms: 7,

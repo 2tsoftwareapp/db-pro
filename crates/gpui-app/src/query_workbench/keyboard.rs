@@ -1,12 +1,8 @@
-use gpui_kit::component::input::{
-    EditorState, Enter, InputEvent, InputState, Position, RangeDecoration, RangeDecorationStyle,
-};
-use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::input::{EditorState, Enter, InputEvent, InputState, Position};
 use gpui_kit::gpui::Subscription;
 use gpui_kit::{App, AppContext as _, Context, Entity, KeyDownEvent, Window};
 
 use super::comment::apply_toggle_comment;
-use super::driver_type;
 use super::snippet_session::{apply_mirror_replacements, insert_snippet, SnippetMove, SnippetSession};
 use super::QueryWorkbench;
 
@@ -50,6 +46,23 @@ pub(super) fn run_shortcut(cx: &App) -> &'static str {
     }
 }
 
+/// Short key hints drawn inside the run buttons.
+pub(super) fn run_current_hint(cx: &App) -> &'static str {
+    if cx.platform_info().is_mac() {
+        "⌘↵"
+    } else {
+        "Ctrl ↵"
+    }
+}
+
+pub(super) fn run_all_hint(cx: &App) -> &'static str {
+    if cx.platform_info().is_mac() {
+        "⇧⌘↵"
+    } else {
+        "Ctrl ⇧ ↵"
+    }
+}
+
 impl QueryWorkbench {
     pub(super) fn on_editor_changed(&mut self, tab_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(index) = self.tab_index(tab_id) else {
@@ -87,39 +100,6 @@ impl QueryWorkbench {
         tab.on_text_changed(cx);
         tab.refresh_lint(cx);
         cx.notify();
-    }
-
-    pub(super) fn refresh_statement_highlight(&mut self, tab_id: &str, cx: &mut App) {
-        let Some(index) = self.tab_index(tab_id) else {
-            return;
-        };
-        let tab = &mut self.tabs[index];
-        let editor = tab.editor.clone();
-        let state = editor.read(cx);
-        let cursor = state.cursor();
-        let selected = !state.selected_range().is_empty();
-        let key = (cursor, tab.text_version, selected);
-        if tab.statement_highlight_key == Some(key) {
-            return;
-        }
-        tab.statement_highlight_key = Some(key);
-        let range = if selected {
-            None
-        } else {
-            let text = state.value().to_string();
-            driver_type(&self.connection.driver)
-                .filter(|driver| *driver != db_pro_core::domain::connection::DriverType::MongoDb)
-                .and_then(|driver| db_pro_core::domain::safety::statement_range_at_byte_offset(&text, driver, cursor))
-        };
-        let decorations = range
-            .filter(|range| range.start < range.end)
-            .map(|range| {
-                vec![RangeDecoration::new(range)
-                    .with_style(RangeDecorationStyle::Fill)
-                    .with_color(cx.theme().primary.opacity(0.12))]
-            })
-            .unwrap_or_default();
-        tab.statement_decorations.set(decorations, cx);
     }
 
     /// Tab in the SQL editor: accept the highlighted completion, or open completions for the

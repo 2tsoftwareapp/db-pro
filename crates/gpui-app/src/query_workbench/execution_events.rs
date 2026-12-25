@@ -6,8 +6,9 @@ use db_pro_protocol::{RequestId, UiEvent, UiQueryExecutionOutput, UiQueryResult,
 use gpui_kit::Context;
 
 use super::{
+    query_failure::ReportedError,
     query_origin::QueryOrigin,
-    result_state::{build_messages, statement_summary, QueryMessage, MAX_MESSAGE_LINES},
+    result_state::{build_messages, statement_summary, MessageTag, QueryMessage, MAX_MESSAGE_LINES},
     QueryWorkbench,
 };
 
@@ -48,6 +49,20 @@ impl QueryWorkbench {
     }
 
     pub(super) fn on_execution_event(&mut self, event: &UiEvent) -> bool {
+        if let UiEvent::QueryStatementStarted {
+            request_id,
+            statement_index,
+        } = event
+        {
+            let tab = self
+                .tabs
+                .iter()
+                .position(|tab| tab.running_request == Some(*request_id));
+            if let Some(tab_index) = tab {
+                self.on_statement_started(tab_index, *statement_index);
+            }
+            return tab.is_some();
+        }
         let Some(request_id) = execution_request_id(event) else {
             return false;
         };
@@ -90,6 +105,11 @@ impl QueryWorkbench {
         let tab = &self.tabs[index];
         let message = QueryMessage {
             timestamp_ms: now_ms(),
+            tag: MessageTag::Error,
+            section: tab
+                .runs
+                .running_index(&tab.executed_sections)
+                .and_then(|statement| tab.executed_section_number(statement)),
             statement: statement_summary(&tab.running_sql),
             duration_ms: tab
                 .running_started_at
@@ -109,15 +129,17 @@ impl QueryWorkbench {
                 truncated,
                 ..
             } => {
-                self.on_single_query_completed(*request_id, result, *truncated);
+                self.on_single_query_completed(*request_id, result, *truncated, origin);
             }
             UiEvent::QueryMultiCompleted { request_id, output } => {
-                self.on_query_completed(*request_id, output, false);
+                self.on_query_completed(*request_id, output, false, origin);
             }
             UiEvent::QueryFailedDetailed {
                 code,
                 message,
                 position,
+                sqlstate,
+                hint,
                 ..
             } => {
                 let location = error_location(*position, origin);
@@ -126,10 +148,22 @@ impl QueryWorkbench {
                 tab.pending_editor_jump = location
                     .filter(|_| is_current_text)
                     .map(|(line, column)| (line, column, format!("{code}: {message}")));
-                self.on_query_failed(format_query_error(code, message, *position, location));
+                let error = ReportedError {
+                    code: code.clone(),
+                    message: message.clone(),
+                    position: *position,
+                    sqlstate: sqlstate.clone(),
+                    hint: hint.clone(),
+                };
+                self.on_query_failed(error, format_query_error(code, message, *position, location), origin);
             }
             UiEvent::QueryFailed { message, .. } => {
-                self.on_query_failed(message.clone());
+                let error = ReportedError {
+                    code: "QUERY_FAILED".to_owned(),
+                    message: message.clone(),
+                    ..Default::default()
+                };
+                self.on_query_failed(error, message.clone(), origin);
             }
             UiEvent::QueryCancelled { .. } => self.on_query_cancelled(),
             _ => {}
@@ -139,6 +173,8 @@ impl QueryWorkbench {
     fn on_query_cancelled(&mut self) {
         let tab = self.active_tab_mut();
         tab.running_request = None;
+        tab.pending_result_page = None;
+        tab.abandon_section_runs();
         tab.status = "Query cancelled".to_owned();
         self.reload_query_history();
     }
@@ -186,23 +222,36 @@ impl QueryWorkbench {
     }
 
     /// Appends to the tab's message log, keeping only the newest `MAX_MESSAGE_LINES`.
-    fn push_messages(&mut self, index: usize, messages: impl IntoIterator<Item = QueryMessage>) {
+    pub(super) fn push_messages(&mut self, index: usize, messages: impl IntoIterator<Item = QueryMessage>) {
         let log = &mut self.tabs[index].messages;
         log.extend(messages);
         let excess = log.len().saturating_sub(MAX_MESSAGE_LINES);
         log.drain(..excess);
     }
 
-    fn on_single_query_completed(&mut self, request_id: RequestId, result: &UiQueryResult, truncated: bool) -> bool {
+    fn on_single_query_completed(
+        &mut self,
+        request_id: RequestId,
+        result: &UiQueryResult,
+        truncated: bool,
+        origin: Option<&QueryOrigin>,
+    ) -> bool {
         let message = result
             .columns
             .is_empty()
             .then(|| format!("{} rows affected", result.row_count));
         let output = single_statement_output(result, message);
-        self.on_query_completed(request_id, &output, truncated)
+        self.on_query_completed(request_id, &output, truncated, origin)
     }
 
-    fn on_query_completed(&mut self, request_id: RequestId, output: &UiQueryExecutionOutput, truncated: bool) -> bool {
+    fn on_query_completed(
+        &mut self,
+        request_id: RequestId,
+        output: &UiQueryExecutionOutput,
+        truncated: bool,
+        origin: Option<&QueryOrigin>,
+    ) -> bool {
+        self.settle_output(output, origin);
         let tab = self.active_tab_mut();
         tab.running_request = None;
         let has_errors = output.statements.iter().any(|statement| statement.error.is_some());
@@ -226,9 +275,15 @@ impl QueryWorkbench {
         true
     }
 
-    fn on_query_failed(&mut self, message: String) -> bool {
+    fn on_query_failed(&mut self, error: ReportedError, message: String, origin: Option<&QueryOrigin>) -> bool {
+        let running_index = {
+            let tab = self.active_tab();
+            tab.runs.running_index(&tab.executed_sections).unwrap_or(0)
+        };
+        self.settle_failure(running_index, error, origin);
         let tab = self.active_tab_mut();
         tab.running_request = None;
+        tab.pending_result_page = None;
         tab.error = Some(message);
         tab.status = "Query failed".to_owned();
         self.reload_query_history();
@@ -287,7 +342,7 @@ fn single_statement_output(result: &UiQueryResult, message: Option<String>) -> U
     }
 }
 
-fn now_ms() -> u128 {
+pub(super) fn now_ms() -> u128 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |duration| duration.as_millis())

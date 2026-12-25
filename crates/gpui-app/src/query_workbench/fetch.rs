@@ -2,7 +2,9 @@ use db_pro_core::domain::{
     connection::DriverType,
     safety::{classify_statement_safety_for_driver, split_statements_for_driver, StatementSafety},
 };
-use db_pro_protocol::{UiCommand, UiQueryResult};
+use db_pro_protocol::UiCommand;
+
+use super::result_pager::ResultPages;
 
 pub(super) const ROW_LIMIT_OPTIONS: [Option<u64>; 6] = [Some(100), Some(200), Some(500), Some(1000), Some(5000), None];
 pub(super) const FETCH_ALL_CONFIRMATION_THRESHOLD: usize = 100_000;
@@ -26,14 +28,6 @@ pub(super) fn next_row_limit(current_rows: usize, page_size: Option<u64>) -> Opt
 
 pub(super) fn needs_fetch_all_confirmation(current_rows: Option<usize>) -> bool {
     current_rows.is_none_or(|rows| rows >= FETCH_ALL_CONFIRMATION_THRESHOLD)
-}
-
-pub(super) fn result_summary(result: &UiQueryResult, truncated: bool) -> String {
-    if truncated {
-        format!("{} rows (more available) · {} ms", result.row_count, result.duration_ms)
-    } else {
-        format!("{} row(s) · {} ms", result.row_count, result.duration_ms)
-    }
 }
 
 impl super::QueryWorkbench {
@@ -114,6 +108,12 @@ impl super::QueryWorkbench {
         }
         let tab = self.active_tab_mut();
         tab.running_request = Some(request_id);
+        tab.begin_section_runs(&query.origin);
+        // Clamped to the last page once the rows arrive.
+        tab.pending_result_page = Some(max_rows.map_or(usize::MAX, |rows| {
+            let page_size = ResultPages::new(page_size).page_size;
+            usize::try_from(rows).map_or(usize::MAX, |rows| rows.saturating_sub(1) / page_size)
+        }));
         tab.running_text_version = Some(tab.text_version);
         tab.running_query_origin = Some(query.origin.clone());
         tab.running_sql = query.sql.clone();

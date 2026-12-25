@@ -27,6 +27,13 @@ pub struct DbErrorDto {
     pub message_id: String,
     pub retryable: bool,
     pub position: Option<usize>,
+    /// Boxed: most errors have none, and every API result carries this type.
+    pub server: Option<Box<ServerErrorDetails>>,
+}
+
+/// What the database server adds to its error message.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ServerErrorDetails {
     pub sqlstate: Option<String>,
     pub hint: Option<String>,
 }
@@ -46,8 +53,12 @@ impl From<DbError> for DbErrorDto {
             message_id: error.message_id().to_owned(),
             retryable: error.retryable(),
             position: error.position(),
-            sqlstate: error.sqlstate().map(str::to_owned),
-            hint: error.hint().map(str::to_owned),
+            server: (error.sqlstate().is_some() || error.hint().is_some()).then(|| {
+                Box::new(ServerErrorDetails {
+                    sqlstate: error.sqlstate().map(str::to_owned),
+                    hint: error.hint().map(str::to_owned),
+                })
+            }),
         }
     }
 }
@@ -269,8 +280,7 @@ impl ConnectionApi {
             message_id: "error.validation".to_owned(),
             retryable: false,
             position: None,
-            sqlstate: None,
-            hint: None,
+            server: None,
         })?;
         self.service
             .connect(&connection_id)
@@ -286,8 +296,7 @@ impl ConnectionApi {
             message_id: "error.validation".to_owned(),
             retryable: false,
             position: None,
-            sqlstate: None,
-            hint: None,
+            server: None,
         })?;
         self.service.disconnect(&connection_id).await.map_err(Into::into)
     }
@@ -342,8 +351,7 @@ impl QueryApi {
             message_id: "error.validation".to_owned(),
             retryable: false,
             position: None,
-            sqlstate: None,
-            hint: None,
+            server: None,
         })?;
         self.service
             .execute(&connection_id, sql, params, database, schema)
@@ -366,8 +374,7 @@ impl QueryApi {
             message_id: "error.validation".to_owned(),
             retryable: false,
             position: None,
-            sqlstate: None,
-            hint: None,
+            server: None,
         })?;
         self.service
             .execute_page(&connection_id, sql, params, database, schema, max_rows)
@@ -709,8 +716,7 @@ impl SchemaApi {
             message_id: "error.validation".to_owned(),
             retryable: false,
             position: None,
-            sqlstate: None,
-            hint: None,
+            server: None,
         })?;
         self.service
             .introspect(&connection_id, force_refresh)
@@ -1010,8 +1016,7 @@ fn parse_connection_id(value: &str) -> Result<db_pro_core::domain::connection::C
         message_id: "error.validation".to_owned(),
         retryable: false,
         position: None,
-        sqlstate: None,
-        hint: None,
+        server: None,
     })
 }
 
@@ -1436,8 +1441,7 @@ impl PostgresApi {
                 message_id: "error.safety.readonly".to_owned(),
                 retryable: false,
                 position: None,
-                sqlstate: None,
-                hint: None,
+                server: None,
             });
         }
 
@@ -1643,8 +1647,7 @@ impl PostgresApi {
             message_id: "error.connection.failed".to_owned(),
             retryable: false,
             position: None,
-            sqlstate: None,
-            hint: None,
+            server: None,
         })?;
         self.connector
             .inner_postgres_handle(&composite_handle)

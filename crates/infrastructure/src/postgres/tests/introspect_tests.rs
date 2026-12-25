@@ -213,3 +213,21 @@ fn test_multiple_separate_fks() {
     assert_eq!(map.get(&order[0]).unwrap().0, vec!["user_id".to_string()]);
     assert_eq!(map.get(&order[1]).unwrap().0, vec!["product_id".to_string()]);
 }
+
+#[test]
+fn a_catalog_race_is_retried_with_or_without_a_sqlstate() {
+    let details = db_pro_core::domain::error::StatementErrorDetails {
+        message: "cache lookup failed for attribute 1 of relation 16961".to_owned(),
+        sqlstate: Some("XX000".to_owned()),
+        ..Default::default()
+    };
+    assert!(is_transient_catalog_error(&DbError::QueryFailed(
+        details.message.clone()
+    )));
+    assert!(is_transient_catalog_error(&DbError::QueryFailedReported(Box::new(
+        details
+    ))));
+    assert!(!is_transient_catalog_error(&DbError::QueryFailed(
+        "division by zero".to_owned()
+    )));
+}

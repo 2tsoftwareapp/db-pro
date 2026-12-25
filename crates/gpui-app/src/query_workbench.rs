@@ -39,15 +39,20 @@ mod history;
 mod keyboard;
 mod library_layout;
 mod lifecycle;
+mod output_panel;
 mod parameters;
 mod parameters_view;
 mod prediction;
+mod query_failure;
 mod query_origin;
+mod query_toolbar;
 mod result_chart;
+mod result_pager;
 mod result_sort;
 mod result_state;
 mod results_view;
 mod routine_debug;
+mod run_state;
 mod saved_queries;
 mod schema;
 mod schema_diagram_view;
@@ -70,6 +75,8 @@ mod snippet_session;
 mod sql_editor_features;
 mod sql_file;
 mod sql_file_actions;
+mod statement_lens;
+mod statement_sections;
 mod tab_state;
 mod table_data_ddl_view;
 mod table_data_edit;
@@ -141,7 +148,9 @@ pub(crate) enum WorkbenchEvent {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum OutputTab {
     Results,
+    Plan,
     Messages,
+    Errors,
 }
 
 impl EventEmitter<WorkbenchEvent> for QueryWorkbench {}
@@ -202,6 +211,7 @@ pub(crate) struct QueryWorkbench {
     prediction: prediction::SqlPrediction,
     extras: extras::Extras,
     explain_mode: explain_view::ExplainViewMode,
+    elapsed_ticker: Option<gpui_kit::Task<()>>,
     value_inspector: Option<cell_inspector_view::ValueInspectorState>,
     record_inspector_row: Option<usize>,
     save_as_open: bool,
@@ -295,6 +305,7 @@ impl QueryWorkbench {
             prediction: prediction::SqlPrediction::default(),
             extras: extras::Extras::default(),
             explain_mode: explain_view::ExplainViewMode::Tree,
+            elapsed_ticker: None,
             value_inspector: None,
             record_inspector_row: None,
             save_as_open: false,
@@ -378,15 +389,41 @@ impl QueryWorkbench {
             range
         } else if buffer.trim().is_empty() {
             0..buffer.len()
+        } else if let Some(section) = self.section_under_comment(&buffer, selection.start) {
+            section.range
         } else {
             return Err("The cursor is in a comment; place it on a statement.");
         };
-        Ok(QueryOrigin::from_buffer(&buffer, range))
+        Ok(self.origin_of(&buffer, range))
+    }
+
+    /// The statement whose heading comment holds `offset`; the editor frames both as one.
+    fn section_under_comment(&self, buffer: &str, offset: usize) -> Option<statement_sections::StatementSection> {
+        let row = buffer.get(..offset)?.matches('\n').count();
+        statement_sections::statement_sections(buffer, driver_type(&self.connection.driver))
+            .into_iter()
+            .find(|section| section.rows.contains(&row) && offset < section.range.start)
+    }
+
+    fn origin_of(&self, buffer: &str, range: std::ops::Range<usize>) -> QueryOrigin {
+        let sections = statement_sections::statement_sections(buffer, driver_type(&self.connection.driver));
+        QueryOrigin::from_buffer(buffer, range).with_targets(&sections)
     }
 
     pub(crate) fn run_script(&mut self, cx: &App) {
         let buffer = self.active_tab().editor.read(cx).value().to_string();
-        self.run_sql_text(QueryOrigin::from_buffer(&buffer, 0..buffer.len()).as_script(), cx);
+        let origin = self.origin_of(&buffer, 0..buffer.len()).as_script();
+        self.run_sql_text(origin, cx);
+    }
+
+    /// Runs one statement of the script, wherever the cursor is.
+    fn run_section(&mut self, section: &statement_sections::StatementSection, cx: &App) {
+        let buffer = self.active_tab().editor.read(cx).value().to_string();
+        if buffer.get(section.range.clone()) != Some(section.text()) {
+            return;
+        }
+        let origin = self.origin_of(&buffer, section.range.clone());
+        self.run_sql_text(origin, cx);
     }
 
     /// Statement range around `offset`; non-SQL drivers run the whole buffer.
@@ -525,7 +562,9 @@ impl QueryWorkbench {
         match self.bridge.send(command) {
             Ok(()) => {
                 self.clear_output();
+                self.log_run_started(&query.origin);
                 let tab = self.active_tab_mut();
+                tab.begin_section_runs(&query.origin);
                 tab.running_request = Some(request_id);
                 tab.running_text_version = Some(tab.text_version);
                 tab.running_query_origin = Some(query.origin);
@@ -567,10 +606,10 @@ impl QueryWorkbench {
     }
 
     fn clear_output(&mut self) {
-        let tab_id = self.active_tab().id.clone();
-        self.extras.clear_plan(&tab_id);
         let tab = self.active_tab_mut();
         tab.output = None;
+        tab.failure = None;
+        tab.pending_result_page = None;
         tab.output_request = None;
         tab.result_table = None;
         tab.result_table_key = None;
@@ -616,7 +655,9 @@ impl QueryWorkbench {
     }
 
     fn cancel(&mut self) {
-        let Some(request_id) = self.active_tab().running_request else {
+        let tab = self.active_tab();
+        let explain = tab.plan.as_ref().and_then(|plan| plan.request);
+        let Some(request_id) = tab.running_request.or(explain) else {
             return;
         };
         if self.bridge.send(UiCommand::CancelQuery { request_id }).is_err() {

@@ -97,6 +97,13 @@ impl QueryWorkbench {
             .or_else(|| first_table(schema.summary.as_deref()?, schema.selected(cx).as_deref()))
     }
 
+    pub(crate) fn cursor_statement(&self, cx: &App) -> Option<usize> {
+        let tab = self.active_tab();
+        (tab.sections.len() > 1)
+            .then(|| tab.current_section(cx).map(|section| section.number))
+            .flatten()
+    }
+
     fn close_library(&mut self) {
         self.query_history_expanded = false;
         self.saved_queries_expanded = false;

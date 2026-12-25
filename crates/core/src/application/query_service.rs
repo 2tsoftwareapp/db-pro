@@ -218,7 +218,11 @@ impl QueryService {
             super::query_schema::with_query_schema(schema, self.connector.query_page(&handle, sql, params, row_limit))
                 .await;
         let page = match outcome {
-            Ok(page) => {
+            Ok(mut page) => {
+                if page.result.duration_ms == 0 {
+                    // Not every connector times its own reads.
+                    page.result.duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                }
                 if let Err(error) = page.result.validate() {
                     // #600: an invalid result set is still a failed run worth keeping.
                     let failed = failed_history_result(started.elapsed());

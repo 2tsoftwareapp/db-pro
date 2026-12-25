@@ -272,3 +272,24 @@ fn postgres_nodes_say_what_they_work_on() {
     assert_eq!(plan.root.children[0].detail.as_deref(), Some("Filter: (a > 1)"));
     assert_eq!(plan.root.children[1].detail, None);
 }
+
+#[test]
+fn sqlite_nodes_keep_what_the_other_fields_do_not_say() {
+    let detail = |text: &str| {
+        let rows = serde_json::json!([{ "id": 1, "parent": 0, "detail": text }]);
+        parse_sqlite_explain_json(&rows).expect("parse").root.detail
+    };
+    assert_eq!(
+        detail("USE TEMP B-TREE FOR ORDER BY").as_deref(),
+        Some("TEMP B-TREE FOR ORDER BY")
+    );
+    assert_eq!(
+        detail("SEARCH c USING INTEGER PRIMARY KEY (rowid=?)").as_deref(),
+        Some("USING INTEGER PRIMARY KEY (rowid=?)")
+    );
+    assert_eq!(
+        detail("SEARCH orders USING INDEX idx_user (user_id=?)").as_deref(),
+        Some("(user_id=?)")
+    );
+    assert_eq!(detail("SCAN orders"), None);
+}
