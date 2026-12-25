@@ -22,3 +22,8 @@ None known.
 - One column of a composite unique key was labelled "UNIQUE" as if it were unique by itself.
 - A new foreign key without target columns showed an empty "()" after the table name.
 - SQLite listed two empty permission tables under the note that it has no privileges.
+
+## Fixed after review
+- A non-ASCII column name after `UPDATE OF` in a trigger's events panicked the planner.
+- Repeated spaces in trigger events were refused.
+- Altering a policy did not check that its expressions fit its command, so only the server refused it.

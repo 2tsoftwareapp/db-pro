@@ -113,15 +113,11 @@ fn events(target: &DesignTarget, text: &str) -> Result<String, String> {
     let text = fragment(target, text, "The event")?;
     let mut events = Vec::new();
     for event in split_on_or(text) {
-        let mut words = event.splitn(3, char::is_whitespace);
-        let verb = keyword(
-            words.next().unwrap_or_default(),
-            &["INSERT", "UPDATE", "DELETE", "TRUNCATE"],
-            "The event",
-        )?;
-        events.push(match (words.next(), words.next()) {
-            (None, _) => verb.to_owned(),
-            (Some(of), Some(columns)) if verb == "UPDATE" && of.eq_ignore_ascii_case("OF") => {
+        let (verb, rest) = first_word(event);
+        let verb = keyword(verb, &["INSERT", "UPDATE", "DELETE", "TRUNCATE"], "The event")?;
+        events.push(match first_word(rest) {
+            ("", _) => verb.to_owned(),
+            (of, columns) if verb == "UPDATE" && of.eq_ignore_ascii_case("OF") && !columns.is_empty() => {
                 format!("UPDATE OF {}", table_columns(target, &parse_name_list(columns))?)
             }
             _ => return Err(format!("{event} is not a trigger event")),
@@ -131,6 +127,13 @@ fn events(target: &DesignTarget, text: &str) -> Result<String, String> {
         return Err("a SQLite trigger runs on one of INSERT, UPDATE or DELETE".to_owned());
     }
     Ok(events.join(" OR "))
+}
+
+/// The first word, and what follows it without the space between.
+fn first_word(text: &str) -> (&str, &str) {
+    let text = text.trim();
+    text.split_once(char::is_whitespace)
+        .map_or((text, ""), |(word, rest)| (word, rest.trim_start()))
 }
 
 /// Splits on the word `OR` outside quoted names.
@@ -143,11 +146,9 @@ fn split_on_or(text: &str) -> Vec<&str> {
             quoted = !quoted;
         }
         let rest = &text[at..];
+        // Bytes, because a column name may put a wide character across the third byte.
         let separates = character.is_whitespace()
-            && rest
-                .trim_start()
-                .get(..3)
-                .is_some_and(|word| word[..2].eq_ignore_ascii_case("OR") && word.ends_with(char::is_whitespace));
+            && matches!(rest.trim_start().as_bytes(), [b'O' | b'o', b'R' | b'r', space, ..] if space.is_ascii_whitespace());
         if !quoted && separates && at >= start {
             parts.push(text[start..at].trim());
             start = text.len() - rest.trim_start().len() + 3;

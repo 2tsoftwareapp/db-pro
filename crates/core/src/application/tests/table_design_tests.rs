@@ -380,7 +380,16 @@ fn disabling_a_trigger_does_not_recreate_it() {
 
 #[test]
 fn trigger_events_are_checked() {
-    for events in ["MERGE", "UPDATE OF missing", "INSERT ON x", "DELETE OR", "INSERT OF id"] {
+    for events in [
+        "MERGE",
+        "UPDATE OF",
+        "UPDATE OF missing",
+        "UPDATE OF tên",
+        "UPDATE OF 名",
+        "INSERT ON x",
+        "DELETE OR",
+        "INSERT OF id",
+    ] {
         let spec = TriggerSpec {
             events: events.into(),
             ..trigger()
@@ -459,6 +468,33 @@ fn an_insert_policy_has_no_using_expression() {
         ..policy()
     };
     assert!(postgres(TableChange::Policy(ObjectChange::Create(spec))).is_err());
+}
+
+#[test]
+fn an_altered_policy_takes_only_the_expressions_of_its_command() {
+    let from = PolicySpec {
+        command: "INSERT".into(),
+        using_expr: None,
+        ..policy()
+    };
+    let to = PolicySpec {
+        using_expr: Some("customer_id = 1".into()),
+        ..from.clone()
+    };
+    assert!(postgres(TableChange::Policy(ObjectChange::Alter { from, to })).is_err());
+}
+
+#[test]
+fn trigger_events_may_be_spaced_freely() {
+    let spec = TriggerSpec {
+        events: "insert  or  update   of   id".into(),
+        ..trigger()
+    };
+    let statements = sql(TableChange::Trigger(ObjectChange::Create(spec)));
+    assert!(
+        statements[0].contains("INSERT OR UPDATE OF \"id\" ON"),
+        "{statements:?}"
+    );
 }
 
 #[test]

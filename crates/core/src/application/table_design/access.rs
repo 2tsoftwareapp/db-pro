@@ -50,7 +50,8 @@ pub(super) fn plan_policy(target: &DesignTarget, change: &ObjectChange<PolicySpe
     })
 }
 
-fn create_policy(target: &DesignTarget, policy: &PolicySpec) -> Result<Vec<String>, String> {
+/// The command, once the expressions are known to fit it.
+fn policy_command(policy: &PolicySpec) -> Result<&'static str, String> {
     let command = keyword(
         &policy.command,
         &["ALL", "SELECT", "INSERT", "UPDATE", "DELETE"],
@@ -62,6 +63,11 @@ fn create_policy(target: &DesignTarget, policy: &PolicySpec) -> Result<Vec<Strin
     if matches!(command, "SELECT" | "DELETE") && policy.check_expr.is_some() {
         return Err(format!("a {command} policy takes a USING expression only"));
     }
+    Ok(command)
+}
+
+fn create_policy(target: &DesignTarget, policy: &PolicySpec) -> Result<Vec<String>, String> {
+    let command = policy_command(policy)?;
     let kind = if policy.permissive { "PERMISSIVE" } else { "RESTRICTIVE" };
     let mut sql = format!(
         "CREATE POLICY {} ON {} AS {kind} FOR {command} TO {}",
@@ -124,6 +130,7 @@ fn alter_policy(target: &DesignTarget, from: &PolicySpec, to: &PolicySpec) -> Re
         statements.extend(create_policy(target, to)?);
         return Ok(statements);
     }
+    policy_command(to)?;
     let on_table = format!("ON {}", table(target));
     let old_name = quote(target, &from.name);
     let mut statements = Vec::new();
