@@ -1,4 +1,5 @@
 use db_pro_core::application::subset_clone_service::MaskedSubset;
+use db_pro_core::application::{active_query_progress, QueryProgress};
 use db_pro_core::domain::subset_clone::SubsetRequest;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc};
@@ -107,6 +108,7 @@ pub enum SqliteCommand {
         statements: Vec<String>,
         read_statements: Vec<bool>,
         max_rows: u64,
+        progress: Option<QueryProgress>,
         responder: oneshot::Sender<Result<Vec<TransactionStatementResult>, TransactionFailure>>,
     },
     ExecuteParameterizedTransaction {
@@ -551,6 +553,8 @@ impl SqliteHandle {
                 statements,
                 read_statements,
                 max_rows,
+                // The actor runs on its own thread, where the task scope is gone.
+                progress: active_query_progress(),
                 responder: tx,
             },
             revocation,
@@ -831,6 +835,7 @@ impl SqliteActor {
                 statements,
                 read_statements,
                 max_rows,
+                progress,
                 responder,
             } => {
                 let transaction_revocation = revocation.clone();
@@ -841,6 +846,7 @@ impl SqliteActor {
                             &read_statements,
                             max_rows,
                             transaction_revocation,
+                            progress.as_ref(),
                         )
                     });
                 let _ = responder.send(result);
@@ -1015,6 +1021,7 @@ impl SqliteActor {
         read_statements: &[bool],
         max_rows: u64,
         revocation: Option<ExecutionRevocation>,
+        progress: Option<&QueryProgress>,
     ) -> Result<Vec<TransactionStatementResult>, TransactionFailure> {
         if statements.len() != read_statements.len() {
             return Err(TransactionFailure {
@@ -1030,7 +1037,13 @@ impl SqliteActor {
         // when revocation is already visible at dequeue time, the accurate outcome
         // is LeftOpen rather than NotStarted/Unknown.
         if !self.conn.is_autocommit() {
-            return self.execute_on_open_sqlite_transaction(statements, read_statements, max_rows, revocation);
+            return self.execute_on_open_sqlite_transaction(
+                statements,
+                read_statements,
+                max_rows,
+                revocation,
+                progress,
+            );
         }
 
         if revocation.as_ref().is_some_and(ExecutionRevocation::is_revoked) {
@@ -1087,6 +1100,9 @@ impl SqliteActor {
                 });
             }
             let transaction_active_before_statement = !tx.is_autocommit();
+            if let Some(progress) = progress {
+                progress(index);
+            }
             let started = Instant::now();
             let result = self.session.observe(&tx, statement, &mut entries, || {
                 if *is_read {
@@ -1196,6 +1212,7 @@ impl SqliteActor {
         read_statements: &[bool],
         max_rows: u64,
         revocation: Option<ExecutionRevocation>,
+        progress: Option<&QueryProgress>,
     ) -> Result<Vec<TransactionStatementResult>, TransactionFailure> {
         let mut results = Vec::with_capacity(statements.len());
         for (index, (statement, is_read)) in statements.iter().zip(read_statements).enumerate() {
@@ -1207,6 +1224,9 @@ impl SqliteActor {
                     results,
                     error: DbError::QueryCancelled,
                 });
+            }
+            if let Some(progress) = progress {
+                progress(index);
             }
             let started = Instant::now();
             let result = if *is_read {

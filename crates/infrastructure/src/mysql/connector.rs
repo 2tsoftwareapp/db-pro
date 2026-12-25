@@ -503,6 +503,7 @@ impl MySqlConnector {
                     error: DbError::QueryCancelled,
                 });
             }
+            db_pro_core::application::report_statement_started(idx);
             let started = std::time::Instant::now();
             if *is_read {
                 match sqlx::query(sqlx::AssertSqlSafe(stmt.to_owned()))

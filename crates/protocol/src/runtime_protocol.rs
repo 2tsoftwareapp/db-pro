@@ -748,11 +748,17 @@ pub enum UiEvent {
         request_id: RequestId,
         message: String,
     },
+    QueryStatementStarted {
+        request_id: RequestId,
+        statement_index: usize,
+    },
     QueryFailedDetailed {
         request_id: RequestId,
         code: String,
         message: String,
         position: Option<usize>,
+        sqlstate: Option<String>,
+        hint: Option<String>,
     },
     SqlPredictionReady {
         request_id: RequestId,

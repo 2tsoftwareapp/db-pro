@@ -541,6 +541,7 @@ impl SqlServerConnector {
                     error: DbError::QueryCancelled,
                 });
             }
+            db_pro_core::application::report_statement_started(index);
             let outcome = if *is_read {
                 self.query_with_revocation(handle, statement, &[], revocation.clone())
                     .await

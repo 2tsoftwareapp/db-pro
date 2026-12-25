@@ -153,6 +153,7 @@ fn mutation_output_outcome_unknown_distinguishes_transport_and_confirmed_errors(
                 position: None,
                 detail: None,
                 hint: None,
+                sqlstate: None,
                 was_cancelled: false,
             },
         )),
@@ -165,6 +166,8 @@ fn mutation_output_outcome_unknown_distinguishes_transport_and_confirmed_errors(
         message_id: "error.query.timeout".to_owned(),
         retryable: true,
         position: None,
+        sqlstate: None,
+        hint: None,
     };
     assert!(mutation_output_outcome_unknown(&Err(timeout)));
 
@@ -174,6 +177,8 @@ fn mutation_output_outcome_unknown_distinguishes_transport_and_confirmed_errors(
         message_id: "error.query.failed".to_owned(),
         retryable: false,
         position: None,
+        sqlstate: None,
+        hint: None,
     };
     assert!(!mutation_output_outcome_unknown(&Err(sql_error)));
 }

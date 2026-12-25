@@ -495,6 +495,7 @@ impl PostgresConnector {
                     break;
                 }
                 let started = std::time::Instant::now();
+                db_pro_core::application::report_statement_started(index);
                 let statement_result = match tokio::time::timeout(remaining, async {
                     if *is_read {
                         let describe = conn
@@ -779,6 +780,7 @@ impl PostgresConnector {
             }
 
             let started = std::time::Instant::now();
+            db_pro_core::application::report_statement_started(index);
             let statement_result: Result<TransactionStatementResult, DbError> =
                 match tokio::time::timeout(remaining, async {
                     if *is_read {

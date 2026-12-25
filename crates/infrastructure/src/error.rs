@@ -1,4 +1,4 @@
-use db_pro_core::domain::error::{ConstraintType, ConstraintViolationDetails, DbError};
+use db_pro_core::domain::error::{ConstraintType, ConstraintViolationDetails, DbError, StatementErrorDetails};
 
 // cc-scan:allow DEEP_NESTING — nesting mirrors structure depth
 pub fn from_sqlx(err: sqlx::Error) -> DbError {
@@ -6,7 +6,8 @@ pub fn from_sqlx(err: sqlx::Error) -> DbError {
         sqlx::Error::PoolTimedOut => DbError::ConnectionTimeout("connection pool timed out".into()),
         sqlx::Error::PoolClosed => DbError::ConnectionFailed("connection pool is closed".into()),
         sqlx::Error::Database(ref db_err) => {
-            let (message, position) = database_message(db_err.as_ref());
+            let details = statement_details(db_err.as_ref());
+            let message = details.message.clone();
             if let Some(code) = db_err.code() {
                 let code_str = code.as_ref();
                 // Authentication errors (SQLSTATE 28xxx)
@@ -23,7 +24,7 @@ pub fn from_sqlx(err: sqlx::Error) -> DbError {
                     if code_str == "42501" {
                         return DbError::PermissionDenied(message);
                     }
-                    return query_syntax_error(message, position);
+                    return DbError::QuerySyntaxReported(Box::new(details));
                 }
                 // Constraint violations (SQLSTATE 23xxx)
                 if let Some(ct) = constraint_type_from_sqlstate(code_str) {
@@ -42,7 +43,7 @@ pub fn from_sqlx(err: sqlx::Error) -> DbError {
                     return DbError::DatabaseNotFound(db_err.message().into());
                 }
             }
-            query_failed_error(message, position)
+            DbError::QueryFailedReported(Box::new(details))
         }
         sqlx::Error::Io(e) => DbError::Io(e.to_string()),
         sqlx::Error::RowNotFound => DbError::NotFound("row not found".into()),
@@ -50,7 +51,7 @@ pub fn from_sqlx(err: sqlx::Error) -> DbError {
     }
 }
 
-fn database_message(error: &dyn sqlx::error::DatabaseError) -> (String, Option<usize>) {
+fn statement_details(error: &dyn sqlx::error::DatabaseError) -> StatementErrorDetails {
     let pg = error.as_error().downcast_ref::<sqlx::postgres::PgDatabaseError>();
     let position = pg.and_then(|error| match error.position() {
         Some(sqlx::postgres::PgErrorPosition::Original(position)) => Some(position),
@@ -80,20 +81,14 @@ fn database_message(error: &dyn sqlx::error::DatabaseError) -> (String, Option<u
             }
         }
     }
-    (message, position)
-}
-
-fn query_syntax_error(message: String, position: Option<usize>) -> DbError {
-    match position {
-        Some(position) => DbError::QuerySyntaxAt { message, position },
-        None => DbError::QuerySyntax(message),
-    }
-}
-
-fn query_failed_error(message: String, position: Option<usize>) -> DbError {
-    match position {
-        Some(position) => DbError::QueryFailedAt { message, position },
-        None => DbError::QueryFailed(message),
+    StatementErrorDetails {
+        message,
+        position,
+        sqlstate: error.code().map(|code| code.into_owned()),
+        hint: pg
+            .and_then(|pg| pg.hint())
+            .filter(|hint| !hint.trim().is_empty())
+            .map(str::to_owned),
     }
 }
 
@@ -138,8 +133,22 @@ pub fn from_rusqlite(err: rusqlite::Error) -> DbError {
                 _ => DbError::QueryFailed(message),
             }
         }
+        // SQLite reports a statement it could not prepare with a byte offset.
+        rusqlite::Error::SqlInputError { msg, sql, offset, .. } => {
+            DbError::QuerySyntaxReported(Box::new(StatementErrorDetails {
+                message: msg,
+                position: character_position(&sql, offset),
+                ..Default::default()
+            }))
+        }
         other => DbError::Internal(other.to_string()),
     }
+}
+
+/// One-based character position of a byte offset, the unit PostgreSQL uses.
+fn character_position(sql: &str, offset: i32) -> Option<usize> {
+    let offset = usize::try_from(offset).ok()?;
+    sql.get(..offset).map(|before| before.chars().count() + 1)
 }
 
 pub fn from_keyring(err: keyring::Error) -> DbError {

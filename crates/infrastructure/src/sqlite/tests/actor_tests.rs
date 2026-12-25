@@ -344,6 +344,7 @@ async fn queued_revoked_transaction_on_caller_open_transaction_reports_left_open
                 statements: vec!["CREATE TABLE queued_victim(x)".to_owned()],
                 read_statements: vec![false],
                 max_rows: 1000,
+                progress: None,
                 responder: transaction_tx,
             },
             Some(revocation.clone()),
@@ -380,7 +381,13 @@ fn revoked_transaction_on_caller_open_transaction_reports_left_open() {
     revocation.revoke();
 
     let failure = actor
-        .handle_execute_transaction(&["DROP TABLE victim".to_owned()], &[false], 1000, Some(revocation))
+        .handle_execute_transaction(
+            &["DROP TABLE victim".to_owned()],
+            &[false],
+            1000,
+            Some(revocation),
+            None,
+        )
         .expect_err("revoked joined transaction must fail closed");
 
     assert_eq!(failure.phase, TransactionFailurePhase::Statement);
@@ -466,7 +473,13 @@ fn revoked_transaction_interrupts_active_statement_and_rolls_back() {
     ];
     let (result, keep_running) =
         dispatch_transaction_guarded(&mut actor, statements.len(), Some(&revocation), |actor| {
-            actor.handle_execute_transaction(&statements, &[false, false, false], 1000, Some(revocation.clone()))
+            actor.handle_execute_transaction(
+                &statements,
+                &[false, false, false],
+                1000,
+                Some(revocation.clone()),
+                None,
+            )
         });
     assert!(keep_running);
     let failure = result.expect_err("revocation during the first statement must interrupt execution");
@@ -518,7 +531,7 @@ fn interrupted_statement_in_caller_open_transaction_reports_actual_transaction_s
     ];
     let (result, keep_running) =
         dispatch_transaction_guarded(&mut actor, statements.len(), Some(&revocation), |actor| {
-            actor.handle_execute_transaction(&statements, &[false], 1000, Some(revocation.clone()))
+            actor.handle_execute_transaction(&statements, &[false], 1000, Some(revocation.clone()), None)
         });
     assert!(keep_running);
     let failure = result.expect_err("interrupted joined transaction must fail");

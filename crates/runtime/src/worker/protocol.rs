@@ -690,6 +690,11 @@ pub enum RuntimeEvent {
     QueryCancelled {
         request_id: RuntimeRequestId,
     },
+    /// A script began running its statement at `statement_index`.
+    QueryStatementStarted {
+        request_id: RuntimeRequestId,
+        statement_index: usize,
+    },
     QueryFailedDetailed {
         request_id: RuntimeRequestId,
         error: crate::DbErrorDto,

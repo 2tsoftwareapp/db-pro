@@ -1,3 +1,4 @@
+use crate::domain::safety::statement_ranges_for_driver;
 use crate::domain::{
     connection::DriverType,
     safety::{split_statements_for_driver, statement_range_at_byte_offset},
@@ -66,4 +67,16 @@ fn sql_server_lexer_handles_brackets_and_nested_comments() {
 fn empty_and_comment_only_fragments_are_skipped_and_final_statement_is_kept() {
     let sql = "; -- only a comment\n /* only a block */ ; SELECT 1";
     assert_eq!(split_statements_for_driver(sql, DriverType::Postgres), ["SELECT 1"]);
+}
+
+#[test]
+fn all_statement_ranges_line_up_with_the_executed_split() {
+    let sql = "-- first\nSELECT 1;\n\n;/* gap */;  UPDATE t SET a = ';' ;\n-- tail";
+    let ranges = statement_ranges_for_driver(sql, DriverType::Postgres);
+    let texts = ranges.iter().map(|range| &sql[range.clone()]).collect::<Vec<_>>();
+    assert_eq!(texts, ["SELECT 1", "UPDATE t SET a = ';'"]);
+    assert_eq!(
+        crate::domain::safety::split_statements_for_driver(sql, DriverType::Postgres).len(),
+        ranges.len()
+    );
 }

@@ -36,6 +36,8 @@ pub mod saved_task;
 pub mod schema;
 pub mod secret;
 pub mod sql_dialect;
+pub mod sql_error_fix;
+pub mod sql_functions;
 pub mod sql_syntax;
 pub mod subset_clone;
 pub mod synthetic_data;

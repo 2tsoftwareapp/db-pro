@@ -37,6 +37,7 @@ pub struct MultiQueryError {
     pub position: Option<usize>,
     pub detail: Option<String>,
     pub hint: Option<String>,
+    pub sqlstate: Option<String>,
     pub was_cancelled: bool,
 }
 
@@ -48,6 +49,7 @@ impl MultiQueryError {
             position: None,
             detail: None,
             hint: None,
+            sqlstate: None,
             was_cancelled: false,
         }
     }
@@ -66,7 +68,8 @@ impl From<DbError> for MultiQueryError {
             message: error.to_string(),
             position: error.position(),
             detail: None,
-            hint: None,
+            hint: error.hint().map(str::to_owned),
+            sqlstate: error.sqlstate().map(str::to_owned),
             was_cancelled,
         }
     }
