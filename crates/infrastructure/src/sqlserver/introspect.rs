@@ -69,6 +69,7 @@ impl SqlServerIntrospect {
             functions,
             // SQL Server keeps the definition in sys.sql_modules, not as a
             // provider-stored CREATE TABLE text (#596 is SQLite-only).
+            sequences: Vec::new(),
             table_definition_sql: Vec::new(),
         })
     }

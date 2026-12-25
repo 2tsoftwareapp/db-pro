@@ -43,6 +43,7 @@ pub fn run_introspection(conn: &rusqlite::Connection) -> Result<IntrospectResult
         views,
         triggers,
         functions: Vec::new(),
+        sequences: Vec::new(),
         table_definition_sql: introspect_table_definitions(conn, &table_names)?,
     })
 }

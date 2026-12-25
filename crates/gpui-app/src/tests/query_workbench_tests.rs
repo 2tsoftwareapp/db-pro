@@ -46,6 +46,7 @@ fn summary_table_pair_skips_internal_schemas_and_indexes_user_tables() {
         ],
         views: vec![],
         functions: vec![],
+        sequences: vec![],
         indexes: vec![],
         triggers: vec![],
     };

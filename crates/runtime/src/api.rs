@@ -58,6 +58,7 @@ pub struct SchemaSummary {
     pub views: Vec<ViewSummary>,
     pub triggers: Vec<TriggerSummary>,
     pub functions: Vec<FunctionSummary>,
+    pub sequences: Vec<db_pro_core::domain::schema::Sequence>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,6 +69,8 @@ pub struct IndexSummary {
     pub columns: Vec<String>,
     pub unique: bool,
     pub primary: bool,
+    pub definition: String,
+    pub origin: db_pro_core::domain::schema::IndexOrigin,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,6 +104,7 @@ pub struct ViewSummary {
     pub schema: String,
     pub name: String,
     pub definition: String,
+    pub kind: db_pro_core::domain::schema::RelationKind,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -595,11 +599,14 @@ fn summarize_introspection(result: IntrospectResult) -> SchemaSummary {
                 columns: index.columns,
                 unique: index.unique,
                 primary: index.primary,
+                definition: index.definition,
+                origin: index.origin,
             })
             .collect(),
         views: result.views.into_iter().map(summarize_view).collect(),
         triggers: result.triggers.into_iter().map(summarize_trigger).collect(),
         functions: result.functions.into_iter().map(summarize_function).collect(),
+        sequences: result.sequences,
     }
 }
 
@@ -645,6 +652,7 @@ fn summarize_view(view: db_pro_core::domain::schema::View) -> ViewSummary {
         schema: view.schema,
         name: view.name,
         definition: view.definition,
+        kind: view.kind,
     }
 }
 
@@ -730,6 +738,14 @@ impl SchemaApi {
         let connection_id = parse_connection_id(connection_id)?;
         self.service
             .get_table_ddl(&connection_id, schema, table)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn schema_ddl(&self, connection_id: &str, schema: &str) -> Result<String, DbErrorDto> {
+        let connection_id = parse_connection_id(connection_id)?;
+        self.service
+            .get_schema_ddl(&connection_id, schema)
             .await
             .map_err(Into::into)
     }

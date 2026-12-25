@@ -1,36 +1,10 @@
 use crate::app::tokens;
-use gpui_kit::assets::IconName as LucideIcon;
-use gpui_kit::component::{
-    button::{Button, ButtonVariants},
-    label::Label,
-    select::Select,
-    ActiveTheme as _, Sizable as _, StyledExt as _,
-};
+use gpui_kit::component::{label::Label, select::Select, ActiveTheme as _, Sizable as _, StyledExt as _};
 use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
 
 use super::QueryWorkbench;
 
 impl QueryWorkbench {
-    pub(super) fn render_schema_overview_action(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.active_tab().query_schema.summary.is_none() {
-            return div().into_any_element();
-        }
-        div()
-            .flex_shrink_0()
-            .child(
-                Button::new("open-schema-overview")
-                    .ghost()
-                    .xsmall()
-                    .icon(LucideIcon::Network)
-                    .tooltip("Schema overview & ER diagram")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.show_schema_overview = true;
-                        cx.notify();
-                    })),
-            )
-            .into_any_element()
-    }
-
     /// Renders either the interactive schema picker (when multiple/selectable schemas exist)
     /// or the active schema label in the sidebar header — never both at once.
     pub(super) fn render_schema_header_slot(&self, cx: &mut Context<Self>) -> AnyElement {

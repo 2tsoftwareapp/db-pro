@@ -379,13 +379,14 @@ pub(crate) fn driver_accent_color(driver: &str, theme: &Theme) -> Hsla {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ObjectKindToken {
+    Schema,
     Table,
     View,
     Function,
     Trigger,
-    Column,
+    Sequence,
     Index,
     PrimaryKey,
     ForeignKey,
@@ -393,12 +394,13 @@ pub(crate) enum ObjectKindToken {
 
 pub(crate) fn object_kind_color(kind: ObjectKindToken, theme: &Theme) -> Hsla {
     match kind {
+        ObjectKindToken::Schema => theme.warning,
         ObjectKindToken::Table => theme.blue,
         ObjectKindToken::View => theme.cyan,
-        ObjectKindToken::Function => theme.warning,
-        ObjectKindToken::Trigger => theme.red,
-        ObjectKindToken::Column => theme.blue.opacity(0.7),
-        ObjectKindToken::Index => theme.magenta,
+        ObjectKindToken::Function => theme.magenta,
+        ObjectKindToken::Trigger => theme.warning,
+        ObjectKindToken::Sequence => theme.green,
+        ObjectKindToken::Index => theme.blue,
         ObjectKindToken::PrimaryKey => theme.yellow,
         ObjectKindToken::ForeignKey => theme.green,
     }

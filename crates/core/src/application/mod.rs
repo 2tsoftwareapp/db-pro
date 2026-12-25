@@ -13,6 +13,7 @@ pub mod json_excel_transfer;
 pub mod migration_planner;
 pub mod monitoring_service;
 pub mod object_mutation_service;
+pub mod object_sql_templates;
 pub mod query_schema;
 pub mod query_service;
 pub mod query_session;

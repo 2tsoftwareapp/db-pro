@@ -16,6 +16,8 @@ pub(super) struct QuerySchema {
     pub(super) schemas: Option<Vec<String>>,
     pub(super) summary: Option<Rc<db_pro_protocol::UiSchemaSummary>>,
     pub(super) selector: Option<Entity<SelectState<SearchableVec<String>>>>,
+    /// The picker from before a refresh, kept until its choice moves to the new one.
+    stale_selector: Option<Entity<SelectState<SearchableVec<String>>>>,
     selector_subscription: Option<Subscription>,
     pub(super) table_selector: Option<Entity<SelectState<SearchableVec<String>>>>,
     pub(super) error: Option<String>,
@@ -57,7 +59,7 @@ impl QuerySchema {
                 self.request_id = None;
                 self.schemas = Some(schema.schemas.clone());
                 self.summary = Some(Rc::new(schema.clone()));
-                self.selector = None;
+                self.stale_selector = self.selector.take();
                 self.selector_subscription = None;
                 self.table_selector = None;
                 self.error = None;
@@ -82,7 +84,15 @@ impl QuerySchema {
         if !supports_query_schema(driver) && schemas.len() <= 1 {
             return;
         }
-        let selected = default_schema_index(schemas, driver).map(IndexPath::new);
+        // A refresh keeps the picked schema, or "All schemas" when that was picked.
+        let selected = match self.stale_selector.take() {
+            Some(previous) => previous
+                .read(cx)
+                .selected_value()
+                .and_then(|picked| schemas.iter().position(|schema| schema == picked)),
+            None => default_schema_index(schemas, driver),
+        }
+        .map(IndexPath::new);
         let schemas = schemas.clone();
         let selector =
             cx.new(|cx| SelectState::new(SearchableVec::new(schemas), selected, window, cx).searchable(true));

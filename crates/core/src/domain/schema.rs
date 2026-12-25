@@ -202,6 +202,22 @@ pub struct CheckConstraint {
     pub definition: String,
 }
 
+/// A sequence object (PostgreSQL). Other providers report none.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sequence {
+    pub name: String,
+    pub schema: String,
+    pub data_type: String,
+    /// `CREATE SEQUENCE` text with the identifiers quoted by the provider.
+    pub definition: String,
+    /// Quoted `schema.table.column` the sequence is dropped together with, if any.
+    #[serde(default)]
+    pub owned_by: Option<String>,
+    /// Backs an identity column, so it cannot be dropped on its own.
+    #[serde(default)]
+    pub identity: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IntrospectResult {
     pub schemas: Vec<Schema>,
@@ -214,6 +230,8 @@ pub struct IntrospectResult {
     pub views: Vec<View>,
     pub triggers: Vec<Trigger>,
     pub functions: Vec<Function>,
+    #[serde(default)]
+    pub sequences: Vec<Sequence>,
     /// The provider's own `CREATE TABLE` text, where the provider stores one
     /// (SQLite: `sqlite_master.sql`, verbatim). A table with an entry here is
     /// reproduced byte for byte; rebuilding it from column metadata loses
@@ -244,6 +262,7 @@ impl IntrospectResult {
             views: Vec::new(),
             triggers: Vec::new(),
             functions: Vec::new(),
+            sequences: Vec::new(),
             table_definition_sql: Vec::new(),
         }
     }

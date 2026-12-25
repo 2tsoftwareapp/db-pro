@@ -39,6 +39,20 @@ pub(super) fn build_create_table_ddl(
     ddl
 }
 
+/// `ALTER TABLE … ADD CONSTRAINT` for each foreign key of a PostgreSQL table.
+pub(super) fn build_foreign_key_statements(info: &TableInfo) -> String {
+    let driver = DriverType::Postgres;
+    let qualified = qualify_name_for_driver(driver, &info.table.schema, &info.table.name);
+    let mut ddl = String::new();
+    append_postgres_foreign_keys(
+        &mut ddl,
+        &qualified,
+        &DriverDialect::new(driver),
+        &group_foreign_keys_for_ddl(&info.foreign_keys),
+    );
+    ddl
+}
+
 pub(super) fn format_trigger_ddl(trigger: &Trigger) -> String {
     // Both providers report `definition` as the complete `CREATE TRIGGER`
     // statement (SQLite straight from `sqlite_master`, PostgreSQL from
@@ -279,7 +293,7 @@ fn append_postgres_foreign_keys(
     }
 }
 
-fn qualify_name_for_driver(driver: DriverType, schema: &str, name: &str) -> String {
+pub(super) fn qualify_name_for_driver(driver: DriverType, schema: &str, name: &str) -> String {
     let dialect = DriverDialect::new(driver);
     if driver == DriverType::SQLite {
         dialect.quote_identifier(name)

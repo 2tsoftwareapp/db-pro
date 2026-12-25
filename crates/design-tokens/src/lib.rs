@@ -110,6 +110,17 @@ pub const SHELL_SEARCH_WIDTH: f32 = 344.0;
 pub const SHELL_CONNECTION_MAX_WIDTH: f32 = 280.0;
 pub const SHELL_FILES_WIDTH: f32 = 296.0;
 
+// ── Database explorer ───────────────────────────────────────────────────────
+
+pub const EXPLORER_ROW_HEIGHT: f32 = 28.0;
+pub const EXPLORER_ROW_HEIGHT_COMPACT: f32 = 24.0;
+/// Columns, indexes, keys and triggers inside an expanded table.
+pub const EXPLORER_SUB_ROW_HEIGHT: f32 = 24.0;
+pub const EXPLORER_SUB_ROW_HEIGHT_COMPACT: f32 = 20.0;
+pub const EXPLORER_MENU_WIDTH: f32 = 236.0;
+pub const EXPLORER_DIALOG_WIDTH: f32 = 480.0;
+pub const EXPLORER_DIALOG_SQL_HEIGHT: f32 = 160.0;
+
 // ── Onboarding layout ───────────────────────────────────────────────────────
 
 pub const WELCOME_CONTENT_WIDTH: f32 = 896.0;

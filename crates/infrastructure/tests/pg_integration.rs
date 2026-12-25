@@ -927,6 +927,37 @@ async fn pg_index_lifecycle() {
     connector.disconnect(&handle).await.unwrap();
 }
 
+/// Sequences report their owner and whether an identity column locks them.
+#[tokio::test]
+#[ignore]
+async fn pg_introspect_sequences_with_owner_and_identity() {
+    let (connector, handle) = setup().await;
+    let run = |sql: &'static str| connector.execute(&handle, sql, &[]);
+    run("DROP TABLE IF EXISTS seq_explorer_test").await.unwrap();
+    run("DROP SEQUENCE IF EXISTS seq_explorer_free").await.unwrap();
+    run("CREATE TABLE seq_explorer_test (a serial, b integer GENERATED ALWAYS AS IDENTITY)")
+        .await
+        .unwrap();
+    run("CREATE SEQUENCE seq_explorer_free START 1000").await.unwrap();
+
+    let result = connector.introspect(&handle).await.unwrap();
+    let find = |name: &str| {
+        let sequence = result.sequences.iter().find(|sequence| sequence.name == name);
+        sequence.unwrap_or_else(|| panic!("{name} should be listed"))
+    };
+    let free = find("seq_explorer_free");
+    assert!(free.owned_by.is_none() && !free.identity);
+    assert!(free.definition.contains("START WITH 1000"), "{}", free.definition);
+    let serial = find("seq_explorer_test_a_seq");
+    assert!(serial.owned_by.as_deref().is_some_and(|owner| owner.ends_with(".a")));
+    assert!(!serial.identity);
+    assert!(find("seq_explorer_test_b_seq").identity);
+
+    run("DROP TABLE seq_explorer_test").await.unwrap();
+    run("DROP SEQUENCE seq_explorer_free").await.unwrap();
+    connector.disconnect(&handle).await.unwrap();
+}
+
 /// S7: Verify special identifiers — unicode table/column, quoted names, reserved words.
 #[tokio::test]
 #[ignore]

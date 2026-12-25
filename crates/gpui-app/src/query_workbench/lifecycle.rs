@@ -16,6 +16,9 @@ impl QueryWorkbench {
         if self.tabs.iter().any(|tab| tab.destructive_confirmation.is_some()) {
             return Some("Resolve the pending query confirmation before closing this connection.");
         }
+        if self.sidebar.destroy_run.is_some() {
+            return Some("Wait for the running schema change to finish before closing this connection.");
+        }
         if self.schema_diagram_layout_save_request.is_some() {
             return Some("Wait for the schema layout save to finish before closing this connection.");
         }

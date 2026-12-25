@@ -43,6 +43,12 @@ pub enum RuntimeCommand {
         schema: String,
         table: String,
     },
+    /// Build one script that recreates every object of a schema. Answers with `TableDdlLoaded`.
+    LoadSchemaDdl {
+        request_id: RuntimeRequestId,
+        connection_id: String,
+        schema: String,
+    },
     /// Read the server catalogs that decide whether PL/pgSQL routine debugging is
     /// possible on this connection (#252). Catalog-only; installs nothing.
     ProbeRoutineDebug {

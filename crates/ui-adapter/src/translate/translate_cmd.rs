@@ -217,6 +217,7 @@ pub fn translate_command(command: UiCommand) -> Option<RuntimeCommand> {
         | UiCommand::IntrospectSchema { .. }
         | UiCommand::LoadTableInfo { .. }
         | UiCommand::LoadTableDdl { .. }
+        | UiCommand::LoadSchemaDdl { .. }
         | UiCommand::LoadTableData { .. }
         | UiCommand::ProbeRoutineDebug { .. } => translate_schema_command(command),
         UiCommand::Document { .. }
@@ -546,6 +547,32 @@ pub(crate) fn translate_agent_command(command: UiCommand) -> Option<RuntimeComma
 }
 
 // cc-scan:allow LONG_FUNCTION — linear pipeline — one cohesive pass
+fn translate_ddl_command(command: UiCommand) -> Option<RuntimeCommand> {
+    match command {
+        UiCommand::LoadTableDdl {
+            request_id,
+            connection_id,
+            schema,
+            table,
+        } => Some(RuntimeCommand::LoadTableDdl {
+            request_id: runtime_request_id(request_id),
+            connection_id,
+            schema,
+            table,
+        }),
+        UiCommand::LoadSchemaDdl {
+            request_id,
+            connection_id,
+            schema,
+        } => Some(RuntimeCommand::LoadSchemaDdl {
+            request_id: runtime_request_id(request_id),
+            connection_id,
+            schema,
+        }),
+        _ => None,
+    }
+}
+
 pub(crate) fn translate_schema_command(command: UiCommand) -> Option<RuntimeCommand> {
     if let Some(command) = translate_agent_command(command.clone()) {
         return Some(command);
@@ -573,17 +600,7 @@ pub(crate) fn translate_schema_command(command: UiCommand) -> Option<RuntimeComm
             schema,
             table,
         }),
-        UiCommand::LoadTableDdl {
-            request_id,
-            connection_id,
-            schema,
-            table,
-        } => Some(RuntimeCommand::LoadTableDdl {
-            request_id: runtime_request_id(request_id),
-            connection_id,
-            schema,
-            table,
-        }),
+        UiCommand::LoadTableDdl { .. } | UiCommand::LoadSchemaDdl { .. } => translate_ddl_command(command),
         UiCommand::ProbeRoutineDebug {
             request_id,
             connection_id,
