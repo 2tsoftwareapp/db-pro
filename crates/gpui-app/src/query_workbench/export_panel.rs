@@ -224,6 +224,14 @@ impl QueryWorkbench {
         let (Some(origin), Some(driver)) = (self.visible_export_origin(), driver_type(&self.connection.driver)) else {
             return;
         };
+        if blocked_by_row_panel(self.table_preview.as_ref()) {
+            self.push_toast(
+                FeedbackLevel::Info,
+                "Finish editing first",
+                "Save or cancel the row panel before exporting.",
+            );
+            return;
+        }
         let Some(scope) = self.export_rows(cx).map(|rows| initial_scope(&origin, &rows)) else {
             self.push_toast(
                 FeedbackLevel::Info,
@@ -358,6 +366,12 @@ impl QueryWorkbench {
     }
 }
 
+/// The row panel (add, bulk edit or AI Fill) and the export panel would otherwise stack beside
+/// the same grid.
+fn blocked_by_row_panel(preview: Option<&TableDataPreview>) -> bool {
+    preview.is_some_and(|preview| preview.edit.panel().is_some())
+}
+
 /// A complete export reads on its own connection, which does not see uncommitted changes.
 fn outside_transaction(source: UiExportSource, in_transaction: bool) -> Result<UiExportSource, &'static str> {
     if in_transaction {
@@ -381,7 +395,7 @@ fn table_export_rows<'a>(preview: &'a TableDataPreview, in_transaction: bool, cx
         result,
         order: None,
         matching,
-        selected: in_screen_order(&preview.selection.touched_rows(), matching, result.rows.len()),
+        selected: in_screen_order(&preview.selection.picked_rows(), matching, result.rows.len()),
         total: Some(preview.total_rows),
         complete: outside_transaction(source, in_transaction),
     })
