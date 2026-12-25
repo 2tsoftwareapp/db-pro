@@ -134,7 +134,7 @@ impl QueryWorkbench {
             return;
         }
         if let Some(table_key) = self.active_table_key() {
-            self.close_table_tab(&table_key);
+            self.request_close_table_tab(&table_key, window, cx);
             return;
         }
         self.request_close_query_tab(window, cx);

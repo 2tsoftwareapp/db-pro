@@ -1,6 +1,6 @@
 use crate::{AgentWorkflowEvent, ConnectionSummary, SqlPredictionContext};
-use db_pro_core::application::sql_builder::{SortClause, TableFilter};
-use db_pro_core::application::TableDataMutation;
+use db_pro_core::application::sql_builder::{RowCondition, SortClause};
+use db_pro_core::application::{MutationStatementPreview, TableDataMutation};
 use db_pro_core::domain::agent::{AgentDocumentSnapshot, AgentMode, AgentRunId, AgentSession, AgentToolOutput};
 use db_pro_core::domain::agent_context::AgentContext as StructuredAgentContext;
 use db_pro_core::domain::backup::{BackupOptions, RestoreOptions};
@@ -67,7 +67,7 @@ pub enum RuntimeCommand {
         table: String,
         limit: u64,
         offset: u64,
-        filters: Vec<TableFilter>,
+        condition: Option<RowCondition>,
         sorts: Vec<SortClause>,
     },
     ListSavedQueries {
@@ -149,6 +149,14 @@ pub enum RuntimeCommand {
         values: Vec<CellValue>,
     },
     ApplyTableChanges {
+        request_id: RuntimeRequestId,
+        connection_id: String,
+        schema: String,
+        table: String,
+        changes: Vec<TableDataMutation>,
+    },
+    /// Builds the statements `ApplyTableChanges` would run, without running them.
+    PreviewTableChanges {
         request_id: RuntimeRequestId,
         connection_id: String,
         schema: String,
@@ -665,6 +673,10 @@ pub enum RuntimeEvent {
     OperationCompleted {
         request_id: RuntimeRequestId,
         operation: &'static str,
+    },
+    TableChangesPreviewed {
+        request_id: RuntimeRequestId,
+        statements: Vec<MutationStatementPreview>,
     },
     TableChangesFailed {
         request_id: RuntimeRequestId,

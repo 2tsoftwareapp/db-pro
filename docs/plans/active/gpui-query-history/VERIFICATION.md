@@ -1,6 +1,6 @@
 # GPUI query history verification
 
-State: REVIEW.
+State: REVIEW. The commands ran after merging main at `8058649` (data grid, #671).
 
 ## Commands
 
@@ -9,12 +9,11 @@ State: REVIEW.
 | `cargo +nightly fmt --all -- --check` | clean |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | clean |
 | `cargo check --release --locked -p db-pro-gpui` | clean |
-| `cargo test --workspace --locked --no-fail-fast` | 1463 passed, 1 failed, 106 ignored |
+| `cargo test --workspace --locked --no-fail-fast` | 1533 passed, 1 failed, 107 ignored |
 | `python3 tools/cc-scan.py . --fail-on error` | exit 0, no errors |
 
 The failure is `delete_secret_reports_a_store_that_could_not_delete`. It needs a read-only directory, which
-does not restrict the root user of the test container. This change does not touch that code. After the full
-run only `history.rs` changed (initial selection), and the `db-pro-gpui` tests ran again: 305 passed.
+does not restrict the root user of the test container. This change does not touch that code.
 
 ## Runtime (Linux, Xvfb, software Vulkan, debug build)
 
@@ -28,5 +27,7 @@ run only `history.rs` changed (initial selection), and the `db-pro-gpui` tests r
 | Run All shortcut with the history in front runs nothing | PostgreSQL 16 | PASS |
 | A table opens over the history; Ctrl+W closes the history | PostgreSQL 16 | PASS |
 | Loading, load error with Retry, failed reload | metadata database locked or altered by hand | PASS |
+
+Opening a table, search and insert were checked again after the merge. The other rows ran before it.
 
 Not run: macOS, Windows, MySQL, SQL Server, Oracle, and the Copy button.

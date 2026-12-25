@@ -1,9 +1,14 @@
 use crate::domain::query::{CellValue, QueryParam};
 use crate::ports::SqlDialect;
 
-pub use mutation::{build_delete, build_insert, build_select_by_pk, build_update, build_update_with_original};
-pub use read::{build_count, build_select};
+pub use condition::{build_count_matching, build_select_matching, CompareOp, ConditionColumn, RowCondition};
+pub use mutation::{
+    build_delete, build_insert, build_select_by_pk, build_typed_insert, build_update, build_update_with_original,
+};
+pub use read::{build_count, build_select, RowWindow};
 
+#[path = "sql_builder/condition.rs"]
+mod condition;
 #[path = "sql_builder/mutation.rs"]
 mod mutation;
 #[path = "sql_builder/read.rs"]
@@ -53,6 +58,10 @@ struct PlaceholderWriter<'a> {
 impl<'a> PlaceholderWriter<'a> {
     fn new(dialect: &'a dyn SqlDialect) -> Self {
         Self { dialect, counter: 0 }
+    }
+
+    fn dialect(&self) -> &'a dyn SqlDialect {
+        self.dialect
     }
 
     fn next(&mut self) -> String {

@@ -246,6 +246,56 @@ pub(crate) fn query_plan_messages_width() -> Pixels {
     px(scale::QUERY_PLAN_MESSAGES_WIDTH)
 }
 
+pub(crate) fn grid_date_button_width() -> Pixels {
+    px(scale::GRID_DATE_BUTTON_WIDTH)
+}
+
+pub(crate) fn grid_row_number_width() -> Pixels {
+    px(scale::GRID_ROW_NUMBER_WIDTH)
+}
+
+pub(crate) fn grid_row_state_width() -> Pixels {
+    px(scale::GRID_ROW_STATE_WIDTH)
+}
+
+pub(crate) fn grid_menu_width() -> Pixels {
+    px(scale::GRID_MENU_WIDTH)
+}
+
+pub(crate) fn grid_menu_height() -> Pixels {
+    px(scale::GRID_MENU_HEIGHT)
+}
+
+pub(crate) fn grid_search_width() -> Pixels {
+    px(scale::GRID_SEARCH_WIDTH)
+}
+
+pub(crate) fn grid_inspector_width() -> Pixels {
+    px(scale::GRID_INSPECTOR_WIDTH)
+}
+
+pub(crate) fn grid_review_height() -> Pixels {
+    px(scale::GRID_REVIEW_HEIGHT)
+}
+
+pub(crate) fn grid_dialog_width() -> Pixels {
+    px(scale::GRID_DIALOG_WIDTH)
+}
+
+pub(crate) fn grid_dialog_list_height() -> Pixels {
+    px(scale::GRID_DIALOG_LIST_HEIGHT)
+}
+
+pub(crate) fn grid_json_height() -> Pixels {
+    px(scale::GRID_JSON_HEIGHT)
+}
+
+/// Width that fits a header of `chars` characters.
+pub(crate) fn grid_column_width(chars: usize) -> Pixels {
+    let width = chars as f32 * scale::GRID_HEADER_CHAR_WIDTH + scale::GRID_HEADER_PADDING;
+    px(width.clamp(scale::GRID_COLUMN_MIN_WIDTH, scale::GRID_COLUMN_MAX_WIDTH))
+}
+
 pub(crate) fn history_row_height() -> Pixels {
     px(scale::HISTORY_ROW_HEIGHT)
 }

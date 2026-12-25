@@ -20,7 +20,6 @@ fn filtered_preview_indices_preserve_source_rows_for_record_and_copy() {
 
 #[test]
 fn table_preview_ddl_mode_has_isolated_request_handling() {
-    assert!(TablePreviewMode::ALL.contains(&TablePreviewMode::Ddl));
     assert_eq!(TablePreviewMode::Ddl.label(), "DDL");
 
     let mut ddl_req = Some(RequestId(42));

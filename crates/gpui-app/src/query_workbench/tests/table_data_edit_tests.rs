@@ -1,6 +1,6 @@
 use super::*;
 
-fn fixture() -> (UiQueryResult, UiTableInfo) {
+pub(in crate::query_workbench) fn fixture() -> (UiQueryResult, UiTableInfo) {
     let result = UiQueryResult {
         columns: vec![
             db_pro_protocol::UiColumn {
@@ -45,6 +45,14 @@ fn fixture() -> (UiQueryResult, UiTableInfo) {
     (result, info)
 }
 
+pub(in crate::query_workbench) fn two_rows() -> (UiQueryResult, UiTableInfo) {
+    let (mut result, info) = fixture();
+    result
+        .rows
+        .push(vec![UiCell::Number("8".to_owned()), UiCell::Text("second".to_owned())]);
+    (result, info)
+}
+
 #[test]
 fn staged_cell_edit_overlays_and_reverting_to_original_clears_change() {
     let (result, info) = fixture();
@@ -68,12 +76,12 @@ fn pasted_edits_are_all_or_nothing_when_a_later_cell_is_invalid() {
         .stage_pasted_cells(
             &result,
             &info,
-            0,
-            1,
+            &[0],
+            &[1],
             &[vec!["after".to_owned(), "out of bounds".to_owned()]],
         )
         .unwrap_err();
-    assert!(err.contains("selected column"));
+    assert!(err.contains("do not fit"));
     assert_eq!(edit.staged_count(), 0);
 }
 
@@ -92,10 +100,10 @@ fn pending_delete_can_be_staged_and_undone() {
     let (result, info) = fixture();
     let mut edit = TableDataEdit::new();
     edit.toggle_row_delete(&result, &info, 0).unwrap();
-    assert!(edit.is_row_delete_staged(&result, &info, 0));
+    assert_eq!(edit.row_state(&result, &info, 0), review::RowState::Deleted);
     assert_eq!(edit.staged_count(), 1);
     edit.toggle_row_delete(&result, &info, 0).unwrap();
-    assert!(!edit.is_row_delete_staged(&result, &info, 0));
+    assert_eq!(edit.row_state(&result, &info, 0), review::RowState::Clean);
     assert_eq!(edit.staged_count(), 0);
 }
 

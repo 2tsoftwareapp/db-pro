@@ -3,48 +3,6 @@
 use super::super::*;
 use db_pro_protocol::MAX_CELL_TEXT_BYTES;
 
-pub(crate) fn escape_like_pattern(val: &str) -> String {
-    let mut escaped = String::with_capacity(val.len());
-    for c in val.chars() {
-        if c == '%' || c == '_' || c == '\\' {
-            escaped.push('\\');
-        }
-        escaped.push(c);
-    }
-    escaped
-}
-
-pub(crate) fn map_table_data_filter(filter: UiTableDataFilter) -> TableFilter {
-    let value = parse_filter_value(&filter.data_type, &filter.value);
-    let (op, value) = match filter.operator {
-        UiTableFilterOperator::Equals => (FilterOp::Eq, value),
-        UiTableFilterOperator::NotEquals => (FilterOp::Neq, value),
-        UiTableFilterOperator::Contains => {
-            let escaped = escape_like_pattern(&filter.value);
-            (FilterOp::Like, CellValue::Text(format!("%{escaped}%")))
-        }
-        UiTableFilterOperator::StartsWith => {
-            let escaped = escape_like_pattern(&filter.value);
-            (FilterOp::Like, CellValue::Text(format!("{escaped}%")))
-        }
-        UiTableFilterOperator::EndsWith => {
-            let escaped = escape_like_pattern(&filter.value);
-            (FilterOp::Like, CellValue::Text(format!("%{escaped}")))
-        }
-        UiTableFilterOperator::GreaterThan => (FilterOp::Gt, value),
-        UiTableFilterOperator::GreaterThanOrEqual => (FilterOp::Gte, value),
-        UiTableFilterOperator::LessThan => (FilterOp::Lt, value),
-        UiTableFilterOperator::LessThanOrEqual => (FilterOp::Lte, value),
-        UiTableFilterOperator::IsNull => (FilterOp::IsNull, CellValue::Null),
-        UiTableFilterOperator::IsNotNull => (FilterOp::IsNotNull, CellValue::Null),
-    };
-    TableFilter {
-        column: filter.column,
-        op,
-        value,
-    }
-}
-
 // cc-scan:allow HARD_COMPLEXITY — ordered type-name classifier ladder; every arm is try-parse-else-Text
 pub(crate) fn parse_filter_value(data_type: &str, value: &str) -> CellValue {
     let normalized = data_type.to_ascii_lowercase();

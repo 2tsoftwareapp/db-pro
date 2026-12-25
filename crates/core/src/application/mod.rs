@@ -47,7 +47,7 @@ pub use delimited_transfer::{
     DelimitedFormat, DelimitedSafety,
 };
 pub use document_service::DocumentService;
-pub use driver_dialect::DriverDialect;
+pub use driver_dialect::{driver_type_from_name, DriverDialect};
 pub use export_service::{ExportResult, ExportService};
 pub use extension_loader::ExtensionRegistry;
 pub use json_excel_transfer::{ExcelFileTarget, JsonlFileSource, JsonlFileTarget};
@@ -66,7 +66,7 @@ pub use rls_service::RlsService;
 pub use schema_service::SchemaService;
 pub use sql_policy::placeholder_remains;
 pub use table_copy::{copy_tables, CopyFormat, TableCopyConnector, TableCopyOutput, TableCopyRequest};
-pub use table_data_service::{TableDataMutation, TableDataService};
+pub use table_data_service::{MutationStatementPreview, TableDataMutation, TableDataService};
 pub use table_sql_templates::{
     format_table_structure_markdown, format_table_structure_tsv, generate_drop_index_sql,
     generate_table_maintenance_sql, generate_table_sql, table_mutation_capabilities, TableMaintenanceKind,

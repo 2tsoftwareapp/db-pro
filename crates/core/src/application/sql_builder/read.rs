@@ -4,6 +4,13 @@ use crate::ports::SqlDialect;
 
 use super::{cell_to_param, qualify, FilterOp, PlaceholderWriter, SortClause, SortDir, TableFilter};
 
+/// The slice of rows one page read asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RowWindow {
+    pub limit: u64,
+    pub offset: u64,
+}
+
 pub fn build_select(
     dialect: &dyn SqlDialect,
     schema: &str,
@@ -13,13 +20,29 @@ pub fn build_select(
     limit: u64,
     offset: u64,
 ) -> Result<(String, Vec<QueryParam>), DbError> {
+    build_select_where(
+        dialect,
+        &qualify(dialect, schema, table),
+        build_where(dialect, filters),
+        sorts,
+        RowWindow { limit, offset },
+    )
+}
+
+pub(super) fn build_select_where(
+    dialect: &dyn SqlDialect,
+    target: &str,
+    (where_clause, params): (String, Vec<QueryParam>),
+    sorts: &[SortClause],
+    window: RowWindow,
+) -> Result<(String, Vec<QueryParam>), DbError> {
     if dialect.pagination_requires_order_by() && sorts.is_empty() {
         return Err(DbError::Validation("pagination requires an ORDER BY clause".into()));
     }
-    let limit = i64::try_from(limit).map_err(|_| DbError::Validation("limit exceeds database integer range".into()))?;
-    let offset =
-        i64::try_from(offset).map_err(|_| DbError::Validation("offset exceeds database integer range".into()))?;
-    let (where_clause, params) = build_where(dialect, filters);
+    let limit =
+        i64::try_from(window.limit).map_err(|_| DbError::Validation("limit exceeds database integer range".into()))?;
+    let offset = i64::try_from(window.offset)
+        .map_err(|_| DbError::Validation("offset exceeds database integer range".into()))?;
     let order_clause = build_order(dialect, sorts);
     let mut pw = PlaceholderWriter::new(dialect);
     pw.counter = params.len();
@@ -27,7 +50,6 @@ pub fn build_select(
     let offset_ph = pw.next();
 
     let pagination = dialect.pagination_clause(&limit_ph, &offset_ph);
-    let target = qualify(dialect, schema, table);
 
     let sql = format!("SELECT * FROM {target}{}{}{pagination}", where_clause, order_clause,);
 
@@ -45,7 +67,15 @@ pub fn build_count(
     table: &str,
     filters: &[TableFilter],
 ) -> (String, Vec<QueryParam>) {
-    let (where_clause, params) = build_where(dialect, filters);
+    build_count_where(dialect, schema, table, build_where(dialect, filters))
+}
+
+pub(super) fn build_count_where(
+    dialect: &dyn SqlDialect,
+    schema: &str,
+    table: &str,
+    (where_clause, params): (String, Vec<QueryParam>),
+) -> (String, Vec<QueryParam>) {
     let target = qualify(dialect, schema, table);
 
     let sql = format!("SELECT COUNT(*) FROM {target}{}", where_clause,);

@@ -1,4 +1,4 @@
-use super::{TableDataMutation, TableDataService};
+use super::{MutationStatementPreview, TableDataMutation, TableDataService};
 use crate::domain::connection::ConnectionId;
 use crate::domain::error::DbError;
 use crate::domain::safety::ConnectionSafetyPolicy;
@@ -88,6 +88,22 @@ impl<'a> TableMutationExecution<'a> {
             .map_err(|error| self.validation_failure(error))
     }
 
+    pub(super) fn preview(&self) -> Result<Vec<MutationStatementPreview>, DbError> {
+        let handle = self.service.resolve_handle(self.connection_id)?;
+        let dialect = self.service.connector.dialect(&handle)?;
+        let indexed_mutations = self.indexed_mutations();
+        let statements = self.build_statements(dialect.as_ref(), &indexed_mutations)?;
+        Ok(indexed_mutations
+            .iter()
+            .zip(statements)
+            .map(|((mutation_index, _), statement)| MutationStatementPreview {
+                mutation_index: *mutation_index,
+                sql: statement.sql,
+                params: statement.params,
+            })
+            .collect())
+    }
+
     fn ensure_writable(&self, policy: &ConnectionSafetyPolicy) -> Result<(), DbError> {
         if policy.read_only {
             return Err(DbError::QueryFailed(
@@ -137,9 +153,17 @@ impl<'a> TableMutationExecution<'a> {
                     TableDataMutation::Delete { pk_columns, pk_values } => {
                         super::sql_builder::build_delete(dialect, self.schema, self.table, pk_columns, pk_values)
                     }
-                    TableDataMutation::Insert { columns, values } => {
-                        super::sql_builder::build_insert(dialect, self.schema, self.table, columns, values)
-                    }
+                    TableDataMutation::Insert {
+                        columns,
+                        data_types,
+                        values,
+                    } => super::sql_builder::build_typed_insert(
+                        dialect,
+                        &super::sql_builder::qualify(dialect, self.schema, self.table),
+                        columns,
+                        data_types,
+                        values,
+                    ),
                 }?;
                 Ok(ParameterizedTransactionStatement {
                     sql,

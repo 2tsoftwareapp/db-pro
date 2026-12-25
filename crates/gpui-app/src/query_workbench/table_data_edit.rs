@@ -1,32 +1,36 @@
 use std::collections::HashSet;
 
-use db_pro_protocol::{RequestId, UiCell, UiQueryResult, UiTableInfo, UiTableMutation};
+use db_pro_protocol::{RequestId, UiCell, UiQueryResult, UiStatementPreview, UiTableInfo, UiTableMutation};
 use gpui_kit::component::{
     date_picker::{DatePickerEvent, DatePickerState},
     input::{InputState, TextareaState},
     time_field::TimePrecision,
 };
-use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Window};
+use gpui_kit::{App, AppContext as _, Context, Entity, Focusable as _, Subscription, Window};
 
 use super::QueryWorkbench;
 
+pub(in crate::query_workbench) mod conflict;
 mod deletion;
 mod identity;
 pub(in crate::query_workbench) mod insertion;
+pub(in crate::query_workbench) mod review;
 pub(in crate::query_workbench) mod values;
+use conflict::StagedConflict;
 use identity::{editable_column, row_key};
 use insertion::{InsertChange, InsertRowForm};
-use values::{format_cell_preview, CellEditorHint};
+use values::CellEditorHint;
 
 #[cfg(test)]
 #[path = "tests/table_data_edit_tests.rs"]
-mod tests;
+pub(super) mod tests;
 
-pub(super) struct StagedDiffEntry {
-    pub(super) row_label: String,
-    pub(super) column: String,
-    pub(super) before: String,
-    pub(super) after: String,
+/// The statements the staged changes would run, as built by the open connection.
+pub(super) struct StagedSqlPreview {
+    /// The changes this preview was asked for; other changes need a new one.
+    pub(super) changes: Vec<UiTableMutation>,
+    pub(super) request: Option<RequestId>,
+    pub(super) statements: Result<Vec<UiStatementPreview>, String>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -71,8 +75,13 @@ pub(super) struct TableDataEdit {
     pub(super) apply_request: Option<RequestId>,
     pub(super) outcome_unknown: bool,
     pub(super) refreshed_after_unknown: bool,
-    pub(super) conflict_requires_discard: bool,
+    conflict: Option<StagedConflict>,
+    pub(super) sql_preview: Option<StagedSqlPreview>,
     pub(super) error: Option<String>,
+    /// The closed cell editor had the keyboard, so the grid takes it back.
+    pub(super) return_focus: bool,
+    /// Set when a new row was staged, until the grid has scrolled to it.
+    pub(super) insert_staged: bool,
 }
 
 impl TableDataEdit {
@@ -93,8 +102,11 @@ impl TableDataEdit {
             apply_request: None,
             outcome_unknown: false,
             refreshed_after_unknown: false,
-            conflict_requires_discard: false,
+            conflict: None,
+            sql_preview: None,
             error: None,
+            return_focus: false,
+            insert_staged: false,
         }
     }
 
@@ -225,9 +237,15 @@ impl TableDataEdit {
             CellEditor::Binary(editor)
         } else {
             let editor = cx.new(|cx| InputState::new(window, cx).placeholder("Enter value"));
-            editor.update(cx, |input, cx| input.set_value(raw, window, cx));
-            if matches!(hint, CellEditorHint::Date | CellEditorHint::DateTime) {
-                let is_datetime = hint == CellEditorHint::DateTime;
+            editor.update(cx, |input, cx| {
+                input.set_value(raw, window, cx);
+                input.focus(window, cx);
+            });
+            if matches!(
+                hint,
+                CellEditorHint::Date | CellEditorHint::DateTime | CellEditorHint::ZonedDateTime
+            ) {
+                let is_datetime = hint != CellEditorHint::Date;
                 let picker = cx.new(|cx| {
                     let state = DatePickerState::new(window, cx).date_format("%Y-%m-%d");
                     if is_datetime {
@@ -240,8 +258,14 @@ impl TableDataEdit {
                 let fmt = if is_datetime { "%Y-%m-%d %H:%M:%S" } else { "%Y-%m-%d" };
                 let sub = cx.subscribe_in(&picker, window, move |_, _, event: &DatePickerEvent, window, cx| {
                     let DatePickerEvent::Change(dt) = event;
-                    if let Some(formatted) = dt.format(fmt) {
-                        editor_for_sync.update(cx, |input, cx| input.set_value(formatted.to_string(), window, cx));
+                    let picked = dt.format(fmt).map(|picked| picked.to_string());
+                    let picked = if hint == CellEditorHint::ZonedDateTime {
+                        picked.and_then(|picked| values::zoned_timestamp(&picked))
+                    } else {
+                        picked
+                    };
+                    if let Some(picked) = picked {
+                        editor_for_sync.update(cx, |input, cx| input.set_value(picked, window, cx));
                         cx.notify();
                     }
                 });
@@ -264,7 +288,16 @@ impl TableDataEdit {
         }
     }
 
+    pub(super) fn editor_focused(&self, window: &Window, cx: &App) -> bool {
+        match &self.editor {
+            Some(CellEditor::Text(editor)) => editor.focus_handle(cx).is_focused(window),
+            Some(CellEditor::Binary(editor)) => editor.focus_handle(cx).is_focused(window),
+            None => false,
+        }
+    }
+
     pub(super) fn cancel_edit(&mut self) {
+        self.return_focus |= self.editor.is_some();
         self.editing_cell = None;
         self.editor = None;
         self.editor_hint = CellEditorHint::Plain;
@@ -304,18 +337,23 @@ impl TableDataEdit {
         self.stage_cell_value(result, info, row, column, UiCell::Null)
     }
 
+    /// Stages pasted text over the given rows and columns, all of it or nothing.
     pub(super) fn stage_pasted_cells(
         &mut self,
         result: &UiQueryResult,
         info: &UiTableInfo,
-        row: usize,
-        column: usize,
+        rows: &[usize],
+        columns: &[usize],
         values: &[Vec<String>],
     ) -> Result<(), String> {
         let staged_before = self.staged.clone();
         for (row_offset, pasted_row) in values.iter().enumerate() {
             for (column_offset, value) in pasted_row.iter().enumerate() {
-                if let Err(error) = self.stage_edit(result, info, row + row_offset, column + column_offset, value) {
+                let staged = match (rows.get(row_offset), columns.get(column_offset)) {
+                    (Some(&row), Some(&column)) => self.stage_edit(result, info, row, column, value),
+                    _ => Err("The pasted cells do not fit in the rows and columns shown here".to_owned()),
+                };
+                if let Err(error) = staged {
                     self.staged = staged_before;
                     return Err(error);
                 }
@@ -470,37 +508,21 @@ impl TableDataEdit {
         coords
     }
 
-    pub(super) fn staged_diff_entries(&self) -> Vec<StagedDiffEntry> {
-        let mut entries = Vec::new();
-        for row in &self.staged {
-            let row_label = row
-                .key
-                .columns
-                .iter()
-                .zip(row.key.values.iter())
-                .map(|(col, val)| format!("{col}={}", format_cell_preview(val)))
-                .collect::<Vec<_>>()
-                .join(", ");
-            for cell in &row.cells {
-                entries.push(StagedDiffEntry {
-                    row_label: row_label.clone(),
-                    column: cell.column.clone(),
-                    before: format_cell_preview(&cell.original),
-                    after: format_cell_preview(&cell.value),
-                });
-            }
-        }
-        entries
+    /// Whether rows can be edited now, apart from an edit already open.
+    pub(super) fn accepts_changes(&self) -> bool {
+        !self.is_pending() && !self.outcome_unknown && self.conflict.is_none()
     }
 
     pub(super) fn clear(&mut self) {
         self.staged.clear();
         self.clear_deletes();
         self.clear_inserts();
+        self.return_focus |= self.review_open;
         self.review_open = false;
         self.outcome_unknown = false;
         self.refreshed_after_unknown = false;
-        self.conflict_requires_discard = false;
+        self.conflict = None;
+        self.sql_preview = None;
         self.apply_request = None;
         self.error = None;
         self.cancel_edit();

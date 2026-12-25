@@ -3,12 +3,12 @@ use std::sync::Arc;
 use crate::domain::change_journal::{Operation, RowImage};
 use crate::domain::connection::ConnectionId;
 use crate::domain::error::DbError;
-use crate::domain::query::{CellValue, QueryResult};
+use crate::domain::query::{CellValue, QueryParam, QueryResult};
 use crate::domain::safety::ConnectionSafetyPolicy;
 use crate::ports::{ConnectionRepository, DbConnector};
 
 use super::registry::ConnectionRegistry;
-use super::sql_builder::{self, SortClause, TableFilter};
+use super::sql_builder::{self, RowCondition, SortClause, TableFilter};
 use table_mutation_execution::TableMutationExecution;
 
 #[path = "table_mutation_execution.rs"]
@@ -30,8 +30,18 @@ pub enum TableDataMutation {
     },
     Insert {
         columns: Vec<String>,
+        /// Empty when the caller does not know them.
+        data_types: Vec<String>,
         values: Vec<CellValue>,
     },
+}
+
+/// One generated statement and the staged mutation it came from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MutationStatementPreview {
+    pub mutation_index: usize,
+    pub sql: String,
+    pub params: Vec<QueryParam>,
 }
 
 /// Bind identities travel with the commit, so drivers never parse generated SQL.
@@ -62,7 +72,7 @@ fn row_image(columns: &[String], values: &[CellValue]) -> RowImage {
 impl TableDataMutation {
     fn journal_target(&self) -> (Operation, RowImage) {
         match self {
-            Self::Insert { columns, values } => (Operation::Insert, row_image(columns, values)),
+            Self::Insert { columns, values, .. } => (Operation::Insert, row_image(columns, values)),
             Self::Update {
                 pk_columns, pk_values, ..
             } => (Operation::Update, row_image(pk_columns, pk_values)),
@@ -126,26 +136,51 @@ impl TableDataService {
     ) -> Result<(QueryResult, u64), DbError> {
         let handle = self.resolve_handle(connection_id)?;
         let dialect = self.connector.dialect(&handle)?;
+        let select = sql_builder::build_select(dialect.as_ref(), schema, table, filters, sorts, limit, offset)?;
+        let count = sql_builder::build_count(dialect.as_ref(), schema, table, filters);
+        self.read_page(&handle, select, count).await
+    }
 
-        let (select_sql, select_params) =
-            sql_builder::build_select(dialect.as_ref(), schema, table, filters, sorts, limit, offset)?;
-        let (count_sql, count_params) = sql_builder::build_count(dialect.as_ref(), schema, table, filters);
+    /// Reads one page of rows matching a boolean condition, with the total match count.
+    // allow: same flat grid request as `fetch_rows`, with a condition tree instead of a filter list.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn fetch_rows_matching(
+        &self,
+        connection_id: &ConnectionId,
+        schema: &str,
+        table: &str,
+        condition: Option<&RowCondition>,
+        sorts: &[SortClause],
+        limit: u64,
+        offset: u64,
+    ) -> Result<(QueryResult, u64), DbError> {
+        let handle = self.resolve_handle(connection_id)?;
+        let dialect = self.connector.dialect(&handle)?;
+        let select = sql_builder::build_select_matching(
+            dialect.as_ref(),
+            schema,
+            table,
+            condition,
+            sorts,
+            sql_builder::RowWindow { limit, offset },
+        )?;
+        let count = sql_builder::build_count_matching(dialect.as_ref(), schema, table, condition)?;
+        self.read_page(&handle, select, count).await
+    }
 
-        let count_result = self.connector.query(&handle, &count_sql, &count_params).await?;
+    async fn read_page(
+        &self,
+        handle: &crate::domain::connection::ConnectionHandle,
+        (select_sql, select_params): (String, Vec<QueryParam>),
+        (count_sql, count_params): (String, Vec<QueryParam>),
+    ) -> Result<(QueryResult, u64), DbError> {
+        let count_result = self.connector.query(handle, &count_sql, &count_params).await?;
         count_result.validate().map_err(DbError::QueryFailed)?;
-        let data_result = self.connector.query(&handle, &select_sql, &select_params).await?;
+        let data_result = self.connector.query(handle, &select_sql, &select_params).await?;
         data_result.validate().map_err(DbError::QueryFailed)?;
 
         let total_count = parse_total_count(&count_result)?;
-
-        let duration_ms = data_result.duration_ms;
-        Ok((
-            QueryResult {
-                duration_ms,
-                ..data_result
-            },
-            total_count,
-        ))
+        Ok((data_result, total_count))
     }
 
     pub async fn fetch_row_by_pk(
@@ -289,6 +324,18 @@ impl TableDataService {
         TableMutationExecution::new(self, connection_id, schema, table, mutations)
             .execute()
             .await
+    }
+
+    /// The statements `apply_mutations` would run for these changes, in execution
+    /// order, without touching the database.
+    pub fn preview_mutations(
+        &self,
+        connection_id: &ConnectionId,
+        schema: &str,
+        table: &str,
+        mutations: &[TableDataMutation],
+    ) -> Result<Vec<MutationStatementPreview>, DbError> {
+        TableMutationExecution::new(self, connection_id, schema, table, mutations).preview()
     }
 
     fn resolve_handle(

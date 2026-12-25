@@ -497,10 +497,14 @@ impl QueryWorkbench {
             }
             SidebarMenuAction::SortAscending | SidebarMenuAction::SortDescending => {
                 if self.show_table_rows((schema, table), window, cx) {
-                    self.sort_table_preview(Some(UiTableDataSort {
-                        column: name.clone(),
-                        descending: action == SidebarMenuAction::SortDescending,
-                    }));
+                    self.sort_table_preview(
+                        Some(UiTableDataSort {
+                            column: name.clone(),
+                            descending: action == SidebarMenuAction::SortDescending,
+                        }),
+                        window,
+                        cx,
+                    );
                 }
             }
             SidebarMenuAction::ColumnStats => {

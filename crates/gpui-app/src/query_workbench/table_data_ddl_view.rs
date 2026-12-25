@@ -46,7 +46,7 @@ pub(super) fn render_table_ddl_body(
 }
 
 fn render_ddl_sql_content(sql: &str, driver: &str, cx: &mut Context<QueryWorkbench>) -> AnyElement {
-    let runs = ddl_highlight_runs(sql, driver, cx);
+    let runs = sql_highlights(sql, driver, cx);
     div()
         .flex()
         .flex_col()
@@ -173,7 +173,11 @@ fn render_ddl_error(error: &str, cx: &mut Context<QueryWorkbench>) -> AnyElement
         .into_any_element()
 }
 
-fn ddl_highlight_runs(sql: &str, driver: &str, cx: &gpui_kit::App) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
+pub(super) fn sql_highlights(
+    sql: &str,
+    driver: &str,
+    cx: &gpui_kit::App,
+) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
     let dialect = SqlSyntaxDialect::from_driver_name(driver);
     let theme = cx.theme();
     tokenize_sql(sql, dialect)

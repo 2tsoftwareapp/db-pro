@@ -135,6 +135,27 @@ pub const QUERY_COLUMN_WIDTH: f32 = 180.0;
 pub const QUERY_TEMPORAL_COLUMN_WIDTH: f32 = 232.0;
 pub const QUERY_PLAN_MESSAGES_WIDTH: f32 = 400.0;
 
+// ── Data grid ───────────────────────────────────────────────────────────────
+
+/// Row number column; it grows when it also names the state of staged rows.
+pub const GRID_ROW_NUMBER_WIDTH: f32 = 72.0;
+pub const GRID_ROW_STATE_WIDTH: f32 = 148.0;
+pub const GRID_COLUMN_MIN_WIDTH: f32 = 128.0;
+pub const GRID_COLUMN_MAX_WIDTH: f32 = 280.0;
+/// Average advance of the header font, used to fit a column to its header.
+pub const GRID_HEADER_CHAR_WIDTH: f32 = 7.5;
+pub const GRID_HEADER_PADDING: f32 = 64.0;
+/// The calendar button inside a date cell, without room for a value.
+pub const GRID_DATE_BUTTON_WIDTH: f32 = 32.0;
+pub const GRID_MENU_WIDTH: f32 = 280.0;
+pub const GRID_MENU_HEIGHT: f32 = 320.0;
+pub const GRID_SEARCH_WIDTH: f32 = 176.0;
+pub const GRID_INSPECTOR_WIDTH: f32 = 272.0;
+pub const GRID_REVIEW_HEIGHT: f32 = 248.0;
+pub const GRID_DIALOG_WIDTH: f32 = 448.0;
+pub const GRID_DIALOG_LIST_HEIGHT: f32 = 176.0;
+pub const GRID_JSON_HEIGHT: f32 = 192.0;
+
 // ── Query history ───────────────────────────────────────────────────────────
 
 pub const HISTORY_ROW_HEIGHT: f32 = 32.0;

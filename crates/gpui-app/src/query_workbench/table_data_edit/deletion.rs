@@ -16,16 +16,8 @@ impl TableDataEdit {
     }
 
     pub(in crate::query_workbench) fn close_delete_confirmation(&mut self) {
+        self.return_focus |= self.delete_confirmation_open;
         self.delete_confirmation_open = false;
-    }
-
-    pub(in crate::query_workbench) fn is_row_delete_staged(
-        &self,
-        result: &UiQueryResult,
-        info: &UiTableInfo,
-        row: usize,
-    ) -> bool {
-        row_key(result, info, row).is_ok_and(|key| self.staged_deletes.contains(&key))
     }
 
     pub(in crate::query_workbench) fn toggle_row_delete(

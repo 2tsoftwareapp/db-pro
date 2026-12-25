@@ -11,6 +11,24 @@ pub fn build_insert(
     columns: &[String],
     values: &[CellValue],
 ) -> Result<(String, Vec<QueryParam>), DbError> {
+    build_typed_insert(dialect, &qualify(dialect, schema, table), columns, &[], values)
+}
+
+/// `data_types` lets the dialect cast a value whose type has no bind form; it may be empty.
+pub fn build_typed_insert(
+    dialect: &dyn SqlDialect,
+    target: &str,
+    columns: &[String],
+    data_types: &[String],
+    values: &[CellValue],
+) -> Result<(String, Vec<QueryParam>), DbError> {
+    if !data_types.is_empty() && data_types.len() != columns.len() {
+        return Err(DbError::Validation(format!(
+            "column type count ({}) does not match insert column count ({})",
+            data_types.len(),
+            columns.len()
+        )));
+    }
     if columns.len() != values.len() {
         return Err(DbError::Validation(format!(
             "column count ({}) does not match value count ({})",
@@ -27,16 +45,36 @@ pub fn build_insert(
         .collect::<Vec<_>>()
         .join(", ");
     let mut placeholders = PlaceholderWriter::new(dialect);
+    let mut params = Vec::with_capacity(values.len());
     let value_list = values
         .iter()
-        .map(|_| placeholders.next())
+        .enumerate()
+        .map(|(index, value)| {
+            let data_type = data_types.get(index).map_or("", String::as_str);
+            written_value(&mut placeholders, &mut params, value, data_type)
+        })
         .collect::<Vec<_>>()
         .join(", ");
-    let target = qualify(dialect, schema, table);
-
     let sql = format!("INSERT INTO {target} ({column_list}) VALUES ({value_list})");
-    let params = values.iter().map(super::cell_to_param).collect();
     Ok((sql, params))
+}
+
+/// The SQL for one value being written, binding it when it has to be bound.
+///
+/// A NULL for a typed column is spelled out. Bound, it has to carry some type, and
+/// PostgreSQL refuses a text NULL for a numeric or date column.
+fn written_value(
+    placeholders: &mut PlaceholderWriter<'_>,
+    params: &mut Vec<QueryParam>,
+    value: &CellValue,
+    data_type: &str,
+) -> String {
+    if matches!(value, CellValue::Null) && !data_type.is_empty() {
+        return "NULL".to_owned();
+    }
+    params.push(super::cell_to_param(value));
+    let placeholder = placeholders.next();
+    placeholders.dialect().update_value_expression(&placeholder, data_type)
 }
 
 pub fn build_update(
@@ -103,12 +141,13 @@ fn build_update_inner(
 
     let mut placeholders = PlaceholderWriter::new(dialect);
     let data_types = original.map(|(_, data_types)| data_types);
+    let mut params = Vec::with_capacity(values.len() + pk_values.len());
     let set_parts = columns
         .iter()
         .enumerate()
         .map(|(index, column)| {
             let data_type = data_types.map_or("", |types| types[index].as_str());
-            let expression = dialect.update_value_expression(&placeholders.next(), data_type);
+            let expression = written_value(&mut placeholders, &mut params, &values[index], data_type);
             format!("{} = {expression}", dialect.quote_identifier(column))
         })
         .collect::<Vec<_>>();
@@ -139,7 +178,6 @@ fn build_update_inner(
         where_parts.join(" AND ")
     );
 
-    let mut params = values.iter().map(super::cell_to_param).collect::<Vec<_>>();
     params.extend(pk_values.iter().map(super::cell_to_param));
     params.extend(original_params);
     Ok((sql, params))

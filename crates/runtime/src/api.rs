@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
-use db_pro_core::application::sql_builder::{SortClause, TableFilter};
+use db_pro_core::application::sql_builder::{RowCondition, SortClause};
 use db_pro_core::application::{
     AuditService, BackupService, ConnectionRegistry, ConnectionService, DataDiffService, ExportService,
-    MonitoringService, QueryService, RlsService, SchemaService, TableDataMutation, TableDataService, UserService,
+    MonitoringService, MutationStatementPreview, QueryService, RlsService, SchemaService, TableDataMutation,
+    TableDataService, UserService,
 };
 use db_pro_core::domain::backup::{BackupOptions, BackupResult, RestoreOptions};
 use db_pro_core::domain::connection::{Connection, ConnectionConfig, ConnectionId};
@@ -828,7 +829,7 @@ impl TableDataApi {
         Self { service }
     }
 
-    // allow: typed facade mirrors the fetch_rows signature of core service (filtering/sorting/pagination)
+    // allow: typed facade mirrors the core service signature (condition/sorting/pagination)
     // — bundling into a struct would require synchronized changes across core without reducing underlying parameters.
     #[allow(clippy::too_many_arguments)]
     pub async fn fetch_rows(
@@ -836,14 +837,14 @@ impl TableDataApi {
         connection_id: &str,
         schema: &str,
         table: &str,
-        filters: &[TableFilter],
+        condition: Option<&RowCondition>,
         sorts: &[SortClause],
         limit: u64,
         offset: u64,
     ) -> Result<(QueryResult, u64), DbErrorDto> {
         let connection_id = parse_connection_id(connection_id)?;
         self.service
-            .fetch_rows(&connection_id, schema, table, filters, sorts, limit, offset)
+            .fetch_rows_matching(&connection_id, schema, table, condition, sorts, limit, offset)
             .await
             .map_err(Into::into)
     }
@@ -953,6 +954,19 @@ impl TableDataApi {
         self.service
             .apply_mutations(&connection_id, schema, table, mutations)
             .await
+            .map_err(Into::into)
+    }
+
+    pub fn preview_mutations(
+        &self,
+        connection_id: &str,
+        schema: &str,
+        table: &str,
+        mutations: &[TableDataMutation],
+    ) -> Result<Vec<MutationStatementPreview>, DbErrorDto> {
+        let connection_id = parse_connection_id(connection_id)?;
+        self.service
+            .preview_mutations(&connection_id, schema, table, mutations)
             .map_err(Into::into)
     }
 
