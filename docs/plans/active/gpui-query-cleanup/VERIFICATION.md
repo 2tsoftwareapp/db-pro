@@ -8,7 +8,7 @@ Baseline: `main` @ 379a7c6, clippy sạch, 238 test của `db-pro-gpui` pass.
 | `cargo clippy --workspace --all-targets -- -D warnings` | sạch |
 | `cargo test -p db-pro-gpui` | 243 pass, 0 fail |
 | `cargo test --workspace --no-fail-fast` | 1364 pass, 1 fail, 105 ignored |
-| `python3 tools/cc-scan.py . --fail-on error` | fail: 3 lỗi, bằng `main`, không có lỗi mới |
+| `python3 tools/cc-scan.py . --fail-on error` | pass, sau khi mang commit `cda44f6` của PR #664 sang (`main` đang fail 3 lỗi) |
 
 Test fail là `delete_secret_reports_a_store_that_could_not_delete` trong `db-pro-infrastructure`, crate không bị sửa.
 Test dựa vào thư mục chỉ đọc, mà môi trường chạy bằng root nên vẫn ghi được.

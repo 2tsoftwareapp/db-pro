@@ -22,7 +22,7 @@ Tách các hàm quá lớn trong `query_workbench` trước khi dựng lại gia
 ## Ngoài phạm vi
 
 - `activity_rail.rs`, `islands_shell.rs`, `status_bar.rs`: được viết lại ở nhánh khung app.
-- `islands_welcome_center.rs`, `workspace_tabs_view.rs`: đã tách ở PR #664.
+- `islands_welcome_center.rs`, `workspace_tabs_view.rs`: chỉ mang nguyên commit `cda44f6` của PR #664 sang, vì thiếu nó thì `cc-scan` đang fail trên `main`.
 - Runtime, protocol và hành vi database.
 
 ## Provider
