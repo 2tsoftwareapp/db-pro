@@ -275,6 +275,8 @@ impl QueryWorkbench {
         }
         let body = if self.table_preview.is_some() {
             padded_surface(self.render_table_data_preview(window, cx).into_any_element())
+        } else if self.shows_history() {
+            self.render_history(window, cx)
         } else {
             self.render_query_surface(window, cx)
         };

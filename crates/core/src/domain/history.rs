@@ -21,11 +21,51 @@ impl QueryHistoryStatus {
     }
 }
 
+/// Part of the app that sent a statement to the database.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuerySource {
+    Editor,
+    DataTools,
+    SavedTask,
+    /// The AI agent, with or without a confirmation by the user.
+    Agent,
+    /// DB Pro itself: sample data, or more rows of a statement that is already recorded.
+    App,
+}
+
+impl QuerySource {
+    pub const ALL: [Self; 5] = [Self::Editor, Self::DataTools, Self::SavedTask, Self::Agent, Self::App];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Editor => "editor",
+            Self::DataTools => "data_tools",
+            Self::SavedTask => "saved_task",
+            Self::Agent => "agent",
+            Self::App => "app",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|source| source.as_str() == value)
+    }
+
+    /// Whether the statement is one the user wrote and started or scheduled.
+    pub fn is_user_run(self) -> bool {
+        match self {
+            Self::Editor | Self::DataTools | Self::SavedTask => true,
+            Self::Agent | Self::App => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QueryHistory {
     pub id: uuid::Uuid,
     pub connection_id: ConnectionId,
     pub sql: String,
+    /// When the statement started.
     pub executed_at: chrono::DateTime<chrono::Utc>,
     pub duration_ms: u64,
     pub row_count: u64,
@@ -34,6 +74,10 @@ pub struct QueryHistory {
     pub status: QueryHistoryStatus,
     /// Server error text for a failed statement, already credential-redacted (#600).
     pub error_message: Option<String>,
+    /// SQLSTATE of the failure, when the engine reported one.
+    pub sqlstate: Option<String>,
+    /// `None` for entries saved before the source was recorded.
+    pub source: Option<QuerySource>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -417,8 +417,9 @@ pub(crate) fn query_history_entry(
         },
         row_count: Some(entry.row_count),
         affected_rows: None,
-        error_code: None,
+        error_code: entry.sqlstate,
         error_summary: entry.error_message,
+        source: entry.source,
     }
 }
 

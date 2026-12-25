@@ -1,6 +1,7 @@
 //! User intents: previews, script building, staged writes and exports.
 
 use super::masking::MaskChoice;
+use db_pro_core::domain::history::QuerySource;
 use db_pro_core::domain::safety::{classify_script_safety, StatementSafety};
 use db_pro_core::domain::synthetic_data::generate_preview;
 use db_pro_protocol::UiCommand;
@@ -200,6 +201,7 @@ impl DataToolsPanel {
             max_rows: None,
             schema: None,
             session_id: None,
+            source: QuerySource::DataTools,
         }) {
             self.export_query_request = Some(request_id);
             self.export_applied = Some(self.export_settings(cx));
@@ -251,6 +253,7 @@ impl DataToolsPanel {
             sql: pending.sql.clone(),
             schema: None,
             session_id: None,
+            source: QuerySource::DataTools,
         }) {
             self.write_request = Some(request_id);
             self.notice = Some(format!("{} running…", pending.kind_label));

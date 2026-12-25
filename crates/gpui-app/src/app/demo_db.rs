@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use db_pro_core::domain::history::QuerySource;
 use db_pro_protocol::{UiCommand, UiConnectionDraft, UiDriver, UiSslMode};
 use gpui_kit::{Context, Window};
 
@@ -161,6 +162,7 @@ impl MigrationShell {
             sql: DEMO_SEED_SQL.to_owned(),
             schema: None,
             session_id: None,
+            source: QuerySource::App,
         });
         let refresh_id = self.bridge.next_request_id();
         let _ = self.bridge.send(UiCommand::IntrospectSchema {

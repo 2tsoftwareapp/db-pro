@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use db_pro_core::domain::connection::ConnectionId;
 use db_pro_core::domain::error::DbError;
-use db_pro_core::domain::history::{QueryHistory, QueryHistoryStatus};
+use db_pro_core::domain::history::{QueryHistory, QueryHistoryStatus, QuerySource};
 use db_pro_core::ports::{NewQueryHistory, QueryHistoryRepository};
 
 use super::store::SQLiteMetaStore;
@@ -10,17 +10,18 @@ use super::store::SQLiteMetaStore;
 impl QueryHistoryRepository for SQLiteMetaStore {
     async fn save<'a>(&self, entry: NewQueryHistory<'a>) -> Result<(), DbError> {
         let id = uuid::Uuid::new_v4().to_string();
-        let executed_at = chrono::Utc::now().to_rfc3339();
+        let duration_ms = entry.result.map_or(0, |result| result.duration_ms);
+        let executed_at = started_at(chrono::Utc::now(), duration_ms).to_rfc3339();
         self.actor
             .raw_query(
                 // cc-scan:allow LINE_TOO_LONG — literal must not wrap
-                "INSERT INTO query_history (id, connection_id, sql, executed_at, duration_ms, row_count, database, schema, success, error_message, status) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)".into(),
+                "INSERT INTO query_history (id, connection_id, sql, executed_at, duration_ms, row_count, database, schema, success, error_message, status, sqlstate, source) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)".into(),
                 vec![
                     id,
                     entry.connection_id.to_string(),
                     entry.sql.into(),
                     executed_at,
-                    entry.result.map_or(0, |result| result.duration_ms).to_string(),
+                    duration_ms.to_string(),
                     entry.result.map_or(0, |result| result.row_count).to_string(),
                     entry.database.unwrap_or_default(),
                     entry.schema.unwrap_or_default(),
@@ -30,6 +31,8 @@ impl QueryHistoryRepository for SQLiteMetaStore {
                     // #600: prefer the redacted server error over a generic placeholder.
                     entry.error_message.unwrap_or_default(),
                     entry.status.as_str().into(),
+                    entry.sqlstate.unwrap_or_default(),
+                    entry.source.map(QuerySource::as_str).unwrap_or_default().into(),
                 ],
             )
             .await?;
@@ -37,12 +40,15 @@ impl QueryHistoryRepository for SQLiteMetaStore {
     }
 
     async fn list(&self, connection_id: &ConnectionId, limit: u32) -> Result<Vec<QueryHistory>, DbError> {
+        let hidden = QuerySource::ALL.into_iter().filter(|source| !source.is_user_run());
+        let mut params = vec![connection_id.to_string(), limit.to_string()];
+        params.extend(hidden.map(|source| source.as_str().to_owned()));
         let rows = self
             .actor
             .raw_query(
                 // cc-scan:allow LINE_TOO_LONG — literal must not wrap
-                "SELECT id, connection_id, sql, executed_at, duration_ms, row_count, database, schema, success, error_message, status FROM query_history WHERE connection_id = ?1 ORDER BY executed_at DESC LIMIT ?2".into(),
-                vec![connection_id.to_string(), limit.to_string()],
+                "SELECT id, connection_id, sql, executed_at, duration_ms, row_count, database, schema, success, error_message, status, sqlstate, source FROM query_history WHERE connection_id = ?1 AND COALESCE(source, '') NOT IN (?3, ?4) ORDER BY executed_at DESC LIMIT ?2".into(),
+                params,
             )
             .await?;
         let mut history = Vec::new();
@@ -68,7 +74,18 @@ fn parse_history_row(row: &[String]) -> Result<QueryHistory, DbError> {
         schema: if row[7].is_empty() { None } else { Some(row[7].clone()) },
         status: history_status(row)?,
         error_message: row.get(9).filter(|value| !value.is_empty()).cloned(),
+        sqlstate: row.get(11).filter(|value| !value.is_empty()).cloned(),
+        source: row.get(12).and_then(|value| QuerySource::parse(value)),
     })
+}
+
+/// Entries are saved when a statement ends, but listed by when it started.
+fn started_at(ended_at: chrono::DateTime<chrono::Utc>, duration_ms: u64) -> chrono::DateTime<chrono::Utc> {
+    i64::try_from(duration_ms)
+        .ok()
+        .and_then(chrono::Duration::try_milliseconds)
+        .and_then(|duration| ended_at.checked_sub_signed(duration))
+        .unwrap_or(ended_at)
 }
 
 fn history_status(row: &[String]) -> Result<QueryHistoryStatus, DbError> {

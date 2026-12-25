@@ -135,6 +135,17 @@ pub const QUERY_COLUMN_WIDTH: f32 = 180.0;
 pub const QUERY_TEMPORAL_COLUMN_WIDTH: f32 = 232.0;
 pub const QUERY_PLAN_MESSAGES_WIDTH: f32 = 400.0;
 
+// ── Query history ───────────────────────────────────────────────────────────
+
+pub const HISTORY_ROW_HEIGHT: f32 = 32.0;
+/// Fits a date with hours and minutes, for entries of another day.
+pub const HISTORY_TIME_WIDTH: f32 = 108.0;
+pub const HISTORY_OUTCOME_WIDTH: f32 = 176.0;
+pub const HISTORY_SEARCH_WIDTH: f32 = 224.0;
+pub const HISTORY_DETAILS_WIDTH: f32 = 320.0;
+pub const HISTORY_DETAILS_MIN_WIDTH: f32 = 260.0;
+pub const HISTORY_DETAILS_MAX_WIDTH: f32 = 640.0;
+
 // ── Onboarding layout ───────────────────────────────────────────────────────
 
 pub const WELCOME_CONTENT_WIDTH: f32 = 896.0;

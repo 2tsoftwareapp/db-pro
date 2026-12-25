@@ -2,6 +2,7 @@
 
 Canonical lifecycle: `BACKLOG → PLANNING → IMPLEMENTING → REVIEW → RUNTIME_VERIFY → COMPLETED`.
 
+- [GPUI query history](active/gpui-query-history/PLAN.md): `REVIEW` — Stitch screen 8: history tab with search, full SQL and details, insert or open without running; Linux runtime checked with PostgreSQL and SQLite, macOS pending.
 - [GPUI query editor](active/gpui-query-editor/PLAN.md): `REVIEW` — Stitch screen 3: per-statement run and explain, paged results, plan and error panes; Linux runtime checked with PostgreSQL and SQLite, macOS pending.
 - [GPUI app shell](active/gpui-app-shell/PLAN.md): `REVIEW` — Stitch screen 1: icon rail, title bar and status bar; Linux runtime checked with SQLite, PostgreSQL and MongoDB sample data, macOS pending.
 - [GPUI database explorer](active/gpui-explorer/PLAN.md): `REVIEW` — Stitch screen 2: schema tree with sequences and indexes, menus per object type, confirmed truncate and drop; Linux runtime checked with PostgreSQL and SQLite, macOS pending.

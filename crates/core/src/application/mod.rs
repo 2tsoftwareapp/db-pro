@@ -15,6 +15,7 @@ pub mod monitoring_service;
 pub mod object_mutation_service;
 pub mod object_sql_templates;
 pub mod query_progress;
+pub mod query_run;
 pub mod query_schema;
 pub mod query_service;
 pub mod query_session;
@@ -54,6 +55,7 @@ pub use migration_planner::MigrationPlanner;
 pub use monitoring_service::MonitoringService;
 pub use object_mutation_service::ObjectMutationService;
 pub use query_progress::{active_query_progress, report_statement_started, with_query_progress, QueryProgress};
+pub use query_run::{active_query_run, with_query_run, QueryRun};
 pub use query_schema::{active_query_schema, with_query_schema};
 #[cfg(test)]
 pub(crate) use query_service::history_sql_for_test;

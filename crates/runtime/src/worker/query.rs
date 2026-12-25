@@ -1,10 +1,12 @@
-use crate::QueryApi;
-use db_pro_core::domain::error::DbError;
+use crate::{DbErrorDto, QueryApi};
+use db_pro_core::application::{with_query_progress, with_query_run, with_query_session, QueryRun};
+use db_pro_core::domain::{error::DbError, history::QuerySource};
 
 use super::*;
 
 pub(super) struct QueryCancellation {
     sender: oneshot::Sender<()>,
+    run: QueryRun,
     query_api: QueryApi,
     connection_id: String,
 }
@@ -17,6 +19,7 @@ pub(super) struct ExecuteQueryArgs {
     pub(super) max_rows: Option<u64>,
     pub(super) schema: Option<String>,
     pub(super) session_id: Option<String>,
+    pub(super) source: QuerySource,
 }
 
 pub(super) struct ExecuteQueryMultiArgs {
@@ -25,6 +28,7 @@ pub(super) struct ExecuteQueryMultiArgs {
     pub(super) sql: String,
     pub(super) schema: Option<String>,
     pub(super) session_id: Option<String>,
+    pub(super) source: QuerySource,
 }
 
 pub(super) struct ExplainQueryArgs {
@@ -53,7 +57,58 @@ fn statement_progress(
     })
 }
 
+/// How long a cancelled statement may take to answer. Its real outcome is worth the wait: it
+/// goes to history, and a statement that finished first is not reported as cancelled.
+const CANCEL_SETTLE_TIME: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Waits for `run`, or after a cancel request for at most [`CANCEL_SETTLE_TIME`]; `None` means
+/// the database never answered.
+async fn run_until_cancelled<T>(
+    run: impl std::future::Future<Output = T>,
+    cancelled: oneshot::Receiver<()>,
+) -> Option<T> {
+    tokio::pin!(run);
+    tokio::select! {
+        result = &mut run => return Some(result),
+        _ = cancelled => {}
+    }
+    tokio::time::timeout(CANCEL_SETTLE_TIME, run).await.ok()
+}
+
+/// Whether a cancelled script ended early. An unknown commit outcome is reported as it is,
+/// because the user has to check it.
+fn script_was_stopped(result: &Result<db_pro_core::application::MultiQueryResult, DbErrorDto>) -> bool {
+    match result {
+        Ok(output) => output
+            .error
+            .as_ref()
+            .is_some_and(|(_, error)| !error.final_outcome_unknown()),
+        Err(_) => true,
+    }
+}
+
 impl Worker {
+    /// Makes the request cancellable; the receiver fires once the database accepted the cancel.
+    fn register_query_cancellation(
+        &self,
+        request_id: RuntimeRequestId,
+        connection_id: &str,
+        run: &QueryRun,
+    ) -> oneshot::Receiver<()> {
+        let (sender, cancelled) = oneshot::channel();
+        let cancellation = QueryCancellation {
+            sender,
+            run: run.clone(),
+            query_api: self.runtime.query_api(),
+            connection_id: connection_id.to_owned(),
+        };
+        self.query_cancellations
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(request_id, cancellation);
+        cancelled
+    }
+
     pub(super) fn execute_query(&self, args: ExecuteQueryArgs) {
         let ExecuteQueryArgs {
             request_id,
@@ -63,36 +118,28 @@ impl Worker {
             max_rows,
             schema,
             session_id,
+            source,
         } = args;
-        let (cancel_tx, cancel_rx) = oneshot::channel();
+        let run = QueryRun::new(source);
         let query_api = self.runtime.query_api();
-        self.query_cancellations
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(
-                request_id,
-                QueryCancellation {
-                    sender: cancel_tx,
-                    query_api: query_api.clone(),
-                    connection_id: connection_id.clone(),
-                },
-            );
+        let cancel_rx = self.register_query_cancellation(request_id, &connection_id, &run);
         let event_tx = self.event_tx.clone();
         let query_cancellations = Arc::clone(&self.query_cancellations);
         tokio::spawn(async move {
-            let result = tokio::select! {
-                result = db_pro_core::application::with_query_session(
-                    session_id.as_deref(),
-                    query_api.execute_page_with_params(
-                        &connection_id,
-                        &sql,
-                        &params,
-                        None,
-                        schema.as_deref(),
-                        max_rows,
-                    ),
-                ) => result,
-                _ = cancel_rx => Err(DbError::QueryCancelled.into()),
+            let started = std::time::Instant::now();
+            let execution = with_query_session(
+                session_id.as_deref(),
+                query_api.execute_page_with_params(&connection_id, &sql, &params, None, schema.as_deref(), max_rows),
+            );
+            let result = match run_until_cancelled(with_query_run(run.clone(), execution), cancel_rx).await {
+                Some(Err(_)) if run.is_cancel_requested() => Err(DbError::QueryCancelled.into()),
+                Some(result) => result,
+                None => {
+                    let abandoned =
+                        query_api.record_abandoned(&connection_id, &sql, schema.as_deref(), started.elapsed());
+                    with_query_run(run, abandoned).await;
+                    Err(DbError::QueryCancelled.into())
+                }
             };
             let event = match result {
                 Ok(page) => RuntimeEvent::QueryCompleted {
@@ -119,33 +166,34 @@ impl Worker {
             sql,
             schema,
             session_id,
+            source,
         } = args;
-        let (cancel_tx, cancel_rx) = oneshot::channel();
+        let run = QueryRun::new(source);
         let query_api = self.runtime.query_api();
-        self.query_cancellations
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(
-                request_id,
-                QueryCancellation {
-                    sender: cancel_tx,
-                    query_api: query_api.clone(),
-                    connection_id: connection_id.clone(),
-                },
-            );
+        let cancel_rx = self.register_query_cancellation(request_id, &connection_id, &run);
         let event_tx = self.event_tx.clone();
         let query_cancellations = Arc::clone(&self.query_cancellations);
         let progress = statement_progress(request_id, event_tx.clone());
         tokio::spawn(async move {
-            let result = tokio::select! {
-                result = db_pro_core::application::with_query_session(
-                    session_id.as_deref(),
-                    db_pro_core::application::with_query_progress(
-                        progress,
-                        query_api.execute_multi(&connection_id, &sql, None, schema.as_deref()),
-                    ),
-                ) => result,
-                _ = cancel_rx => Err(DbError::QueryCancelled.into()),
+            let started = std::time::Instant::now();
+            let execution = with_query_session(
+                session_id.as_deref(),
+                with_query_progress(
+                    progress,
+                    query_api.execute_multi(&connection_id, &sql, None, schema.as_deref()),
+                ),
+            );
+            let result = match run_until_cancelled(with_query_run(run.clone(), execution), cancel_rx).await {
+                Some(result) if run.is_cancel_requested() && script_was_stopped(&result) => {
+                    Err(DbError::QueryCancelled.into())
+                }
+                Some(result) => result,
+                None => {
+                    let abandoned =
+                        query_api.record_abandoned(&connection_id, &sql, schema.as_deref(), started.elapsed());
+                    with_query_run(run, abandoned).await;
+                    Err(DbError::QueryCancelled.into())
+                }
             };
             let event = match result {
                 Ok(output) => RuntimeEvent::QueryMultiCompleted { request_id, output },
@@ -170,24 +218,14 @@ impl Worker {
             schema,
             session_id,
         } = args;
-        let (cancel_tx, cancel_rx) = oneshot::channel();
         let query_api = self.runtime.query_api();
-        self.query_cancellations
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(
-                request_id,
-                QueryCancellation {
-                    sender: cancel_tx,
-                    query_api: query_api.clone(),
-                    connection_id: connection_id.clone(),
-                },
-            );
+        let cancel_rx =
+            self.register_query_cancellation(request_id, &connection_id, &QueryRun::new(QuerySource::Editor));
         let event_tx = self.event_tx.clone();
         let query_cancellations = Arc::clone(&self.query_cancellations);
         tokio::spawn(async move {
             let result = tokio::select! {
-                result = db_pro_core::application::with_query_session(
+                result = with_query_session(
                     session_id.as_deref(),
                     query_api.explain(&connection_id, &sql, &params, analyze, schema.as_deref()),
                 ) => result,
@@ -222,6 +260,7 @@ impl Worker {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .remove(&request_id);
         if let Some(query_cancellation) = query_cancellation {
+            query_cancellation.run.request_cancel();
             match query_cancellation
                 .query_api
                 .cancel(&query_cancellation.connection_id)
@@ -248,3 +287,7 @@ impl Worker {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests/query_tests.rs"]
+mod tests;

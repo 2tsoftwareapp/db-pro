@@ -29,7 +29,7 @@ impl QueryWorkbench {
     }
 
     pub(crate) fn format_active_query(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.active_tab().running_request.is_some() {
+        if self.shows_history() || self.active_tab().running_request.is_some() {
             return;
         }
         let driver = self.connection.driver.to_ascii_lowercase();

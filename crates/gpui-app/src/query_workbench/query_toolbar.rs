@@ -571,7 +571,7 @@ fn overflow_actions() -> [OverflowAction; 7] {
             this.saved_queries_expanded = !this.saved_queries_expanded;
         }),
         action("History", LucideIcon::Clock, |this, _, _| {
-            this.query_history_expanded = !this.query_history_expanded;
+            this.open_history();
         }),
     ]
 }

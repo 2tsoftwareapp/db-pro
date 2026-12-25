@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use db_pro_core::application::{MultiQueryResult, StatementResultKind};
+use db_pro_core::application::{with_query_run, MultiQueryResult, QueryRun, StatementResultKind};
 use db_pro_core::domain::agent::{
     allows_stale_document_version, execution_decision, AgentMode, AgentObjectRef, AgentSqlSafety, AgentTool,
     AgentToolInput, AgentToolOutput, AgentToolRequest, AgentToolResult, MAX_AGENT_COLUMNS_PER_TABLE,
@@ -11,6 +11,7 @@ use db_pro_core::domain::agent_context::{
     AgentColumnContext, AgentForeignKeyContext, AgentResultSummary, AgentTableContext,
 };
 use db_pro_core::domain::connection::ConnectionId;
+use db_pro_core::domain::history::QuerySource;
 
 use crate::{DbErrorDto, DbProRuntime};
 use async_trait::async_trait;
@@ -353,18 +354,19 @@ impl AgentToolExecutor {
             db_pro_core::domain::agent::AgentSqlSafety::ReadOnly
         );
         let mutation_guard = mutating.then(|| self.target_generation.mutation_dispatch_guard());
-        let output = self
-            .runtime
-            .query_api()
-            .execute_multi_with_expected_handle(
+        let query_api = self.runtime.query_api();
+        let output = with_query_run(
+            QueryRun::new(QuerySource::Agent),
+            query_api.execute_multi_with_expected_handle(
                 connection_id,
                 sql,
                 None,
                 context.session.schema.as_deref(),
                 expected_handle,
                 Some(self.target_generation.revocation()),
-            )
-            .await;
+            ),
+        )
+        .await;
         let outcome_unknown = mutation_output_outcome_unknown(&output);
         if let Some(guard) = mutation_guard {
             if !outcome_unknown {

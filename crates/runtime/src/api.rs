@@ -465,6 +465,21 @@ impl QueryApi {
             .map_err(Into::into)
     }
 
+    /// Record a statement that did not answer after a cancel request.
+    pub(crate) async fn record_abandoned(
+        &self,
+        connection_id: &str,
+        sql: &str,
+        schema: Option<&str>,
+        elapsed: std::time::Duration,
+    ) {
+        if let Ok(connection_id) = parse_connection_id(connection_id) {
+            self.service
+                .record_abandoned(&connection_id, sql, schema, elapsed)
+                .await;
+        }
+    }
+
     pub async fn history(&self, connection_id: &str, limit: u32) -> Result<Vec<QueryHistory>, DbErrorDto> {
         let connection_id = parse_connection_id(connection_id)?;
         self.service

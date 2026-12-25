@@ -41,6 +41,8 @@ async fn failed_statements_round_trip_through_history_600() {
             database: None,
             schema: None,
             error_message: Some("relation \"nope\" does not exist".to_owned()),
+            sqlstate: None,
+            source: None,
         })
         .await
         .unwrap();
@@ -56,4 +58,63 @@ async fn failed_statements_round_trip_through_history_600() {
         Some("relation \"nope\" does not exist")
     );
     assert_eq!(entries[0].duration_ms, 12);
+}
+
+async fn saved_store() -> super::SQLiteMetaStore {
+    let handle = crate::sqlite::actor::SqliteActor::spawn(":memory:").unwrap();
+    handle
+        .execute_statement(crate::meta::schema::SCHEMA.into())
+        .await
+        .unwrap();
+    crate::meta::migration::migrate(&handle).await.unwrap();
+    super::SQLiteMetaStore::from_handle(handle)
+}
+
+#[tokio::test]
+async fn history_lists_only_what_the_user_ran_and_keeps_unlabelled_entries() {
+    use super::*;
+
+    let store = saved_store().await;
+    let connection_id = ConnectionId::new();
+    let sources = QuerySource::ALL.into_iter().map(Some).chain([None]);
+    for source in sources {
+        let sql = source.map_or("unlabelled", QuerySource::as_str);
+        store
+            .save(NewQueryHistory {
+                connection_id: &connection_id,
+                sql,
+                result: None,
+                status: QueryHistoryStatus::Failed,
+                database: None,
+                schema: None,
+                error_message: None,
+                sqlstate: Some("42P01".to_owned()),
+                source,
+            })
+            .await
+            .unwrap();
+    }
+
+    let entries = store.list(&connection_id, 10).await.unwrap();
+    let mut listed: Vec<_> = entries.iter().map(|entry| (entry.sql.as_str(), entry.source)).collect();
+    listed.sort_by_key(|(sql, _)| *sql);
+    assert_eq!(
+        listed,
+        [
+            ("data_tools", Some(QuerySource::DataTools)),
+            ("editor", Some(QuerySource::Editor)),
+            ("saved_task", Some(QuerySource::SavedTask)),
+            ("unlabelled", None),
+        ]
+    );
+    assert!(entries.iter().all(|entry| entry.sqlstate.as_deref() == Some("42P01")));
+    // The limit counts listed entries, not the hidden ones saved after them.
+    assert_eq!(store.list(&connection_id, 4).await.unwrap().len(), 4);
+}
+
+#[test]
+fn an_entry_is_dated_by_its_start() {
+    let ended = chrono::DateTime::from_timestamp(1_000, 0).unwrap();
+    assert_eq!(super::started_at(ended, 400_000).timestamp(), 600);
+    assert_eq!(super::started_at(ended, u64::MAX), ended);
 }

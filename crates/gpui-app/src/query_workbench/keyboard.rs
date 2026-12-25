@@ -272,6 +272,7 @@ impl QueryWorkbench {
             cx.notify();
             return;
         }
+        self.history.step_back();
         self.show_schema_overview = false;
         self.schema_diagram_focus = None;
 

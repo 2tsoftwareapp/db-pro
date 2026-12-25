@@ -516,6 +516,7 @@ impl Worker {
                 max_rows,
                 schema,
                 session_id,
+                source,
             } => self.execute_query(query::ExecuteQueryArgs {
                 request_id,
                 connection_id,
@@ -524,6 +525,7 @@ impl Worker {
                 max_rows,
                 schema,
                 session_id,
+                source,
             }),
             RuntimeCommand::ExecuteQueryMulti {
                 request_id,
@@ -531,12 +533,14 @@ impl Worker {
                 sql,
                 schema,
                 session_id,
+                source,
             } => self.execute_query_multi(query::ExecuteQueryMultiArgs {
                 request_id,
                 connection_id,
                 sql,
                 schema,
                 session_id,
+                source,
             }),
             RuntimeCommand::ExplainQuery {
                 request_id,

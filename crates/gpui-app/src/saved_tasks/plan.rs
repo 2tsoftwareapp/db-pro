@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use db_pro_core::domain::connection::DriverType;
+use db_pro_core::domain::history::QuerySource;
 use db_pro_core::domain::monitoring::MaintenanceAction;
 use db_pro_core::domain::query::sql_parameters::discover_sql_parameters_for_driver;
 use db_pro_core::domain::safety::{classify_script_safety_for_driver, StatementSafety};
@@ -157,6 +158,7 @@ impl Action {
                 sql: sql.clone(),
                 schema: None,
                 session_id: None,
+                source: QuerySource::SavedTask,
             },
             Self::Backup {
                 output_path,
