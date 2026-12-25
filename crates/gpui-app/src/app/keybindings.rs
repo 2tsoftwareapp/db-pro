@@ -299,32 +299,26 @@ impl ShortcutChord {
     }
 
     pub(crate) fn matches_keystroke(&self, keystroke: &Keystroke, is_macos: bool) -> bool {
-        let primary_mod = if is_macos {
-            keystroke.modifiers.platform && !keystroke.modifiers.control
+        let modifiers = &keystroke.modifiers;
+        let (primary, secondary) = if is_macos {
+            (modifiers.platform, modifiers.control)
         } else {
-            keystroke.modifiers.control && !keystroke.modifiers.platform
+            (modifiers.control, modifiers.platform)
         };
-        let pressed = keystroke.key.trim().to_ascii_lowercase();
-        if self.key == "="
-            && self.want_mod
-            && !self.want_shift
-            && !self.want_alt
-            && primary_mod
-            && !keystroke.modifiers.alt
-            && (pressed == "=" || pressed == "+" || keystroke.key_char.as_deref() == Some("+"))
-        {
-            return true;
-        }
-        if self.want_mod != primary_mod
-            || self.want_shift != keystroke.modifiers.shift
-            || self.want_alt != keystroke.modifiers.alt
-        {
+        if self.want_mod != (primary && !secondary) || self.want_alt != modifiers.alt {
             return false;
         }
-        if pressed == self.key {
+        let pressed = keystroke.key.trim().to_ascii_lowercase();
+        let typed = keystroke.key_char.as_deref();
+        if self.is_zoom_in() && (matches!(pressed.as_str(), "=" | "+") || typed == Some("+")) {
             return true;
         }
-        self.key == "/" && keystroke.key_char.as_deref() == Some("/")
+        self.want_shift == modifiers.shift && (pressed == self.key || (self.key == "/" && typed == Some("/")))
+    }
+
+    /// "+" needs Shift on most layouts, so this chord matches with or without Shift.
+    fn is_zoom_in(&self) -> bool {
+        self.key == "=" && self.want_mod && !self.want_shift && !self.want_alt
     }
 
     pub(crate) fn to_keystroke(&self, is_macos: bool) -> Keystroke {

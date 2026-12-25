@@ -538,11 +538,11 @@ async fn provider_value_decoder_contract_holds_against_the_fixture() {
     // ── Structured classes ─────────────────────────────────────────────────
     match cell(&result, 0, "doc") {
         CellValue::Json(value) => assert_eq!(value["a"], serde_json::json!(1)),
-        // SQL Server has no JSON decoder arm in `query_mapper::decode_cell`: its JSON
-        // is NVARCHAR(MAX) behind an ISJSON CHECK, so Text is the honest class for this
-        // driver. Gated by driver instead of downgrading the Json assertion for everyone:
-        // the payload must still parse as JSON and carry the same member.
-        CellValue::Text(value) if target.config.driver == DriverType::SqlServer => {
+        // PostgreSQL returns the exact JSON text (#592): parsing it would round big numbers
+        // and reorder keys. SQL Server stores JSON as NVARCHAR(MAX) behind an ISJSON CHECK.
+        // Gated by driver instead of downgrading the Json assertion for everyone: the
+        // payload must still parse as JSON and carry the same member.
+        CellValue::Text(value) if matches!(target.config.driver, DriverType::Postgres | DriverType::SqlServer) => {
             let parsed: serde_json::Value =
                 serde_json::from_str(value).unwrap_or_else(|error| panic!("doc must be valid JSON text: {error}"));
             assert_eq!(parsed["a"], serde_json::json!(1));

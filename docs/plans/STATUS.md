@@ -142,6 +142,7 @@ Canonical lifecycle: `BACKLOG → PLANNING → IMPLEMENTING → REVIEW → RUNTI
 
 | Feature | Branch | PR | State | Notes |
 |---|---|---|---|---|
+| GPUI Query Cleanup | `claude/project-thread-h20x65` | #665 | REVIEW | Split oversized query/grid functions before the Stitch redesign; no behavior change intended. Plan: `docs/plans/active/gpui-query-cleanup/`. |
 | UI Audit Context and UTF-8 Remediation | `main` | — | RUNTIME_VERIFY | Source fixes and 819 serial app tests pass; SQLite runtime query passes and PostgreSQL integration is 43/44 (one unrelated concurrent-index introspection failure). ER diagram light/dark captures are visually inspected at exact 1280×800, 1440×900 and 1920×1080 sizes after a temporary display-mode switch, then restored. App-to-runtime E2E and destructive confirmation/light plus loading/error/empty captures remain pending. Plan: `docs/plans/active/ui-audit-context-utf8-remediation/`. |
 | UI Layout Foundations | `main` | — | RUNTIME_VERIFY | L0–L4 code, focused tests, release build, and Gallery captures are complete. Exact 1440×900 and 1920×1080 capture heights remain pending due to the host's 1280×800 logical display work area. Plan: `docs/plans/active/ui-layout-foundations/`. |
 | Shell Status Bar Metadata | `main` | — | RUNTIME_VERIFY | Schema metadata is width-bounded with a full-value tooltip; focused tests and available light/dark runtime captures pass. Exact-height and long-schema runtime evidence remain open. Plan: `docs/plans/active/shell-statusbar-metadata/`. |

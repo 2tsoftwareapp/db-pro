@@ -305,14 +305,14 @@ jobs:
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
-      # The macOS runner is pinned to macos-14 (Apple Silicon) so the produced
+      # The macOS runner is pinned to macos-15 (Apple Silicon) so the produced
       # architecture is deterministic; `macos-latest` is a moving label. Keep
       # this matrix in sync with the package job matrix below.
       matrix:
         include:
           - platform: macOS
             arch_label: macos-arm64
-            runner: macos-14
+            runner: macos-15
             binary_path: target/release/db-pro-gpui
           - platform: Windows
             arch_label: windows-x86_64
@@ -442,7 +442,7 @@ jobs:
         include:
           - platform: macOS
             arch_label: macos-arm64
-            runner: macos-14
+            runner: macos-15
             archive_ext: tar.gz
             binary_name: db-pro-gpui
           - platform: Windows
