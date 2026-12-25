@@ -1,6 +1,7 @@
 //! Typed UI command/event protocol.
 
 use super::*;
+use db_pro_core::domain::transaction_control::SessionTransaction;
 
 impl UiCommand {
     pub fn index_advisor(
@@ -202,6 +203,11 @@ pub enum UiCommand {
         connection_id: String,
     },
     Disconnect {
+        request_id: RequestId,
+        connection_id: String,
+    },
+    /// Replace a session the server ended with a new one. Nothing is sent again.
+    Reconnect {
         request_id: RequestId,
         connection_id: String,
     },
@@ -800,6 +806,20 @@ pub enum UiEvent {
         request_id: RequestId,
     },
     QueryFailed {
+        request_id: RequestId,
+        message: String,
+    },
+    /// Transaction state of the tab's session after a run that did not succeed.
+    /// Arrives before the event that reports the run itself.
+    SessionTransaction {
+        request_id: RequestId,
+        state: SessionTransaction,
+    },
+    Reconnected {
+        request_id: RequestId,
+        connection_id: String,
+    },
+    ReconnectFailed {
         request_id: RequestId,
         message: String,
     },

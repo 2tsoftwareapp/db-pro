@@ -16,6 +16,7 @@ use db_pro_core::domain::query::{CellValue, QueryParam, QueryResult};
 use db_pro_core::domain::rls::TableRlsState;
 use db_pro_core::domain::run_config::RunConfig;
 use db_pro_core::domain::schema::IntrospectResult;
+use db_pro_core::domain::transaction_control::SessionTransaction;
 use db_pro_core::domain::user::{DatabaseUser, Privilege, PrivilegeObjectKind, RoleAttributes, RoleMembership};
 use db_pro_core::ports::ConnectionRepository;
 use db_pro_infrastructure::connector::CompositeConnector;
@@ -294,6 +295,16 @@ impl ConnectionApi {
             .map_err(Into::into)
     }
 
+    /// Replace a session the server ended with a new one.
+    pub async fn reconnect(&self, connection_id: &str) -> Result<(), DbErrorDto> {
+        let connection_id = parse_connection_id(connection_id)?;
+        self.service
+            .reconnect(&connection_id)
+            .await
+            .map(|_| ())
+            .map_err(Into::into)
+    }
+
     pub async fn disconnect(&self, connection_id: &str) -> Result<(), DbErrorDto> {
         let connection_id = ConnectionId::parse(connection_id).map_err(|error| DbErrorDto {
             code: "VALIDATION_ERROR".to_owned(),
@@ -329,6 +340,15 @@ impl QueryApi {
     pub async fn cancel_revocable(&self, connection_id: &str) -> Result<(), DbErrorDto> {
         let connection_id = parse_connection_id(connection_id)?;
         self.service.cancel_revocable(&connection_id).await.map_err(Into::into)
+    }
+
+    /// State of the transaction the active query session holds.
+    pub async fn session_transaction(&self, connection_id: &str) -> Result<SessionTransaction, DbErrorDto> {
+        let connection_id = parse_connection_id(connection_id)?;
+        self.service
+            .session_transaction(&connection_id)
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn execute_with_context(

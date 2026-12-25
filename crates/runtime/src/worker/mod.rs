@@ -226,6 +226,10 @@ impl Worker {
                 request_id,
                 connection_id,
             } => self.disconnect(request_id, connection_id).await,
+            RuntimeCommand::Reconnect {
+                request_id,
+                connection_id,
+            } => self.reconnect(request_id, connection_id).await,
 
             RuntimeCommand::IntrospectSchema {
                 request_id,

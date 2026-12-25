@@ -5,6 +5,7 @@ use db_pro_core::domain::connection::DriverType;
 use db_pro_core::domain::connection::{ConnectionConfig, ConnectionHandle, SslMode};
 use db_pro_core::domain::error::DbError;
 use db_pro_core::domain::query::{CellValue, QueryParam};
+use db_pro_core::domain::safety::effective_statement_keyword;
 use db_pro_core::domain::schema::IntrospectResult;
 use db_pro_core::ports::{DbConnector, ExecutionRevocation, SqlDialect};
 use sqlx::mysql::{MySqlConnectOptions, MySqlPool, MySqlPoolOptions, MySqlSslMode};
@@ -625,23 +626,20 @@ impl MySqlConnector {
         let control = db_pro_core::domain::transaction_control::transaction_control(sql);
         let mut lease = crate::transaction_session::checkout(
             session,
-            || async {
-                pool.acquire()
-                    .await
-                    .map_err(|error| DbError::QueryFailed(format!("MySQL acquire failed: {error}")))
-            },
+            || async { pool.acquire().await.map_err(|error| acquire_error(&pool, error)) },
             control,
         )
         .await?;
         if let Some(revocation) = revocation.as_ref() {
             revocation.validate()?;
         }
+        let in_transaction = lease.was_held();
         let query_future = async {
             let conn = std::ops::DerefMut::deref_mut(lease.conn());
             let connection_id: u64 = sqlx::query_scalar("SELECT CONNECTION_ID()")
                 .fetch_one(&mut *conn)
                 .await
-                .map_err(|error| DbError::QueryFailed(format!("MySQL connection id failed: {error}")))?;
+                .map_err(|error| uncommitted_error("MySQL connection id failed", error))?;
             let _active = self.track_guard(handle.0, connection_id);
             if let Some(revocation) = revocation.as_ref() {
                 revocation.validate()?;
@@ -658,7 +656,7 @@ impl MySqlConnector {
                 match stream.next().await {
                     Some(Ok(row)) => rows.push(row),
                     Some(Err(error)) => {
-                        break Err(DbError::QueryFailed(format!("MySQL query failed: {error}")));
+                        break Err(run_error("MySQL query failed", error, in_transaction, sql));
                     }
                     None => {
                         stream_finished = true;
@@ -687,6 +685,7 @@ impl MySqlConnector {
             .map_err(|_| DbError::QueryTimeout {
                 timeout_ms: timeout.as_millis() as u64,
             })?;
+        lease.note_loss(&result);
         if result.is_ok() {
             lease.succeed();
         }
@@ -718,23 +717,20 @@ impl MySqlConnector {
         let control = db_pro_core::domain::transaction_control::transaction_control(sql);
         let mut lease = crate::transaction_session::checkout(
             session,
-            || async {
-                pool.acquire()
-                    .await
-                    .map_err(|error| DbError::QueryFailed(format!("MySQL acquire failed: {error}")))
-            },
+            || async { pool.acquire().await.map_err(|error| acquire_error(&pool, error)) },
             control,
         )
         .await?;
         if let Some(revocation) = revocation.as_ref() {
             revocation.validate()?;
         }
+        let in_transaction = lease.was_held();
         let exec_future = async {
             let conn = std::ops::DerefMut::deref_mut(lease.conn());
             let connection_id: u64 = sqlx::query_scalar("SELECT CONNECTION_ID()")
                 .fetch_one(&mut *conn)
                 .await
-                .map_err(|error| DbError::QueryFailed(format!("MySQL connection id failed: {error}")))?;
+                .map_err(|error| uncommitted_error("MySQL connection id failed", error))?;
             let _active = self.track_guard(handle.0, connection_id);
             if let Some(revocation) = revocation.as_ref() {
                 revocation.validate()?;
@@ -743,13 +739,13 @@ impl MySqlConnector {
                 mysql_text_execute(&mut *conn, sql)
                     .await
                     .map(|result| result.rows_affected())
-                    .map_err(|e| DbError::QueryFailed(format!("MySQL execute failed: {}", e)))
+                    .map_err(|error| run_error("MySQL execute failed", error, in_transaction, sql))
             } else {
                 sqlx::query_with(sqlx::AssertSqlSafe(sql.to_owned()), args)
                     .execute(&mut *conn)
                     .await
                     .map(|result| result.rows_affected())
-                    .map_err(|e| DbError::QueryFailed(format!("MySQL execute failed: {}", e)))
+                    .map_err(|error| run_error("MySQL execute failed", error, in_transaction, sql))
             }
         };
         let result = tokio::time::timeout(timeout, exec_future)
@@ -757,6 +753,7 @@ impl MySqlConnector {
             .map_err(|_| DbError::QueryTimeout {
                 timeout_ms: timeout.as_millis() as u64,
             })?;
+        lease.note_loss(&result);
         if result.is_ok() {
             lease.succeed();
         }
@@ -777,6 +774,54 @@ impl MySqlConnector {
         if let Some(index) = active.iter().position(|id| *id == connection_id) {
             active.swap_remove(index);
         }
+    }
+}
+
+fn acquire_error(pool: &sqlx::MySqlPool, error: sqlx::Error) -> DbError {
+    let message = format!("MySQL acquire failed: {error}");
+    match crate::error::from_acquire(pool, error) {
+        lost if lost.is_connection_lost() => lost,
+        _ => DbError::QueryFailed(message),
+    }
+}
+
+/// See [`crate::error::from_uncommitted`]; `context` keeps the message this connector always had.
+fn uncommitted_error(context: &str, error: sqlx::Error) -> DbError {
+    let message = format!("{context}: {error}");
+    if crate::error::is_session_loss(&error) {
+        DbError::ConnectionLost(message)
+    } else {
+        DbError::QueryFailed(message)
+    }
+}
+
+/// Error of a statement that was sent. MySQL commits an open transaction before most
+/// schema changes, so only plain data statements are known to end with their session.
+fn run_error(context: &str, error: sqlx::Error, in_transaction: bool, sql: &str) -> DbError {
+    const UNDONE_WITH_SESSION: [&str; 8] = [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE",
+        "REPLACE",
+        "WITH",
+        "SAVEPOINT",
+        "ROLLBACK",
+    ];
+    let keyword = effective_statement_keyword(sql, DriverType::Mysql);
+    let undone = keyword.is_some_and(|keyword| {
+        UNDONE_WITH_SESSION
+            .iter()
+            .any(|undone| keyword.eq_ignore_ascii_case(undone))
+    });
+    if in_transaction && undone {
+        return uncommitted_error(context, error);
+    }
+    let message = format!("{context}: {error}");
+    if crate::error::is_session_loss(&error) {
+        DbError::ConnectionLostInFlight(message)
+    } else {
+        DbError::QueryFailed(message)
     }
 }
 

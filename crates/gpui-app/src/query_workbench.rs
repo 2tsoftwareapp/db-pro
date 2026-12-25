@@ -51,6 +51,7 @@ mod prediction;
 mod query_failure;
 mod query_origin;
 mod query_toolbar;
+mod recovery;
 mod result_chart;
 mod result_pager;
 mod result_sort;
@@ -294,6 +295,7 @@ pub(crate) struct QueryWorkbench {
     go_to_line_input: Option<Entity<InputState>>,
     go_to_line_error: Option<String>,
     _go_to_line_subscription: Option<Subscription>,
+    pub(super) session_lost: Option<recovery::LostSession>,
 }
 
 impl QueryWorkbench {
@@ -395,6 +397,7 @@ impl QueryWorkbench {
             go_to_line_input: None,
             go_to_line_error: None,
             _go_to_line_subscription: None,
+            session_lost: None,
         };
         if workbench.connection.driver != "MongoDB" {
             workbench.reload_saved_queries();
@@ -437,6 +440,9 @@ impl QueryWorkbench {
             return true;
         }
         if self.on_query_history_event(event) {
+            return true;
+        }
+        if self.on_recovery_event(event) {
             return true;
         }
         self.on_execution_event(event)
@@ -717,6 +723,12 @@ impl QueryWorkbench {
 
     fn check_run_guards(&mut self) -> bool {
         if self.active_tab().running_request.is_some() {
+            return false;
+        }
+        if let Some(message) = self.recovery_run_blocker() {
+            let tab = self.active_tab_mut();
+            tab.error = Some(message.to_owned());
+            tab.status = "Query not run".to_owned();
             return false;
         }
         if self.tabs.iter().enumerate().any(|(index, tab)| {

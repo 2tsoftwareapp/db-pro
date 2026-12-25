@@ -231,7 +231,8 @@ pub fn translate_command(command: UiCommand) -> Option<RuntimeCommand> {
         | UiCommand::CancelTestConnection { .. }
         | UiCommand::DeleteConnection { .. }
         | UiCommand::Connect { .. }
-        | UiCommand::Disconnect { .. } => translate_connection_command(command),
+        | UiCommand::Disconnect { .. }
+        | UiCommand::Reconnect { .. } => translate_connection_command(command),
         UiCommand::RunQuery { .. }
         | UiCommand::RunQueryMulti { .. }
         | UiCommand::ExplainQuery { .. }
@@ -736,6 +737,13 @@ pub(crate) fn translate_connection_command(command: UiCommand) -> Option<Runtime
             request_id,
             connection_id,
         } => Some(RuntimeCommand::Disconnect {
+            request_id: runtime_request_id(request_id),
+            connection_id,
+        }),
+        UiCommand::Reconnect {
+            request_id,
+            connection_id,
+        } => Some(RuntimeCommand::Reconnect {
             request_id: runtime_request_id(request_id),
             connection_id,
         }),

@@ -25,6 +25,12 @@ impl ConnectionRegistry {
         map.insert(id, handle);
     }
 
+    /// Atomically register `handle` for `id` and return the handle it replaces.
+    pub fn replace(&self, id: ConnectionId, handle: ConnectionHandle) -> Option<ConnectionHandle> {
+        let mut map = self.inner.write().unwrap_or_else(|e| e.into_inner());
+        map.insert(id, handle)
+    }
+
     /// Atomically register `handle` for `id`, or return the existing handle
     /// if another caller already registered it.
     pub fn register_or_get(&self, id: ConnectionId, handle: ConnectionHandle) -> RegisterResult {

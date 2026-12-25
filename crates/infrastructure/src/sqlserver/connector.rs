@@ -3,6 +3,7 @@ use db_pro_core::domain::connection::{ConnectionConfig, ConnectionHandle, SslMod
 use db_pro_core::domain::error::DbError;
 use db_pro_core::domain::query::{QueryParam, QueryResult, Row};
 use db_pro_core::domain::schema::IntrospectResult;
+use db_pro_core::domain::transaction_control::SessionTransaction;
 use db_pro_core::ports::{
     DbConnector, ExecutionRevocation, ParameterizedTransactionStatement, SqlDialect, TransactionFailure,
     TransactionFailureOutcome, TransactionFailurePhase, TransactionStatementResult,
@@ -71,6 +72,16 @@ fn is_multi_statement(sql: &str) -> bool {
     sql.trim_end().trim_end_matches(';').trim_end().contains(';')
 }
 
+/// Error of a statement that was sent. A broken socket leaves its outcome open.
+fn sent_error(context: &str, error: tiberius::error::Error) -> DbError {
+    let message = format!("{context}: {error}");
+    if matches!(error, tiberius::error::Error::Io { .. }) {
+        DbError::ConnectionLostInFlight(message)
+    } else {
+        DbError::QueryFailed(message)
+    }
+}
+
 /// Drain a stream of TDS result items into the canonical column/row model,
 /// shared by the normal query path and the SHOWPLAN batches of `explain`.
 async fn collect_rows<S>(
@@ -85,7 +96,7 @@ where
     while let Some(item) = stream
         .try_next()
         .await
-        .map_err(|error| DbError::QueryFailed(format!("SQL Server result stream failed: {error}")))?
+        .map_err(|error| sent_error("SQL Server result stream failed", error))?
     {
         match item {
             QueryItem::Metadata(metadata) if metadata.result_index() == 0 => {
@@ -122,11 +133,11 @@ async fn drain_batch(client: &mut SqlServerClient, sql: &str) -> Result<(), DbEr
     let mut stream = client
         .simple_query(sql)
         .await
-        .map_err(|error| DbError::QueryFailed(format!("SQL Server batch failed: {error}")))?;
+        .map_err(|error| sent_error("SQL Server batch failed", error))?;
     while stream
         .try_next()
         .await
-        .map_err(|error| DbError::QueryFailed(format!("SQL Server batch stream failed: {error}")))?
+        .map_err(|error| sent_error("SQL Server batch stream failed", error))?
         .is_some()
     {}
     Ok(())
@@ -334,11 +345,11 @@ impl SqlServerConnector {
             SqlExecutionPath::ParameterizedRpc => bind_query(sql, params)?
                 .query(&mut *client)
                 .await
-                .map_err(|error| DbError::QueryFailed(format!("SQL Server query failed: {error}")))?,
+                .map_err(|error| sent_error("SQL Server query failed", error))?,
             SqlExecutionPath::SimpleBatch => client
                 .simple_query(sql)
                 .await
-                .map_err(|error| DbError::QueryFailed(format!("SQL Server query failed: {error}")))?,
+                .map_err(|error| sent_error("SQL Server query failed", error))?,
         };
         let (columns, rows) = collect_rows(&mut stream, max_rows).await?;
         let row_count = rows.len() as u64;
@@ -377,7 +388,7 @@ impl SqlServerConnector {
             let mut stream = client
                 .simple_query(sql)
                 .await
-                .map_err(|error| DbError::QueryFailed(format!("SQL Server query failed: {error}")))?;
+                .map_err(|error| sent_error("SQL Server query failed", error))?;
             let (_columns, rows) = collect_rows(&mut stream, None).await?;
             Ok::<_, DbError>(rows)
         }
@@ -432,7 +443,7 @@ impl SqlServerConnector {
                 let result = query
                     .execute(&mut *client)
                     .await
-                    .map_err(|error| DbError::QueryFailed(format!("SQL Server execute failed: {error}")))?;
+                    .map_err(|error| sent_error("SQL Server execute failed", error))?;
                 Ok(result.total())
             }
             // The raw batch stream does not surface DONE row
@@ -442,11 +453,11 @@ impl SqlServerConnector {
                 let mut stream = client
                     .simple_query(sql)
                     .await
-                    .map_err(|error| DbError::QueryFailed(format!("SQL Server execute failed: {error}")))?;
+                    .map_err(|error| sent_error("SQL Server execute failed", error))?;
                 while stream
                     .try_next()
                     .await
-                    .map_err(|error| DbError::QueryFailed(format!("SQL Server result stream failed: {error}")))?
+                    .map_err(|error| sent_error("SQL Server result stream failed", error))?
                     .is_some()
                 {}
                 Ok(0)
@@ -857,6 +868,16 @@ impl DbConnector for SqlServerConnector {
             return Ok(());
         }
         self.kill_and_reconnect(handle.0, &session).await
+    }
+
+    async fn session_transaction(&self, handle: &ConnectionHandle) -> Result<SessionTransaction, DbError> {
+        let result = self.query(handle, "SELECT CAST(XACT_STATE() AS bigint)", &[]).await?;
+        Ok(match result.rows.first().and_then(|row| row.0.first()) {
+            Some(db_pro_core::domain::query::CellValue::Int64(0)) => SessionTransaction::NotOpen,
+            Some(db_pro_core::domain::query::CellValue::Int64(1)) => SessionTransaction::Open,
+            Some(db_pro_core::domain::query::CellValue::Int64(-1)) => SessionTransaction::Failed,
+            _ => SessionTransaction::Unknown,
+        })
     }
 
     async fn execute_batch(&self, handle: &ConnectionHandle, statements: &[String]) -> Result<u64, DbError> {

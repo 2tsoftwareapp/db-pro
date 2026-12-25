@@ -70,7 +70,9 @@ impl QueryWorkbench {
         let Some(index) = self.tabs.iter().position(|tab| tab.running_request == Some(request_id)) else {
             return false;
         };
+        let open_before = self.tabs[index].in_transaction;
         self.settle_execution_transaction(index, event);
+        self.record_ledger_steps(index, event, open_before);
         let origin = self.tabs[index].running_query_origin.take();
         self.log_execution_messages(index, event, origin.as_ref());
         self.with_active_tab(index, |this| {
@@ -100,6 +102,67 @@ impl QueryWorkbench {
                     self.log_execution_failure(index, error);
                 }
             }
+        }
+    }
+
+    /// Feeds every statement this run touched into the tab's rollback ledger,
+    /// and notes a lost session so the connection-wide banner can show.
+    fn record_ledger_steps(&mut self, index: usize, event: &UiEvent, open_before: bool) {
+        let Some(driver) = super::driver_type(&self.connection.driver) else {
+            return;
+        };
+        let statement_sql = self.tabs[index].statement_sql.clone();
+        let running_sql = self.tabs[index].running_sql.clone();
+        let steps: Vec<(String, super::recovery::StepOutcome)> = match event {
+            UiEvent::QueryCompleted { result, .. } => vec![(
+                statement_sql.first().cloned().unwrap_or_else(|| running_sql.clone()),
+                super::recovery::StepOutcome::Applied {
+                    affected: Some(result.row_count),
+                },
+            )],
+            UiEvent::QueryMultiCompleted { output, .. } => output
+                .statements
+                .iter()
+                .filter_map(|statement| {
+                    let sql = statement_sql.get(statement.statement_index)?.clone();
+                    let outcome = match &statement.error {
+                        Some(error) => super::recovery::StepOutcome::Failed {
+                            reference: error.sqlstate.clone().unwrap_or_else(|| error.code.clone()),
+                        },
+                        None => super::recovery::StepOutcome::Applied {
+                            affected: statement.affected_rows,
+                        },
+                    };
+                    Some((sql, outcome))
+                })
+                .collect(),
+            UiEvent::QueryFailedDetailed { code, sqlstate, .. } => {
+                vec![(
+                    running_sql.clone(),
+                    super::recovery::StepOutcome::Failed {
+                        reference: sqlstate.clone().unwrap_or_else(|| code.clone()),
+                    },
+                )]
+            }
+            UiEvent::QueryFailed { .. } => vec![(
+                running_sql.clone(),
+                super::recovery::StepOutcome::Failed {
+                    reference: "QUERY_FAILED".to_owned(),
+                },
+            )],
+            UiEvent::QueryCancelled { .. } => vec![(running_sql.clone(), super::recovery::StepOutcome::Cancelled)],
+            _ => return,
+        };
+        let tab = &mut self.tabs[index];
+        let mut open = open_before;
+        for (sql, outcome) in steps {
+            if sql.trim().is_empty() {
+                continue;
+            }
+            open = tab.tx_ledger.record(&sql, outcome, open, driver);
+        }
+        if let Some(error) = execution_failure_report(event) {
+            self.note_session_loss(&error, &running_sql);
         }
     }
 
@@ -326,6 +389,44 @@ fn execution_failure(event: &UiEvent, origin: Option<&QueryOrigin>) -> Option<St
             error_location(*position, origin),
         )),
         UiEvent::QueryFailed { message, .. } => Some(message.clone()),
+        _ => None,
+    }
+}
+
+/// The reported error that ended this run, when it named a provider error
+/// code (a script's own multi-statement error is reported per statement, not
+/// picked up here — those never carry a connection-loss code at script level).
+fn execution_failure_report(event: &UiEvent) -> Option<ReportedError> {
+    match event {
+        UiEvent::QueryFailedDetailed {
+            code,
+            message,
+            position,
+            sqlstate,
+            hint,
+            ..
+        } => Some(ReportedError {
+            code: code.clone(),
+            message: message.clone(),
+            position: *position,
+            sqlstate: sqlstate.clone(),
+            hint: hint.clone(),
+        }),
+        UiEvent::QueryFailed { message, .. } => Some(ReportedError {
+            code: "QUERY_FAILED".to_owned(),
+            message: message.clone(),
+            ..Default::default()
+        }),
+        UiEvent::QueryMultiCompleted { output, .. } => output.statements.iter().find_map(|statement| {
+            let error = statement.error.as_ref()?;
+            Some(ReportedError {
+                code: error.code.clone(),
+                message: error.message.clone(),
+                position: error.position,
+                sqlstate: error.sqlstate.clone(),
+                hint: error.hint.clone(),
+            })
+        }),
         _ => None,
     }
 }

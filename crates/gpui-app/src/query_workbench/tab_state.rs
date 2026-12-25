@@ -102,6 +102,8 @@ pub(super) struct QueryTab {
     pub(super) fetchable_query: Option<PendingQuery>,
     pub(super) fetch_page_size: Option<u64>,
     pub(super) pending_fetch_all: bool,
+    pub(super) tx_ledger: super::recovery::TransactionLedger,
+    pub(super) rollback_review_open: bool,
 }
 
 impl QueryTab {
@@ -230,6 +232,8 @@ impl QueryTab {
             fetchable_query: None,
             fetch_page_size: None,
             pending_fetch_all: false,
+            tx_ledger: super::recovery::TransactionLedger::default(),
+            rollback_review_open: false,
         };
         tab.refresh_lint(cx);
         tab
@@ -317,6 +321,8 @@ impl QueryTab {
         }
     }
 
+    /// Transaction recovery state: what the tab's open transaction has done,
+    /// and whether reviewing its rollback is on screen.
     pub(super) fn settle_transaction(
         &mut self,
         request_id: RequestId,

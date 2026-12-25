@@ -506,6 +506,14 @@ impl DbConnector for CompositeConnector {
         connector.cancel_revocable(&inner).await
     }
 
+    async fn session_transaction(
+        &self,
+        handle: &db_pro_core::domain::connection::ConnectionHandle,
+    ) -> Result<db_pro_core::domain::transaction_control::SessionTransaction, DbError> {
+        let (connector, inner) = self.clone_connection(handle)?;
+        connector.session_transaction(&inner).await
+    }
+
     async fn execute_batch(
         &self,
         handle: &db_pro_core::domain::connection::ConnectionHandle,

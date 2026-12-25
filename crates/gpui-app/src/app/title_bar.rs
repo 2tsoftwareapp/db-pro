@@ -118,7 +118,10 @@ impl MigrationShell {
     fn render_connection_chip(&self, cx: &mut Context<Self>) -> AnyElement {
         let switcher = self.workspace_switcher_context(cx);
         let connection = self.active_workspace().map(|ws| {
-            let dot = if ws.query.read(cx).holds_transaction() {
+            let query = ws.query.read(cx);
+            let dot = if query.session_lost_label().is_some() {
+                cx.theme().danger
+            } else if query.holds_transaction() {
                 cx.theme().warning
             } else {
                 cx.theme().success

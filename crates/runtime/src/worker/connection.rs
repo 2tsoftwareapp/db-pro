@@ -235,6 +235,48 @@ impl Worker {
         });
     }
 
+    /// Runs beside the command loop: an unreachable server can take seconds to
+    /// answer, and the other tabs must stay usable meanwhile.
+    pub(super) async fn reconnect(&self, request_id: RuntimeRequestId, connection_id: String) {
+        let mutation_states =
+            revoke_agent_target_generations_for_connection(&self.agent_target_generations, &connection_id);
+        let backend_cancel_error =
+            if connection_has_active_agent_cancellation(&self.agent_cancellations, &connection_id) {
+                // Revoke first so no newly published backend can start executing, then
+                // signal the backend before dropping the task future erases its pid.
+                cancel_agent_connection_backend(&self.runtime, &connection_id).await
+            } else {
+                None
+            };
+        for event in invalidate_agent_runs_for_connection(
+            &self.agent_runs,
+            &self.agent_cancellations,
+            &connection_id,
+            backend_cancel_error.as_deref(),
+            &mutation_states,
+        ) {
+            let _ = self
+                .event_tx
+                .send(RuntimeEvent::AgentWorkflow { request_id, event })
+                .await;
+        }
+        let connection_api = self.runtime.connection_api();
+        let event_tx = self.event_tx.clone();
+        tokio::spawn(async move {
+            let event = match connection_api.reconnect(&connection_id).await {
+                Ok(()) => RuntimeEvent::Reconnected {
+                    request_id,
+                    connection_id,
+                },
+                Err(error) => RuntimeEvent::ReconnectFailed {
+                    request_id,
+                    message: error.message,
+                },
+            };
+            let _ = event_tx.send(event).await;
+        });
+    }
+
     pub(super) async fn disconnect(&self, request_id: RuntimeRequestId, connection_id: String) {
         let mutation_states =
             revoke_agent_target_generations_for_connection(&self.agent_target_generations, &connection_id);

@@ -123,6 +123,10 @@ pub(crate) enum CaptureState {
     MongoDbLoading,
     MongoDbError,
     MongoDbEmpty,
+    QueryTransactionFailed,
+    QueryConnectionLost,
+    QueryNewSession,
+    QueryRollbackReview,
 }
 
 impl CaptureState {
@@ -152,6 +156,10 @@ impl CaptureState {
             "mongodb_loading" | "mongodb-loading" => Some(Self::MongoDbLoading),
             "mongodb_error" | "mongodb-error" => Some(Self::MongoDbError),
             "mongodb_empty" | "mongodb-empty" => Some(Self::MongoDbEmpty),
+            "query_transaction_failed" | "query-transaction-failed" => Some(Self::QueryTransactionFailed),
+            "query_connection_lost" | "query-connection-lost" => Some(Self::QueryConnectionLost),
+            "query_new_session" | "query-new-session" => Some(Self::QueryNewSession),
+            "query_rollback_review" | "query-rollback-review" => Some(Self::QueryRollbackReview),
             "er_diagram" | "er-diagram" => Some(Self::ErDiagram),
             "saved_tasks" | "saved-tasks" | "tasks" => Some(Self::SavedTasks),
             "settings" => Some(Self::Settings),
@@ -627,6 +635,18 @@ impl MigrationShell {
         let is_named = self.has_named_capture_connection();
         match state {
             CaptureState::Query | CaptureState::QueryChart => self.start_capture_settle(cx),
+            CaptureState::QueryTransactionFailed
+            | CaptureState::QueryConnectionLost
+            | CaptureState::QueryNewSession
+            | CaptureState::QueryRollbackReview => {
+                query.update(cx, |workbench, _cx| match state {
+                    CaptureState::QueryTransactionFailed => workbench.seed_capture_failed_transaction(),
+                    CaptureState::QueryConnectionLost => workbench.seed_capture_lost_session(false),
+                    CaptureState::QueryNewSession => workbench.seed_capture_lost_session(true),
+                    _ => workbench.seed_capture_rollback_review(),
+                });
+                self.start_capture_settle(cx);
+            }
             CaptureState::Notifications | CaptureState::NotificationsEmpty | CaptureState::NotificationsErrors => {
                 self.apply_notifications_capture(state, cx);
             }

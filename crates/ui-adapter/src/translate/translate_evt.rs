@@ -318,6 +318,21 @@ pub fn translate_event(event: RuntimeEvent) -> Option<UiEvent> {
                 hint: server.hint,
             })
         }
+        RuntimeEvent::SessionTransaction { request_id, state } => Some(UiEvent::SessionTransaction {
+            request_id: ui_request_id(request_id),
+            state,
+        }),
+        RuntimeEvent::Reconnected {
+            request_id,
+            connection_id,
+        } => Some(UiEvent::Reconnected {
+            request_id: ui_request_id(request_id),
+            connection_id,
+        }),
+        RuntimeEvent::ReconnectFailed { request_id, message } => Some(UiEvent::ReconnectFailed {
+            request_id: ui_request_id(request_id),
+            message,
+        }),
         RuntimeEvent::QueryStatementStarted {
             request_id,
             statement_index,
