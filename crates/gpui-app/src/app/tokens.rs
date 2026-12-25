@@ -274,6 +274,10 @@ pub(crate) fn grid_inspector_width() -> Pixels {
     px(scale::GRID_INSPECTOR_WIDTH)
 }
 
+pub(crate) fn export_panel_width() -> Pixels {
+    px(scale::EXPORT_PANEL_WIDTH)
+}
+
 pub(crate) fn grid_review_height() -> Pixels {
     px(scale::GRID_REVIEW_HEIGHT)
 }
@@ -284,6 +288,22 @@ pub(crate) fn grid_dialog_width() -> Pixels {
 
 pub(crate) fn grid_dialog_list_height() -> Pixels {
     px(scale::GRID_DIALOG_LIST_HEIGHT)
+}
+
+pub(crate) fn grid_row_panel_width() -> Pixels {
+    px(scale::GRID_ROW_PANEL_WIDTH)
+}
+
+pub(crate) fn grid_field_width() -> Pixels {
+    px(scale::GRID_FIELD_WIDTH)
+}
+
+pub(crate) fn grid_batch_height() -> Pixels {
+    px(scale::GRID_BATCH_HEIGHT)
+}
+
+pub(crate) fn grid_phrase_width() -> Pixels {
+    px(scale::GRID_PHRASE_WIDTH)
 }
 
 pub(crate) fn grid_json_height() -> Pixels {

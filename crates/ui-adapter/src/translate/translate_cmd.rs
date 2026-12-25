@@ -273,8 +273,12 @@ pub fn translate_command(command: UiCommand) -> Option<RuntimeCommand> {
         | UiCommand::RevokePrivilege { .. }
         | UiCommand::DiffTableDataKeyed { .. }
         | UiCommand::CancelQuery { .. }
+        | UiCommand::ExportRows { .. }
+        | UiCommand::CancelExport { .. }
         | UiCommand::RequestSqlPrediction { .. }
-        | UiCommand::CancelSqlPrediction { .. } => translate_execution_command(command),
+        | UiCommand::CancelSqlPrediction { .. }
+        | UiCommand::RequestTableFill { .. }
+        | UiCommand::CancelTableFill { .. } => translate_execution_command(command),
     }
 }
 
@@ -754,7 +758,9 @@ pub(crate) fn translate_execution_command(command: UiCommand) -> Option<RuntimeC
         | UiCommand::ExplainQuery { .. }
         | UiCommand::CancelQuery { .. }
         | UiCommand::RequestSqlPrediction { .. }
-        | UiCommand::CancelSqlPrediction { .. } => map_query_exec_command(command),
+        | UiCommand::CancelSqlPrediction { .. }
+        | UiCommand::RequestTableFill { .. }
+        | UiCommand::CancelTableFill { .. } => map_query_exec_command(command),
         UiCommand::Backup { .. } | UiCommand::Restore { .. } => map_backup_command(command),
         UiCommand::MonitoringSnapshot { .. }
         | UiCommand::MonitoringCancelBackend { .. }
@@ -790,6 +796,7 @@ pub(crate) fn translate_execution_command(command: UiCommand) -> Option<RuntimeC
         | UiCommand::GrantPrivilege { .. }
         | UiCommand::RevokePrivilege { .. } => map_access_control_command(command),
         UiCommand::DiffTableDataKeyed { .. } => map_diff_command(command),
+        UiCommand::ExportRows { .. } | UiCommand::CancelExport { .. } => map_export_command(command),
         _ => None,
     }
 }
@@ -875,6 +882,13 @@ fn map_query_exec_command(command: UiCommand) -> Option<RuntimeCommand> {
         UiCommand::CancelSqlPrediction { request_id } => Some(RuntimeCommand::CancelSqlPrediction {
             request_id: runtime_request_id(request_id),
         }),
+        UiCommand::RequestTableFill { request_id, fill } => Some(RuntimeCommand::RequestTableFill {
+            request_id: runtime_request_id(request_id),
+            fill,
+        }),
+        UiCommand::CancelTableFill { request_id } => Some(RuntimeCommand::CancelTableFill {
+            request_id: runtime_request_id(request_id),
+        }),
         _ => None,
     }
 }
@@ -919,6 +933,48 @@ fn map_backup_command(command: UiCommand) -> Option<RuntimeCommand> {
             },
         }),
         _ => None,
+    }
+}
+
+fn map_export_command(command: UiCommand) -> Option<RuntimeCommand> {
+    match command {
+        UiCommand::ExportRows {
+            request_id,
+            connection_id,
+            source,
+            settings,
+            path,
+            replace,
+        } => Some(RuntimeCommand::ExportRows {
+            request_id: runtime_request_id(request_id),
+            connection_id,
+            source: map_export_source(source),
+            settings,
+            path,
+            replace,
+        }),
+        UiCommand::CancelExport { request_id } => Some(RuntimeCommand::CancelOperation {
+            request_id: runtime_request_id(request_id),
+        }),
+        _ => None,
+    }
+}
+
+fn map_export_source(source: UiExportSource) -> db_pro_core::application::ExportSource {
+    use db_pro_core::application::ExportSource;
+    match source {
+        UiExportSource::Query { sql, params, schema } => ExportSource::Query { sql, params, schema },
+        UiExportSource::Table {
+            schema,
+            table,
+            condition,
+            sorts,
+        } => ExportSource::Table {
+            schema,
+            table,
+            condition: condition.map(map_row_condition),
+            sorts: sorts.into_iter().map(map_table_data_sort).collect(),
+        },
     }
 }
 

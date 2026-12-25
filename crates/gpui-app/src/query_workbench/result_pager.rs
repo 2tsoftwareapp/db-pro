@@ -5,6 +5,7 @@
 
 use std::ops::Range;
 
+use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
     assets::IconName as LucideIcon,
     component::{
@@ -14,6 +15,7 @@ use gpui_kit::{
     div, AnyElement, App, Context, IntoElement as _, ParentElement as _, Styled as _,
 };
 
+use super::table_pages::grouped;
 use super::QueryWorkbench;
 use crate::app::tokens;
 
@@ -130,6 +132,11 @@ impl QueryWorkbench {
     pub(super) fn render_result_footer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let state = self.pager_state(cx)?;
         let has_more = self.active_tab().selected_pinned_result.is_none() && self.active_tab().query_result_truncated;
+        let selected = self
+            .active_tab()
+            .result_table
+            .as_ref()
+            .map_or(0, |table| table.read(cx).delegate().selected_rows_count());
         Some(
             div()
                 .flex()
@@ -144,9 +151,28 @@ impl QueryWorkbench {
                 .text_size(tokens::text_caption())
                 .child(
                     div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
                         .font_family(cx.theme().mono_font_family.clone())
                         .text_color(cx.theme().muted_foreground)
-                        .child(page_summary(state.pages, state.visible, state.loaded, has_more)),
+                        .child(page_summary(state.pages, state.visible, state.loaded, has_more))
+                        .when(selected > 0, |summary| {
+                            summary
+                                .child(
+                                    div()
+                                        .text_color(cx.theme().blue)
+                                        .child(format!("{} selected", grouped(selected as u64))),
+                                )
+                                .child(
+                                    Button::new("result-clear-selection")
+                                        .ghost()
+                                        .xsmall()
+                                        .icon(LucideIcon::X)
+                                        .tooltip("Clear the row selection")
+                                        .on_click(cx.listener(|this, _, _, cx| this.clear_result_row_selection(cx))),
+                                )
+                        }),
                 )
                 .child(
                     div()

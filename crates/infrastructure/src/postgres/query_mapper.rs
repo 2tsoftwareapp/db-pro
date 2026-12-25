@@ -683,7 +683,7 @@ fn format_interval(interval: sqlx::postgres::types::PgInterval) -> String {
 ///
 /// `BigDecimal` cannot represent them, so they are bound as text and cast by
 /// the database instead of failing the whole statement.
-fn is_special_decimal(value: &str) -> bool {
+pub(super) fn is_special_decimal(value: &str) -> bool {
     matches!(
         value.trim().to_ascii_lowercase().as_str(),
         "nan" | "infinity" | "+infinity" | "-infinity" | "inf" | "+inf" | "-inf"

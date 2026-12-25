@@ -206,7 +206,7 @@ impl QueryWorkbench {
         let Some(preview) = &mut self.table_preview else {
             return;
         };
-        if preview.request_id.is_some() || !preview.edit.accepts_changes() || preview.edit.insert_form().is_some() {
+        if preview.request_id.is_some() || !preview.edit.accepts_changes() || preview.edit.panel().is_some() {
             return;
         }
         let Some((row, column)) = preview.edit.selected_cell() else {

@@ -1,10 +1,9 @@
 use db_pro_protocol::UiCommand;
-use gpui_kit::component::input::InputState;
-use gpui_kit::{App, Context, Entity};
+use gpui_kit::{App, Context};
 
+use super::row_selection::RowClick;
+use super::table_data_preview::TableDataPreview;
 use super::QueryWorkbench;
-
-mod insertion;
 
 impl QueryWorkbench {
     pub(super) fn duplicate_selected_table_preview_row(
@@ -26,13 +25,40 @@ impl QueryWorkbench {
         }
     }
 
-    pub(super) fn use_typed_insert_value(&mut self, index: usize, input: &Entity<InputState>) {
-        if let Some(preview) = &mut self.table_preview {
-            preview.edit.use_typed_insert_value(index, input);
+    /// Selects what was clicked: one cell, or the whole row from its number.
+    /// A click on a row number; with Shift or Ctrl/Cmd it adds to the rows picked before.
+    pub(super) fn click_table_row(&mut self, row: usize, click: RowClick, cx: &mut Context<Self>) {
+        let extends = |preview: &TableDataPreview| match click {
+            RowClick::Replace => false,
+            // The first modified click starts a selection of rows, not of the focused cell.
+            RowClick::Extend => true,
+            RowClick::Toggle => !preview.selection.rows().is_empty(),
+        };
+        match &mut self.table_preview {
+            Some(preview) if extends(preview) => {
+                let columns = preview.result.as_ref().map_or(0, |result| result.columns.len());
+                let extend = click == RowClick::Extend;
+                preview.selection.select_row(row, columns, extend, !extend);
+                self.show_table_selection(cx);
+            }
+            _ => self.select_table_preview_row(row, cx),
+        }
+        cx.notify();
+    }
+
+    fn show_table_selection(&self, cx: &mut Context<Self>) {
+        let Some(preview) = &self.table_preview else {
+            return;
+        };
+        if let Some(table) = preview.table_state.clone() {
+            let selection = preview.selection.clone();
+            table.update(cx, |table, cx| {
+                table.delegate_mut().set_selection(selection);
+                cx.notify();
+            });
         }
     }
 
-    /// Selects what was clicked: one cell, or the whole row from its number.
     pub(super) fn select_grid_target(&mut self, row: usize, column: Option<usize>, cx: &mut Context<Self>) {
         match column {
             Some(column) if self.is_active_table_cell(row, column) => {}
@@ -153,8 +179,28 @@ impl QueryWorkbench {
         }
     }
 
-    pub(super) fn toggle_table_preview_selected_row_delete(&mut self) {
-        if self.connection.readonly {
+    /// Marks the focused row for deletion, or takes that back.
+    pub(super) fn toggle_focused_row_delete(&mut self) {
+        let focused = self
+            .table_preview
+            .as_ref()
+            .and_then(|preview| preview.edit.selected_cell());
+        if let Some((row, _)) = focused {
+            self.toggle_rows_delete(&[row]);
+        }
+    }
+
+    /// The same for every row a bulk action is about.
+    pub(super) fn toggle_target_rows_delete(&mut self) {
+        let rows = self
+            .table_preview
+            .as_ref()
+            .map_or_else(Vec::new, |preview| preview.selection.target_rows());
+        self.toggle_rows_delete(&rows);
+    }
+
+    fn toggle_rows_delete(&mut self, rows: &[usize]) {
+        if self.connection.readonly || rows.is_empty() {
             return;
         }
         let Some(preview) = &mut self.table_preview else {
@@ -167,14 +213,11 @@ impl QueryWorkbench {
         {
             return;
         }
-        let Some((row, _)) = preview.edit.selected_cell() else {
-            return;
-        };
         let (Some(result), Some(info)) = (preview.result.as_ref(), preview.table_info.as_ref()) else {
             preview.edit.error = Some("Table data or structure is still loading".to_owned());
             return;
         };
-        match preview.edit.toggle_row_delete(result, info, row) {
+        match preview.edit.toggle_rows_delete(result, info, rows) {
             Ok(()) => preview.table_state = None,
             Err(error) => preview.edit.error = Some(error),
         }
@@ -209,11 +252,11 @@ impl QueryWorkbench {
         self.dispatch_table_preview_edits();
     }
 
-    pub(super) fn confirm_table_preview_edits(&mut self) {
+    pub(super) fn confirm_table_preview_edits(&mut self, cx: &App) {
         let Some(preview) = &mut self.table_preview else {
             return;
         };
-        if !preview.edit.delete_confirmation_open() {
+        if !preview.edit.delete_confirmation_open() || !preview.edit.delete_is_confirmed(cx) {
             return;
         }
         preview.edit.close_delete_confirmation();

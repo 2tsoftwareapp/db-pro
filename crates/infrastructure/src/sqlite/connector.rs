@@ -152,6 +152,26 @@ impl DbConnector for SQLiteConnector {
             .await
     }
 
+    async fn stream_query(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        sink: db_pro_core::ports::SharedRowSink,
+        revocation: ExecutionRevocation,
+    ) -> Result<(), DbError> {
+        let (actor, timeout_ms) = {
+            let actors = self.actors.read().await;
+            let entry = actors
+                .get(&handle.0)
+                .ok_or_else(|| DbError::ConnectionFailed("handle not found".into()))?;
+            (entry.handle.clone(), entry.query_timeout_ms)
+        };
+        actor
+            .stream(sql.into(), params.to_vec(), sink, timeout_ms, revocation)
+            .await
+    }
+
     async fn query_page(
         &self,
         handle: &ConnectionHandle,

@@ -336,7 +336,6 @@ impl QueryWorkbench {
         tab.result_table_key = None;
         tab.query_result_truncated = truncated;
         if !truncated {
-            tab.fetchable_query = None;
             tab.fetch_page_size = None;
         }
         tab.error = None;

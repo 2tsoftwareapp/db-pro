@@ -3,6 +3,7 @@ use super::{with_query_timeout, PostgresConnector, PostgresDialect};
 use db_pro_core::application::sql_builder::{build_select, SortClause, SortDir};
 use db_pro_core::domain::connection::{ConnectionConfig, ConnectionHandle, DriverType, SslMode};
 use db_pro_core::domain::error::DbError;
+use db_pro_core::domain::query::QueryParam;
 use db_pro_core::ports::SqlDialect;
 use db_pro_core::ports::{DbConnector, ExecutionRevocation};
 use std::time::Duration;
@@ -955,4 +956,16 @@ fn postgres_json_update_compares_json_semantics() {
         "(\"payload\")::jsonb = ($1)::jsonb"
     );
     assert_eq!(dialect.update_value_expression("$1", "json"), "($1)::json");
+}
+
+#[test]
+fn special_decimals_are_compared_through_a_cast() {
+    let operand =
+        |value: &str| PostgresDialect.filter_operand("$1", "numeric(10,2)", QueryParam::Decimal(value.to_owned()));
+    let (sql, param) = operand("NaN");
+    assert_eq!(sql, "CAST(CAST($1 AS TEXT) AS numeric)");
+    assert!(matches!(param, QueryParam::Text(text) if text == "NaN"));
+    let (sql, param) = operand("1.50");
+    assert_eq!(sql, "$1");
+    assert!(matches!(param, QueryParam::Decimal(text) if text == "1.50"));
 }

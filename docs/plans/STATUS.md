@@ -2,6 +2,8 @@
 
 Canonical lifecycle: `BACKLOG → PLANNING → IMPLEMENTING → REVIEW → RUNTIME_VERIFY → COMPLETED`.
 
+- [GPUI export](active/gpui-export/PLAN.md): `REVIEW` — Stitch screen 9: export panel with row scopes, preview, progress and stop, and complete exports without the row limit; Linux runtime checked with PostgreSQL and SQLite, macOS pending.
+- [GPUI bulk edit and AI Fill](active/gpui-bulk-edit/PLAN.md): `REVIEW` — Stitch screen 5: row checkboxes, bulk insert, update and delete, AI suggestions; Linux runtime checked with PostgreSQL and SQLite, real AI provider and macOS pending.
 - [GPUI data grid](active/gpui-data-grid/PLAN.md): `REVIEW` — Stitch screen 4: WHERE and ORDER BY boxes, column list, Inspector, change review and conflict comparison; Linux runtime checked with PostgreSQL and SQLite, macOS pending.
 - [GPUI query editor](active/gpui-query-editor/PLAN.md): `REVIEW` — Stitch screen 3: per-statement run and explain, paged results, plan and error panes; Linux runtime checked with PostgreSQL and SQLite, macOS pending.
 - [GPUI app shell](active/gpui-app-shell/PLAN.md): `REVIEW` — Stitch screen 1: icon rail, title bar and status bar; Linux runtime checked with SQLite, PostgreSQL and MongoDB sample data, macOS pending.

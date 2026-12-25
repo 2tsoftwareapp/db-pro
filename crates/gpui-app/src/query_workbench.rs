@@ -31,6 +31,11 @@ mod editor_actions;
 mod execution_events;
 mod explain_view;
 pub(crate) mod export;
+mod export_panel;
+mod export_panel_view;
+mod export_path;
+mod export_rows;
+mod export_run;
 mod extras;
 mod fetch;
 mod formatting;
@@ -57,6 +62,7 @@ mod row_filter;
 mod row_filter_lexer;
 mod row_filter_list;
 mod row_filter_suggest;
+mod row_selection;
 mod run_state;
 mod saved_queries;
 mod schema;
@@ -109,11 +115,14 @@ mod table_data_structure_view;
 mod table_data_table;
 mod table_data_toolbar;
 mod table_discard_dialog;
+mod table_fill;
 mod table_grid_menu;
 mod table_inspector_view;
 mod table_links;
 mod table_pages;
 mod table_review_actions;
+mod table_row_panel;
+mod table_row_panel_view;
 mod table_tabs;
 mod tabs;
 mod tabs_view;
@@ -186,6 +195,10 @@ fn table_status_summary(preview: &table_data_preview::TableDataPreview) -> Strin
     if staged > 0 {
         parts.push(format!("{staged} staged · Not submitted"));
     }
+    let checked = preview.selection.checked().len();
+    if checked > 0 {
+        parts.push(format!("{checked} row{} ticked", if checked == 1 { "" } else { "s" }));
+    }
     if preview.edit.has_open_draft() {
         parts.push("Editing".to_owned());
     }
@@ -257,11 +270,15 @@ pub(crate) struct QueryWorkbench {
     closed_tabs: Vec<String>,
     chart: result_chart::ResultChart,
     prediction: prediction::SqlPrediction,
+    /// The person allowed sending table details to the AI provider.
+    table_fill_allowed: bool,
     extras: extras::Extras,
     explain_mode: explain_view::ExplainViewMode,
     elapsed_ticker: Option<gpui_kit::Task<()>>,
     value_inspector: Option<cell_inspector_view::ValueInspectorState>,
     record_inspector_row: Option<usize>,
+    export_panel: Option<export_panel::ExportPanel>,
+    export_run: Option<export_run::ExportRun>,
     save_as_open: bool,
     lint_popover_open: bool,
     pending_notifications: Vec<(FeedbackLevel, String, String)>,
@@ -354,11 +371,14 @@ impl QueryWorkbench {
             closed_tabs: Vec::new(),
             chart: result_chart::ResultChart::default(),
             prediction: prediction::SqlPrediction::default(),
+            table_fill_allowed: false,
             extras: extras::Extras::default(),
             explain_mode: explain_view::ExplainViewMode::Tree,
             elapsed_ticker: None,
             value_inspector: None,
             record_inspector_row: None,
+            export_panel: None,
+            export_run: None,
             save_as_open: false,
             lint_popover_open: false,
             pending_notifications: Vec::new(),
@@ -401,6 +421,9 @@ impl QueryWorkbench {
             return true;
         }
         if self.on_extras_event(event) {
+            return true;
+        }
+        if self.on_export_event(event) {
             return true;
         }
         if self.on_schema_diagram_layout_event(event) {
@@ -1083,7 +1106,7 @@ impl QueryWorkbench {
             };
             let _ = preview.edit.stage_edit(&result, &info, 0, 2, "processing");
             if result.rows.len() > 1 {
-                let _ = preview.edit.toggle_row_delete(&result, &info, 1);
+                let _ = preview.edit.toggle_rows_delete(&result, &info, &[1]);
             }
             if let Some(row) = result.rows.first() {
                 let mut duplicate = row.clone();

@@ -53,8 +53,11 @@ impl SqlDialect for PostgresDialect {
     /// temporal values are sent as text and cast by the server. That keeps the
     /// column's own operators, and reads a time without a zone the way psql does.
     fn filter_operand(&self, placeholder: &str, data_type: &str, param: QueryParam) -> (String, QueryParam) {
-        let (QueryParam::Text(text) | QueryParam::DateTime(text) | QueryParam::Time(text)) = param else {
-            return (placeholder.to_owned(), param);
+        let text = match param {
+            QueryParam::Text(text) | QueryParam::DateTime(text) | QueryParam::Time(text) => text,
+            // NaN and Infinity have no native numeric bind form either.
+            QueryParam::Decimal(text) if super::query_mapper::is_special_decimal(&text) => text,
+            param => return (placeholder.to_owned(), param),
         };
         let operand = super::type_cast::text_cast(placeholder, data_type).unwrap_or_else(|| placeholder.to_owned());
         (operand, QueryParam::Text(text))
@@ -158,6 +161,22 @@ fn run_error(error: sqlx::Error, in_transaction: bool, control: Option<Transacti
     }
 }
 
+/// Columns of a query, prepared with the types its arguments are encoded in.
+pub(super) async fn describe_typed_query(
+    conn: &mut sqlx::PgConnection,
+    sql: &str,
+    param_types: &[sqlx::postgres::PgTypeInfo],
+) -> Result<Vec<db_pro_core::domain::query::ColumnMeta>, DbError> {
+    conn.prepare_with(sqlx::AssertSqlSafe(sql.to_owned()).into_sql_str(), param_types)
+        .await
+        .map_err(crate::error::from_uncommitted)?;
+    let describe = conn
+        .describe(sqlx::AssertSqlSafe(sql.to_owned()).into_sql_str())
+        .await
+        .map_err(crate::error::from_uncommitted)?;
+    Ok(super::query_mapper::columns_from_describe(&describe))
+}
+
 /// Prepare metadata with the encoded argument types before starting a bounded
 /// stream, so returning capped rows never waits to describe an unused tail.
 async fn fetch_typed_query(
@@ -167,14 +186,7 @@ async fn fetch_typed_query(
     param_types: &[sqlx::postgres::PgTypeInfo],
     max_rows: u64,
 ) -> Result<QueryResult, DbError> {
-    conn.prepare_with(sqlx::AssertSqlSafe(sql.to_owned()).into_sql_str(), param_types)
-        .await
-        .map_err(crate::error::from_uncommitted)?;
-    let describe = conn
-        .describe(sqlx::AssertSqlSafe(sql.to_owned()).into_sql_str())
-        .await
-        .map_err(crate::error::from_uncommitted)?;
-    let columns = super::query_mapper::columns_from_describe(&describe);
+    let columns = describe_typed_query(conn, sql, param_types).await?;
     use futures_util::StreamExt;
     let mut stream = sqlx::query_with(sqlx::AssertSqlSafe(sql.to_owned()), pg_args).fetch(&mut *conn);
     let mut result_rows = Vec::with_capacity(max_rows.min(1024) as usize);
@@ -1287,6 +1299,25 @@ impl DbConnector for PostgresConnector {
         revocation: Option<ExecutionRevocation>,
     ) -> Result<QueryResult, DbError> {
         self.query_inner(handle, sql, params, revocation, None).await
+    }
+
+    async fn stream_query(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        sink: db_pro_core::ports::SharedRowSink,
+        revocation: ExecutionRevocation,
+    ) -> Result<(), DbError> {
+        let (options, timeout) = {
+            let pools = self.pools.read().await;
+            let entry = pools
+                .get(&handle.0)
+                .ok_or_else(|| DbError::ConnectionFailed("handle not found".into()))?;
+            entry.changes.read(DriverType::Postgres, sql)?;
+            (entry.pool.connect_options(), entry.query_timeout)
+        };
+        super::stream::stream_rows(&options, sql, params, &sink, timeout, &revocation).await
     }
 
     async fn query_page(

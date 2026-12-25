@@ -9,6 +9,7 @@ use gpui_kit::{App, AppContext as _, ClipboardItem, Context, Entity, Focusable a
 
 use super::cell_inspector_view::ValueInspectorState;
 use super::results_view::row_matches_filter;
+use super::row_selection::RowClick;
 use super::table_columns::HiddenColumns;
 use super::table_data_cells::InlineEditor;
 use super::table_data_grid::GridSelection;
@@ -341,6 +342,8 @@ impl QueryWorkbench {
         if let Some(table) = preview.table_state.clone() {
             table.update(cx, |table, cx| {
                 table.delegate_mut().set_filter(&query);
+                // Ticks go too: a bulk action must not reach rows the search hides.
+                table.delegate_mut().set_selection(GridSelection::default());
                 table.clear_selection(cx);
             });
         }
@@ -519,6 +522,7 @@ impl QueryWorkbench {
         if self.handle_table_changes_applied(event)
             || self.handle_table_changes_failed(event)
             || self.handle_staged_sql_event(event)
+            || self.handle_table_fill_event(event)
             || self.handle_conflicting_row_event(event)
         {
             return true;
@@ -766,12 +770,13 @@ fn create_grid(
             .col_resizable(true)
     });
     let workbench = cx.weak_entity();
-    let subscription = cx.subscribe(&table, move |this, table, event, cx| {
+    let subscription = cx.subscribe_in(&table, window, move |this, table, event, window, cx| {
         if let (TableEvent::ColumnWidthsChanged(widths), Some(preview)) = (event, &mut this.table_preview) {
             let resized = table.read(cx).delegate().named_widths(widths);
             preview.column_widths.extend(resized);
         }
-        handle_preview_table_event(event, &table, &workbench, cx);
+        let click = RowClick::from_modifiers(window.modifiers(), cx);
+        handle_preview_table_event(event, click, table, &workbench, cx);
     });
     preview.grid = Some((table.clone(), subscription));
     table
@@ -813,6 +818,7 @@ fn grid_rows(preview: &TableDataPreview, read_only: bool, cx: &Context<QueryWork
             selection: preview.selection.clone(),
             editor,
             can_edit: !read_only && has_key && edit.accepts_changes(),
+            can_check: has_key && !edit.has_open_draft(),
             offset: preview.offset,
             widths: preview.column_widths.clone(),
         },
@@ -836,6 +842,7 @@ fn event_target(event: &TableEvent, rows: &TableDataRows) -> Option<(usize, Opti
 
 fn handle_preview_table_event(
     event: &TableEvent,
+    click: RowClick,
     table: &Entity<TableState<TableDataRows>>,
     workbench: &gpui_kit::WeakEntity<QueryWorkbench>,
     cx: &mut App,
@@ -844,6 +851,7 @@ fn handle_preview_table_event(
         return;
     };
     let edits = matches!(event, TableEvent::DoubleClickedCell(..));
+    let clicked = matches!(event, TableEvent::SelectCell(..) | TableEvent::SelectRow(_));
     let workbench = workbench.clone();
     cx.defer(move |cx| {
         let _ = workbench.update(cx, |workbench, cx| match column {
@@ -851,6 +859,7 @@ fn handle_preview_table_event(
                 workbench.begin_table_preview_cell_edit_at(row, column);
                 cx.notify();
             }
+            None if clicked => workbench.click_table_row(row, click, cx),
             _ => workbench.select_grid_target(row, column, cx),
         });
     });

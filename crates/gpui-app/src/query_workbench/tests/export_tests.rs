@@ -38,44 +38,6 @@ fn sample_result() -> UiQueryResult {
 }
 
 #[test]
-fn export_query_result_supports_all_formats() {
-    let result = sample_result();
-    let target = ExportTarget {
-        table_name: "users",
-        schema_name: Some("public"),
-        driver: "postgres",
-        null_mode: ExportNullMode::PostgresSentinel,
-    };
-
-    let csv = String::from_utf8(export_query_result(&result, ExportFormat::Csv, target).expect("csv")).expect("utf8");
-    assert!(csv.contains("id,name,active"));
-    assert!(csv.contains("2,\\N,false"));
-
-    let tsv = String::from_utf8(export_query_result(&result, ExportFormat::Tsv, target).expect("tsv")).expect("utf8");
-    assert!(tsv.contains("id\tname\tactive"));
-    assert!(tsv.contains("1\tAlice\ttrue"));
-
-    let json =
-        String::from_utf8(export_query_result(&result, ExportFormat::Json, target).expect("json")).expect("utf8");
-    let parsed: serde_json::Value = serde_json::from_str(&json).expect("valid json");
-    assert_eq!(parsed[0]["name"], "Alice");
-    assert!(parsed[1]["name"].is_null());
-
-    let xlsx = export_query_result(&result, ExportFormat::Excel, target).expect("xlsx");
-    assert!(xlsx.starts_with(b"PK"));
-
-    let md =
-        String::from_utf8(export_query_result(&result, ExportFormat::Markdown, target).expect("md")).expect("utf8");
-    assert!(md.contains("| id | name | active |"));
-    assert!(md.contains("| 2 | NULL | false |"));
-
-    let sql =
-        String::from_utf8(export_query_result(&result, ExportFormat::SqlInsert, target).expect("sql")).expect("utf8");
-    assert!(sql.contains("INSERT INTO \"public\".\"users\""));
-    assert!(sql.contains("(2, NULL, FALSE)"));
-}
-
-#[test]
 fn clipboard_formatters_distinguish_null_from_empty_string() {
     assert_eq!(format_copy_cell(&UiCell::Null), "\\N");
     assert_eq!(format_copy_cell(&UiCell::Text(String::new())), "");

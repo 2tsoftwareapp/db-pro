@@ -130,7 +130,12 @@ impl QueryWorkbench {
 
     fn main_pane_width(&self, window: &Window, cx: &gpui_kit::App) -> f32 {
         let sidebar = if self.sidebar_collapsed { 0. } else { self.sidebar_width };
-        f32::from(window.viewport_size().width - tokens::shell_rail_width(cx)) - sidebar
+        let panel = if self.export_panel_visible() {
+            f32::from(tokens::export_panel_width())
+        } else {
+            0.
+        };
+        f32::from(window.viewport_size().width - tokens::shell_rail_width(cx)) - sidebar - panel
     }
 
     fn render_run_all_action(&self, hint: bool, cx: &mut Context<Self>) -> Button {

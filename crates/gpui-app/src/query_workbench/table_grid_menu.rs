@@ -108,7 +108,7 @@ impl QueryWorkbench {
             GridMenuAction::DuplicateRow => self.duplicate_selected_table_preview_row(window, cx),
             GridMenuAction::RevertRow => self.revert_selected_table_row(),
             GridMenuAction::Refresh => self.reload_table_preview(),
-            GridMenuAction::DeleteRow => self.toggle_table_preview_selected_row_delete(),
+            GridMenuAction::DeleteRow => self.toggle_focused_row_delete(),
         }
     }
 }

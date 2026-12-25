@@ -5,6 +5,8 @@ pub(super) struct GridSelection {
     anchor: Option<(usize, usize)>,
     cells: BTreeSet<(usize, usize)>,
     rows: BTreeSet<usize>,
+    /// Rows ticked for a bulk action. Moving between cells leaves them alone.
+    checked: BTreeSet<usize>,
 }
 
 impl GridSelection {
@@ -66,6 +68,7 @@ impl GridSelection {
         self.anchor = Some((0, 0));
         self.rows.clear();
         self.cells.clear();
+        self.checked.clear();
         for row in 0..row_count {
             for column in 0..column_count {
                 self.cells.insert((row, column));
@@ -88,8 +91,46 @@ impl GridSelection {
         self.cells.contains(&(row, column)) || self.rows.contains(&row)
     }
 
+    pub(super) fn checked(&self) -> &BTreeSet<usize> {
+        &self.checked
+    }
+
+    /// How many of these rows are ticked. A filter can hide other ticked rows.
+    pub(super) fn checked_among(&self, rows: impl IntoIterator<Item = usize>) -> usize {
+        rows.into_iter().filter(|row| self.checked.contains(row)).count()
+    }
+
+    pub(super) fn set_checked(&mut self, rows: impl IntoIterator<Item = usize>) {
+        self.checked = rows.into_iter().collect();
+    }
+
+    pub(super) fn toggle_checked(&mut self, row: usize) {
+        if !self.checked.remove(&row) {
+            self.checked.insert(row);
+        }
+    }
+
+    /// The rows a bulk action is about: the ticked ones, otherwise those with a selected cell.
+    pub(super) fn target_rows(&self) -> Vec<usize> {
+        if !self.checked.is_empty() {
+            return self.checked.iter().copied().collect();
+        }
+        let of_cells = self.cells.iter().map(|(row, _)| *row);
+        let rows: BTreeSet<usize> = self.rows.iter().copied().chain(of_cells).collect();
+        rows.into_iter().collect()
+    }
+
     pub(super) fn rows(&self) -> &BTreeSet<usize> {
         &self.rows
+    }
+
+    /// Rows with at least one selected cell.
+    pub(super) fn touched_rows(&self) -> BTreeSet<usize> {
+        self.rows
+            .iter()
+            .copied()
+            .chain(self.cells.iter().map(|(row, _)| *row))
+            .collect()
     }
 
     pub(super) fn coordinates(&self, column_count: usize) -> Vec<(usize, usize)> {

@@ -481,6 +481,14 @@ pub enum RuntimeCommand {
         key_columns: Vec<String>,
         sample_limit: Option<u64>,
     },
+    ExportRows {
+        request_id: RuntimeRequestId,
+        connection_id: String,
+        source: db_pro_core::application::ExportSource,
+        settings: Box<db_pro_core::application::result_writer::ExportSettings>,
+        path: std::path::PathBuf,
+        replace: bool,
+    },
     CancelQuery {
         request_id: RuntimeRequestId,
     },
@@ -505,6 +513,13 @@ pub enum RuntimeCommand {
         context: SqlPredictionContext,
     },
     CancelSqlPrediction {
+        request_id: RuntimeRequestId,
+    },
+    RequestTableFill {
+        request_id: RuntimeRequestId,
+        fill: db_pro_core::domain::table_fill::TableFillRequest,
+    },
+    CancelTableFill {
         request_id: RuntimeRequestId,
     },
 }
@@ -573,6 +588,22 @@ pub enum RuntimeEvent {
         request_id: RuntimeRequestId,
         operation: &'static str,
         status: &'static str,
+    },
+    ExportProgress {
+        request_id: RuntimeRequestId,
+        rows: u64,
+    },
+    ExportCompleted {
+        request_id: RuntimeRequestId,
+        rows: u64,
+        bytes: u64,
+    },
+    ExportFailed {
+        request_id: RuntimeRequestId,
+        message: String,
+    },
+    ExportCancelled {
+        request_id: RuntimeRequestId,
     },
     BackupCompleted {
         request_id: RuntimeRequestId,
@@ -770,6 +801,14 @@ pub enum RuntimeEvent {
         document_version: u64,
         anchor: usize,
         replacement_range: (usize, usize),
+        message: String,
+    },
+    TableFillReady {
+        request_id: RuntimeRequestId,
+        rows_json: String,
+    },
+    TableFillFailed {
+        request_id: RuntimeRequestId,
         message: String,
     },
     Failed {

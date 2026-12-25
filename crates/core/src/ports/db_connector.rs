@@ -11,6 +11,7 @@ use crate::domain::query::{QueryParam, QueryResult, QueryResultPage};
 use crate::domain::schema::IntrospectResult;
 use crate::domain::transaction_control::SessionTransaction;
 use crate::ports::dialect::SqlDialect;
+use crate::ports::row_sink::SharedRowSink;
 
 #[derive(Debug)]
 pub enum TransactionStatementResult {
@@ -143,6 +144,28 @@ pub trait DbConnector: Send + Sync {
             truncated,
             messages: Vec::new(),
         })
+    }
+
+    /// Reads every row of one read-only query into `sink`, with no row cap.
+    ///
+    /// Revoking `revocation` stops this read and nothing else on the connection. Connectors that
+    /// cannot stream fall back to loading the whole result first: they still enforce their query
+    /// timeout, and they need memory for every row.
+    async fn stream_query(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        sink: SharedRowSink,
+        revocation: ExecutionRevocation,
+    ) -> Result<(), DbError> {
+        let page = self.query_page(handle, sql, params, None).await?;
+        sink.begin(&page.result.columns)?;
+        for row in &page.result.rows {
+            revocation.validate()?;
+            sink.row(row)?;
+        }
+        Ok(())
     }
 
     /// Query execution carrying caller-owned revocation. Connectors with an
@@ -326,6 +349,17 @@ impl<T: DbConnector + ?Sized> DbConnector for Arc<T> {
 
     async fn query(&self, handle: &ConnectionHandle, sql: &str, params: &[QueryParam]) -> Result<QueryResult, DbError> {
         self.as_ref().query(handle, sql, params).await
+    }
+
+    async fn stream_query(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        sink: SharedRowSink,
+        revocation: ExecutionRevocation,
+    ) -> Result<(), DbError> {
+        self.as_ref().stream_query(handle, sql, params, sink, revocation).await
     }
 
     async fn query_with_revocation(

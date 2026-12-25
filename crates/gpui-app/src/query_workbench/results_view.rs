@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use db_pro_protocol::{UiCell, UiQueryExecutionOutput, UiQueryResult, UiStatementOutput};
+use db_pro_protocol::{UiCell, UiExportSource, UiQueryExecutionOutput, UiQueryResult, UiStatementOutput};
 use gpui_kit::{
     assets::IconName as LucideIcon,
     component::{
@@ -14,8 +14,8 @@ use gpui_kit::{
     },
     div,
     gpui::prelude::FluentBuilder as _,
-    AnyElement, App, AppContext as _, Context, Focusable as _, FontWeight, IntoElement, ParentElement as _,
-    Styled as _, TextAlign, Window,
+    AnyElement, App, AppContext as _, Context, Div, Focusable as _, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Stateful, Styled as _, TextAlign, Window,
 };
 
 use super::{
@@ -23,8 +23,10 @@ use super::{
         render_record_inspector_drawer, RecordInspectorEvent, RecordInspectorInput, ValueInspectorState,
     },
     export::{copy_cell_to_clipboard, copy_row_to_clipboard},
+    export_rows::{in_screen_order, ExportRows},
     result_pager::ResultPages,
     result_sort::sorted_order,
+    row_selection::{RowClick, RowSelection},
     QueryWorkbench,
 };
 use crate::app::{notifications::FeedbackLevel, tokens};
@@ -86,12 +88,17 @@ impl QueryWorkbench {
         match event {
             TableEvent::SelectCell(row, 0) => {
                 self.tabs[tab_idx].selected_cell = Some((*row, 0));
-                self.record_inspector_row = Some(*row);
+                let click = RowClick::from_modifiers(window.modifiers(), cx);
+                self.click_result_row(tab_idx, *row, click, cx);
+                // Picking several rows is about the rows, not about one record.
+                if click == RowClick::Replace && !self.export_panel_visible() {
+                    self.record_inspector_row = Some(*row);
+                }
                 cx.notify();
             }
             TableEvent::SelectCell(row, col) => {
                 self.tabs[tab_idx].selected_cell = Some((*row, *col - ROW_NUMBER_COLUMNS));
-                if self.record_inspector_row.is_some() {
+                if self.record_inspector_row.is_some() && !self.export_panel_visible() {
                     self.record_inspector_row = Some(*row);
                 }
                 cx.notify();
@@ -103,6 +110,28 @@ impl QueryWorkbench {
             }
             _ => {}
         }
+    }
+
+    fn click_result_row(&self, tab_idx: usize, display_row: usize, click: RowClick, cx: &mut Context<Self>) {
+        let Some(table) = self.tabs[tab_idx].result_table.clone() else {
+            return;
+        };
+        table.update(cx, |table, cx| {
+            if let Some(row) = table.delegate().source_row_index(display_row) {
+                table.delegate_mut().click_row(row, click);
+                cx.notify();
+            }
+        });
+    }
+
+    pub(super) fn clear_result_row_selection(&mut self, cx: &mut Context<Self>) {
+        if let Some(table) = self.active_tab().result_table.clone() {
+            table.update(cx, |table, cx| {
+                table.delegate_mut().clear_row_selection();
+                cx.notify();
+            });
+        }
+        cx.notify();
     }
 
     pub(super) fn sync_result_filter(&mut self, tab_id: &str, cx: &mut Context<Self>) {
@@ -314,10 +343,16 @@ impl QueryWorkbench {
             .small()
             .icon(LucideIcon::PanelRight)
             .tooltip("Toggle Record View")
-            .when(self.record_inspector_row.is_some(), |button| {
-                button.text_color(cx.theme().primary)
-            })
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .when(
+                self.record_inspector_row.is_some() && !self.export_panel_visible(),
+                |button| button.text_color(cx.theme().primary),
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                // Both use the space beside the grid.
+                if this.export_panel_visible() {
+                    this.close_export_panel(window, cx);
+                    this.record_inspector_row = None;
+                }
                 this.record_inspector_row = match this.record_inspector_row {
                     Some(_) => None,
                     None => Some(default_row),
@@ -486,6 +521,9 @@ impl QueryWorkbench {
         table: &gpui_kit::Entity<TableState<QueryResultTable>>,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
+        if self.export_panel_visible() {
+            return None;
+        }
         let display_row = self.record_inspector_row?;
         let delegate = table.read(cx).delegate();
         let result = delegate.result()?;
@@ -531,6 +569,7 @@ pub(super) struct QueryResultTable {
     filter: String,
     visible_indices: Option<Vec<usize>>,
     pages: ResultPages,
+    selection: RowSelection,
 }
 
 impl QueryResultTable {
@@ -543,6 +582,7 @@ impl QueryResultTable {
             filter: String::new(),
             visible_indices: None,
             pages: ResultPages::new(None),
+            selection: RowSelection::default(),
         }
     }
 
@@ -580,9 +620,11 @@ impl QueryResultTable {
         Some((result.columns.clone(), rows))
     }
 
+    /// A selected row that the filter hides would be exported without being seen.
     pub(super) fn set_filter(&mut self, query: &str) {
         self.filter = query.trim().to_ascii_lowercase();
         self.pages.page = 0;
+        self.selection.clear();
         self.rebuild_visible_indices();
     }
 
@@ -615,6 +657,50 @@ impl QueryResultTable {
         self.order
             .as_ref()
             .map_or(Some(position), |order| order.get(position).copied())
+    }
+
+    pub(super) fn click_row(&mut self, row: usize, click: RowClick) {
+        let mut selection = std::mem::take(&mut self.selection);
+        let shown = self.shown_order();
+        selection.click(
+            row,
+            click,
+            |row| match shown {
+                Some(shown) => shown.iter().position(|index| *index == row),
+                None => Some(row),
+            },
+            |position| self.ordered_index(position),
+        );
+        self.selection = selection;
+    }
+
+    pub(super) fn clear_row_selection(&mut self) {
+        self.selection.clear();
+    }
+
+    pub(super) fn selected_rows_count(&self) -> usize {
+        self.selection.len()
+    }
+
+    fn shown_order(&self) -> Option<&[usize]> {
+        self.visible_indices.as_deref().or(self.order.as_deref())
+    }
+
+    /// Rows an export can choose from; `total` and `complete` are the tab's to fill in.
+    pub(super) fn export_rows(
+        &self,
+        total: Option<u64>,
+        complete: Result<UiExportSource, &'static str>,
+    ) -> Option<ExportRows<'_>> {
+        let result = self.result()?;
+        Some(ExportRows {
+            result,
+            order: self.order.as_deref(),
+            matching: self.visible_indices.as_deref(),
+            selected: in_screen_order(self.selection.rows(), self.shown_order(), result.rows.len()),
+            total,
+            complete,
+        })
     }
 
     fn page_range(&self) -> std::ops::Range<usize> {
@@ -754,9 +840,36 @@ impl TableDelegate for QueryResultTable {
         _: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
+        match col_ix.checked_sub(ROW_NUMBER_COLUMNS) {
+            Some(data_ix) => self.render_value(row_ix, data_ix, cx),
+            None => render_row_number(self.page_range().start + row_ix + 1, self.is_selected(row_ix), cx),
+        }
+    }
+
+    fn render_tr(&mut self, row_ix: usize, _: &mut Window, cx: &mut Context<TableState<Self>>) -> Stateful<Div> {
+        div()
+            .id(("result-row", row_ix))
+            .when(self.is_selected(row_ix), |row| row.bg(cx.theme().primary.alpha(0.14)))
+    }
+
+    fn cell_label(&self, row_ix: usize, col_ix: usize, _: &gpui_kit::App) -> Option<gpui_kit::SharedString> {
         let Some(data_ix) = col_ix.checked_sub(ROW_NUMBER_COLUMNS) else {
-            return render_row_number(self.page_range().start + row_ix + 1, cx);
+            return Some((self.page_range().start + row_ix + 1).to_string().into());
         };
+        self.row(row_ix)
+            .and_then(|row| row.get(data_ix))
+            .map(cell_text)
+            .map(Into::into)
+    }
+}
+
+impl QueryResultTable {
+    fn is_selected(&self, display_row: usize) -> bool {
+        self.source_row_index(display_row)
+            .is_some_and(|row| self.selection.contains(row))
+    }
+
+    fn render_value(&self, row_ix: usize, data_ix: usize, cx: &App) -> AnyElement {
         let Some(cell) = self.row(row_ix).and_then(|row| row.get(data_ix)) else {
             return div().into_any_element();
         };
@@ -779,20 +892,10 @@ impl TableDelegate for QueryResultTable {
             _ => render_typed_grid_cell(cell, cx),
         }
     }
-
-    fn cell_label(&self, row_ix: usize, col_ix: usize, _: &gpui_kit::App) -> Option<gpui_kit::SharedString> {
-        let Some(data_ix) = col_ix.checked_sub(ROW_NUMBER_COLUMNS) else {
-            return Some((self.page_range().start + row_ix + 1).to_string().into());
-        };
-        self.row(row_ix)
-            .and_then(|row| row.get(data_ix))
-            .map(cell_text)
-            .map(Into::into)
-    }
 }
 
 /// Row number with the eye that opens the record beside the grid.
-fn render_row_number(number: usize, cx: &App) -> AnyElement {
+fn render_row_number(number: usize, selected: bool, cx: &App) -> AnyElement {
     div()
         .flex()
         .items_center()
@@ -801,7 +904,12 @@ fn render_row_number(number: usize, cx: &App) -> AnyElement {
         .px_2()
         .text_size(tokens::text_caption())
         .font_family(cx.theme().mono_font_family.clone())
-        .text_color(cx.theme().muted_foreground)
+        .text_color(if selected {
+            cx.theme().blue
+        } else {
+            cx.theme().muted_foreground
+        })
+        .when(selected, |cell| cell.border_l_2().border_color(cx.theme().blue))
         .child(Icon::new(LucideIcon::Eye).xsmall())
         .child(number.to_string())
         .into_any_element()

@@ -49,6 +49,15 @@ impl ViewTab {
     }
 }
 
+/// `Update One` for one row, `Bulk Update (3)` for more.
+fn targets_label(verb: &str, rows: usize) -> String {
+    if rows > 1 {
+        format!("Bulk {verb} ({rows})")
+    } else {
+        format!("{verb} One")
+    }
+}
+
 fn save_shortcut() -> &'static str {
     if cfg!(target_os = "macos") {
         "⌘S"
@@ -130,7 +139,12 @@ impl QueryWorkbench {
             .child(Separator::vertical().h_4())
             .child(self.render_refresh_action(preview, cx))
             .child(self.render_columns_menu(preview, cx))
-            .children(preview.result.is_some().then(|| self.render_preview_export_action(cx)))
+            .children(
+                preview
+                    .result
+                    .is_some()
+                    .then(|| self.render_export_action(|menu, _| menu, cx)),
+            )
             .child(div().flex_1())
             .child(self.render_inspector_toggle(cx))
             .into_any_element()
@@ -169,36 +183,51 @@ impl QueryWorkbench {
         [save.into_any_element(), revert.into_any_element()]
     }
 
-    fn render_row_actions(&self, preview: &TableDataPreview, cx: &mut Context<Self>) -> [AnyElement; 2] {
+    fn render_row_actions(&self, preview: &TableDataPreview, cx: &mut Context<Self>) -> [AnyElement; 4] {
         let blocker = self.row_edit_blocker(preview);
-        let insert = Button::new("insert-table-row")
-            .ghost()
-            .small()
-            .icon(LucideIcon::Plus)
-            .label("Insert row")
+        let blocked = blocker.is_some() || preview.edit.has_open_draft();
+        let targets = preview.selection.target_rows().len();
+        let button =
+            |id: &'static str, icon: LucideIcon, label: String| Button::new(id).ghost().small().icon(icon).label(label);
+        let insert = button("insert-table-row", LucideIcon::SquarePlus, "Insert One".to_owned())
             .tooltip(blocker.unwrap_or("Fill in a new row"))
-            .disabled(blocker.is_some() || preview.edit.has_open_draft())
+            .disabled(blocked)
             .on_click(cx.listener(|this, _, window, cx| {
                 this.begin_table_preview_insert(window, cx);
                 cx.notify();
             }));
-        let no_row = preview.edit.selected_cell().is_none();
-        let delete = Button::new("delete-table-row")
-            .ghost()
-            .small()
-            .icon(LucideIcon::Trash)
-            .label("Delete")
-            .tooltip(blocker.unwrap_or(if no_row {
-                "Select a row first"
-            } else {
-                "Stage the selected row for deletion, or take that back"
-            }))
-            .disabled(blocker.is_some() || no_row || preview.edit.has_open_draft())
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.toggle_table_preview_selected_row_delete();
+        let insert_many = button("insert-table-rows", LucideIcon::ListPlus, "Bulk Insert".to_owned())
+            .tooltip(blocker.unwrap_or("Add many rows from JSON, or let AI generate them"))
+            .disabled(blocked)
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.begin_batch_insert(window, cx);
                 cx.notify();
             }));
-        [insert.into_any_element(), delete.into_any_element()]
+        let needs_row = blocker.or((targets == 0).then_some("Tick or select rows first"));
+        let update = button(
+            "update-table-rows",
+            LucideIcon::SquarePen,
+            targets_label("Update", targets),
+        )
+        .tooltip(needs_row.unwrap_or("Set columns of the ticked rows, or of the selected ones when none is ticked"))
+        .disabled(blocked || targets == 0)
+        .on_click(cx.listener(|this, _, window, cx| {
+            this.begin_rows_update(window, cx);
+            cx.notify();
+        }));
+        let delete = button("delete-table-row", LucideIcon::Trash, targets_label("Delete", targets))
+            .tooltip(needs_row.unwrap_or("Stage these rows for deletion, or take that back"))
+            .disabled(blocked || targets == 0)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.toggle_target_rows_delete();
+                cx.notify();
+            }));
+        [
+            insert.into_any_element(),
+            insert_many.into_any_element(),
+            update.into_any_element(),
+            delete.into_any_element(),
+        ]
     }
 
     /// Why rows cannot be changed now, for tooltips.
@@ -242,9 +271,15 @@ impl QueryWorkbench {
             .small()
             .icon(LucideIcon::PanelRight)
             .label("Inspector")
-            .selected(self.table_inspector_open)
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.table_inspector_open = !this.table_inspector_open;
+            .selected(self.table_inspector_open && !self.export_panel_visible())
+            .on_click(cx.listener(|this, _, window, cx| {
+                // Both use the space beside the grid.
+                if this.export_panel_visible() {
+                    this.close_export_panel(window, cx);
+                    this.table_inspector_open = true;
+                } else {
+                    this.table_inspector_open = !this.table_inspector_open;
+                }
                 cx.notify();
             }))
             .into_any_element()

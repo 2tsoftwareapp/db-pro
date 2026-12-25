@@ -103,12 +103,15 @@ impl QueryWorkbench {
                 preview,
                 &self.connection.driver,
                 self.connection.readonly,
+                &self.referencing_tables(preview),
                 cx,
             ))
             .child(self.render_table_footer(preview, cx));
-        let inspector = self
-            .table_inspector_open
-            .then(|| self.render_table_inspector(preview, cx));
+        let side = match preview.edit.panel() {
+            Some(panel) => Some(self.render_row_panel(preview, panel, cx)),
+            None => (self.table_inspector_open && !self.export_panel_visible())
+                .then(|| self.render_table_inspector(preview, cx)),
+        };
         div()
             .flex()
             .flex_col()
@@ -124,7 +127,7 @@ impl QueryWorkbench {
                     .border_color(cx.theme().border)
                     .child(filter_bar),
             )
-            .child(div().flex().flex_1().min_h_0().child(main).children(inspector))
+            .child(div().flex().flex_1().min_h_0().child(main).children(side))
             .into_any_element()
     }
 

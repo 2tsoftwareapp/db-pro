@@ -99,10 +99,10 @@ fn rows_without_primary_keys_reject_updates() {
 fn pending_delete_can_be_staged_and_undone() {
     let (result, info) = fixture();
     let mut edit = TableDataEdit::new();
-    edit.toggle_row_delete(&result, &info, 0).unwrap();
+    edit.toggle_rows_delete(&result, &info, &[0]).unwrap();
     assert_eq!(edit.row_state(&result, &info, 0), review::RowState::Deleted);
     assert_eq!(edit.staged_count(), 1);
-    edit.toggle_row_delete(&result, &info, 0).unwrap();
+    edit.toggle_rows_delete(&result, &info, &[0]).unwrap();
     assert_eq!(edit.row_state(&result, &info, 0), review::RowState::Clean);
     assert_eq!(edit.staged_count(), 0);
 }

@@ -41,6 +41,7 @@ pub mod sql_functions;
 pub mod sql_syntax;
 pub mod subset_clone;
 pub mod synthetic_data;
+pub mod table_fill;
 pub mod transaction_control;
 pub mod transfer;
 pub mod user;

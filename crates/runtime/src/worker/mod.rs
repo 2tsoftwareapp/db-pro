@@ -12,6 +12,7 @@ mod backup;
 mod connection;
 mod data;
 mod document;
+mod export;
 mod monitoring;
 mod postgres_tools;
 mod prediction;
@@ -20,6 +21,7 @@ mod query;
 mod saved_queries;
 mod schema;
 mod security;
+mod table_fill;
 
 use agent_lifecycle::{AgentCancellationMap, AgentProviderCallMap, AgentRunMap, AgentTargetGenerationMap};
 pub use protocol::{RuntimeCommand, RuntimeEvent, RuntimeRequestId};
@@ -526,7 +528,10 @@ impl Worker {
                 })
                 .await
             }
-            RuntimeCommand::CancelSqlPrediction { request_id } => self.cancel_sql_prediction(request_id),
+            RuntimeCommand::CancelSqlPrediction { request_id } | RuntimeCommand::CancelTableFill { request_id } => {
+                self.cancel_sql_prediction(request_id)
+            }
+            RuntimeCommand::RequestTableFill { request_id, fill } => self.request_table_fill(request_id, fill).await,
 
             RuntimeCommand::ExecuteQuery {
                 request_id,
@@ -574,6 +579,21 @@ impl Worker {
                 analyze,
                 schema,
                 session_id,
+            }),
+            RuntimeCommand::ExportRows {
+                request_id,
+                connection_id,
+                source,
+                settings,
+                path,
+                replace,
+            } => self.export_rows(export::ExportRowsArgs {
+                request_id,
+                connection_id,
+                source,
+                settings: *settings,
+                path,
+                replace,
             }),
             RuntimeCommand::CancelQuery { request_id } => self.cancel_query(request_id).await,
 
