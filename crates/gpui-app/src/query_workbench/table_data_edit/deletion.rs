@@ -1,5 +1,5 @@
 use db_pro_protocol::UiTableMutation;
-use gpui_kit::component::input::InputState;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{App, AppContext as _, Context, Entity, Window};
 
 use super::super::QueryWorkbench;
@@ -30,6 +30,7 @@ impl TableDataEdit {
         self.return_focus |= self.delete_confirmation_open;
         self.delete_confirmation_open = false;
         self.delete_phrase_input = None;
+        self._delete_phrase_typed = None;
     }
 
     pub(in crate::query_workbench) fn delete_phrase_input(&self) -> Option<&Entity<InputState>> {
@@ -48,6 +49,12 @@ impl TableDataEdit {
         if delete_phrase(self.staged_deletes.len()).is_some() {
             let input = cx.new(|cx| InputState::new(window, cx));
             input.update(cx, |input, cx| input.focus(window, cx));
+            // The button is enabled by what is typed here.
+            self._delete_phrase_typed = Some(cx.subscribe(&input, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            }));
             self.delete_phrase_input = Some(input);
         }
     }

@@ -18,6 +18,9 @@ restrict the root user of the test container. This change does not touch that co
 The workspace clippy run and the release check came just before the last edit, the wording of one field hint with its
 test. After it, clippy ran again for the changed crate, and the full test suite ran.
 
+After the first review, clippy and the tests ran again for the two crates that changed (`db-pro-gpui`: 391 passed,
+`db-pro-runtime`: 77 passed, 1 ignored), not for the whole workspace.
+
 ## Runtime (Linux, Xvfb, software Vulkan, debug build)
 
 | Check | Provider | Result |
@@ -34,6 +37,7 @@ test. After it, clippy ran again for the changed crate, and the full test suite 
 | First AI request waits for consent; the request holds loaded rows only when that is ticked | PostgreSQL 16 | PASS |
 | AI errors: HTTP 500, unusable value, no provider, stopped request, field edited meanwhile | both | PASS |
 | Read-only connection: checkboxes and bulk actions are disabled | PostgreSQL 16 | PASS |
+| Searching the loaded rows clears the ticks on screen as well; the header box follows the shown rows | PostgreSQL 16 | PASS |
 | Escape closes the panel; Delete marks the ticked rows | both | PASS |
 
 AI requests went to a local HTTPS stand-in that returns fixed values, through the app's real provider client.

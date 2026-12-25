@@ -19,5 +19,6 @@ None known.
 - Escape and the save shortcut did nothing after a panel opened, because nothing had the focus.
 - A problem with the form was shown under the grid instead of in the panel, and suggested an action the form
   does not have.
+- Searching the loaded rows dropped the ticks, but the grid went on showing them.
 - Hints in empty fields repeated the data type and looked like values.
 - AI Fill asked for a value of SQLite's `INTEGER PRIMARY KEY`, which the database numbers itself.

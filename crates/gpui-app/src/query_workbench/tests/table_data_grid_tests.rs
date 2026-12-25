@@ -111,3 +111,12 @@ fn moving_between_cells_keeps_the_ticks() {
     selection.select_cell(4, 1, false, false);
     assert_eq!(selection.target_rows(), [2]);
 }
+
+#[test]
+fn hidden_ticks_do_not_count_as_shown_ones() {
+    let mut selection = GridSelection::default();
+    selection.set_checked([1, 5, 7]);
+    assert_eq!(selection.checked_among([0, 1, 2]), 1);
+    assert_eq!(selection.checked_among([5, 7]), 2);
+    assert_eq!(selection.checked_among([]), 0);
+}

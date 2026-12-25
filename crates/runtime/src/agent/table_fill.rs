@@ -1,6 +1,9 @@
 //! Row values suggested by the AI provider. The person reviews them before anything is saved.
 
+use std::collections::BTreeMap;
+
 use db_pro_core::domain::table_fill::TableFillRequest;
+use serde::de::IgnoredAny;
 
 use super::{CodexProvider, CodexProviderError};
 
@@ -25,11 +28,14 @@ impl CodexProvider {
     }
 }
 
-/// The array inside an answer that may still carry a code fence or a sentence around it.
+/// The array inside an answer that may still carry a code fence or sentences around it.
 fn json_array(answer: &str) -> Option<&str> {
-    let start = answer.find('[')?;
-    let end = answer.rfind(']')?;
-    answer.get(start..=end)
+    answer.match_indices('[').find_map(|(start, _)| {
+        let rest = &answer[start..];
+        let mut arrays = serde_json::Deserializer::from_str(rest).into_iter::<Vec<BTreeMap<String, IgnoredAny>>>();
+        arrays.next()?.ok()?;
+        rest.get(..arrays.byte_offset())
+    })
 }
 
 #[cfg(test)]

@@ -95,6 +95,11 @@ impl GridSelection {
         &self.checked
     }
 
+    /// How many of these rows are ticked. A filter can hide other ticked rows.
+    pub(super) fn checked_among(&self, rows: impl IntoIterator<Item = usize>) -> usize {
+        rows.into_iter().filter(|row| self.checked.contains(row)).count()
+    }
+
     pub(super) fn set_checked(&mut self, rows: impl IntoIterator<Item = usize>) {
         self.checked = rows.into_iter().collect();
     }

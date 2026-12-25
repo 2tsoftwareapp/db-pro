@@ -73,6 +73,7 @@ impl TableDataEdit {
             }
         }
         match distinct.as_slice() {
+            [] => String::new(),
             [value] => values::format_cell_preview(value),
             many => format!("{} different values", many.len()),
         }

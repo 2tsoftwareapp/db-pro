@@ -7,6 +7,8 @@ fn the_array_is_found_inside_a_fence_or_a_sentence() {
     assert_eq!(json_array(rows), Some(rows));
     assert_eq!(json_array("```json\n[{\"id\": 1}]\n```"), Some(rows));
     assert_eq!(json_array("Here are the rows: [{\"id\": 1}]"), Some(rows));
+    assert_eq!(json_array("Here are [1] rows: [{\"id\": 1}] [as asked]"), Some(rows));
+    assert_eq!(json_array("[{\"id\": 1}, {\"id\""), None);
     assert_eq!(json_array("I cannot help with that"), None);
     assert_eq!(json_array("] nothing ["), None);
 }

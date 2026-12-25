@@ -220,8 +220,9 @@ impl TableDataRows {
 
     fn render_all_check(&self) -> AnyElement {
         let workbench = self.data.workbench.clone();
-        let checked = self.data.selection.checked().len();
         let shown = self.visible_rows_count();
+        let shown_rows = (0..shown).filter_map(|row| self.actual_row_index(row));
+        let checked = self.data.selection.checked_among(shown_rows);
         Checkbox::new("all-rows-check")
             .small()
             .accessibility_label("Tick every row on this page")

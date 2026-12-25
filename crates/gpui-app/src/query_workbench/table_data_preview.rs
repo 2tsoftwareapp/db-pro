@@ -341,6 +341,8 @@ impl QueryWorkbench {
         if let Some(table) = preview.table_state.clone() {
             table.update(cx, |table, cx| {
                 table.delegate_mut().set_filter(&query);
+                // Ticks go too: a bulk action must not reach rows the search hides.
+                table.delegate_mut().set_selection(GridSelection::default());
                 table.clear_selection(cx);
             });
         }
