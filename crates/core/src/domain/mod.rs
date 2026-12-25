@@ -44,3 +44,4 @@ pub mod synthetic_data;
 pub mod transaction_control;
 pub mod transfer;
 pub mod user;
+pub mod write_target;

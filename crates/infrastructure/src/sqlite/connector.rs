@@ -5,6 +5,7 @@ use db_pro_core::domain::error::DbError;
 use db_pro_core::domain::query::{QueryParam, QueryResult};
 use db_pro_core::domain::schema::IntrospectResult;
 use db_pro_core::domain::subset_clone::SubsetRequest;
+use db_pro_core::domain::transaction_control::SessionTransaction;
 use db_pro_core::ports::{
     DbConnector, ExecutionRevocation, ParameterizedTransactionStatement, SqlDialect, TransactionFailure,
     TransactionFailureOutcome, TransactionFailurePhase, TransactionStatementResult,
@@ -211,6 +212,14 @@ impl DbConnector for SQLiteConnector {
             .get(&handle.0)
             .ok_or_else(|| DbError::ConnectionFailed("handle not found".into()))?;
         entry.handle.cancel(entry.query_timeout_ms).await
+    }
+
+    async fn session_transaction(&self, handle: &ConnectionHandle) -> Result<SessionTransaction, DbError> {
+        let actors = self.actors.read().await;
+        let entry = actors
+            .get(&handle.0)
+            .ok_or_else(|| DbError::ConnectionFailed("handle not found".into()))?;
+        entry.handle.session_transaction(entry.query_timeout_ms).await
     }
 
     async fn execute_batch(&self, handle: &ConnectionHandle, statements: &[String]) -> Result<u64, DbError> {

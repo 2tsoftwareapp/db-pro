@@ -10,6 +10,8 @@ use super::registry::{ConnectionRegistry, RegisterResult};
 #[path = "connection_update.rs"]
 mod connection_update;
 
+const CLOSE_LOST_SESSION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
 tokio::task_local! {
     static CONNECTING_ID: ConnectionId;
 }
@@ -257,12 +259,8 @@ impl ConnectionService {
         Ok(())
     }
 
-    // cc-scan:allow COMPLEXITY — classifier/dispatch ladder — one case per branch
-    pub async fn connect(&self, id: &ConnectionId) -> Result<ConnectionHandle, DbError> {
-        if let Some(handle) = self.registry.get(id) {
-            return Ok(handle);
-        }
-
+    /// Open a new session with the saved profile, without registering it.
+    async fn open_session(&self, id: &ConnectionId) -> Result<ConnectionHandle, DbError> {
         let connection = self
             .repo
             .get(id)
@@ -282,12 +280,36 @@ impl ConnectionService {
 
         let mut config = connection.config.clone();
         self.hydrate_ssh_password(id, &mut config).await?;
-        let handle = CONNECTING_ID
+        CONNECTING_ID
             .scope(
                 *id,
                 self.connector.connect(&config, password_for_driver(&config, &password)),
             )
-            .await?;
+            .await
+    }
+
+    /// Replace a session the server ended. The new one opens first, so a failed
+    /// attempt changes nothing. Closing the old one ends whatever transactions it
+    /// still held, and nothing that ran on it is sent again.
+    pub async fn reconnect(&self, id: &ConnectionId) -> Result<ConnectionHandle, DbError> {
+        let handle = self.open_session(id).await?;
+        let Some(previous) = self.registry.replace(*id, handle) else {
+            return Ok(handle);
+        };
+        // A dead socket can keep the old pool from closing cleanly.
+        match tokio::time::timeout(CLOSE_LOST_SESSION_TIMEOUT, self.connector.disconnect(&previous)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => tracing::warn!(connection_id = %id, %error, "the lost session did not close cleanly"),
+            Err(_) => tracing::warn!(connection_id = %id, "closing the lost session timed out"),
+        }
+        Ok(handle)
+    }
+
+    pub async fn connect(&self, id: &ConnectionId) -> Result<ConnectionHandle, DbError> {
+        if let Some(handle) = self.registry.get(id) {
+            return Ok(handle);
+        }
+        let handle = self.open_session(id).await?;
 
         match self.registry.register_or_get(*id, handle) {
             RegisterResult::Inserted => Ok(handle),

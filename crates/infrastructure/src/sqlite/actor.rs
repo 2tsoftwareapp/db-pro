@@ -8,6 +8,7 @@ use std::time::Instant;
 use db_pro_core::domain::error::DbError;
 use db_pro_core::domain::query::{QueryParam, QueryResult, Row};
 use db_pro_core::domain::schema::IntrospectResult;
+use db_pro_core::domain::transaction_control::SessionTransaction;
 use db_pro_core::ports::{
     ExecutionRevocation, ParameterizedTransactionStatement, TransactionFailure, TransactionFailureOutcome,
     TransactionFailurePhase, TransactionStatementResult,
@@ -80,6 +81,9 @@ pub enum SqliteCommand {
     },
     Introspect {
         responder: oneshot::Sender<Result<IntrospectResult, DbError>>,
+    },
+    SessionTransaction {
+        responder: oneshot::Sender<Result<SessionTransaction, DbError>>,
     },
     Explain {
         sql: String,
@@ -172,6 +176,9 @@ impl SqliteCommand {
                 let _ = responder.send(Err(DbError::QueryCancelled));
             }
             Self::Introspect { responder } => {
+                let _ = responder.send(Err(DbError::QueryCancelled));
+            }
+            Self::SessionTransaction { responder } => {
                 let _ = responder.send(Err(DbError::QueryCancelled));
             }
             Self::Explain { responder, .. } => {
@@ -344,6 +351,16 @@ impl SqliteHandle {
         tokio::task::spawn_blocking(move || sender.send(cmd))
             .await
             .map_err(|e| DbError::Internal(e.to_string()))?
+            .map_err(|_| DbError::ConnectionFailed("SQLite actor stopped".into()))?;
+        self.await_result(rx, timeout_ms).await
+    }
+
+    /// Whether the one connection has a transaction open. SQLite never refuses
+    /// statements after a failure: it either keeps the transaction or rolls it back.
+    pub async fn session_transaction(&self, timeout_ms: u64) -> Result<SessionTransaction, DbError> {
+        let (tx, rx) = oneshot::channel();
+        self.sender
+            .send(self.work_item(SqliteCommand::SessionTransaction { responder: tx }))
             .map_err(|_| DbError::ConnectionFailed("SQLite actor stopped".into()))?;
         self.await_result(rx, timeout_ms).await
     }

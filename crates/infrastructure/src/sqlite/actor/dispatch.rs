@@ -1,4 +1,5 @@
 use super::*;
+use db_pro_core::domain::transaction_control::SessionTransaction;
 
 impl SqliteActor {
     // Keep command routing separate from the SQLite actor loop and its connection state.
@@ -58,6 +59,13 @@ impl SqliteActor {
             }
             SqliteCommand::Introspect { responder } => {
                 let _ = responder.send(dispatch_guarded(self, Self::handle_introspect));
+            }
+            SqliteCommand::SessionTransaction { responder } => {
+                let _ = responder.send(Ok(if self.conn.is_autocommit() {
+                    SessionTransaction::NotOpen
+                } else {
+                    SessionTransaction::Open
+                }));
             }
             SqliteCommand::RawQuery { sql, params, responder } => {
                 let _ = responder.send(dispatch_guarded(self, |actor| actor.handle_raw_query(&sql, &params)));

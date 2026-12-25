@@ -6,6 +6,12 @@ impl QueryWorkbench {
         if self.tabs.iter().any(|tab| tab.running_request.is_some()) {
             return Some("Wait for running queries to finish before closing this connection.");
         }
+        if self.session_lost_label().is_some() {
+            return Some("Reconnect and verify the interrupted write before closing this connection.");
+        }
+        if self.tabs.iter().any(|tab| tab.tx_ledger.has_failed()) {
+            return Some("Roll back the failed transaction before closing this connection.");
+        }
         if self
             .tabs
             .iter()

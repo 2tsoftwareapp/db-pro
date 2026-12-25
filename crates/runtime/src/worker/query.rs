@@ -1,7 +1,10 @@
 use crate::QueryApi;
 use db_pro_core::domain::error::DbError;
+use db_pro_core::domain::transaction_control::SessionTransaction;
 
 use super::*;
+
+const TRANSACTION_STATE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 
 pub(super) struct QueryCancellation {
     sender: oneshot::Sender<()>,
@@ -53,6 +56,32 @@ fn statement_progress(
     })
 }
 
+/// Ask the server what is left of the tab's transaction after a run that did not
+/// succeed, so the editor never shows a state it only guessed.
+async fn report_session_transaction(
+    request_id: RuntimeRequestId,
+    query_api: &QueryApi,
+    connection_id: &str,
+    session_id: Option<&str>,
+    event_tx: &mpsc::Sender<RuntimeEvent>,
+) {
+    if session_id.is_none() {
+        return;
+    }
+    let state = db_pro_core::application::with_query_session(session_id, query_api.session_transaction(connection_id));
+    let state = match tokio::time::timeout(TRANSACTION_STATE_TIMEOUT, state).await {
+        Ok(Ok(state)) => state,
+        Ok(Err(error)) => {
+            tracing::debug!(request_id = request_id.0, code = %error.code, "transaction state is not known");
+            SessionTransaction::Unknown
+        }
+        Err(_) => SessionTransaction::Unknown,
+    };
+    let _ = event_tx
+        .send(RuntimeEvent::SessionTransaction { request_id, state })
+        .await;
+}
+
 impl Worker {
     pub(super) fn execute_query(&self, args: ExecuteQueryArgs) {
         let ExecuteQueryArgs {
@@ -94,6 +123,10 @@ impl Worker {
                 ) => result,
                 _ = cancel_rx => Err(DbError::QueryCancelled.into()),
             };
+            if result.is_err() {
+                report_session_transaction(request_id, &query_api, &connection_id, session_id.as_deref(), &event_tx)
+                    .await;
+            }
             let event = match result {
                 Ok(page) => RuntimeEvent::QueryCompleted {
                     request_id,
@@ -147,6 +180,10 @@ impl Worker {
                 ) => result,
                 _ = cancel_rx => Err(DbError::QueryCancelled.into()),
             };
+            if !matches!(&result, Ok(output) if output.error.is_none()) {
+                report_session_transaction(request_id, &query_api, &connection_id, session_id.as_deref(), &event_tx)
+                    .await;
+            }
             let event = match result {
                 Ok(output) => RuntimeEvent::QueryMultiCompleted { request_id, output },
                 Err(error) if error.code == "QUERY_CANCELLED" => RuntimeEvent::QueryCancelled { request_id },

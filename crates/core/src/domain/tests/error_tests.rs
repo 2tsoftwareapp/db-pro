@@ -27,6 +27,7 @@ fn error_codes_are_unique_and_stable() {
                 table: "test".into(),
                 column: None,
                 message: "test".into(),
+                sqlstate: None,
             }),
         },
         DbError::NotFound("test".into()),
@@ -92,6 +93,7 @@ fn error_category_grouping() {
                 table: "x".into(),
                 column: None,
                 message: "x".into(),
+                sqlstate: None,
             }),
         }
         .category(),

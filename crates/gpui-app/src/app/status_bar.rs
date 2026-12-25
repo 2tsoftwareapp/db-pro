@@ -26,6 +26,7 @@ pub(crate) struct StatusBarSnapshot {
     pub(crate) database: String,
     pub(crate) readonly: bool,
     pub(crate) in_transaction: bool,
+    pub(crate) session_lost_label: Option<&'static str>,
     pub(crate) is_running: bool,
     pub(crate) is_restoring: bool,
     pub(crate) last_feedback: Option<(FeedbackLevel, String)>,
@@ -44,6 +45,7 @@ impl MigrationShell {
         let workspace = self.active_workspace()?;
         let query = workspace.query.read(cx);
         let in_transaction = query.holds_transaction();
+        let session_lost_label = query.session_lost_label();
         let is_running = self.pending_disconnect.is_some()
             || query.connection_close_blocker()
                 == Some("Wait for running queries to finish before closing this connection.");
@@ -70,6 +72,7 @@ impl MigrationShell {
             database: workspace.connection.database.clone(),
             readonly: workspace.connection.readonly,
             in_transaction,
+            session_lost_label,
             is_running,
             is_restoring: self.restoring_session.is_some(),
             last_feedback: self.status_feedback(),
@@ -184,12 +187,16 @@ impl MigrationShell {
 
     /// `Connected`, or a link back to the editor while a transaction is open.
     fn render_connection_state(&self, snapshot: &StatusBarSnapshot, cx: &mut Context<Self>) -> AnyElement {
-        let color = if snapshot.in_transaction {
+        let color = if snapshot.session_lost_label.is_some() {
+            cx.theme().danger
+        } else if snapshot.in_transaction {
             cx.theme().warning
         } else {
             cx.theme().success
         };
-        let state = if snapshot.in_transaction {
+        let state = if let Some(label) = snapshot.session_lost_label {
+            div().text_color(color).child(label).into_any_element()
+        } else if snapshot.in_transaction {
             self.render_tx_open_button(cx).into_any_element()
         } else {
             div()

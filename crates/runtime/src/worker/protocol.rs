@@ -227,6 +227,11 @@ pub enum RuntimeCommand {
         request_id: RuntimeRequestId,
         connection_id: String,
     },
+    /// Replace a session the server ended with a new one.
+    Reconnect {
+        request_id: RuntimeRequestId,
+        connection_id: String,
+    },
     ExecuteQuery {
         request_id: RuntimeRequestId,
         connection_id: String,
@@ -707,6 +712,20 @@ pub enum RuntimeEvent {
     },
     QueryCancelled {
         request_id: RuntimeRequestId,
+    },
+    /// Transaction state of the tab's session after a run that did not succeed.
+    /// Sent before the event that reports the run itself.
+    SessionTransaction {
+        request_id: RuntimeRequestId,
+        state: db_pro_core::domain::transaction_control::SessionTransaction,
+    },
+    Reconnected {
+        request_id: RuntimeRequestId,
+        connection_id: String,
+    },
+    ReconnectFailed {
+        request_id: RuntimeRequestId,
+        message: String,
     },
     /// A script began running its statement at `statement_index`.
     QueryStatementStarted {

@@ -9,6 +9,7 @@ use crate::domain::connection::{ConnectionConfig, ConnectionHandle};
 use crate::domain::error::DbError;
 use crate::domain::query::{QueryParam, QueryResult, QueryResultPage};
 use crate::domain::schema::IntrospectResult;
+use crate::domain::transaction_control::SessionTransaction;
 use crate::ports::dialect::SqlDialect;
 
 #[derive(Debug)]
@@ -190,6 +191,12 @@ pub trait DbConnector: Send + Sync {
         self.cancel(handle).await
     }
 
+    /// State of the transaction the active query session holds. Asked after a
+    /// failure, so the editor shows what the server says instead of guessing.
+    async fn session_transaction(&self, _handle: &ConnectionHandle) -> Result<SessionTransaction, DbError> {
+        Ok(SessionTransaction::Unknown)
+    }
+
     /// Execute multiple SQL statements atomically inside a single transaction.
     /// If any statement fails, all changes are rolled back.
     async fn execute_batch(&self, handle: &ConnectionHandle, statements: &[String]) -> Result<u64, DbError>;
@@ -355,6 +362,10 @@ impl<T: DbConnector + ?Sized> DbConnector for Arc<T> {
 
     async fn cancel_revocable(&self, handle: &ConnectionHandle) -> Result<(), DbError> {
         self.as_ref().cancel_revocable(handle).await
+    }
+
+    async fn session_transaction(&self, handle: &ConnectionHandle) -> Result<SessionTransaction, DbError> {
+        self.as_ref().session_transaction(handle).await
     }
 
     async fn execute_batch(&self, handle: &ConnectionHandle, statements: &[String]) -> Result<u64, DbError> {

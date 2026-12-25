@@ -187,6 +187,7 @@ impl Render for QueryWorkbench {
         let destroy_dialog = self.render_destroy_overlay(cx);
         let discard_dialog = self.render_table_discard_overlay(cx);
         let go_to_line = self.render_go_to_line_overlay(cx);
+        let rollback_dialog = super::recovery::render_rollback_dialog(self, cx);
 
         div()
             .relative()
@@ -200,6 +201,7 @@ impl Render for QueryWorkbench {
             .children(destroy_dialog)
             .children(discard_dialog)
             .children(go_to_line)
+            .children(rollback_dialog)
     }
 }
 
@@ -380,6 +382,7 @@ impl QueryWorkbench {
             .min_h_0()
             .child(self.render_header(window, cx))
             .children(self.render_script_progress())
+            .children(super::recovery::render_recovery_banner(self, cx))
             .child(self.render_save_bar(cx))
             .child(self.render_query_library(cx))
             .child(self.render_close_confirmation(cx))
