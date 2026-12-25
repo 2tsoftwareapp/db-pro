@@ -1,7 +1,7 @@
 # GPUI query editor
 
 State: REVIEW
-Branch: `claude/project-thread-alycag`, stacked on `claude/project-thread-o2de6e` (#666)
+Branch: `claude/project-thread-alycag`
 
 ## Goal
 Screen 3 of 22 in the Stitch migration (project 12872578328774344113, screens 04, 05, 06, 07 and 23):
