@@ -206,13 +206,17 @@ fn special_values_in_a_number_column_can_be_filtered() {
         assert_eq!(text, format!("total = '{value}'"));
         assert!(parse_where(&postgres, &text).is_ok(), "{text}");
     }
-    for refused in ["id = 'NaN'", "total = 'abc'"] {
+    for refused in ["id = 'NaN'", "total = 'abc'", "total = '-NaN'", "total = '1e999'"] {
         assert!(parse_where(&postgres, refused).is_err(), "{refused}");
     }
     let sqlite = orders(DriverType::SQLite);
     let text = equals_text(sqlite.column("total", true).expect("column"), Some("n/a"));
     assert_eq!(text, "total = 'n/a'");
     assert!(parse_where(&sqlite, &text).is_ok());
+    let padded = parse_where(&sqlite, "total = ' n/a '")
+        .expect("valid")
+        .expect("a condition");
+    assert_eq!(shape(&padded), "total Equals  n/a ");
     assert!(parse_where(&orders(DriverType::Mysql), "total = 'NaN'").is_err());
 }
 

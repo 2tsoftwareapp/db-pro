@@ -103,7 +103,7 @@ impl FilterSchema {
             // SQLite keeps text it cannot convert in a column of any type.
             DriverType::SQLite => true,
             // NaN, Infinity and -Infinity.
-            DriverType::Postgres => column.is_fractional() && value.parse::<f64>().is_ok(),
+            DriverType::Postgres => column.is_fractional() && is_special_number(value),
             _ => false,
         }
     }
@@ -552,15 +552,26 @@ fn is_finite_number(value: &str) -> bool {
     value.parse::<f64>().is_ok_and(f64::is_finite)
 }
 
+/// NaN and the infinities as PostgreSQL spells them; it takes no sign on NaN.
+fn is_special_number(value: &str) -> bool {
+    let is_nan = value.eq_ignore_ascii_case("nan");
+    is_nan || value.parse::<f64>().is_ok_and(f64::is_infinite) && !value.contains(|c: char| c.is_ascii_digit())
+}
+
 /// The value in the form the column's type expects, or why it cannot be compared.
 fn check_literal(schema: &FilterSchema, column: &FilterColumn, value: String) -> Result<String, String> {
     match column.kind() {
         ColumnKind::Number => {
-            let value = value.trim().to_owned();
-            if is_finite_number(&value) || schema.stores_in_number_column(column, &value) {
+            let number = value.trim();
+            if is_finite_number(number) {
+                Ok(number.to_owned())
+            } else if schema.stores_in_number_column(column, &value) {
                 Ok(value)
             } else {
-                Err(format!("{} is a number column; '{value}' is not a number", column.name))
+                Err(format!(
+                    "{} is a number column; '{number}' is not a number",
+                    column.name
+                ))
             }
         }
         ColumnKind::Boolean => match value.trim().to_ascii_lowercase().as_str() {
