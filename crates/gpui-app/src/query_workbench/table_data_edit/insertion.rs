@@ -95,7 +95,6 @@ impl TableDataEdit {
             .collect()
     }
 
-    #[cfg(debug_assertions)]
     pub(in crate::query_workbench) fn stage_capture_insert(&mut self, columns: &[UiTableColumn], values: &[UiCell]) {
         if columns.len() != values.len() {
             return;
