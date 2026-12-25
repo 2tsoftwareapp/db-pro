@@ -2,6 +2,7 @@
 
 Canonical lifecycle: `BACKLOG → PLANNING → IMPLEMENTING → REVIEW → RUNTIME_VERIFY → COMPLETED`.
 
+- [GPUI query editor](active/gpui-query-editor/PLAN.md): `REVIEW` — Stitch screen 3: per-statement run and explain, paged results, plan and error panes; Linux runtime checked with PostgreSQL and SQLite, macOS pending.
 - [GPUI app shell](active/gpui-app-shell/PLAN.md): `REVIEW` — Stitch screen 1: icon rail, title bar and status bar; Linux runtime checked with SQLite, PostgreSQL and MongoDB sample data, macOS pending.
 - [MongoDB provider](active/mongodb-provider/PLAN.md): `RUNTIME_VERIFY` — document contract and both native UI paths implemented; live standard URI and auth pass, SRV and document-workbench visual evidence pending.
 - [Provider core contract](active/provider-core-contract/PLAN.md): `RUNTIME_VERIFY` — the composite now delegates SQL dialect rules to each connected provider; focused tests pass, live provider mutation evidence is pending.
