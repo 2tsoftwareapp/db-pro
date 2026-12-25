@@ -3,14 +3,16 @@
 use db_pro_core::application::{placeholder_remains, MigrationPlanner};
 use db_pro_core::domain::migration::{MigrationPlan, MigrationRisk};
 use db_pro_protocol::{RequestId, TaskBridgeSender, UiCommand, UiConnectionSummary, UiEvent, UiSchemaSummary};
-use gpui_kit::Context;
+use gpui_kit::{AppContext as _, Context};
 
 mod data;
+mod report;
 mod snapshot;
 mod view;
 
 use data::DataCompare;
-use snapshot::{SchemaComparison, SchemaSnapshot};
+use report::ReportFormat;
+use snapshot::{CompareScope, DiffState, SchemaComparison, SchemaSnapshot};
 
 const CHANNEL_CLOSED: &str = "Runtime command channel is closed.";
 
@@ -35,11 +37,16 @@ pub(crate) struct SchemaComparePanel {
     schema: Option<UiSchemaSummary>,
     schema_error: Option<String>,
     snapshot: Option<SchemaSnapshot>,
+    scope: CompareScope,
     comparison: Option<SchemaComparison>,
+    diff_filter: Option<DiffState>,
+    object_filter: Option<gpui_kit::Entity<gpui_kit::component::input::InputState>>,
+    selected_object: Option<usize>,
     migration: Option<MigrationPlan>,
     data: DataCompare,
     confirmation: Option<Confirmation>,
     pending_sql: Option<String>,
+    report: report::ReportPanel,
 }
 
 impl SchemaComparePanel {
@@ -52,11 +59,16 @@ impl SchemaComparePanel {
             schema: None,
             schema_error: None,
             snapshot: None,
+            scope: CompareScope::default(),
             comparison: None,
+            diff_filter: None,
+            object_filter: None,
+            selected_object: None,
             migration: None,
             data: DataCompare::default(),
             confirmation: None,
             pending_sql: None,
+            report: report::ReportPanel::default(),
         }
     }
 
@@ -76,7 +88,11 @@ impl SchemaComparePanel {
                 if self.schema_request.is_some_and(|(id, _)| id == *request_id) =>
             {
                 if let Some((_, SchemaRequest::Compare)) = self.schema_request.take() {
-                    self.comparison = self.snapshot.as_ref().map(|snapshot| snapshot.compare(schema));
+                    self.selected_object = None;
+                    self.comparison = self
+                        .snapshot
+                        .as_ref()
+                        .map(|snapshot| snapshot.compare(schema, self.scope));
                 }
                 self.schema = Some(schema.clone());
                 true
@@ -125,6 +141,14 @@ impl SchemaComparePanel {
         }
     }
 
+    fn ensure_filter_input(&mut self, window: &mut gpui_kit::Window, cx: &mut Context<Self>) {
+        if self.object_filter.is_none() {
+            self.object_filter = Some(
+                cx.new(|cx| gpui_kit::component::input::InputState::new(window, cx).placeholder("Filter object…")),
+            );
+        }
+    }
+
     fn request_snapshot(&mut self) {
         if self.snapshot.is_some() {
             self.confirmation = Some(Confirmation::ReplaceSnapshot);
@@ -145,6 +169,87 @@ impl SchemaComparePanel {
         self.migration = None;
         self.confirmation = None;
         self.pending_sql = None;
+        self.diff_filter = None;
+        self.selected_object = None;
+    }
+
+    /// Scope only changes which categories are compared, not which schemas were
+    /// fetched, so toggling it recomputes locally instead of re-introspecting.
+    fn set_scope(&mut self, scope: CompareScope) {
+        self.scope = scope;
+        self.selected_object = None;
+        if let (Some(snapshot), Some(schema)) = (&self.snapshot, &self.schema) {
+            if self.comparison.is_some() {
+                self.comparison = Some(snapshot.compare(schema, self.scope));
+                self.migration = None;
+                self.pending_sql = None;
+            }
+        }
+    }
+
+    fn select_object(&mut self, index: usize) {
+        self.selected_object = if self.selected_object == Some(index) {
+            None
+        } else {
+            Some(index)
+        };
+    }
+
+    fn set_report_format(&mut self, format: ReportFormat) {
+        self.report.format = format;
+    }
+
+    fn toggle_report_matched(&mut self) {
+        self.report.include_matched = !self.report.include_matched;
+    }
+
+    fn report_text(&self) -> Option<String> {
+        let snapshot = self.snapshot.as_ref()?;
+        let comparison = self.comparison.as_ref()?;
+        let context = report::ReportContext {
+            connection: &connection_label(&self.connection),
+            captured_at: &snapshot.captured_at,
+            scope: self.scope,
+            objects: &comparison.objects,
+        };
+        Some(report::build_report(
+            self.report.format,
+            self.report.include_matched,
+            &context,
+        ))
+    }
+
+    fn copy_report(&mut self, cx: &mut Context<Self>) {
+        if let Some(text) = self.report_text() {
+            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+            self.report.notice = Some("Report copied to the clipboard.".to_owned());
+        }
+    }
+
+    fn save_report(&mut self, cx: &mut Context<Self>) {
+        let Some(text) = self.report_text() else { return };
+        if self.report.saving {
+            return;
+        }
+        self.report.saving = true;
+        self.report.error = None;
+        self.report.notice = None;
+        let file_name = report::default_file_name(self.report.format);
+        let extension = self.report.format.extension();
+        cx.spawn(async move |this, cx| {
+            let outcome = pick_and_write_report(text, file_name, extension, cx).await;
+            let _ = this.update(cx, move |this, cx| {
+                this.report.saving = false;
+                match outcome {
+                    Ok(Some(path)) => this.report.notice = Some(format!("Report saved to {}.", path.display())),
+                    Ok(None) => this.report.notice = Some("Report save cancelled — no file chosen.".to_owned()),
+                    Err(error) => this.report.error = Some(error),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     fn generate_migration(&mut self) {
@@ -186,6 +291,33 @@ impl SchemaComparePanel {
             Confirmation::DataSql => self.pending_sql = self.data.sync_sql(),
         }
     }
+}
+
+async fn pick_and_write_report(
+    text: String,
+    file_name: String,
+    extension: &'static str,
+    cx: &gpui_kit::AsyncApp,
+) -> Result<Option<std::path::PathBuf>, String> {
+    let Some(file) = rfd::AsyncFileDialog::new()
+        .set_title("Save schema comparison report")
+        .add_filter(extension, &[extension])
+        .set_file_name(&file_name)
+        .save_file()
+        .await
+    else {
+        return Ok(None);
+    };
+    let path = file.path().to_path_buf();
+    let write_path = path.clone();
+    cx.background_executor()
+        .spawn(async move {
+            crate::server_admin::audit_export::write_file_atomically(&write_path, text.as_bytes())
+                .map(|()| path)
+                .map_err(|error| format!("Report write failed for {}: {error}", write_path.display()))
+        })
+        .await
+        .map(Some)
 }
 
 fn provider(connection: &UiConnectionSummary) -> Option<&'static str> {
