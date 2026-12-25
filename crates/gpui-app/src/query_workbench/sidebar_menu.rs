@@ -3,8 +3,8 @@
 use std::collections::HashSet;
 
 use db_pro_core::application::object_sql_templates::{
-    alter_column_sql, call_routine_sql, column_stats_sql, create_index_sql, duplicate_routine_sql, edit_view_sql,
-    new_function_sql, new_table_sql, new_view_sql, RoutineArgument, SqlObjectRef,
+    alter_column_sql, call_routine_sql, column_stats_sql, create_index_sql, duplicate_routine_sql, new_function_sql,
+    new_table_sql, new_view_sql, RoutineArgument, SqlObjectRef,
 };
 use db_pro_core::application::result_export::ExportFormat;
 use db_pro_core::application::table_sql_templates::{
@@ -308,23 +308,18 @@ impl QueryWorkbench {
                 SidebarMenuTarget::Table { schema, name } => {
                     self.run_relation_action(action, (schema, name), window, cx);
                 }
-                SidebarMenuTarget::View {
-                    schema,
-                    name,
-                    kind,
-                    definition,
-                } => {
-                    if action == SidebarMenuAction::EditView {
-                        let object = SqlObjectRef {
-                            driver: &self.connection.driver,
-                            schema,
-                            name,
-                        };
-                        let sql = edit_view_sql(object, *kind, definition);
-                        self.open_generated_sql(sql, window, cx);
-                    } else {
-                        self.run_relation_action(action, (schema, name), window, cx);
-                    }
+                SidebarMenuTarget::View { schema, name, .. } if action == SidebarMenuAction::EditView => {
+                    self.open_table_preview(schema.clone(), name.clone(), window, cx);
+                    self.set_table_preview_mode(TablePreviewMode::Definition);
+                }
+                SidebarMenuTarget::View { schema, name, .. }
+                    if action == SidebarMenuAction::RefreshMaterializedView =>
+                {
+                    self.open_table_preview(schema.clone(), name.clone(), window, cx);
+                    self.set_table_preview_mode(TablePreviewMode::Refresh);
+                }
+                SidebarMenuTarget::View { schema, name, .. } => {
+                    self.run_relation_action(action, (schema, name), window, cx);
                 }
                 SidebarMenuTarget::Column { .. } => self.run_column_action(action, target, window, cx),
                 SidebarMenuTarget::Function(function) => self.run_routine_action(action, function, window, cx),

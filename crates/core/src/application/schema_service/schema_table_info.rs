@@ -42,8 +42,9 @@ fn select_table_parts(introspect: &IntrospectResult, schema: &str, table: &str) 
         .tables
         .iter()
         .find(|candidate| candidate.schema == schema && candidate.name == table)
-        .ok_or_else(|| DbError::NotFound(format!("table {schema}.{table}")))?
-        .clone();
+        .cloned()
+        .or_else(|| table_definition_from_view(introspect, schema, table))
+        .ok_or_else(|| DbError::NotFound(format!("table {schema}.{table}")))?;
     let columns = introspect
         .columns
         .iter()
@@ -82,6 +83,26 @@ fn select_table_parts(introspect: &IntrospectResult, schema: &str, table: &str) 
         foreign_keys,
         check_constraints,
     })
+}
+
+/// Views and materialized views have no entry in `introspect.tables` — only in
+/// `introspect.views` — but their columns, indexes and dependencies are keyed by
+/// schema/name the same way, so a minimal stand-in `Table` lets the shared lookup
+/// in `select_table_parts` work for them too (screen 13, Definition/Refresh tabs).
+fn table_definition_from_view(
+    introspect: &IntrospectResult,
+    schema: &str,
+    table: &str,
+) -> Option<crate::domain::schema::Table> {
+    introspect
+        .views
+        .iter()
+        .find(|view| view.schema == schema && view.name == table)
+        .map(|view| crate::domain::schema::Table {
+            name: view.name.clone(),
+            schema: view.schema.clone(),
+            row_count: None,
+        })
 }
 
 fn add_outgoing_foreign_key_dependencies(
@@ -243,3 +264,7 @@ fn deduplicate_dependencies(dependencies: Vec<TableDependency>) -> Vec<TableDepe
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "tests/schema_table_info_tests.rs"]
+mod tests;

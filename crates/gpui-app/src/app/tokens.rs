@@ -160,6 +160,14 @@ pub(crate) fn radius_full() -> Pixels {
     px(scale::RADIUS_FULL)
 }
 
+pub(crate) fn flex_min_cross_axis() -> Pixels {
+    px(scale::FLEX_MIN_CROSS_AXIS)
+}
+
+pub(crate) fn view_definition_editor_min_height() -> Pixels {
+    px(scale::VIEW_DEFINITION_EDITOR_MIN_HEIGHT)
+}
+
 /// Shell chrome is sized in pixels, so it looks the same on the welcome screen (which has its
 /// own rem size) and in a workspace; the UI zoom is applied here.
 fn shell(size: f32, cx: &App) -> Pixels {

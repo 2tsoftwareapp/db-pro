@@ -9,6 +9,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::{div, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _};
 
+use db_pro_core::domain::schema::RelationKind;
+
 use super::table_data_preview::{TableDataPreview, TablePreviewMode};
 use super::QueryWorkbench;
 use crate::app::tokens;
@@ -20,14 +22,25 @@ enum ViewTab {
     Diagram,
 }
 
-const VIEW_TABS: [ViewTab; 6] = [
-    ViewTab::Mode(TablePreviewMode::Data),
-    ViewTab::Mode(TablePreviewMode::Record),
-    ViewTab::Mode(TablePreviewMode::Structure),
-    ViewTab::Diagram,
-    ViewTab::Mode(TablePreviewMode::Ddl),
-    ViewTab::Mode(TablePreviewMode::Profile),
-];
+/// Every table shows these; `kind` adds Definition (view/materialized view)
+/// and Refresh (materialized view only) between Diagram and DDL.
+fn view_tabs(kind: Option<RelationKind>) -> Vec<ViewTab> {
+    let mut tabs = vec![
+        ViewTab::Mode(TablePreviewMode::Data),
+        ViewTab::Mode(TablePreviewMode::Record),
+        ViewTab::Mode(TablePreviewMode::Structure),
+        ViewTab::Diagram,
+    ];
+    if matches!(kind, Some(RelationKind::View | RelationKind::MaterializedView)) {
+        tabs.push(ViewTab::Mode(TablePreviewMode::Definition));
+    }
+    if kind == Some(RelationKind::MaterializedView) {
+        tabs.push(ViewTab::Mode(TablePreviewMode::Refresh));
+    }
+    tabs.push(ViewTab::Mode(TablePreviewMode::Ddl));
+    tabs.push(ViewTab::Mode(TablePreviewMode::Profile));
+    tabs
+}
 
 impl ViewTab {
     fn label(self) -> &'static str {
@@ -44,8 +57,19 @@ impl ViewTab {
             Self::Mode(TablePreviewMode::Structure) => LucideIcon::SlidersHorizontal,
             Self::Mode(TablePreviewMode::Ddl) => LucideIcon::Code,
             Self::Mode(TablePreviewMode::Profile) => LucideIcon::ChartPie,
+            Self::Mode(TablePreviewMode::Definition) => LucideIcon::FileCode,
+            Self::Mode(TablePreviewMode::Refresh) => LucideIcon::RefreshCw,
             Self::Diagram => LucideIcon::Workflow,
         }
+    }
+}
+
+fn relation_kind_label(kind: Option<RelationKind>) -> &'static str {
+    match kind {
+        Some(RelationKind::View) => "View",
+        Some(RelationKind::MaterializedView) => "Materialized View",
+        Some(RelationKind::ForeignTable) => "Foreign Table",
+        None => "Table",
     }
 }
 
@@ -79,11 +103,13 @@ impl QueryWorkbench {
     }
 
     pub(super) fn render_table_view_tabs(&self, preview: &TableDataPreview, cx: &mut Context<Self>) -> AnyElement {
-        let selected = VIEW_TABS
+        let kind = self.preview_relation_kind();
+        let view_tabs = view_tabs(kind);
+        let selected = view_tabs
             .iter()
             .position(|tab| *tab == ViewTab::Mode(preview.mode))
             .unwrap_or(0);
-        let tabs = VIEW_TABS.map(|tab| {
+        let tabs = view_tabs.iter().map(|tab| {
             Tab::new()
                 .label(tab.label())
                 .prefix(Icon::new(tab.icon()).xsmall().ml_2())
@@ -103,8 +129,8 @@ impl QueryWorkbench {
                     .small()
                     .selected_index(selected)
                     .children(tabs)
-                    .on_click(cx.listener(|this, index: &usize, _, cx| {
-                        if let Some(tab) = VIEW_TABS.get(*index) {
+                    .on_click(cx.listener(move |this, index: &usize, _, cx| {
+                        if let Some(tab) = view_tabs.get(*index) {
                             this.open_view_tab(*tab);
                         }
                         cx.notify();
@@ -117,7 +143,12 @@ impl QueryWorkbench {
                     .text_size(tokens::text_caption())
                     .font_family(cx.theme().mono_font_family.clone())
                     .text_color(cx.theme().muted_foreground)
-                    .child(format!("Object: {}.{} (Table)", preview.schema, preview.table)),
+                    .child(format!(
+                        "Object: {}.{} ({})",
+                        preview.schema,
+                        preview.table,
+                        relation_kind_label(kind)
+                    )),
             )
             .into_any_element()
     }

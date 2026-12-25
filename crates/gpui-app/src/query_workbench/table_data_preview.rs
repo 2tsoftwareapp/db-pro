@@ -25,6 +25,10 @@ pub(super) enum TablePreviewMode {
     Data,
     Record,
     Structure,
+    /// View / materialized view only: edit the SQL body.
+    Definition,
+    /// Materialized view only: refresh it.
+    Refresh,
     Ddl,
     Profile,
 }
@@ -37,6 +41,8 @@ impl TablePreviewMode {
             Self::Ddl => "DDL",
             Self::Profile => "Profile",
             Self::Structure => "Structure",
+            Self::Definition => "Definition",
+            Self::Refresh => "Refresh",
         }
     }
 }
@@ -62,6 +68,8 @@ pub(super) struct TableDataPreview {
     pub(super) ddl_request: Option<RequestId>,
     pub(super) ddl_sql: Option<String>,
     pub(super) ddl_error: Option<String>,
+    pub(super) view_definition: Option<super::table_view_definition::ViewDefinitionEditor>,
+    pub(super) matview_refresh: Option<super::table_matview_refresh::MatviewRefresh>,
     pub(super) mode: TablePreviewMode,
     pub(super) record_view_row: usize,
     pub(super) edit: super::table_data_edit::TableDataEdit,
@@ -111,6 +119,8 @@ impl TableDataPreview {
             ddl_request: None,
             ddl_sql: None,
             ddl_error: None,
+            view_definition: None,
+            matview_refresh: None,
             mode: TablePreviewMode::Data,
             record_view_row: 0,
             edit: super::table_data_edit::TableDataEdit::new(),
@@ -524,6 +534,8 @@ impl QueryWorkbench {
             || self.handle_staged_sql_event(event)
             || self.handle_table_fill_event(event)
             || self.handle_conflicting_row_event(event)
+            || self.on_view_definition_event(event)
+            || self.on_matview_refresh_event(event)
         {
             return true;
         }
