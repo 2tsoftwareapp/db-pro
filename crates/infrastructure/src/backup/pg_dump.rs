@@ -288,8 +288,17 @@ impl Drop for CustomRestoreInput {
     }
 }
 
+/// Drops the packager note that distributions append, as in `18.7 (Debian 18.7-1.pgdg13+5)`.
+fn strip_packager_suffix(version: &str) -> &str {
+    match version.split_once(" (") {
+        Some((number, note)) if note.ends_with(')') && !note.contains('\n') => number,
+        _ => version,
+    }
+}
+
 fn postgres_tool_version(version: &str, tool: &str) -> Option<(u32, u32)> {
     let version = version.trim().strip_prefix(&format!("{tool} (PostgreSQL) "))?;
+    let version = strip_packager_suffix(version);
     let (major, minor) = version.split_once('.')?;
     if major.is_empty()
         || minor.is_empty()
