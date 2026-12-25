@@ -301,7 +301,8 @@ async fn runtime_sqlite_ddl_and_explain_modes_parity() {
         .schema_api()
         .table_ddl(&created.id, "main", "jobs")
         .await
-        .expect("load jobs table DDL");
+        .expect("load jobs table DDL")
+        .sql;
     assert!(ddl.contains("CREATE TABLE") && ddl.contains("jobs"), "{ddl}");
 
     for analyze in [false, true] {

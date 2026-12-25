@@ -14,7 +14,7 @@ use db_pro_core::domain::monitoring::MonitoringSnapshot;
 use db_pro_core::domain::query::{CellValue, QueryParam, QueryResult};
 use db_pro_core::domain::rls::TableRlsState;
 use db_pro_core::domain::run_config::RunConfig;
-use db_pro_core::domain::schema::IntrospectResult;
+use db_pro_core::domain::schema::{IntrospectResult, RelationDdl};
 use db_pro_core::domain::user::{DatabaseUser, Privilege, PrivilegeObjectKind, RoleAttributes, RoleMembership};
 use db_pro_core::ports::ConnectionRepository;
 use db_pro_infrastructure::connector::CompositeConnector;
@@ -754,7 +754,7 @@ impl SchemaApi {
             .map_err(Into::into)
     }
 
-    pub async fn table_ddl(&self, connection_id: &str, schema: &str, table: &str) -> Result<String, DbErrorDto> {
+    pub async fn table_ddl(&self, connection_id: &str, schema: &str, table: &str) -> Result<RelationDdl, DbErrorDto> {
         let connection_id = parse_connection_id(connection_id)?;
         self.service
             .get_table_ddl(&connection_id, schema, table)

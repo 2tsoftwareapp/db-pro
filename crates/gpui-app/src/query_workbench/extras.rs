@@ -114,7 +114,7 @@ impl QueryWorkbench {
             UiEvent::QueryFailed { request_id, message } if self.finish_explain(*request_id, Err(message.clone())) => {}
             UiEvent::QueryCancelled { request_id }
                 if self.finish_explain(*request_id, Err("Explain was cancelled.".to_owned())) => {}
-            UiEvent::TableDdlLoaded { request_id, sql } if self.extras.ddl_request == Some(*request_id) => {
+            UiEvent::SchemaDdlLoaded { request_id, sql } if self.extras.ddl_request == Some(*request_id) => {
                 self.extras.ddl_request = None;
                 self.extras.ddl_ready = Some(sql.clone());
             }

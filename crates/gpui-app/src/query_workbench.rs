@@ -99,6 +99,9 @@ mod table_data_profile_view;
 mod table_data_record_view;
 mod table_data_structure_view;
 mod table_data_table;
+mod table_ddl;
+mod table_ddl_summary;
+mod table_ddl_summary_view;
 mod table_tabs;
 mod tabs;
 mod tabs_view;
@@ -204,6 +207,7 @@ pub(crate) struct QueryWorkbench {
     parked_previews: Vec<table_data_preview::TableDataPreview>,
     /// Left-to-right order of every open table tab (visible and parked).
     table_tab_order: Vec<table_tabs::TableTabKey>,
+    ddl_summary_hidden: bool,
     show_schema_overview: bool,
     schema_overview_filter: Entity<InputState>,
     sidebar: sidebar_view::SchemaSidebar,
@@ -300,6 +304,7 @@ impl QueryWorkbench {
             table_preview: None,
             parked_previews: Vec::new(),
             table_tab_order: Vec::new(),
+            ddl_summary_hidden: false,
             show_schema_overview: false,
             sidebar,
             sidebar_collapsed: false,
@@ -366,6 +371,9 @@ impl QueryWorkbench {
         }
         if self.tabs.iter_mut().any(|tab| tab.query_schema.on_event(event)) {
             self.forget_shifted_cursor(event);
+            if matches!(event, UiEvent::SchemaLoaded { .. }) {
+                self.on_schema_replaced();
+            }
             return true;
         }
         if self.on_saved_query_event(event) {
@@ -752,6 +760,9 @@ impl QueryWorkbench {
     /// or ER Diagram) is active, or `None` when the SQL editor is active.
     pub(crate) fn subview_status_summary(&self) -> Option<String> {
         if let Some(preview) = &self.table_preview {
+            if preview.mode == table_data_preview::TablePreviewMode::Ddl {
+                return Some(format!("{}.{} · DDL · Read-only", preview.schema, preview.table));
+            }
             let staged = preview.edit.staged_count();
             let suffix = if staged > 0 {
                 format!(" · {staged} pending")
@@ -1079,7 +1090,6 @@ impl QueryWorkbench {
         self.open_table_preview(schema.to_owned(), table.to_owned(), window, cx);
         if self.active_table_key().as_ref() == Some(&(schema.to_owned(), table.to_owned())) {
             self.set_table_preview_mode(table_data_preview::TablePreviewMode::Ddl);
-            self.load_active_table_preview_ddl();
         }
         cx.notify();
     }

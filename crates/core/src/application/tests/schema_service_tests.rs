@@ -359,7 +359,7 @@ async fn get_table_ddl_view() {
         Box::new(mock_connections()),
     );
 
-    let ddl = svc.get_table_ddl(&conn_id, "public", "active_users").await.unwrap();
+    let ddl = svc.get_table_ddl(&conn_id, "public", "active_users").await.unwrap().sql;
     assert!(ddl.contains("SELECT id, email FROM users WHERE active = true"));
 }
 
@@ -379,9 +379,9 @@ async fn get_table_ddl_basic() {
         Box::new(mock_connections()),
     );
 
-    let ddl = svc.get_table_ddl(&conn_id, "public", "users").await.unwrap();
+    let ddl = svc.get_table_ddl(&conn_id, "public", "users").await.unwrap().sql;
     assert!(ddl.contains("CREATE TABLE \"public\".\"users\""));
-    assert!(ddl.contains("\"id\" INTEGER NOT NULL"));
+    assert!(ddl.contains("\"id\"    INTEGER"), "{ddl}");
     assert!(ddl.contains("PRIMARY KEY (\"id\")"));
     assert!(ddl.contains("CREATE UNIQUE INDEX \"idx_email\" ON \"public\".\"users\""));
     assert!(ddl.contains("CREATE TRIGGER"));
@@ -439,7 +439,7 @@ async fn get_table_ddl_sqlite_uses_inline_foreign_keys_and_unqualified_names() {
         Box::new(sqlite_connections()),
     );
 
-    let ddl = service.get_table_ddl(&conn_id, "main", "users").await.unwrap();
+    let ddl = service.get_table_ddl(&conn_id, "main", "users").await.unwrap().sql;
 
     assert!(ddl.contains("CREATE TABLE \"users\""));
     assert!(ddl.contains("CONSTRAINT \"users_fk_0\" FOREIGN KEY (\"id\") REFERENCES \"parents\" (\"id\")"));
@@ -802,7 +802,11 @@ async fn get_table_ddl_quotes_special_identifiers_for_each_provider() {
             registry,
             Box::new(connections_for(driver)),
         );
-        let ddl = service.get_table_ddl(&conn_id, "app`\"]zone", "select").await.unwrap();
+        let ddl = service
+            .get_table_ddl(&conn_id, "app`\"]zone", "select")
+            .await
+            .unwrap()
+            .sql;
         let prefix = if schema.is_empty() {
             String::new()
         } else {
@@ -823,8 +827,9 @@ async fn get_table_ddl_quotes_special_identifiers_for_each_provider() {
         } else {
             format!(",\n    {foreign_key_clause}")
         };
+        let name_width = column.chars().count();
         let mut expected = format!(
-            "CREATE TABLE {target} (\n    {order} INTEGER NOT NULL DEFAULT 1,\n    \
+            "CREATE TABLE {target} (\n    {order:<name_width$} INTEGER NOT NULL DEFAULT 1,\n    \
              {column} INTEGER NOT NULL DEFAULT 1,\n    PRIMARY KEY ({order}, {column}),\n    \
              CONSTRAINT {check} CHECK ({order} > 0 AND {column} > 0){inline_index}{inline_fk}\n);\n"
         );
@@ -838,6 +843,78 @@ async fn get_table_ddl_quotes_special_identifiers_for_each_provider() {
         }
         assert_eq!(ddl, expected, "{driver:?}");
     }
+}
+
+fn wide_table(columns: Vec<Column>, indexes: Vec<Index>) -> TableInfo {
+    TableInfo {
+        table: Table {
+            name: "orders".into(),
+            schema: "public".into(),
+            row_count: None,
+        },
+        primary_key: Some(PrimaryKey {
+            constraint_name: "orders_pkey".into(),
+            columns: vec!["id".into()],
+            table_name: "orders".into(),
+            schema: "public".into(),
+        }),
+        columns,
+        indexes,
+        foreign_keys: vec![],
+        check_constraints: vec![],
+        dependencies: vec![],
+    }
+}
+
+fn plain_column(name: &str, data_type: &str, nullable: bool) -> Column {
+    Column {
+        name: name.into(),
+        data_type: data_type.into(),
+        nullable,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn column_lines_are_aligned_without_trailing_spaces() {
+    let long_type = format!("enum('{}')", "x".repeat(40));
+    let info = wide_table(
+        vec![
+            plain_column("id", "bigint", false),
+            plain_column("note", "text", true),
+            plain_column("state", &long_type, false),
+        ],
+        vec![],
+    );
+    let ddl = build_create_table_ddl(&info, DriverType::Postgres, &[]);
+    let expected = [
+        "    \"id\"    bigint NOT NULL,".to_owned(),
+        "    \"note\"  text,".to_owned(),
+        format!("    \"state\" {long_type} NOT NULL,"),
+    ];
+    assert_eq!(ddl.lines().skip(1).take(3).collect::<Vec<_>>(), expected);
+}
+
+#[test]
+fn only_a_real_postgres_constraint_name_is_written_for_the_primary_key() {
+    let index = Index {
+        name: "pk_orders".into(),
+        columns: vec!["id".into()],
+        unique: true,
+        primary: true,
+        ..Default::default()
+    };
+    let columns = vec![plain_column("id", "bigint", false)];
+    let named = wide_table(columns.clone(), vec![index]);
+    let ddl = build_create_table_ddl(&named, DriverType::Postgres, &[]);
+    assert!(
+        ddl.contains("    CONSTRAINT \"pk_orders\" PRIMARY KEY (\"id\")"),
+        "{ddl}"
+    );
+    assert!(!build_create_table_ddl(&named, DriverType::Mysql, &[]).contains("CONSTRAINT"));
+    // The name in `PrimaryKey` is a guess, so it must not reach the script.
+    let unnamed = build_create_table_ddl(&wide_table(columns, vec![]), DriverType::Postgres, &[]);
+    assert!(unnamed.contains("\n    PRIMARY KEY (\"id\")"), "{unnamed}");
 }
 
 #[test]

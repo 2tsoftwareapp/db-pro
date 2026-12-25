@@ -9,7 +9,9 @@ use super::schema_ddl::{
 };
 use crate::domain::connection::DriverType;
 use crate::domain::error::DbError;
-use crate::domain::schema::{Function, IndexOrigin, IntrospectResult, RelationKind, Table, TableInfo, Trigger, View};
+use crate::domain::schema::{
+    DdlSource, Function, IndexOrigin, IntrospectResult, RelationDdl, RelationKind, Table, TableInfo, Trigger, View,
+};
 use crate::ports::SqlDialect as _;
 
 pub(super) fn build_relation_ddl(
@@ -17,29 +19,40 @@ pub(super) fn build_relation_ddl(
     driver: DriverType,
     schema: &str,
     name: &str,
-) -> Result<String, DbError> {
+) -> Result<RelationDdl, DbError> {
     // Views, materialized views and foreign tables carry their own
     // definition; only an ordinary table is rebuilt from metadata (#595).
     if let Some(view) = introspect.views.iter().find(|v| v.schema == schema && v.name == name) {
-        return Ok(format_relation_ddl(view, driver));
+        let stored = view.kind == RelationKind::View && starts_with_create(view.definition.trim());
+        return Ok(RelationDdl {
+            sql: format_relation_ddl(view, driver),
+            source: ddl_source(stored),
+        });
     }
     let table = introspect
         .tables
         .iter()
         .find(|t| t.schema == schema && t.name == name)
         .ok_or_else(|| DbError::NotFound(format!("table or view {schema}.{name}")))?;
-    let mut ddl = match stored_definition(introspect, table) {
-        Some(stored) => stored,
-        None => {
-            let info = table_info(introspect, table);
-            build_create_table_ddl(&info, driver, &info.check_constraints)
-        }
-    };
+    let stored = stored_definition(introspect, table);
+    let source = ddl_source(stored.is_some());
+    let mut sql = stored.unwrap_or_else(|| {
+        let info = table_info(introspect, table);
+        build_create_table_ddl(&info, driver, &info.check_constraints)
+    });
     for trigger in triggers_of(introspect, table) {
-        ddl.push_str(&format_trigger_ddl(trigger));
-        ddl.push('\n');
+        sql.push_str(&format_trigger_ddl(trigger));
+        sql.push('\n');
     }
-    Ok(ddl)
+    Ok(RelationDdl { sql, source })
+}
+
+fn ddl_source(stored: bool) -> DdlSource {
+    if stored {
+        DdlSource::Stored
+    } else {
+        DdlSource::Reconstructed
+    }
 }
 
 /// Every object of `schema` in dependency order, so the script can be replayed as it stands:
@@ -84,16 +97,7 @@ fn table_scripts(introspect: &IntrospectResult, driver: DriverType, schema: &str
     let mut scripts = Vec::new();
     let mut foreign_keys = Vec::new();
     for table in tables_in_dependency_order(introspect, schema) {
-        if let Some(mut stored) = stored_definition(introspect, table) {
-            let indexes = introspect.indexes.iter().filter(|index| {
-                index.schema == table.schema
-                    && index.table_name == table.name
-                    && index.origin == IndexOrigin::User
-                    && !index.definition.trim().is_empty()
-            });
-            for index in indexes {
-                stored.push_str(&terminated(&index.definition));
-            }
+        if let Some(stored) = stored_definition(introspect, table) {
             scripts.push(stored);
             continue;
         }
@@ -142,11 +146,19 @@ fn tables_in_dependency_order<'a>(introspect: &'a IntrospectResult, schema: &str
 /// SQLite keeps the original CREATE TABLE text, which is the only source
 /// that survives `AUTOINCREMENT`, `COLLATE`, `WITHOUT ROWID`, `STRICT`,
 /// `ON CONFLICT` and generated columns (#596). Rebuilding from metadata
-/// is the fallback for providers that store nothing.
+/// is the fallback for providers that store nothing. The indexes a user added
+/// are separate statements and follow the table.
 fn stored_definition(introspect: &IntrospectResult, table: &Table) -> Option<String> {
-    introspect
-        .stored_table_definition(&table.schema, &table.name)
-        .map(terminated)
+    let stored = introspect.stored_table_definition(&table.schema, &table.name)?;
+    let indexes = introspect.indexes.iter().filter(|index| {
+        index.schema == table.schema && index.table_name == table.name && index.origin == IndexOrigin::User
+    });
+    Some(
+        std::iter::once(stored)
+            .chain(indexes.map(|index| index.definition.as_str()))
+            .map(terminated)
+            .collect(),
+    )
 }
 
 fn table_info(introspect: &IntrospectResult, table: &Table) -> TableInfo {

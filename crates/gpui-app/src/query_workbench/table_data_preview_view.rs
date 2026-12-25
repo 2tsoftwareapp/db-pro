@@ -17,7 +17,6 @@ use gpui_kit::{
 };
 
 use super::cell_inspector_view::{render_record_inspector_drawer, RecordInspectorEvent, RecordInspectorInput};
-use super::table_data_ddl_view::render_table_ddl_body;
 use super::table_data_preview::TablePreviewMode;
 use super::table_data_profile_view::render_table_profile_view;
 use super::{
@@ -35,6 +34,7 @@ impl QueryWorkbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        self.sync_ddl_viewer(window, cx);
         let workbench = cx.weak_entity();
         let Some(preview) = self.table_preview.as_mut() else {
             return centered_message("No table selected.", cx.theme().muted_foreground).into_any_element();
@@ -61,7 +61,7 @@ impl QueryWorkbench {
             }
             TablePreviewMode::Ddl => {
                 let preview = self.table_preview.as_ref().expect("checked above");
-                render_table_ddl_body(preview, &self.connection.driver, header, cx)
+                self.render_table_ddl(preview, header, cx)
             }
             TablePreviewMode::Structure => {
                 let preview = self.table_preview.as_ref().expect("checked above");
@@ -256,12 +256,13 @@ impl QueryWorkbench {
         preview: &table_data_preview::TableDataPreview,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let busy = preview.request_id.is_some()
-            || preview.table_info_request.is_some()
-            || preview.ddl_request.is_some()
-            || preview.edit.is_pending();
+        let busy = preview.request_id.is_some() || preview.table_info_request.is_some() || preview.edit.is_pending();
         let show_data_actions = preview.mode == TablePreviewMode::Data;
         let has_result = preview.result.is_some();
+        if preview.mode == TablePreviewMode::Ddl {
+            // The DDL toolbar has its own reload, which also reads the schema again.
+            return div().into_any_element();
+        }
         div()
             .flex()
             .items_center()

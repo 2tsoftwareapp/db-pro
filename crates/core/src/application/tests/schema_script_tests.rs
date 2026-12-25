@@ -100,8 +100,7 @@ fn tables_on_a_foreign_key_cycle_are_all_scripted_once() {
     assert_eq!(script.matches("ADD CONSTRAINT").count(), 2);
 }
 
-#[test]
-fn sqlite_script_keeps_stored_tables_and_adds_user_indexes() {
+fn sqlite_notes() -> IntrospectResult {
     let mut result = IntrospectResult::empty();
     result.tables = vec![table("main", "notes")];
     result.table_definition_sql = vec![TableDefinitionSql {
@@ -121,9 +120,47 @@ fn sqlite_script_keeps_stored_tables_and_adds_user_indexes() {
         index("by_id", IndexOrigin::User, "CREATE INDEX by_id ON notes (id)"),
         index("sqlite_autoindex_notes_1", IndexOrigin::UniqueConstraint, ""),
     ];
-    let script = build_schema_ddl(&result, DriverType::SQLite, "main");
+    result
+}
+
+#[test]
+fn sqlite_script_keeps_stored_tables_and_adds_user_indexes() {
+    let script = build_schema_ddl(&sqlite_notes(), DriverType::SQLite, "main");
     assert!(script.contains("AUTOINCREMENT);\n"));
     assert!(script.contains("CREATE INDEX by_id ON notes (id);"));
     assert!(!script.contains("CREATE SCHEMA"));
     assert!(!script.contains("autoindex"));
+}
+
+#[test]
+fn stored_sqlite_ddl_is_verbatim_and_lists_user_indexes() {
+    let ddl = build_relation_ddl(&sqlite_notes(), DriverType::SQLite, "main", "notes").unwrap();
+    assert_eq!(ddl.source, DdlSource::Stored);
+    assert_eq!(
+        ddl.sql,
+        "CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT);\nCREATE INDEX by_id ON notes (id);\n"
+    );
+}
+
+#[test]
+fn ddl_built_from_metadata_says_so() {
+    let mut result = catalog();
+    let view = |name: &str, definition: &str| View {
+        name: name.into(),
+        schema: "app".into(),
+        definition: definition.into(),
+        kind: RelationKind::View,
+    };
+    result.views = vec![
+        view("query_only", "SELECT 1"),
+        view("whole", "create view whole as select 1"),
+    ];
+    let source = |name: &str| {
+        build_relation_ddl(&result, DriverType::Postgres, "app", name)
+            .unwrap()
+            .source
+    };
+    assert_eq!(source("orders"), DdlSource::Reconstructed);
+    assert_eq!(source("query_only"), DdlSource::Reconstructed);
+    assert_eq!(source("whole"), DdlSource::Stored);
 }

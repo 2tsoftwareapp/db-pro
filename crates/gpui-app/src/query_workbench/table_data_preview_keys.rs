@@ -41,6 +41,17 @@ impl QueryWorkbench {
     ) -> bool {
         let key = event.keystroke.key.to_ascii_lowercase();
         let modifiers = &event.keystroke.modifiers;
+        let on_ddl = self
+            .table_preview
+            .as_ref()
+            .is_some_and(|preview| preview.mode == TablePreviewMode::Ddl);
+        if on_ddl {
+            // The grid is out of sight, so its editing keys must not reach it.
+            if key == "escape" {
+                self.set_table_preview_mode(TablePreviewMode::Data);
+            }
+            return key == "escape";
+        }
         if key == "escape" {
             return self.handle_table_preview_escape();
         }

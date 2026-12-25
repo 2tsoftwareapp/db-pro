@@ -412,7 +412,7 @@ pub(crate) fn register_sql_editor_languages(cx: &mut App) {
     }
 }
 
-fn dialect_language_name(dialect: SqlSyntaxDialect) -> &'static str {
+pub(super) fn dialect_language_name(dialect: SqlSyntaxDialect) -> &'static str {
     match dialect {
         SqlSyntaxDialect::Postgres => "postgres",
         SqlSyntaxDialect::SQLite => "sqlite",

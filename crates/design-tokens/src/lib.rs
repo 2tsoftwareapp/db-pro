@@ -121,6 +121,10 @@ pub const EXPLORER_MENU_WIDTH: f32 = 236.0;
 pub const EXPLORER_DIALOG_WIDTH: f32 = 480.0;
 pub const EXPLORER_DIALOG_SQL_HEIGHT: f32 = 160.0;
 
+// ── DDL viewer layout ───────────────────────────────────────────────────────
+
+pub const DDL_SUMMARY_WIDTH: f32 = 312.0;
+
 // ── Query editor layout ─────────────────────────────────────────────────────
 
 pub const QUERY_LIMIT_WIDTH: f32 = 116.0;
