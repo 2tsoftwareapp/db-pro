@@ -65,6 +65,16 @@ pub(super) fn row_links(
     outbound.chain(inbound).collect()
 }
 
+/// Tables with a foreign key to this one, by name.
+pub(super) fn referencing_tables(info: &UiTableInfo, summary: Option<&UiSchemaSummary>) -> Vec<String> {
+    let mut tables: Vec<String> = inbound_keys(info, summary)
+        .map(|(schema, table, _)| format!("{schema}.{table}"))
+        .collect();
+    tables.sort();
+    tables.dedup();
+    tables
+}
+
 fn inbound_keys<'a>(
     info: &'a UiTableInfo,
     summary: Option<&'a UiSchemaSummary>,

@@ -519,6 +519,7 @@ impl QueryWorkbench {
         if self.handle_table_changes_applied(event)
             || self.handle_table_changes_failed(event)
             || self.handle_staged_sql_event(event)
+            || self.handle_table_fill_event(event)
             || self.handle_conflicting_row_event(event)
         {
             return true;
@@ -813,6 +814,7 @@ fn grid_rows(preview: &TableDataPreview, read_only: bool, cx: &Context<QueryWork
             selection: preview.selection.clone(),
             editor,
             can_edit: !read_only && has_key && edit.accepts_changes(),
+            can_check: has_key && !edit.has_open_draft(),
             offset: preview.offset,
             widths: preview.column_widths.clone(),
         },

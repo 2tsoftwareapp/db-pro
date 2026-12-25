@@ -1,6 +1,17 @@
-use db_pro_protocol::{UiQueryResult, UiTableInfo, UiTableMutation};
+use db_pro_protocol::UiTableMutation;
+use gpui_kit::component::input::InputState;
+use gpui_kit::{App, AppContext as _, Context, Entity, Window};
 
-use super::{identity::row_key, RowKey, TableDataEdit};
+use super::super::QueryWorkbench;
+use super::{RowKey, TableDataEdit};
+
+/// Deleting more rows than this takes typing, not just a click.
+const CLICK_LIMIT: usize = 1;
+
+/// What has to be typed before `count` rows are deleted.
+pub(in crate::query_workbench) fn delete_phrase(count: usize) -> Option<String> {
+    (count > CLICK_LIMIT).then(|| format!("DELETE {count}"))
+}
 
 impl TableDataEdit {
     pub(in crate::query_workbench) fn staged_delete_count(&self) -> usize {
@@ -18,26 +29,36 @@ impl TableDataEdit {
     pub(in crate::query_workbench) fn close_delete_confirmation(&mut self) {
         self.return_focus |= self.delete_confirmation_open;
         self.delete_confirmation_open = false;
+        self.delete_phrase_input = None;
     }
 
-    pub(in crate::query_workbench) fn toggle_row_delete(
+    pub(in crate::query_workbench) fn delete_phrase_input(&self) -> Option<&Entity<InputState>> {
+        self.delete_phrase_input.as_ref()
+    }
+
+    /// Creates the box for the phrase once the question is on screen.
+    pub(in crate::query_workbench) fn prepare_delete_confirmation(
         &mut self,
-        result: &UiQueryResult,
-        info: &UiTableInfo,
-        row: usize,
-    ) -> Result<(), String> {
-        let key = row_key(result, info, row)?;
-        if let Some(index) = self.staged_deletes.iter().position(|staged| staged == &key) {
-            self.staged_deletes.remove(index);
-        } else {
-            if self.staged.iter().any(|change| change.key == key) {
-                return Err("Discard staged cell edits for this row before staging its deletion".to_owned());
-            }
-            self.staged_deletes.push(key);
+        window: &mut Window,
+        cx: &mut Context<QueryWorkbench>,
+    ) {
+        if !self.delete_confirmation_open || self.delete_phrase_input.is_some() {
+            return;
         }
-        self.delete_confirmation_open = false;
-        self.error = None;
-        Ok(())
+        if delete_phrase(self.staged_deletes.len()).is_some() {
+            let input = cx.new(|cx| InputState::new(window, cx));
+            input.update(cx, |input, cx| input.focus(window, cx));
+            self.delete_phrase_input = Some(input);
+        }
+    }
+
+    pub(in crate::query_workbench) fn delete_is_confirmed(&self, cx: &App) -> bool {
+        let Some(phrase) = delete_phrase(self.staged_deletes.len()) else {
+            return true;
+        };
+        self.delete_phrase_input
+            .as_ref()
+            .is_some_and(|input| input.read(cx).value().trim() == phrase)
     }
 
     pub(super) fn is_key_delete_staged(&self, key: &RowKey) -> bool {
@@ -57,6 +78,6 @@ impl TableDataEdit {
 
     pub(super) fn clear_deletes(&mut self) {
         self.staged_deletes.clear();
-        self.delete_confirmation_open = false;
+        self.close_delete_confirmation();
     }
 }

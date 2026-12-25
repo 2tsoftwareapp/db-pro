@@ -24,7 +24,7 @@ bigdecimal.workspace = true
 chrono.workspace = true
 ron.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 uuid.workspace = true
 lsp-types.workspace = true
 rfd.workspace = true

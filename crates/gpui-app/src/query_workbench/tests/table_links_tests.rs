@@ -91,3 +91,27 @@ fn tables_that_reference_this_one_are_listed_from_the_schema() {
     assert_eq!(links[0].kind, LinkKind::ReferencedBy);
     assert_eq!(links[0].filter, "item_id = 7");
 }
+
+#[test]
+fn a_referencing_table_is_named_once_even_with_two_keys() {
+    let (_, info) = fixture();
+    let key = |column: &str| UiSchemaForeignKey {
+        name: column.to_owned(),
+        from_columns: strings(&[column]),
+        to_schema: "public".to_owned(),
+        to_table: "items".to_owned(),
+        to_columns: strings(&["id"]),
+    };
+    let summary = UiSchemaSummary {
+        table_details: vec![UiTableSummary {
+            schema: "public".to_owned(),
+            name: "swaps".to_owned(),
+            row_count: None,
+            columns: Vec::new(),
+            foreign_keys: vec![key("old_item"), key("new_item")],
+        }],
+        ..Default::default()
+    };
+    assert_eq!(referencing_tables(&info, Some(&summary)), ["public.swaps"]);
+    assert!(referencing_tables(&info, None).is_empty());
+}

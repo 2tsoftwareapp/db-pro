@@ -106,7 +106,7 @@ fn a_refused_delete_is_found_after_the_updates() {
     let (result, info) = two_rows();
     let mut edit = TableDataEdit::new();
     edit.stage_edit(&result, &info, 0, 1, "after").unwrap();
-    edit.toggle_row_delete(&result, &info, 1).unwrap();
+    edit.toggle_rows_delete(&result, &info, &[1]).unwrap();
     assert!(edit.mark_conflict(1));
     assert!(edit.conflict().unwrap().is_delete());
     edit.conflict_mut().unwrap().live = LiveRow::Missing;
