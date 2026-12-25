@@ -146,3 +146,29 @@ async fn an_export_stopped_at_the_last_row_is_not_published() {
     assert!(matches!(result, Err(DbError::QueryCancelled)));
     assert!(!path.exists());
 }
+
+#[tokio::test]
+async fn an_unfinished_file_is_gone_even_while_the_connector_still_holds_the_sink() {
+    let held = Arc::new(Mutex::new(None));
+    let holder = Arc::clone(&held);
+    let mut connector = MockDbConnector::new();
+    connector.expect_stream_query().returning(move |_, _, _, sink, _| {
+        sink.begin(&id_column())?;
+        *holder.lock().expect("holder") = Some(sink);
+        Err(DbError::QueryCancelled)
+    });
+    let (service, connection_id) = service(connector);
+    let folder = std::env::temp_dir().join(format!("db-pro-stream-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&folder).expect("folder");
+    let result = service
+        .stream_to_file(
+            &connection_id,
+            query("SELECT id FROM people"),
+            job(&folder.join("ids.csv")),
+        )
+        .await;
+    assert!(matches!(result, Err(DbError::QueryCancelled)));
+    assert!(held.lock().expect("holder").is_some());
+    assert_eq!(std::fs::read_dir(&folder).expect("folder").count(), 0);
+    std::fs::remove_dir_all(&folder).expect("cleanup");
+}

@@ -90,17 +90,20 @@ impl ExportService {
             reported: Instant::now(),
         }));
         let shared = SharedRowSink::new(sink.clone());
-        with_query_schema(
+        let read = with_query_schema(
             schema.as_deref(),
             self.connector()
                 .stream_query(&handle, &sql, &params, shared, job.revocation.clone()),
         )
-        .await?;
-        job.revocation.validate()?;
+        .await
+        .and_then(|()| job.revocation.validate());
+        // The connector may hold the sink a little longer. Taking the file out here removes an
+        // unfinished one before the export is reported as stopped or failed.
         let state = std::mem::replace(
             &mut sink.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).state,
             SinkState::Closed,
         );
+        read?;
         let SinkState::Writing(writer) = state else {
             return Err(DbError::QueryFailed(
                 "The database returned no result to export.".into(),

@@ -24,3 +24,7 @@ None known.
 - The background of selected rows was patchy.
 - The message after stopping covered the panel's buttons.
 - A write error began with an internal prefix.
+
+## Fixed after review and CI
+- A complete table export did not check for an open transaction, so it could leave out uncommitted changes.
+- On SQLite a stopped export could be reported just before its unfinished file was removed.

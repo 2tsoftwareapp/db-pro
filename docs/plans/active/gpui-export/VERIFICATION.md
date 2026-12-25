@@ -16,6 +16,9 @@ State: REVIEW. Commands ran on the tree of the feature commit, before these docu
 The failure is `delete_secret_reports_a_store_that_could_not_delete`. It needs a read-only directory, which
 does not restrict the root user of the test container. This change does not touch that code.
 
+The two fixes made after review and CI were checked with formatting, clippy, cc-scan, the full core and runtime
+tests and the export tests of the app. The other rows of the table were not run again.
+
 The other integration targets, which need MySQL, SQL Server, Oracle, MongoDB or SSH, were not run.
 
 ## Runtime (Linux, Xvfb, software Vulkan, debug build)
