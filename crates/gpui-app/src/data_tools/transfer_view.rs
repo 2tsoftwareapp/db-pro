@@ -1,10 +1,9 @@
-//! CSV import and query export sections.
+//! Query export section. The CSV import wizard lives in `import_wizard.rs`.
 
 use crate::app::tokens;
 use gpui_kit::component::{
     alert::Alert,
     button::{Button, ButtonVariants},
-    checkbox::Checkbox,
     group_box::GroupBox,
     input::{Input, Textarea},
     label::Label,
@@ -22,107 +21,6 @@ use super::DataToolsPanel;
 const PREVIEW_LINES: usize = 200;
 
 impl DataToolsPanel {
-    pub(super) fn render_import(&self, cx: &mut Context<Self>) -> AnyElement {
-        let writes_busy = self.write_request.is_some() || self.pending_write.is_some();
-        let mut group = section("CSV import").child(muted(
-            "Paste CSV content, preview parsed rows, then confirm the exact INSERT script before writing.".to_owned(),
-            cx,
-        ));
-        group = group.child(self.render_import_target_row(cx));
-        if let Some(csv) = &self.import_csv {
-            group = group.child(
-                div()
-                    .p_1p5()
-                    .rounded(cx.theme().radius)
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .bg(cx.theme().colors.table)
-                    .child(Textarea::new(csv).h(px(96.)).w_full()),
-            );
-        }
-        group = group.child(self.render_import_actions(writes_busy, cx));
-        self.append_import_preview(group, cx).into_any_element()
-    }
-
-    fn render_import_target_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mut row = div().flex().flex_wrap().items_center().gap_2();
-        if let Some(input) = &self.import_table {
-            row = row.child(div().w(px(220.)).child(Input::new(input)));
-        }
-        row.child(
-            Checkbox::new("data-tools-import-header")
-                .label("First row is a header")
-                .checked(self.import_header)
-                .on_change(cx.listener(|this, value, _, cx| {
-                    this.import_header = *value;
-                    cx.notify();
-                })),
-        )
-        .child(
-            Button::new("data-tools-import-file")
-                .secondary()
-                .label("Load CSV file…")
-                .on_click(cx.listener(|this, _, window, cx| this.load_csv_file(window, cx))),
-        )
-        .into_any_element()
-    }
-
-    fn render_import_actions(&self, writes_busy: bool, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .child(
-                Button::new("data-tools-preview-import")
-                    .secondary()
-                    .label("Preview import")
-                    .on_click(cx.listener(|this, _, _, cx| this.preview_import(cx))),
-            )
-            .child(
-                Button::new("data-tools-apply-import")
-                    .danger()
-                    .label("Apply import…")
-                    .disabled(writes_busy || self.import_preview.is_none())
-                    .on_click(cx.listener(|this, _, _, cx| this.prepare_apply_import(cx))),
-            )
-            .into_any_element()
-    }
-
-    fn append_import_preview(&self, mut group: GroupBox, cx: &Context<Self>) -> GroupBox {
-        if let Some(error) = &self.import_error {
-            group = group.child(Alert::error("dt-import-error", error.clone()).small());
-        }
-        if let Some(preview) = &self.import_preview {
-            let summary = format!(
-                "{} rows → {} · columns: {}",
-                preview.rows.len(),
-                preview.target,
-                preview.columns.join(", ")
-            );
-            let mut box_el = div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .p_2()
-                .rounded(cx.theme().radius)
-                .bg(cx.theme().secondary)
-                .font_family("monospace")
-                .text_size(tokens::text_caption())
-                .child(muted(summary, cx));
-            for (index, row) in preview.rows.iter().take(6).enumerate() {
-                box_el = box_el.child(muted(format!("#{index}: {}", row.join(" | ")), cx));
-            }
-            if preview.rows.len() > 6 {
-                box_el = box_el.child(muted(format!("… {} more rows", preview.rows.len() - 6), cx));
-            }
-            group = group.child(box_el);
-        } else if self.import_error.is_none() {
-            group = group.child(muted("No import staged yet.".to_owned(), cx));
-        }
-        group
-    }
-
     pub(super) fn render_export(&self, cx: &mut Context<Self>) -> AnyElement {
         let running = self.export_query_request.is_some();
         let picking = self.export_path_request.is_some();

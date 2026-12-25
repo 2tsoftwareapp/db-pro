@@ -315,3 +315,31 @@ pub(crate) fn grid_column_width(chars: usize) -> Pixels {
     let width = chars as f32 * scale::GRID_HEADER_CHAR_WIDTH + scale::GRID_HEADER_PADDING;
     px(width.clamp(scale::GRID_COLUMN_MIN_WIDTH, scale::GRID_COLUMN_MAX_WIDTH))
 }
+
+pub(crate) fn import_target_width() -> Pixels {
+    px(scale::IMPORT_TARGET_WIDTH)
+}
+
+pub(crate) fn import_csv_height() -> Pixels {
+    px(scale::IMPORT_CSV_HEIGHT)
+}
+
+pub(crate) fn import_review_sql_height() -> Pixels {
+    px(scale::IMPORT_REVIEW_SQL_HEIGHT)
+}
+
+pub(crate) fn import_mapping_col_width() -> Pixels {
+    px(scale::IMPORT_MAPPING_COL_WIDTH)
+}
+
+pub(crate) fn import_mapping_sample_width() -> Pixels {
+    px(scale::IMPORT_MAPPING_SAMPLE_WIDTH)
+}
+
+pub(crate) fn import_mapping_type_width() -> Pixels {
+    px(scale::IMPORT_MAPPING_TYPE_WIDTH)
+}
+
+pub(crate) fn import_mapping_check_width() -> Pixels {
+    px(scale::IMPORT_MAPPING_CHECK_WIDTH)
+}

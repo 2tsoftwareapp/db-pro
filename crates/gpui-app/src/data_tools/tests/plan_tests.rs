@@ -131,6 +131,131 @@ fn csv_export_does_not_emit_spreadsheet_formulas() {
     assert_eq!(csv_field("-42"), "-42");
 }
 
+fn orders_detail() -> UiTableSummary {
+    UiTableSummary {
+        schema: "public".to_owned(),
+        name: "orders".to_owned(),
+        row_count: None,
+        columns: vec![
+            db_pro_protocol::UiSchemaColumn {
+                name: "id".to_owned(),
+                data_type: "integer".to_owned(),
+                nullable: false,
+                is_primary_key: true,
+            },
+            db_pro_protocol::UiSchemaColumn {
+                name: "total_cents".to_owned(),
+                data_type: "integer".to_owned(),
+                nullable: false,
+                is_primary_key: false,
+            },
+            db_pro_protocol::UiSchemaColumn {
+                name: "note".to_owned(),
+                data_type: "text".to_owned(),
+                nullable: true,
+                is_primary_key: false,
+            },
+        ],
+        foreign_keys: Vec::new(),
+    }
+}
+
+#[test]
+fn mapping_auto_matches_by_case_insensitive_name() {
+    let columns = vec!["ID".to_owned(), "total_cents".to_owned(), "extra_col".to_owned()];
+    let sample = vec!["1".to_owned(), "500".to_owned(), "x".to_owned()];
+    let mapping = build_mapping(&columns, Some(&sample), &orders_detail());
+    assert_eq!(mapping[0].matched_target.as_deref(), Some("id"));
+    assert!(!mapping[0].ignored);
+    assert_eq!(mapping[1].matched_target.as_deref(), Some("total_cents"));
+    // No column named `extra_col` on the target table — starts ignored.
+    assert_eq!(mapping[2].matched_target, None);
+    assert!(mapping[2].ignored);
+}
+
+#[test]
+fn mapping_status_flags_type_mismatch() {
+    let detail = orders_detail();
+    let entry = MappingEntry {
+        source: "order_total_raw".to_owned(),
+        sample: "$1,240.50".to_owned(),
+        matched_target: Some("total_cents".to_owned()),
+        ignored: false,
+    };
+    assert!(matches!(mapping_status(&entry, &detail), MappingStatus::TypeError(_)));
+}
+
+#[test]
+fn mapping_status_flags_empty_value_into_not_null_column() {
+    let detail = orders_detail();
+    let entry = MappingEntry {
+        source: "id".to_owned(),
+        sample: String::new(),
+        matched_target: Some("id".to_owned()),
+        ignored: false,
+    };
+    assert!(matches!(mapping_status(&entry, &detail), MappingStatus::NullError(_)));
+}
+
+#[test]
+fn mapping_status_allows_empty_value_into_nullable_column() {
+    let detail = orders_detail();
+    let entry = MappingEntry {
+        source: "note".to_owned(),
+        sample: String::new(),
+        matched_target: Some("note".to_owned()),
+        ignored: false,
+    };
+    assert_eq!(mapping_status(&entry, &detail), MappingStatus::Mapped);
+}
+
+#[test]
+fn mapping_status_is_ignored_without_a_toggle() {
+    let detail = orders_detail();
+    let entry = MappingEntry {
+        source: "extra_col".to_owned(),
+        sample: "x".to_owned(),
+        matched_target: None,
+        ignored: true,
+    };
+    assert_eq!(mapping_status(&entry, &detail), MappingStatus::Ignored);
+}
+
+#[test]
+fn project_mapped_rows_drops_ignored_columns() {
+    let mapping = vec![
+        MappingEntry {
+            source: "id".to_owned(),
+            sample: "1".to_owned(),
+            matched_target: Some("id".to_owned()),
+            ignored: false,
+        },
+        MappingEntry {
+            source: "extra_col".to_owned(),
+            sample: "x".to_owned(),
+            matched_target: None,
+            ignored: true,
+        },
+        MappingEntry {
+            source: "total_cents".to_owned(),
+            sample: "500".to_owned(),
+            matched_target: Some("total_cents".to_owned()),
+            ignored: false,
+        },
+    ];
+    let rows = vec![vec!["1".to_owned(), "x".to_owned(), "500".to_owned()]];
+    let (targets, projected) = project_mapped_rows(&mapping, &rows);
+    assert_eq!(targets, vec!["id".to_owned(), "total_cents".to_owned()]);
+    assert_eq!(projected, vec![vec!["1".to_owned(), "500".to_owned()]]);
+}
+
+#[test]
+fn validate_widths_rejects_ragged_rows() {
+    let columns = vec!["a".to_owned(), "b".to_owned()];
+    let rows = vec![vec!["1".to_owned(), "2".to_owned()], vec!["3".to_owned()]];
+    assert!(validate_widths(&columns, &rows).is_err());
+}
+
 #[test]
 fn synthetic_sql_carries_no_transaction_control() {
     let plan = db_pro_core::domain::synthetic_data::SyntheticPlan {

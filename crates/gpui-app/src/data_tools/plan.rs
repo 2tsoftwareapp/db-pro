@@ -171,6 +171,17 @@ pub(super) fn resolve_import_columns(
     Ok((detail.columns.iter().map(|column| column.name.clone()).collect(), 0))
 }
 
+/// Rejects a ragged CSV instead of silently padding or truncating a row.
+pub(super) fn validate_widths(columns: &[String], rows: &[Vec<String>]) -> Result<(), String> {
+    let width = columns.len();
+    for (index, row) in rows.iter().enumerate() {
+        if row.len() != width {
+            return Err(format!("row {} has {} cells, expected {width}", index + 1, row.len()));
+        }
+    }
+    Ok(())
+}
+
 /// INSERT script for parsed CSV rows. Values are bound as quoted text
 /// literals except the exact token `NULL`; PostgreSQL and SQLite coerce
 /// unknown-type literals to the column type, and every identifier is quoted.
@@ -216,6 +227,143 @@ pub(super) fn build_import_insert_sql(
         out.push_str(&format!("INSERT INTO {qualified} ({cols}) VALUES ({values});\n"));
     }
     Ok(out)
+}
+
+/// One source column of the import wizard's mapping step: the auto-matched
+/// target (by case-insensitive name), a sample value from the first data
+/// row, and whether the user excluded it from the write.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct MappingEntry {
+    pub(super) source: String,
+    pub(super) sample: String,
+    pub(super) matched_target: Option<String>,
+    pub(super) ignored: bool,
+}
+
+/// Mapping-row status shown in the wizard's "Mapping & Validation" step.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum MappingStatus {
+    Mapped,
+    Ignored,
+    /// The sample value cannot cast to the target column's type.
+    TypeError(String),
+    /// The sample value is empty and the target column is `NOT NULL`.
+    NullError(String),
+}
+
+/// Auto-matches each source column to a same-named target column; an
+/// unmatched column starts ignored since there is nowhere to write it.
+pub(super) fn build_mapping(
+    columns: &[String],
+    sample_row: Option<&[String]>,
+    detail: &UiTableSummary,
+) -> Vec<MappingEntry> {
+    columns
+        .iter()
+        .enumerate()
+        .map(|(index, source)| {
+            let sample = sample_row.and_then(|row| row.get(index)).cloned().unwrap_or_default();
+            let matched_target = detail
+                .columns
+                .iter()
+                .find(|column| column.name.eq_ignore_ascii_case(source))
+                .map(|column| column.name.clone());
+            let ignored = matched_target.is_none();
+            MappingEntry {
+                source: source.clone(),
+                sample,
+                matched_target,
+                ignored,
+            }
+        })
+        .collect()
+}
+
+/// Validates one mapping row's sample value against its target column, for
+/// the inline status badge and the "N errors blocking" gate.
+pub(super) fn mapping_status(entry: &MappingEntry, detail: &UiTableSummary) -> MappingStatus {
+    if entry.ignored {
+        return MappingStatus::Ignored;
+    }
+    let Some(target) = &entry.matched_target else {
+        return MappingStatus::Ignored;
+    };
+    let Some(column) = detail.columns.iter().find(|column| &column.name == target) else {
+        return MappingStatus::TypeError("target column no longer exists".to_owned());
+    };
+    let value = entry.sample.trim();
+    if value.is_empty() || entry.sample == "NULL" {
+        if !column.nullable {
+            return MappingStatus::NullError(format!("{} is NOT NULL but the sample row is empty", column.name));
+        }
+        return MappingStatus::Mapped;
+    }
+    if let Some(reason) = type_mismatch(&column.data_type, value) {
+        return MappingStatus::TypeError(reason);
+    }
+    MappingStatus::Mapped
+}
+
+/// Loose, best-effort type check from a CSV text sample — not a substitute
+/// for the database's own cast errors, only an early, in-UI warning.
+fn type_mismatch(data_type: &str, value: &str) -> Option<String> {
+    let lowered = data_type.to_ascii_lowercase();
+    if lowered.contains("int")
+        || lowered.contains("numeric")
+        || lowered.contains("decimal")
+        || lowered.contains("float")
+        || lowered.contains("double")
+        || lowered.contains("real")
+    {
+        if value.parse::<f64>().is_err() {
+            return Some(format!("\"{value}\" is not a number for {data_type}"));
+        }
+    } else if lowered.contains("bool") {
+        if !matches!(
+            value.to_ascii_lowercase().as_str(),
+            "true" | "false" | "t" | "f" | "0" | "1" | "yes" | "no"
+        ) {
+            return Some(format!("\"{value}\" is not a boolean for {data_type}"));
+        }
+    } else if lowered.contains("uuid") && !looks_like_uuid(value) {
+        return Some(format!("\"{value}\" is not a UUID for {data_type}"));
+    }
+    None
+}
+
+fn looks_like_uuid(value: &str) -> bool {
+    let parts: Vec<&str> = value.split('-').collect();
+    parts.len() == 5
+        && [8usize, 4, 4, 4, 12]
+            .iter()
+            .zip(&parts)
+            .all(|(len, part)| part.len() == *len && part.chars().all(|ch| ch.is_ascii_hexdigit()))
+}
+
+/// Keeps only the mapped (non-ignored) columns, in source order, projecting
+/// every data row down to the same columns so SQL target list and row values
+/// always line up.
+pub(super) fn project_mapped_rows(mapping: &[MappingEntry], rows: &[Vec<String>]) -> (Vec<String>, Vec<Vec<String>>) {
+    let mapped_indices: Vec<usize> = mapping
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| !entry.ignored)
+        .map(|(index, _)| index)
+        .collect();
+    let targets = mapped_indices
+        .iter()
+        .filter_map(|&index| mapping[index].matched_target.clone())
+        .collect();
+    let projected = rows
+        .iter()
+        .map(|row| {
+            mapped_indices
+                .iter()
+                .map(|&index| row.get(index).cloned().unwrap_or_default())
+                .collect()
+        })
+        .collect();
+    (targets, projected)
 }
 
 /// Render a query result as CSV (header + rows) or JSONL. Cells the runtime

@@ -296,20 +296,7 @@ impl DataToolsPanel {
                 ),
                 cx,
             ))
-            .child(
-                div()
-                    .max_h(px(168.))
-                    .w_full()
-                    .p_2()
-                    .rounded(cx.theme().radius)
-                    .bg(cx.theme().secondary)
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .overflow_y_scrollbar()
-                    .font_family("monospace")
-                    .text_size(tokens::text_caption())
-                    .child(Label::new(self.insert_sql.clone()).text_color(cx.theme().foreground)),
-            )
+            .child(sql_preview_box(&self.insert_sql, px(168.), cx))
             .into_any_element()
     }
 
@@ -391,6 +378,23 @@ fn spinner_row(text: &str, cx: &Context<DataToolsPanel>) -> AnyElement {
 
 pub(super) fn section(title: &str) -> GroupBox {
     GroupBox::new().outline().title(title.to_owned())
+}
+
+/// Scrollable monospace SQL box shared by every "review before running" surface.
+pub(super) fn sql_preview_box(sql: &str, max_h: gpui_kit::Pixels, cx: &Context<DataToolsPanel>) -> AnyElement {
+    div()
+        .max_h(max_h)
+        .w_full()
+        .p_2()
+        .rounded(cx.theme().radius)
+        .bg(cx.theme().secondary)
+        .border_1()
+        .border_color(cx.theme().border)
+        .overflow_y_scrollbar()
+        .font_family("monospace")
+        .text_size(tokens::text_caption())
+        .child(Label::new(sql.to_owned()).text_color(cx.theme().foreground))
+        .into_any_element()
 }
 
 pub(super) fn muted(text: String, cx: &Context<DataToolsPanel>) -> AnyElement {

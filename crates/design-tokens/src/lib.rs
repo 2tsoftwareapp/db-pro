@@ -193,3 +193,11 @@ pub const DIALOG_LINE_BODY: f32 = 18.0;
 pub const DIALOG_LINE_TITLE: f32 = 20.0;
 /// Rem size the onboarding design is drawn against (its spacing steps are multiples of 4px).
 pub const WELCOME_REM_SIZE: f32 = 16.0;
+
+pub const IMPORT_TARGET_WIDTH: f32 = 220.0;
+pub const IMPORT_CSV_HEIGHT: f32 = 96.0;
+pub const IMPORT_REVIEW_SQL_HEIGHT: f32 = 200.0;
+pub const IMPORT_MAPPING_COL_WIDTH: f32 = 160.0;
+pub const IMPORT_MAPPING_SAMPLE_WIDTH: f32 = 140.0;
+pub const IMPORT_MAPPING_TYPE_WIDTH: f32 = 110.0;
+pub const IMPORT_MAPPING_CHECK_WIDTH: f32 = 24.0;
