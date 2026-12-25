@@ -266,8 +266,9 @@ fn run_button(lens: &Lens, failed: bool, workbench: &WeakEntity<QueryWorkbench>)
     } else {
         button.outline()
     };
-    button.on_click(move |_, _, cx| {
+    button.on_click(move |_, window, cx| {
         let _ = workbench.update(cx, |this, cx| {
+            this.focus_editor(window, cx);
             this.run_section(&section, cx);
             cx.notify();
         });

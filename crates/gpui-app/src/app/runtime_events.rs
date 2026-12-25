@@ -150,6 +150,9 @@ impl MigrationShell {
         if let Some(summary) = summary {
             self.last_query_summaries.insert(connection_id.to_owned(), summary);
         }
+        if matches!(event, UiEvent::QueryCancelled { .. }) {
+            self.last_query_summaries.remove(connection_id);
+        }
     }
 
     fn notify_backup_failure(&mut self, event: &UiEvent) {

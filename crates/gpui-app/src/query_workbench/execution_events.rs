@@ -9,7 +9,8 @@ use super::{
     query_failure::ReportedError,
     query_origin::QueryOrigin,
     result_state::{build_messages, statement_summary, MessageTag, QueryMessage, MAX_MESSAGE_LINES},
-    QueryWorkbench,
+    statement_sections::format_elapsed,
+    OutputTab, QueryWorkbench,
 };
 
 impl QueryWorkbench {
@@ -93,6 +94,7 @@ impl QueryWorkbench {
                 let message = (!messages.is_empty()).then(|| messages.join("\n"));
                 self.append_messages(index, &single_statement_output(result, message), origin);
             }
+            UiEvent::QueryCancelled { .. } => self.log_execution_cancelled(index),
             _ => {
                 if let Some(error) = execution_failure(event, origin) {
                     self.log_execution_failure(index, error);
@@ -101,16 +103,24 @@ impl QueryWorkbench {
         }
     }
 
+    fn log_execution_cancelled(&mut self, index: usize) {
+        let tab = &self.tabs[index];
+        let section = tab.running_section().map(|section| section.number);
+        let elapsed = tab
+            .running_started_at
+            .map_or_else(Default::default, |start| start.elapsed());
+        let message = QueryMessage::note(MessageTag::Info, section, cancelled_message(section, elapsed), now_ms());
+        self.push_messages(index, [message]);
+    }
+
     fn log_execution_failure(&mut self, index: usize, error: String) {
         let tab = &self.tabs[index];
+        let section = tab.running_section();
         let message = QueryMessage {
             timestamp_ms: now_ms(),
             tag: MessageTag::Error,
-            section: tab
-                .runs
-                .running_index(&tab.executed_sections)
-                .and_then(|statement| tab.executed_section_number(statement)),
-            statement: statement_summary(&tab.running_sql),
+            section: section.map(|section| section.number),
+            statement: statement_summary(section.map_or(tab.running_sql.as_str(), |section| section.text())),
             duration_ms: tab
                 .running_started_at
                 .map_or(0, |start| start.elapsed().as_millis() as u64),
@@ -176,6 +186,7 @@ impl QueryWorkbench {
         tab.pending_result_page = None;
         tab.abandon_section_runs();
         tab.status = "Query cancelled".to_owned();
+        tab.output_tab = OutputTab::Messages;
         self.reload_query_history();
     }
 
@@ -316,9 +327,13 @@ fn execution_failure(event: &UiEvent, origin: Option<&QueryOrigin>) -> Option<St
             error_location(*position, origin),
         )),
         UiEvent::QueryFailed { message, .. } => Some(message.clone()),
-        UiEvent::QueryCancelled { .. } => Some("Query cancelled".to_owned()),
         _ => None,
     }
+}
+
+fn cancelled_message(section: Option<usize>, elapsed: std::time::Duration) -> String {
+    let subject = section.map_or_else(|| "Query".to_owned(), |number| format!("§{number}"));
+    format!("{subject} cancelled after {}", format_elapsed(elapsed))
 }
 
 fn error_location(position: Option<usize>, origin: Option<&QueryOrigin>) -> Option<(usize, usize)> {
@@ -384,3 +399,7 @@ fn first_result_statement(output: &UiQueryExecutionOutput) -> Option<usize> {
         .iter()
         .position(|statement| statement.result_set.is_some())
 }
+
+#[cfg(test)]
+#[path = "tests/execution_events_tests.rs"]
+mod tests;

@@ -98,6 +98,11 @@ impl QueryTab {
         self.runs.drop_unfinished(&self.executed_sections);
     }
 
+    pub(super) fn running_section(&self) -> Option<&StatementSection> {
+        let index = self.runs.running_index(&self.executed_sections)?;
+        self.executed_sections.get(index)
+    }
+
     /// Statement the script is on, and how many it has.
     pub(super) fn script_progress(&self) -> Option<(usize, usize)> {
         self.running_request?;
@@ -194,6 +199,15 @@ impl QueryWorkbench {
                 break;
             }
         }));
+    }
+
+    /// A run button is replaced by a stop button once clicked. The editor takes its
+    /// focus, so Esc still reaches the query surface and typing can go on.
+    pub(super) fn focus_editor(&self, window: &mut gpui_kit::Window, cx: &mut Context<Self>) {
+        self.active_tab()
+            .editor
+            .clone()
+            .update(cx, |editor, cx| editor.focus(window, cx));
     }
 
     pub(super) fn has_running_work(&self) -> bool {

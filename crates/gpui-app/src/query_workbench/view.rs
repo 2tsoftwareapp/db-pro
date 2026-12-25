@@ -362,6 +362,13 @@ impl QueryWorkbench {
     fn render_query_surface(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let editor_height = self.prepare_render(window, cx);
         div()
+            .on_key_down(cx.listener(|this, event: &gpui_kit::KeyDownEvent, _, cx| {
+                if event.keystroke.key == "escape" && this.has_running_work() {
+                    this.cancel();
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
             .flex()
             .flex_col()
             .flex_1()
@@ -445,9 +452,6 @@ impl QueryWorkbench {
                     editor.update(cx, |editor, cx| editor.show_completions(window, cx));
                     window.prevent_default();
                     cx.stop_propagation();
-                } else if event.keystroke.key == "escape" && this.has_running_work() {
-                    this.cancel();
-                    cx.notify();
                 }
             }))
             // The kit binds only Enter to the completion menu; Tab would otherwise indent.

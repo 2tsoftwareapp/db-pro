@@ -148,7 +148,8 @@ impl QueryWorkbench {
                 )
             })
             .tooltip(format!("Run every statement ({})", run_all_hint(cx)))
-            .on_click(cx.listener(|this, _, _, cx| {
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.focus_editor(window, cx);
                 this.run_script(cx);
                 cx.notify();
             }))
@@ -172,7 +173,8 @@ impl QueryWorkbench {
                 "Run the selection or the statement at the cursor ({})",
                 run_shortcut(cx)
             ))
-            .on_click(cx.listener(|this, _, _, cx| {
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.focus_editor(window, cx);
                 this.run(cx);
                 cx.notify();
             }))

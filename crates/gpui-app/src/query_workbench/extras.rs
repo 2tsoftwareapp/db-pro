@@ -212,7 +212,8 @@ impl QueryWorkbench {
                     .selected(self.active_tab().output_tab == OutputTab::Plan)
                     .tooltip("Explain execution plan (safe, does not execute statement)")
                     .disabled(disabled)
-                    .on_click(cx.listener(|this, _, _, cx| {
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.focus_editor(window, cx);
                         this.explain(false, cx);
                         cx.notify();
                     })),
@@ -228,8 +229,9 @@ fn build_explain_menu(menu: PopupMenu, wb: gpui_kit::WeakEntity<QueryWorkbench>,
         PopupMenuItem::new("Explain Plan (safe)")
             .icon(LucideIcon::ListTree)
             .disabled(disabled)
-            .on_click(move |_, _, cx| {
+            .on_click(move |_, window, cx| {
                 let _ = wb_plan.update(cx, |this, cx| {
+                    this.focus_editor(window, cx);
                     this.explain(false, cx);
                     cx.notify();
                 });
@@ -239,8 +241,9 @@ fn build_explain_menu(menu: PopupMenu, wb: gpui_kit::WeakEntity<QueryWorkbench>,
         PopupMenuItem::new("Explain Analyze (executes query)")
             .icon(LucideIcon::Activity)
             .disabled(disabled)
-            .on_click(move |_, _, cx| {
+            .on_click(move |_, window, cx| {
                 let _ = wb.update(cx, |this, cx| {
+                    this.focus_editor(window, cx);
                     this.explain(true, cx);
                     cx.notify();
                 });
