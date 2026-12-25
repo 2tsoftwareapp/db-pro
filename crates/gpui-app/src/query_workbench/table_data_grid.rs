@@ -124,6 +124,15 @@ impl GridSelection {
         &self.rows
     }
 
+    /// Rows with at least one selected cell.
+    pub(super) fn touched_rows(&self) -> BTreeSet<usize> {
+        self.rows
+            .iter()
+            .copied()
+            .chain(self.cells.iter().map(|(row, _)| *row))
+            .collect()
+    }
+
     pub(super) fn coordinates(&self, column_count: usize) -> Vec<(usize, usize)> {
         let mut cells = self.cells.clone();
         for row in &self.rows {

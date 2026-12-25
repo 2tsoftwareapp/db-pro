@@ -31,6 +31,11 @@ mod editor_actions;
 mod execution_events;
 mod explain_view;
 pub(crate) mod export;
+mod export_panel;
+mod export_panel_view;
+mod export_path;
+mod export_rows;
+mod export_run;
 mod extras;
 mod fetch;
 mod formatting;
@@ -56,6 +61,7 @@ mod row_filter;
 mod row_filter_lexer;
 mod row_filter_list;
 mod row_filter_suggest;
+mod row_selection;
 mod run_state;
 mod saved_queries;
 mod schema;
@@ -270,6 +276,8 @@ pub(crate) struct QueryWorkbench {
     elapsed_ticker: Option<gpui_kit::Task<()>>,
     value_inspector: Option<cell_inspector_view::ValueInspectorState>,
     record_inspector_row: Option<usize>,
+    export_panel: Option<export_panel::ExportPanel>,
+    export_run: Option<export_run::ExportRun>,
     save_as_open: bool,
     lint_popover_open: bool,
     pending_notifications: Vec<(FeedbackLevel, String, String)>,
@@ -367,6 +375,8 @@ impl QueryWorkbench {
             elapsed_ticker: None,
             value_inspector: None,
             record_inspector_row: None,
+            export_panel: None,
+            export_run: None,
             save_as_open: false,
             lint_popover_open: false,
             pending_notifications: Vec::new(),
@@ -408,6 +418,9 @@ impl QueryWorkbench {
             return true;
         }
         if self.on_extras_event(event) {
+            return true;
+        }
+        if self.on_export_event(event) {
             return true;
         }
         if self.on_schema_diagram_layout_event(event) {

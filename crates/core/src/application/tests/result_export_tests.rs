@@ -20,6 +20,28 @@ fn sample_columns() -> [ExportColumn<'static>; 3] {
     ]
 }
 
+fn render(columns: &[ExportColumn<'static>], rows: &[Vec<ExportCell<'static>>], settings: ExportSettings) -> String {
+    String::from_utf8(write_rows(columns, rows, settings).expect("rows render")).expect("utf-8")
+}
+
+fn as_format(format: ExportFormat) -> ExportSettings {
+    ExportSettings::new(format, "people", DriverType::Postgres)
+}
+
+fn insert_into(
+    columns: &[ExportColumn<'static>],
+    rows: &[Vec<ExportCell<'static>>],
+    table: &str,
+    driver: &str,
+) -> String {
+    let target = SqlInsertTarget {
+        schema: "",
+        table,
+        driver,
+    };
+    format_result_sql_insert_qualified(columns, rows, target).expect("sql export")
+}
+
 fn sample_rows() -> Vec<Vec<ExportCell<'static>>> {
     vec![vec![
         ExportCell::Number("1"),
@@ -43,10 +65,17 @@ fn csv_export_preserves_null_sentinel_and_formula_guard() {
         },
     ];
     let rows = vec![vec![ExportCell::Number("-1+1"), ExportCell::Null]];
-    let csv = format_result_delimited(&cols, &rows, ",");
+    let csv = render(&cols, &rows, as_format(ExportFormat::Csv));
     assert_eq!(csv, "'=evil,note\n'-1+1,\\N\n");
 
-    let empty_null = format_result_delimited_with_null(&cols, &rows, ",", "");
+    let empty_null = render(
+        &cols,
+        &rows,
+        ExportSettings {
+            null_mode: ExportNullMode::EmptyString,
+            ..as_format(ExportFormat::Csv)
+        },
+    );
     assert_eq!(empty_null, "'=evil,note\n'-1+1,\n");
 }
 
@@ -59,10 +88,10 @@ fn tsv_and_markdown_export_work() {
         ExportCell::Null,
     ]];
 
-    let tsv = format_result_delimited(&cols, &rows, "\t");
+    let tsv = render(&cols, &rows, as_format(ExportFormat::Tsv));
     assert_eq!(tsv, "id\tpath\tok\n1\t\"a|b\nc\"\t\\N\n");
 
-    let md = format_result_markdown(&cols, &rows);
+    let md = render(&cols, &rows, as_format(ExportFormat::Markdown));
     assert_eq!(md, "| id | path | ok |\n| --- | --- | --- |\n| 1 | a\\|b c | NULL |\n");
 }
 
@@ -82,7 +111,7 @@ fn json_export_suffixes_duplicate_columns_and_preserves_large_integers() {
     ];
     let rows = vec![vec![ExportCell::Number("42"), ExportCell::Number("9007199254740993")]];
 
-    let json = format_result_json(&cols, &rows);
+    let json = render(&cols, &rows, as_format(ExportFormat::Json));
     assert!(json.contains("\"x\": 42"), "{json}");
     assert!(json.contains("\"x_2\": \"9007199254740993\""), "{json}");
 }
@@ -91,7 +120,7 @@ fn json_export_suffixes_duplicate_columns_and_preserves_large_integers() {
 fn excel_export_produces_valid_xlsx_archive() {
     let cols = sample_columns();
     let rows = sample_rows();
-    let bytes = format_result_excel(&cols, &rows).expect("excel export");
+    let bytes = write_rows(&cols, &rows, as_format(ExportFormat::Excel)).expect("excel export");
     // XLSX files are ZIP archives starting with PK\x03\x04
     assert!(bytes.starts_with(b"PK\x03\x04"));
     assert!(bytes.len() > 200);
@@ -102,12 +131,12 @@ fn sql_insert_uses_dialect_quoting_and_escaping() {
     let cols = sample_columns();
     let rows = sample_rows();
 
-    let mysql = format_result_sql_insert(&cols, &rows, "people", "mysql");
+    let mysql = insert_into(&cols, &rows, "people", "mysql");
     assert!(mysql.contains("INSERT INTO `people` (`id`, `path`, `ok`)"), "{mysql}");
     assert!(mysql.contains("'C:\\\\temp\\\\O''Brien'"), "{mysql}");
     assert!(mysql.contains("TRUE"), "{mysql}");
 
-    let mssql = format_result_sql_insert(&cols, &rows, "people", "sql server");
+    let mssql = insert_into(&cols, &rows, "people", "sql server");
     assert!(mssql.contains("INSERT INTO [people] ([id], [path], [ok])"), "{mssql}");
     assert!(mssql.contains("'C:\\temp\\O''Brien'"), "{mssql}");
     assert!(mssql.contains(", 1)"), "{mssql}");
@@ -120,7 +149,8 @@ fn sql_insert_uses_dialect_quoting_and_escaping() {
             table: "people",
             driver: "postgres",
         },
-    );
+    )
+    .expect("sql export");
     assert!(
         pg.contains("INSERT INTO \"public\".\"people\" (\"id\", \"path\", \"ok\")"),
         "{pg}"
@@ -135,7 +165,7 @@ fn sql_insert_quotes_non_finite_numbers() {
         nullable: true,
     }];
     let rows = vec![vec![ExportCell::Number("NaN")], vec![ExportCell::Number("1.5")]];
-    let sql = format_result_sql_insert(&cols, &rows, "metrics", "postgres");
+    let sql = insert_into(&cols, &rows, "metrics", "postgres");
     assert!(sql.contains("('NaN'),"), "{sql}");
     assert!(sql.contains("(1.5);"), "{sql}");
 }
@@ -183,4 +213,23 @@ fn export_result_dispatches_all_formats() {
         let bytes = export_result(&cols, &rows, &opts).expect("export format");
         assert!(!bytes.is_empty(), "empty bytes for {format:?}");
     }
+}
+
+#[test]
+fn sql_bytes_use_the_binary_literal_of_each_driver() {
+    let cell = ExportCell::Bytes("\\x00ff");
+    assert_eq!(format_cell_sql_literal(&cell, DriverType::Postgres), "'\\x00ff'");
+    assert_eq!(format_cell_sql_literal(&cell, DriverType::SQLite), "X'00ff'");
+    assert_eq!(format_cell_sql_literal(&cell, DriverType::Mysql), "X'00ff'");
+    assert_eq!(format_cell_sql_literal(&cell, DriverType::SqlServer), "0x00ff");
+    assert_eq!(format_cell_sql_literal(&cell, DriverType::Oracle), "HEXTORAW('00ff')");
+}
+
+#[test]
+fn text_that_only_looks_like_bytes_stays_quoted() {
+    let cell = ExportCell::Bytes("\\x00'); DROP TABLE t; --");
+    assert_eq!(
+        format_cell_sql_literal(&cell, DriverType::SQLite),
+        "'\\x00''); DROP TABLE t; --'"
+    );
 }

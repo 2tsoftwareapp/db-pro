@@ -139,7 +139,12 @@ impl QueryWorkbench {
             .child(Separator::vertical().h_4())
             .child(self.render_refresh_action(preview, cx))
             .child(self.render_columns_menu(preview, cx))
-            .children(preview.result.is_some().then(|| self.render_preview_export_action(cx)))
+            .children(
+                preview
+                    .result
+                    .is_some()
+                    .then(|| self.render_export_action(|menu, _| menu, cx)),
+            )
             .child(div().flex_1())
             .child(self.render_inspector_toggle(cx))
             .into_any_element()
@@ -266,9 +271,15 @@ impl QueryWorkbench {
             .small()
             .icon(LucideIcon::PanelRight)
             .label("Inspector")
-            .selected(self.table_inspector_open)
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.table_inspector_open = !this.table_inspector_open;
+            .selected(self.table_inspector_open && !self.export_panel_visible())
+            .on_click(cx.listener(|this, _, window, cx| {
+                // Both use the space beside the grid.
+                if this.export_panel_visible() {
+                    this.close_export_panel(window, cx);
+                    this.table_inspector_open = true;
+                } else {
+                    this.table_inspector_open = !this.table_inspector_open;
+                }
                 cx.notify();
             }))
             .into_any_element()

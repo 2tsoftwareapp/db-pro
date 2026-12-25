@@ -92,6 +92,16 @@ fn tsv_round_trip_preserves_tabs_quotes_and_newlines() {
 }
 
 #[test]
+fn touched_rows_count_rows_and_single_cells_once() {
+    let mut selection = GridSelection::default();
+    selection.select_cell(3, 1, false, false);
+    selection.select_cell(4, 2, true, false);
+    assert_eq!(selection.touched_rows().into_iter().collect::<Vec<_>>(), [3, 4]);
+    selection.select_row(7, 3, false, false);
+    assert_eq!(selection.touched_rows().into_iter().collect::<Vec<_>>(), [7]);
+}
+
+#[test]
 fn ticked_rows_win_over_the_selected_cells() {
     let mut selection = GridSelection::default();
     selection.select_cell(4, 1, false, false);

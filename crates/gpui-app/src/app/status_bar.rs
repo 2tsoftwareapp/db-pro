@@ -56,7 +56,8 @@ impl MigrationShell {
             .is_none()
             .then(|| query.schema_status_summary(cx))
             .flatten();
-        let query_summary = if let Some(summary) = subview_summary {
+        let export_summary = on_query.then(|| query.export_status_summary(cx)).flatten();
+        let query_summary = if let Some(summary) = export_summary.or(subview_summary) {
             Some(summary)
         } else if on_sql_editor {
             self.last_query_summaries.get(&workspace.connection.id).cloned()

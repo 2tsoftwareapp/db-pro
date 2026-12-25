@@ -208,3 +208,48 @@ fn table_update_maps_original_values_with_declared_types() {
     assert_eq!(original_values, [CellValue::Text("{\"old\":true}".to_owned())]);
     assert_eq!(pk_values, [CellValue::Int64(7)]);
 }
+
+#[test]
+fn an_export_keeps_its_rows_options_and_leave_to_replace() {
+    use db_pro_core::application::result_export::ExportFormat;
+    use db_pro_core::application::result_writer::ExportSettings;
+    use db_pro_core::application::sql_builder::SortDir;
+    use db_pro_core::application::ExportSource;
+    use db_pro_core::domain::connection::DriverType;
+
+    let settings = ExportSettings::new(ExportFormat::Json, "orders", DriverType::Postgres);
+    let command = map_export_command(UiCommand::ExportRows {
+        request_id: RequestId(9),
+        connection_id: "shop".into(),
+        source: UiExportSource::Table {
+            schema: "public".into(),
+            table: "orders".into(),
+            condition: None,
+            sorts: vec![UiTableDataSort {
+                column: "id".into(),
+                descending: true,
+            }],
+        },
+        settings: Box::new(settings.clone()),
+        path: "/tmp/orders.json".into(),
+        replace: true,
+    });
+    let Some(RuntimeCommand::ExportRows {
+        source: ExportSource::Table { table, sorts, .. },
+        settings: sent,
+        replace,
+        ..
+    }) = command
+    else {
+        panic!("an export command");
+    };
+    assert_eq!(table, "orders");
+    assert_eq!((sorts[0].column.as_str(), &sorts[0].direction), ("id", &SortDir::Desc));
+    assert_eq!(*sent, settings);
+    assert!(replace);
+
+    let stop = map_export_command(UiCommand::CancelExport {
+        request_id: RequestId(9),
+    });
+    assert!(matches!(stop, Some(RuntimeCommand::CancelOperation { request_id }) if request_id.0 == 9));
+}

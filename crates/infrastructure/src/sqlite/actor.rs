@@ -9,8 +9,8 @@ use db_pro_core::domain::error::DbError;
 use db_pro_core::domain::query::{QueryParam, QueryResult, Row};
 use db_pro_core::domain::schema::IntrospectResult;
 use db_pro_core::ports::{
-    ExecutionRevocation, ParameterizedTransactionStatement, TransactionFailure, TransactionFailureOutcome,
-    TransactionFailurePhase, TransactionStatementResult,
+    ExecutionRevocation, ParameterizedTransactionStatement, SharedRowSink, TransactionFailure,
+    TransactionFailureOutcome, TransactionFailurePhase, TransactionStatementResult,
 };
 use tokio::sync::oneshot;
 use tracing;
@@ -21,6 +21,7 @@ use super::query_mapper::{
 
 mod changes;
 mod dispatch;
+mod stream;
 pub(crate) use changes::Session;
 use db_pro_core::domain::change_journal::{ChangeCommand, ChangeEvent};
 
@@ -70,6 +71,14 @@ pub enum SqliteCommand {
         params: Vec<QueryParam>,
         max_rows: u64,
         responder: oneshot::Sender<Result<QueryResult, DbError>>,
+    },
+    Stream {
+        sql: String,
+        params: Vec<QueryParam>,
+        sink: SharedRowSink,
+        /// Counts delivered rows, so the waiting side can tell a long read from a stuck one.
+        delivered: Arc<AtomicU64>,
+        responder: oneshot::Sender<Result<(), DbError>>,
     },
     Interrupt {
         responder: oneshot::Sender<Result<(), DbError>>,
@@ -167,6 +176,9 @@ impl SqliteCommand {
             Self::Execute { responder, .. } => {
                 let _ = responder.send(Err(DbError::QueryCancelled));
             }
+            Self::Stream { responder, .. } => {
+                let _ = responder.send(Err(DbError::QueryCancelled));
+            }
             Self::Interrupt { .. } | Self::Shutdown => {}
             Self::ExtractSubset { responder, .. } => {
                 let _ = responder.send(Err(DbError::QueryCancelled));
@@ -206,6 +218,9 @@ impl SqliteCommand {
                 let _ = responder.send(Err(error));
             }
             Self::Execute { responder, .. } => {
+                let _ = responder.send(Err(error));
+            }
+            Self::Stream { responder, .. } => {
                 let _ = responder.send(Err(error));
             }
             Self::ExtractSubset { responder, .. } => {

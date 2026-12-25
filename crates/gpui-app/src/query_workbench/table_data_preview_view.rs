@@ -109,8 +109,7 @@ impl QueryWorkbench {
             .child(self.render_table_footer(preview, cx));
         let side = match preview.edit.panel() {
             Some(panel) => Some(self.render_row_panel(preview, panel, cx)),
-            None => self
-                .table_inspector_open
+            None => (self.table_inspector_open && !self.export_panel_visible())
                 .then(|| self.render_table_inspector(preview, cx)),
         };
         div()

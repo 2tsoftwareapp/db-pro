@@ -7,7 +7,7 @@ use crate::domain::error::DbError;
 use crate::domain::query::{CellValue, QueryParam};
 use crate::ports::SqlDialect;
 
-use super::read::{build_count_where, build_select_where, RowWindow};
+use super::read::{build_count_where, build_order, build_select_where, RowWindow};
 use super::{cell_to_param, qualify, PlaceholderWriter, SortClause};
 
 /// Nesting beyond this is refused instead of risking a stack overflow.
@@ -75,6 +75,20 @@ pub fn build_select_matching(
 ) -> Result<(String, Vec<QueryParam>), DbError> {
     let where_parts = build_condition_where(dialect, condition)?;
     build_select_where(dialect, &qualify(dialect, schema, table), where_parts, sorts, window)
+}
+
+/// Every matching row, with no page.
+pub fn build_select_all(
+    dialect: &dyn SqlDialect,
+    schema: &str,
+    table: &str,
+    condition: Option<&RowCondition>,
+    sorts: &[SortClause],
+) -> Result<(String, Vec<QueryParam>), DbError> {
+    let (where_clause, params) = build_condition_where(dialect, condition)?;
+    let target = qualify(dialect, schema, table);
+    let order = build_order(dialect, sorts);
+    Ok((format!("SELECT * FROM {target}{where_clause}{order}"), params))
 }
 
 pub fn build_count_matching(

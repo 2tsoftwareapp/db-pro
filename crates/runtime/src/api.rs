@@ -991,6 +991,19 @@ impl ExportApi {
         Self { service }
     }
 
+    pub async fn stream_to_file(
+        &self,
+        connection_id: &str,
+        source: db_pro_core::application::ExportSource,
+        job: db_pro_core::application::ExportJob<'_>,
+    ) -> Result<db_pro_core::application::ExportSummary, DbErrorDto> {
+        let connection_id = parse_connection_id(connection_id)?;
+        self.service
+            .stream_to_file(&connection_id, source, job)
+            .await
+            .map_err(Into::into)
+    }
+
     pub async fn csv(
         &self,
         connection_id: &str,
