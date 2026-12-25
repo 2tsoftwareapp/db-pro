@@ -243,6 +243,11 @@ impl Worker {
                 schema,
                 table,
             } => self.load_table_ddl(request_id, connection_id, schema, table).await,
+            RuntimeCommand::LoadSchemaDdl {
+                request_id,
+                connection_id,
+                schema,
+            } => self.load_schema_ddl(request_id, connection_id, schema).await,
             RuntimeCommand::ProbeRoutineDebug {
                 request_id,
                 connection_id,

@@ -645,6 +645,18 @@ fn map_schema_summary(schema: db_pro_runtime::SchemaSummary) -> UiSchemaSummary 
         views: schema.views.into_iter().map(map_view_summary).collect(),
         triggers: schema.triggers.into_iter().map(map_trigger_summary).collect(),
         functions: schema.functions.into_iter().map(map_function_summary).collect(),
+        sequences: schema.sequences.into_iter().map(map_sequence_summary).collect(),
+    }
+}
+
+fn map_sequence_summary(sequence: db_pro_core::domain::schema::Sequence) -> UiSequenceSummary {
+    UiSequenceSummary {
+        schema: sequence.schema,
+        name: sequence.name,
+        data_type: sequence.data_type,
+        definition: sequence.definition,
+        owned_by: sequence.owned_by,
+        identity: sequence.identity,
     }
 }
 
@@ -656,6 +668,8 @@ fn map_schema_index(index: db_pro_runtime::IndexSummary) -> UiSchemaIndex {
         columns: index.columns,
         unique: index.unique,
         primary: index.primary,
+        definition: index.definition,
+        origin: index.origin,
     }
 }
 
@@ -693,6 +707,7 @@ fn map_view_summary(view: db_pro_runtime::ViewSummary) -> UiViewSummary {
         schema: view.schema,
         name: view.name,
         definition: view.definition,
+        kind: view.kind,
     }
 }
 

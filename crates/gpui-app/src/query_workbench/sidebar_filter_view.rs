@@ -19,7 +19,7 @@ use gpui_kit::{
 };
 
 use super::sidebar_filter::{parse_filter_patterns, SidebarQueryMatcher, SidebarSearchMode};
-use super::sidebar_model::{SidebarRow, SidebarSortOrder};
+use super::sidebar_model::{object_icon, SidebarRow, SidebarSortOrder};
 use super::sidebar_objects::ObjectKind;
 use super::{QueryWorkbench, WorkbenchEvent};
 use crate::app::tokens;
@@ -425,20 +425,15 @@ fn render_type_filter_section(
     workbench: WeakEntity<QueryWorkbench>,
     cx: &App,
 ) -> AnyElement {
-    let items = [
-        (ObjectKind::Tables, LucideIcon::Table, "Table"),
-        (ObjectKind::Views, LucideIcon::Eye, "View"),
-        (ObjectKind::Functions, LucideIcon::Braces, "Function"),
-        (ObjectKind::Triggers, LucideIcon::Zap, "Trigger"),
-    ];
     let mut section = div().flex().flex_col().child(menu_section_label("Filter by type", cx));
-    for (kind, icon, label) in items {
+    for kind in ObjectKind::ALL {
+        let label = kind.label();
         let wb = workbench.clone();
         section = section.child(
             menu_check_row(
                 format!("dbx-type-{label}"),
                 visible_kinds.contains(&kind),
-                Some(icon),
+                Some(object_icon(kind)),
                 label,
                 cx,
             )

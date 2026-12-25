@@ -82,15 +82,6 @@ impl SidebarSelection {
         }
         vec![fallback.to_owned()]
     }
-
-    /// Returns all currently selected tables in visible display order.
-    pub(super) fn selected_in_order(&self, visible_table_ids: &[String]) -> Vec<String> {
-        visible_table_ids
-            .iter()
-            .filter(|id| self.selected.contains(id.as_str()))
-            .cloned()
-            .collect()
-    }
 }
 
 pub(super) fn split_table_id(table_id: &str) -> (String, String) {

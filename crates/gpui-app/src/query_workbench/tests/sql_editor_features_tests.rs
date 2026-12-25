@@ -24,7 +24,7 @@ fn catalog() -> UiSchemaSummary {
         views: vec![UiViewSummary {
             schema: "public".to_owned(),
             name: "recent_orders".to_owned(),
-            definition: String::new(),
+            ..Default::default()
         }],
         ..UiSchemaSummary::default()
     }

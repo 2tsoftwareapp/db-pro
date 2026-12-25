@@ -7,6 +7,10 @@
 use db_pro_design_tokens as scale;
 use gpui_kit::{px, rems, App, Pixels, Rems};
 
+pub(crate) use scale::{
+    EXPLORER_ROW_HEIGHT, EXPLORER_ROW_HEIGHT_COMPACT, EXPLORER_SUB_ROW_HEIGHT, EXPLORER_SUB_ROW_HEIGHT_COMPACT,
+};
+
 use super::preferences::current_ui_zoom;
 
 const BASE_REM_PX: f32 = scale::FONT_SIZE_BODY_SM;
@@ -130,6 +134,18 @@ pub(crate) fn radius_xs() -> Pixels {
 
 pub(crate) fn radius_sm() -> Pixels {
     px(scale::RADIUS_SM)
+}
+
+pub(crate) fn explorer_menu_width() -> Pixels {
+    px(scale::EXPLORER_MENU_WIDTH)
+}
+
+pub(crate) fn explorer_dialog_width() -> Pixels {
+    px(scale::EXPLORER_DIALOG_WIDTH)
+}
+
+pub(crate) fn explorer_dialog_sql_height() -> Pixels {
+    px(scale::EXPLORER_DIALOG_SQL_HEIGHT)
 }
 
 pub(crate) fn radius_md() -> Pixels {

@@ -41,4 +41,4 @@ sub-millisecond timings, server NOTICE messages, and SQLSTATE for constraint and
 | PostgreSQL | yes | yes | server hint, else closest name | cost, rows, warnings |
 | SQLite | yes | not available from SQLite | closest name | query plan without cost |
 | MySQL, SQL Server | implemented, not run | no | closest name, not run | not run |
-| Oracle | no | no | closest name, not run | not run |
+| Oracle | read-only scripts, not run; write scripts are not supported | no | closest name, not run | not run |

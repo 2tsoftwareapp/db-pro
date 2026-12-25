@@ -36,6 +36,9 @@ Each provider was seen at 1280x800, 1440x900 and 1920x1080, but not every size i
 Stop rows and the size and theme rows were checked on `1bbbbb5`, the last code change on this branch. The other
 rows were checked on the working tree shortly before it.
 
+After merging the explorer (#668) from `main`: fmt, clippy and cc-scan are clean, the workspace tests pass
+except for the same root-only failure, and Run All with the explorer open was checked on PostgreSQL 16.
+
 ## Not verified
 - macOS and Windows.
 - MySQL, SQL Server and Oracle at runtime.

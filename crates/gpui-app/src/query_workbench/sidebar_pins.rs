@@ -13,9 +13,9 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window,
 };
 
-use super::sidebar_model::{locate_table_in_sql, toggle_pinned_table, SidebarCursor, SidebarRow};
+use super::sidebar_model::{locate_table_in_sql, toggle_pinned_table, SidebarRow};
+use super::sidebar_nav::SidebarCursor;
 use super::sidebar_objects::ObjectKind;
-use super::sidebar_rows::spaced_uppercase;
 use super::{QueryWorkbench, WorkbenchEvent};
 use crate::app::notifications::FeedbackLevel;
 use crate::app::theme::{object_kind_color, ObjectKindToken};
@@ -113,7 +113,7 @@ impl QueryWorkbench {
                         .xsmall(),
                     )
                     .child(Icon::new(LucideIcon::Pin).xsmall())
-                    .child(spaced_uppercase("Pinned")),
+                    .child("Pinned"),
             )
             .child(count.to_string())
             .into_any_element()
@@ -194,11 +194,9 @@ impl QueryWorkbench {
             return;
         };
         let schema_name = table_id.split('.').next().unwrap_or("").to_owned();
-        self.sidebar.expanded_groups.insert(ObjectKind::Tables);
-        let mut expanded = self.sidebar_expanded_schemas(&summary, cx);
-        if !schema_name.is_empty() {
-            expanded.insert(schema_name);
-        }
+        self.open_sidebar_group(&schema_name, ObjectKind::Tables);
+        let mut expanded = self.open_sidebar_schemas(cx);
+        expanded.insert(schema_name);
         self.sidebar.expanded_schemas = Some(expanded);
         self.clear_sidebar_filter_if_hidden(&summary, table_id, window, cx);
         let rows = self.sidebar_rows(&summary, cx);

@@ -59,10 +59,17 @@ mod schema_diagram_view;
 mod schema_overview_view;
 mod schema_view;
 mod shell_surface;
+mod sidebar_destroy;
+mod sidebar_destroy_model;
 mod sidebar_filter;
 mod sidebar_filter_view;
+#[cfg(test)]
+#[path = "query_workbench/tests/sidebar_fixture.rs"]
+mod sidebar_fixture;
 mod sidebar_menu;
+mod sidebar_menu_model;
 mod sidebar_model;
+mod sidebar_nav;
 mod sidebar_objects;
 mod sidebar_peek;
 mod sidebar_pins;
@@ -345,6 +352,9 @@ impl QueryWorkbench {
         if self.on_routine_debug_event(event) {
             return true;
         }
+        if self.on_destroy_event(event) {
+            return true;
+        }
         if self.on_extras_event(event) {
             return true;
         }
@@ -355,6 +365,7 @@ impl QueryWorkbench {
             return true;
         }
         if self.tabs.iter_mut().any(|tab| tab.query_schema.on_event(event)) {
+            self.forget_shifted_cursor(event);
             return true;
         }
         if self.on_saved_query_event(event) {

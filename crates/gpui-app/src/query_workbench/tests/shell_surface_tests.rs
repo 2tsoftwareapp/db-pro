@@ -26,10 +26,11 @@ fn summary() -> UiSchemaSummary {
         views: vec![UiViewSummary {
             schema: "public".to_owned(),
             name: "active_users".to_owned(),
-            definition: String::new(),
+            ..Default::default()
         }],
         triggers: Vec::new(),
         functions: Vec::new(),
+        sequences: Vec::new(),
     }
 }
 

@@ -4,17 +4,18 @@ use crate::domain::connection::{ConnectionConfig, ConnectionId, DriverType};
 use crate::domain::error::DbError;
 use crate::domain::routine_debug::{RoutineDebugProbe, DEBUG_CAPABILITY_PROBE_SQL};
 use crate::domain::safety::{validate_against_policy_for_driver, ConnectionSafetyPolicy};
-use crate::domain::schema::{IntrospectResult, RelationKind, TableInfo, View};
+use crate::domain::schema::{IntrospectResult, TableInfo};
 use crate::ports::{ConnectionRepository, DbConnector, IntrospectionCache};
 
-use super::driver_dialect::DriverDialect;
 use super::registry::ConnectionRegistry;
 use super::sql_policy::{placeholder_remains, split_statements_for_driver};
-use schema_ddl::{build_create_table_ddl, format_trigger_ddl};
+use schema_script::{build_relation_ddl, build_schema_ddl};
 use schema_table_info::build_table_info;
 
 #[path = "schema_service/schema_ddl.rs"]
 mod schema_ddl;
+#[path = "schema_service/schema_script.rs"]
+mod schema_script;
 #[path = "schema_service/schema_table_info.rs"]
 mod schema_table_info;
 
@@ -171,90 +172,15 @@ impl SchemaService {
     ) -> Result<String, DbError> {
         let introspect = self.introspect(connection_id, false).await?;
 
-        // Views, materialized views and foreign tables carry their own
-        // definition; only an ordinary table is rebuilt from metadata (#595).
-        if let Some(view) = introspect.views.iter().find(|v| v.schema == schema && v.name == table) {
-            return Ok(format_relation_ddl(view));
-        }
-
-        let tbl = introspect
-            .tables
-            .iter()
-            .find(|t| t.schema == schema && t.name == table)
-            .ok_or_else(|| DbError::NotFound(format!("table or view {schema}.{table}")))?
-            .clone();
-
-        // SQLite keeps the original CREATE TABLE text, which is the only source
-        // that survives `AUTOINCREMENT`, `COLLATE`, `WITHOUT ROWID`, `STRICT`,
-        // `ON CONFLICT` and generated columns (#596). Rebuilding from metadata
-        // is the fallback for providers that store nothing.
-        if let Some(stored) = introspect.stored_table_definition(schema, table) {
-            let mut ddl = format!("{};\n", stored.trim().trim_end_matches(';'));
-            for trigger in introspect
-                .triggers
-                .iter()
-                .filter(|trigger| trigger.table_name == table && trigger.schema == schema)
-            {
-                ddl.push_str(&format_trigger_ddl(trigger));
-                ddl.push('\n');
-            }
-            return Ok(ddl);
-        }
-
-        let check_constraints: Vec<_> = introspect
-            .check_constraints
-            .iter()
-            .filter(|constraint| constraint.schema == schema && constraint.table_name == table)
-            .cloned()
-            .collect();
-
-        let columns: Vec<_> = introspect
-            .columns
-            .into_iter()
-            .filter(|c| c.schema == schema && c.table_name == table)
-            .collect();
-
-        let primary_key = introspect
-            .primary_keys
-            .into_iter()
-            .find(|pk| pk.schema == schema && pk.table_name == table);
-
-        let indexes: Vec<_> = introspect
-            .indexes
-            .into_iter()
-            .filter(|i| i.schema == schema && i.table_name == table)
-            .collect();
-
-        let foreign_keys: Vec<_> = introspect
-            .foreign_keys
-            .into_iter()
-            .filter(|fk| fk.from_table == table && fk.schema == schema)
-            .collect();
-
-        let triggers: Vec<_> = introspect
-            .triggers
-            .into_iter()
-            .filter(|tr| tr.table_name == table && tr.schema == schema)
-            .collect();
-
-        let info = TableInfo {
-            table: tbl,
-            columns,
-            primary_key,
-            indexes,
-            foreign_keys,
-            check_constraints: check_constraints.clone(),
-            dependencies: Vec::new(),
-        };
-
         let driver = self.connection_config(connection_id).await?.driver;
-        let mut ddl = build_create_table_ddl(&info, driver, &check_constraints);
-        for trigger in &triggers {
-            ddl.push_str(&format_trigger_ddl(trigger));
-            ddl.push('\n');
-        }
+        build_relation_ddl(&introspect, driver, schema, table)
+    }
 
-        Ok(ddl)
+    /// One script that recreates `schema`: sequences, tables, routines, views and triggers.
+    pub async fn get_schema_ddl(&self, connection_id: &ConnectionId, schema: &str) -> Result<String, DbError> {
+        let introspect = self.introspect(connection_id, false).await?;
+        let driver = self.connection_config(connection_id).await?.driver;
+        Ok(build_schema_ddl(&introspect, driver, schema))
     }
 
     pub async fn execute_ddl(&self, connection_id: &ConnectionId, sql: &str) -> Result<u64, DbError> {
@@ -335,34 +261,6 @@ fn cached_schema_is_empty(cached: &IntrospectResult) -> bool {
         && cached.triggers.is_empty()
         && cached.functions.is_empty()
         && cached.indexes.is_empty()
-}
-
-/// The `CREATE` statement for a view-like relation, per its provider kind.
-///
-/// A materialized view needs `CREATE MATERIALIZED VIEW … AS <query>`; emitting
-/// the plain `CREATE VIEW` spelling — or the bare query — would not reproduce the
-/// object the user sees in the explorer (#595).
-fn format_relation_ddl(view: &View) -> String {
-    let query = view.definition.trim().trim_end_matches(';');
-    match view.kind {
-        RelationKind::View => format!("{query};\n"),
-        RelationKind::MaterializedView => {
-            let dialect = DriverDialect::new(DriverType::Postgres);
-            format!(
-                "CREATE MATERIALIZED VIEW {} AS\n{query};\n",
-                crate::application::sql_builder::qualify(&dialect, &view.schema, &view.name)
-            )
-        }
-        RelationKind::ForeignTable => {
-            // Introspection knows the relation and its FDW options, not the
-            // column list or the server name, so the definition is reported as
-            // what it is instead of a `CREATE VIEW` that would be wrong.
-            format!(
-                "-- foreign table {}.{}\n-- options: {}\n",
-                view.schema, view.name, view.definition
-            )
-        }
-    }
 }
 
 fn sqlite_file_matches_cached_schema(database: &str, cached: &IntrospectResult) -> bool {

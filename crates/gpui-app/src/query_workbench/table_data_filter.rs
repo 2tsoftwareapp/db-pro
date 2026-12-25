@@ -85,6 +85,16 @@ impl TableDataFilterState {
         self.selector.as_ref()
     }
 
+    /// Picks `column` in the filter bar and puts the caret in the value field.
+    pub(super) fn focus_column(&self, column: &str, window: &mut Window, cx: &mut Context<QueryWorkbench>) {
+        if let Some(selector) = &self.selector {
+            selector.update(cx, |selector, cx| {
+                selector.set_selected_value(&column.to_owned(), window, cx);
+            });
+        }
+        self.input.update(cx, |input, cx| input.focus(window, cx));
+    }
+
     pub(super) fn operator_selector(&self) -> &Entity<SelectState<SearchableVec<String>>> {
         &self.operator_selector
     }

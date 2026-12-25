@@ -173,6 +173,7 @@ impl Render for QueryWorkbench {
         self.apply_pending_editor_location(window, cx);
         self.ensure_sidebar_filter(window, cx);
         self.open_loaded_ddl(window, cx);
+        self.run_pending_export(cx);
         let driver = self.connection.driver.clone();
         let schema = &mut self.active_tab_mut().query_schema;
         schema.ensure_selector(&driver, window, cx);
@@ -183,6 +184,7 @@ impl Render for QueryWorkbench {
         let inspector = self.render_value_inspector_overlay(cx);
         let peek_structure = self.render_peek_structure_overlay(cx);
         let vgroup_dialog = self.render_vgroup_dialog_overlay(cx);
+        let destroy_dialog = self.render_destroy_overlay(cx);
         let go_to_line = self.render_go_to_line_overlay(cx);
 
         div()
@@ -194,6 +196,7 @@ impl Render for QueryWorkbench {
             .children(inspector)
             .children(peek_structure)
             .children(vgroup_dialog)
+            .children(destroy_dialog)
             .children(go_to_line)
     }
 }

@@ -1,5 +1,7 @@
 //! Schema and table-facing UI runtime models.
 
+use db_pro_core::domain::schema::{IndexOrigin, RelationKind};
+
 use super::{runtime_connection_types::UiSslMode, runtime_query_types::UiCell};
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -12,9 +14,22 @@ pub struct UiSchemaSummary {
     pub views: Vec<UiViewSummary>,
     pub triggers: Vec<UiTriggerSummary>,
     pub functions: Vec<UiFunctionSummary>,
+    pub sequences: Vec<UiSequenceSummary>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct UiSequenceSummary {
+    pub schema: String,
+    pub name: String,
+    pub data_type: String,
+    pub definition: String,
+    /// Quoted `schema.table.column` the sequence is dropped together with, if any.
+    pub owned_by: Option<String>,
+    /// Backs an identity column, so it cannot be dropped on its own.
+    pub identity: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct UiSchemaIndex {
     pub schema: String,
     pub table_name: String,
@@ -22,6 +37,9 @@ pub struct UiSchemaIndex {
     pub columns: Vec<String>,
     pub unique: bool,
     pub primary: bool,
+    /// Provider `CREATE INDEX` text; empty when the provider reports none.
+    pub definition: String,
+    pub origin: IndexOrigin,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,11 +68,12 @@ pub struct UiSchemaForeignKey {
     pub to_columns: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct UiViewSummary {
     pub schema: String,
     pub name: String,
     pub definition: String,
+    pub kind: RelationKind,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

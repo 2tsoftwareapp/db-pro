@@ -1,3 +1,4 @@
+use super::schema_ddl::{build_create_table_ddl, format_trigger_ddl};
 use super::*;
 use crate::domain::connection::ConnectionHandle;
 use crate::domain::query::{CellValue, ColumnMeta, QueryResult, Row};
@@ -109,6 +110,7 @@ fn test_introspect_result() -> IntrospectResult {
         }],
         check_constraints: vec![],
         functions: vec![],
+        sequences: Vec::new(),
         table_definition_sql: vec![],
     }
 }
@@ -187,6 +189,7 @@ async fn introspect_discards_sqlite_cache_when_database_file_is_empty() {
             triggers: vec![],
             check_constraints: vec![],
             functions: vec![],
+            sequences: Vec::new(),
             table_definition_sql: vec![],
         })
     });
