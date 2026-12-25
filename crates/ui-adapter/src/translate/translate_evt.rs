@@ -360,6 +360,14 @@ pub fn translate_event(event: RuntimeEvent) -> Option<UiEvent> {
             replacement_range,
             message,
         }),
+        RuntimeEvent::TableFillReady { request_id, rows_json } => Some(UiEvent::TableFillReady {
+            request_id: ui_request_id(request_id),
+            rows_json,
+        }),
+        RuntimeEvent::TableFillFailed { request_id, message } => Some(UiEvent::TableFillFailed {
+            request_id: ui_request_id(request_id),
+            message,
+        }),
         RuntimeEvent::Failed { request_id, message } => translate_failed(request_id, message),
     }
 }

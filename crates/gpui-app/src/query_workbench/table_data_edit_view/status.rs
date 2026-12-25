@@ -7,7 +7,9 @@ use crate::app::tokens;
 
 /// One line on what stands in the way of editing, if anything does.
 pub(super) fn render(preview: &TableDataPreview, cx: &Context<QueryWorkbench>) -> Option<AnyElement> {
-    let (icon, message, color) = if let Some(error) = &preview.edit.error {
+    // The row panel shows its problems itself.
+    let error = preview.edit.error.as_ref().filter(|_| preview.edit.panel().is_none());
+    let (icon, message, color) = if let Some(error) = error {
         (LucideIcon::CircleAlert, error.clone(), cx.theme().danger)
     } else if preview.edit.is_pending() {
         (

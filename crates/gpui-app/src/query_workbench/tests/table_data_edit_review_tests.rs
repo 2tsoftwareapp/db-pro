@@ -7,7 +7,7 @@ fn entries_follow_the_order_the_changes_are_sent_in() {
     let (result, info) = two_rows();
     let mut edit = TableDataEdit::new();
     edit.stage_edit(&result, &info, 0, 1, "after").unwrap();
-    edit.toggle_row_delete(&result, &info, 1).unwrap();
+    edit.toggle_rows_delete(&result, &info, &[1]).unwrap();
     edit.stage_capture_insert(&info.columns[1..], &[UiCell::Text("fresh".to_owned())]);
 
     let entries = edit.staged_entries();
@@ -29,7 +29,7 @@ fn reverting_one_change_leaves_the_others() {
     let (result, info) = two_rows();
     let mut edit = TableDataEdit::new();
     edit.stage_edit(&result, &info, 0, 1, "after").unwrap();
-    edit.toggle_row_delete(&result, &info, 1).unwrap();
+    edit.toggle_rows_delete(&result, &info, &[1]).unwrap();
     edit.review_open = true;
 
     edit.revert(StagedRef::Cell { row: 0, cell: 0 });
@@ -53,6 +53,6 @@ fn a_row_reports_its_state_and_can_be_taken_back_whole() {
     assert_eq!(staged, &UiCell::Text("after".to_owned()));
     edit.revert_row(&result, &info, 0);
     assert_eq!(edit.row_state(&result, &info, 0), RowState::Clean);
-    edit.toggle_row_delete(&result, &info, 0).unwrap();
+    edit.toggle_rows_delete(&result, &info, &[0]).unwrap();
     assert_eq!(edit.row_state(&result, &info, 0), RowState::Deleted);
 }

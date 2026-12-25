@@ -10,6 +10,8 @@ use serde::Deserialize;
 use serde_json::json;
 use thiserror::Error;
 
+mod table_fill;
+
 pub(crate) const DEFAULT_ENDPOINT: &str = "https://api.openai.com/v1/responses";
 pub(crate) const DEFAULT_MODEL: &str = "gpt-5.6";
 pub(crate) const DEFAULT_GROQ_ENDPOINT: &str = "https://api.groq.com/openai/v1/responses";

@@ -516,6 +516,14 @@ pub enum UiCommand {
     CancelSqlPrediction {
         request_id: RequestId,
     },
+    /// Asks the AI provider for row values. Nothing is written to the database.
+    RequestTableFill {
+        request_id: RequestId,
+        fill: db_pro_core::domain::table_fill::TableFillRequest,
+    },
+    CancelTableFill {
+        request_id: RequestId,
+    },
     /// Store a new AI provider API key and reconfigure the agent at runtime.
     /// The native adapter is responsible for persisting the key securely
     /// (OS keyring) before forwarding it to the worker.
@@ -796,6 +804,15 @@ pub enum UiEvent {
         document_version: u64,
         anchor: usize,
         replacement_range: (usize, usize),
+        message: String,
+    },
+    /// The suggested rows as the text of a JSON array of objects, not checked yet.
+    TableFillReady {
+        request_id: RequestId,
+        rows_json: String,
+    },
+    TableFillFailed {
+        request_id: RequestId,
         message: String,
     },
 }

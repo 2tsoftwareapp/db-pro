@@ -25,8 +25,8 @@ impl QueryWorkbench {
             preview.edit.close_delete_confirmation();
             return true;
         }
-        if preview.edit.insert_form().is_some() {
-            preview.edit.cancel_insert_form();
+        if preview.edit.panel().is_some() {
+            self.close_row_panel();
             return true;
         }
         if preview.edit.review_open {
@@ -80,6 +80,9 @@ impl QueryWorkbench {
         if key == "escape" {
             return self.handle_table_preview_escape();
         }
+        if self.preview_form_has_keyboard() {
+            return self.handle_form_key(&key, modifiers);
+        }
         if has_primary_modifier(modifiers) && self.handle_preview_shortcut(&key, modifiers.shift, cx) {
             return true;
         }
@@ -98,6 +101,22 @@ impl QueryWorkbench {
             self.stage_table_preview_cell_edit(cx);
         }
         key == "enter"
+    }
+
+    /// The panel beside the grid and the delete question are typed into, so grid shortcuts wait.
+    fn preview_form_has_keyboard(&self) -> bool {
+        self.table_preview
+            .as_ref()
+            .is_some_and(|preview| preview.edit.panel().is_some() || preview.edit.delete_confirmation_open())
+    }
+
+    /// Save answers with what is still open.
+    fn handle_form_key(&mut self, key: &str, modifiers: &Modifiers) -> bool {
+        let saves = has_primary_modifier(modifiers) && key == "s";
+        if saves {
+            self.save_table_preview_edits();
+        }
+        saves
     }
 
     /// Enter stages and Escape gives up, while the cell editor has the keyboard.
@@ -139,7 +158,7 @@ impl QueryWorkbench {
             return self.extend_preview_selection(movement, cx);
         }
         match key {
-            "delete" => self.toggle_table_preview_selected_row_delete(),
+            "delete" => self.toggle_target_rows_delete(),
             "enter" | "f2" => self.begin_table_preview_cell_edit(),
             _ => return false,
         }

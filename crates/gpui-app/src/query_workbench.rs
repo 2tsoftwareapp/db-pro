@@ -111,11 +111,14 @@ mod table_ddl;
 mod table_ddl_summary;
 mod table_ddl_summary_view;
 mod table_discard_dialog;
+mod table_fill;
 mod table_grid_menu;
 mod table_inspector_view;
 mod table_links;
 mod table_pages;
 mod table_review_actions;
+mod table_row_panel;
+mod table_row_panel_view;
 mod table_tabs;
 mod tabs;
 mod tabs_view;
@@ -191,6 +194,10 @@ fn table_status_summary(preview: &table_data_preview::TableDataPreview) -> Strin
     if staged > 0 {
         parts.push(format!("{staged} staged · Not submitted"));
     }
+    let checked = preview.selection.checked().len();
+    if checked > 0 {
+        parts.push(format!("{checked} row{} ticked", if checked == 1 { "" } else { "s" }));
+    }
     if preview.edit.has_open_draft() {
         parts.push("Editing".to_owned());
     }
@@ -263,6 +270,8 @@ pub(crate) struct QueryWorkbench {
     closed_tabs: Vec<String>,
     chart: result_chart::ResultChart,
     prediction: prediction::SqlPrediction,
+    /// The person allowed sending table details to the AI provider.
+    table_fill_allowed: bool,
     extras: extras::Extras,
     explain_mode: explain_view::ExplainViewMode,
     elapsed_ticker: Option<gpui_kit::Task<()>>,
@@ -360,6 +369,7 @@ impl QueryWorkbench {
             closed_tabs: Vec::new(),
             chart: result_chart::ResultChart::default(),
             prediction: prediction::SqlPrediction::default(),
+            table_fill_allowed: false,
             extras: extras::Extras::default(),
             explain_mode: explain_view::ExplainViewMode::Tree,
             elapsed_ticker: None,
@@ -1082,7 +1092,7 @@ impl QueryWorkbench {
             };
             let _ = preview.edit.stage_edit(&result, &info, 0, 2, "processing");
             if result.rows.len() > 1 {
-                let _ = preview.edit.toggle_row_delete(&result, &info, 1);
+                let _ = preview.edit.toggle_rows_delete(&result, &info, &[1]);
             }
             if let Some(row) = result.rows.first() {
                 let mut duplicate = row.clone();
