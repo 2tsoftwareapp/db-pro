@@ -41,24 +41,6 @@ impl WorkspaceSection {
         Self::Settings,
     ];
 
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::Query => "Query",
-            Self::Builder => "Builder",
-            Self::Files => "Files",
-            Self::Agent => "Agent",
-            Self::Monitoring => "Monitoring",
-            Self::Security => "Security",
-            Self::Server => "Server",
-            Self::Objects => "Objects",
-            Self::Backup => "Backup",
-            Self::Compare => "Compare",
-            Self::Data => "Data",
-            Self::Tasks => "Tasks",
-            Self::Settings => "Settings",
-        }
-    }
-
     pub(crate) fn localized_label(self) -> String {
         match self {
             Self::Query => tr("gpui.section_query"),

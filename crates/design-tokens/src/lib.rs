@@ -98,6 +98,18 @@ pub const DURATION_OVERLAY_SECS: f32 = 0.180;
 pub const DURATION_TAB_TRANSITION_SECS: f32 = 0.200;
 pub const DURATION_TOAST_DEFAULT_SECS: f32 = 5.0;
 
+// ── Shell layout ────────────────────────────────────────────────────────────
+
+pub const SHELL_TITLE_BAR_HEIGHT: f32 = 44.0;
+pub const SHELL_STATUS_BAR_HEIGHT: f32 = 28.0;
+pub const SHELL_RAIL_WIDTH: f32 = 48.0;
+pub const SHELL_RAIL_ICON: f32 = 17.0;
+/// Rail entries and the buttons of the title bar.
+pub const SHELL_CONTROL_SIZE: f32 = 32.0;
+pub const SHELL_SEARCH_WIDTH: f32 = 344.0;
+pub const SHELL_CONNECTION_MAX_WIDTH: f32 = 280.0;
+pub const SHELL_FILES_WIDTH: f32 = 296.0;
+
 // ── Onboarding layout ───────────────────────────────────────────────────────
 
 pub const WELCOME_CONTENT_WIDTH: f32 = 896.0;

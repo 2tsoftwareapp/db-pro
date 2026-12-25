@@ -9,8 +9,6 @@ use std::borrow::Cow;
 use gpui_kit::component::{Theme, ThemeConfig, ThemeMode};
 use gpui_kit::{px, App, Hsla, Window};
 
-use super::workspace_section::WorkspaceSection;
-
 pub(crate) const DEFAULT_UI_ZOOM: f32 = 1.0;
 pub(crate) const MIN_UI_ZOOM: f32 = 0.75;
 pub(crate) const MAX_UI_ZOOM: f32 = 1.5;
@@ -77,9 +75,9 @@ const LIGHT_THEME_JSON: &str = r##"{
     "sidebar.primary.background": "#2563eb",
     "sidebar.primary.foreground": "#ffffff",
     "title_bar.background": "#ffffff",
-    "title_bar.border": "#f3f3f3",
-    "status_bar.background": "#f3f3f3",
-    "status_bar.border": "#f3f3f3",
+    "title_bar.border": "#c6c6c6",
+    "status_bar.background": "#ffffff",
+    "status_bar.border": "#c6c6c6",
     "tab_bar.background": "#f3f3f3",
     "tab_bar.segmented.background": "#e8e8e8",
     "tab.background": "#00000000",
@@ -200,9 +198,9 @@ const DARK_THEME_JSON: &str = r##"{
     "sidebar.primary.background": "#2563eb",
     "sidebar.primary.foreground": "#ffffff",
     "title_bar.background": "#1b1b1b",
-    "title_bar.border": "#131313",
-    "status_bar.background": "#131313",
-    "status_bar.border": "#131313",
+    "title_bar.border": "#474747",
+    "status_bar.background": "#1b1b1b",
+    "status_bar.border": "#474747",
     "tab_bar.background": "#131313",
     "tab_bar.segmented.background": "#2a2a2a",
     "tab.background": "#00000000",
@@ -406,22 +404,6 @@ pub(crate) fn object_kind_color(kind: ObjectKindToken, theme: &Theme) -> Hsla {
     }
 }
 
-/// Icon color for an activity-rail section: one hue per section so the rail reads at a
-/// glance. Hues repeat only across the work and infrastructure halves.
-pub(super) fn rail_icon_color(section: WorkspaceSection, theme: &Theme) -> Hsla {
-    use WorkspaceSection as S;
-    match section {
-        S::Query | S::Server => theme.blue,
-        S::Builder | S::Objects => theme.cyan,
-        S::Compare | S::Backup => theme.yellow,
-        S::Data | S::Monitoring => theme.green,
-        S::Files => theme.warning,
-        S::Agent => theme.magenta,
-        S::Tasks | S::Security => theme.red,
-        S::Settings => theme.muted_foreground,
-    }
-}
-
 #[allow(dead_code)]
 pub(crate) fn environment_badge_color(environment: &str, theme: &Theme) -> Hsla {
     match environment.trim().to_ascii_lowercase().as_str() {
@@ -432,7 +414,7 @@ pub(crate) fn environment_badge_color(environment: &str, theme: &Theme) -> Hsla 
     }
 }
 
-/// Semantic palette tokens for the floating Islands shell (Dark & Light).
+/// Semantic palette tokens for the shell (Dark & Light).
 #[derive(Clone, Copy)]
 pub(crate) struct IslandsPalette {
     pub(crate) shell_bg: Hsla,
@@ -441,7 +423,6 @@ pub(crate) struct IslandsPalette {
     pub(crate) button_bg: Hsla,
     pub(crate) button_hover_bg: Hsla,
     pub(crate) button_border: Hsla,
-    pub(crate) badge_teal: Hsla,
     pub(crate) active_pill_bg: Hsla,
     pub(crate) tree_selected_bg: Hsla,
 }
@@ -454,7 +435,6 @@ pub(crate) fn islands_palette(theme: &Theme) -> IslandsPalette {
         button_bg: theme.secondary,
         button_hover_bg: theme.secondary_hover,
         button_border: theme.input,
-        badge_teal: theme.cyan,
         active_pill_bg: theme.accent,
         tree_selected_bg: theme.list_active,
     }

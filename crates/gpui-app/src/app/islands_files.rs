@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 
 use super::demo_db::{create_new_scratch_file, list_scratch_files};
-use super::islands_shell::{ISLAND_RADIUS, RIGHT_ISLAND_WIDTH};
+use super::islands_shell::RIGHT_ISLAND_WIDTH;
 use super::theme::IslandsPalette;
 use super::tokens;
 use super::MigrationShell;
@@ -26,9 +26,8 @@ impl MigrationShell {
             .flex_shrink_0()
             .h_full()
             .min_h(px(0.))
-            .rounded(px(ISLAND_RADIUS))
             .bg(palette.island_bg)
-            .border_1()
+            .border_l_1()
             .border_color(palette.island_border)
             .flex()
             .flex_col()

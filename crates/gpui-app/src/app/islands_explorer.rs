@@ -280,7 +280,7 @@ impl MigrationShell {
                         cx.notify();
                     })),
             )
-            .child(self.render_settings_entry_dropdown(false, cx))
+            .child(self.render_settings_entry_dropdown(cx))
             .into_any_element()
     }
 
