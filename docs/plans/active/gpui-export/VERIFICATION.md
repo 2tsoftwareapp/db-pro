@@ -39,10 +39,22 @@ The COPY check covered numeric, timestamptz, jsonb, bytea, text with tabs, and N
 wording fixes followed some of the checks.
 
 ## Screenshots
-- [Selected rows](screenshots/dark-1440x900-query-selected-rows.png)
-- [Export running](screenshots/dark-1440x900-exporting.png)
-- [Complete table exported](screenshots/dark-1280x800-table-exported.png)
-- [PostgreSQL COPY, light theme](screenshots/light-1440x900-postgresql-copy.png)
+
+**Selected rows**
+
+![Selected rows](screenshots/dark-1440x900-query-selected-rows.png)
+
+**Export running**
+
+![Export running](screenshots/dark-1440x900-exporting.png)
+
+**Complete table exported**
+
+![Complete table exported](screenshots/dark-1280x800-table-exported.png)
+
+**PostgreSQL COPY, light theme**
+
+![PostgreSQL COPY, light theme](screenshots/light-1440x900-postgresql-copy.png)
 
 ## Not verified
 - macOS and Windows.
