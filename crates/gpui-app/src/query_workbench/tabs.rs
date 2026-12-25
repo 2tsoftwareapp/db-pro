@@ -128,7 +128,7 @@ impl QueryWorkbench {
     /// Closes the table on screen if there is one, otherwise the active query tab.
     pub(crate) fn request_close_active_tab(&mut self, window: &mut gpui_kit::Window, cx: &mut gpui_kit::Context<Self>) {
         if let Some(table_key) = self.active_table_key() {
-            self.close_table_tab(&table_key);
+            self.request_close_table_tab(&table_key, window, cx);
             return;
         }
         self.request_close_query_tab(window, cx);

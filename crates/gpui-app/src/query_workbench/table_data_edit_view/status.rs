@@ -1,41 +1,43 @@
-use gpui_kit::component::{label::Label, ActiveTheme as _};
-use gpui_kit::{div, Context, IntoElement, ParentElement as _, Styled as _};
+use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _};
+use gpui_kit::{div, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _};
 
 use super::super::{table_data_preview::TableDataPreview, QueryWorkbench};
+use crate::app::tokens;
 
-pub(super) fn render(preview: &TableDataPreview, cx: &mut Context<QueryWorkbench>) -> impl IntoElement {
-    if let Some(error) = &preview.edit.error {
-        return div()
-            .text_color(cx.theme().danger)
-            .child(Label::new(error.clone()).text_color(cx.theme().danger))
-            .into_any_element();
-    }
-    if preview.edit.is_pending() {
-        return div()
-            .text_color(cx.theme().muted_foreground)
-            .child(Label::new("Applying staged changes…").text_color(cx.theme().muted_foreground))
-            .into_any_element();
-    }
-    if preview.edit.outcome_unknown {
+/// One line on what stands in the way of editing, if anything does.
+pub(super) fn render(preview: &TableDataPreview, cx: &Context<QueryWorkbench>) -> Option<AnyElement> {
+    let (icon, message, color) = if let Some(error) = &preview.edit.error {
+        (LucideIcon::CircleAlert, error.clone(), cx.theme().danger)
+    } else if preview.edit.is_pending() {
+        (
+            LucideIcon::Hourglass,
+            "Submitting staged changes…".to_owned(),
+            cx.theme().muted_foreground,
+        )
+    } else if preview.edit.outcome_unknown {
         let message = if preview.edit.refreshed_after_unknown {
-            "Live rows were reloaded. Discard staged values after reviewing them."
+            "The rows were read again. Check them, then revert the staged values."
         } else {
-            "The database outcome is unknown. Reload the live rows before discarding."
+            "The database may or may not have saved the changes. Refresh the rows before reverting."
         };
-        return div()
-            .text_color(cx.theme().danger)
-            .child(Label::new(message).text_color(cx.theme().danger))
-            .into_any_element();
-    }
-    if preview
-        .table_info
-        .as_ref()
-        .is_some_and(|info| info.primary_key.as_ref().is_none_or(Vec::is_empty))
-    {
-        return div()
-            .text_color(cx.theme().muted_foreground)
-            .child(Label::new("Table has no primary key; rows are read-only.").text_color(cx.theme().muted_foreground))
-            .into_any_element();
-    }
-    div().into_any_element()
+        (LucideIcon::TriangleAlert, message.to_owned(), cx.theme().danger)
+    } else {
+        return None;
+    };
+    Some(
+        div()
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .px_4()
+            .py_1p5()
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .text_size(tokens::text_caption())
+            .text_color(color)
+            .child(Icon::new(icon).xsmall())
+            .child(div().flex_1().min_w_0().child(message))
+            .into_any_element(),
+    )
 }

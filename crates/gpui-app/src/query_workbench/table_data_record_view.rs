@@ -13,7 +13,7 @@ use gpui_kit::component::{
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{div, px, AnyElement, Context, Entity, IntoElement, ParentElement as _, Styled as _};
 
-use super::table_data_edit::values::{now_iso_timestamp, today_iso_date, CellEditorHint};
+use super::table_data_edit::values::{now_iso_timestamp, now_zoned_timestamp, today_iso_date, CellEditorHint};
 use super::table_data_grid::RecordNavigation;
 use super::table_data_preview::{self, TableDataPreview};
 use super::table_data_preview_view::{
@@ -101,7 +101,7 @@ impl QueryWorkbench {
         let visible_rows = table_data_preview::visible_preview_rows(preview, cx);
         if visible_rows.is_empty() {
             return render_empty_preview(
-                !preview.filter.applied().is_empty() || !preview.quick_filter.read(cx).value().trim().is_empty(),
+                preview.filter.condition().is_some() || !preview.quick_filter.read(cx).value().trim().is_empty(),
                 cx,
             );
         }
@@ -359,6 +359,7 @@ fn render_field_editor(
         CellEditorHint::Enum => render_enum_editor(field, editor, cx),
         CellEditorHint::Date => render_date_editor(field, editor, ("Today", today_iso_date), cx),
         CellEditorHint::DateTime => render_date_editor(field, editor, ("Now", now_iso_timestamp), cx),
+        CellEditorHint::ZonedDateTime => render_date_editor(field, editor, ("Now", now_zoned_timestamp), cx),
         CellEditorHint::Plain | CellEditorHint::Json | CellEditorHint::Binary => {
             Input::new(editor).w_full().into_any_element()
         }

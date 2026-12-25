@@ -397,6 +397,7 @@ async fn apply_mutations_builds_one_atomic_parameterized_batch_in_safe_order() {
             &[
                 TableDataMutation::Insert {
                     columns: vec!["name".into()],
+                    data_types: Vec::new(),
                     values: vec![CellValue::Text("new".into())],
                 },
                 TableDataMutation::Update {
@@ -443,6 +444,7 @@ async fn apply_mutations_preserves_specific_transaction_failure() {
             "users",
             &[TableDataMutation::Insert {
                 columns: vec!["name".into()],
+                data_types: Vec::new(),
                 values: vec![CellValue::Text("duplicate".into())],
             }],
         )
@@ -492,6 +494,7 @@ async fn apply_mutations_detailed_maps_statement_index_to_original_input_mutatio
             &[
                 TableDataMutation::Insert {
                     columns: vec!["name".into()],
+                    data_types: Vec::new(),
                     values: vec![CellValue::Text("new".into())],
                 },
                 TableDataMutation::Delete {
@@ -554,6 +557,7 @@ async fn apply_mutations_detailed_maps_statement_index_complex_reordering() {
             &[
                 TableDataMutation::Insert {
                     columns: vec!["name".into()],
+                    data_types: Vec::new(),
                     values: vec![CellValue::Text("insert 1".into())],
                 },
                 TableDataMutation::Update {
@@ -570,6 +574,7 @@ async fn apply_mutations_detailed_maps_statement_index_complex_reordering() {
                 },
                 TableDataMutation::Insert {
                     columns: vec!["name".into()],
+                    data_types: Vec::new(),
                     values: vec![CellValue::Text("insert 2".into())],
                 },
             ],
@@ -612,6 +617,7 @@ async fn apply_mutations_detailed_retains_zero_statement_index_on_begin_failure(
             &[
                 TableDataMutation::Insert {
                     columns: vec!["name".into()],
+                    data_types: Vec::new(),
                     values: vec![CellValue::Text("new".into())],
                 },
                 TableDataMutation::Delete {
@@ -660,6 +666,7 @@ async fn apply_mutations_detailed_retains_commit_statement_index_without_out_of_
             &[
                 TableDataMutation::Insert {
                     columns: vec!["name".into()],
+                    data_types: Vec::new(),
                     values: vec![CellValue::Text("new".into())],
                 },
                 TableDataMutation::Delete {
@@ -721,6 +728,7 @@ async fn apply_mutations_detailed_retains_zero_statement_index_on_validation_fai
             &[
                 TableDataMutation::Insert {
                     columns: vec!["name".into()],
+                    data_types: Vec::new(),
                     values: vec![CellValue::Text("new".into())],
                 },
                 TableDataMutation::Delete {

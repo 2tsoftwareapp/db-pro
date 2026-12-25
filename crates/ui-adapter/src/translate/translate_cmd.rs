@@ -1,5 +1,6 @@
 //! UiCommand → RuntimeCommand mapping.
 use super::super::*;
+use super::row_condition::map_row_condition;
 use super::schema_diagram_layout::translate_schema_diagram_layout_command;
 use super::translate_map::*;
 
@@ -209,7 +210,8 @@ pub fn translate_command(command: UiCommand) -> Option<RuntimeCommand> {
         | UiCommand::UpdateTableRow { .. }
         | UiCommand::DeleteTableRow { .. }
         | UiCommand::InsertTableRow { .. }
-        | UiCommand::ApplyTableChanges { .. } => translate_table_command(command),
+        | UiCommand::ApplyTableChanges { .. }
+        | UiCommand::PreviewTableChanges { .. } => translate_table_command(command),
         UiCommand::StartAgentRun { .. }
         | UiCommand::ContinueAgentRun { .. }
         | UiCommand::CancelAgentRun { .. }
@@ -449,6 +451,22 @@ pub(crate) fn translate_table_command(command: UiCommand) -> Option<RuntimeComma
                 .map(map_table_mutation)
                 .collect::<Option<Vec<_>>>()?,
         }),
+        UiCommand::PreviewTableChanges {
+            request_id,
+            connection_id,
+            schema,
+            table,
+            changes,
+        } => Some(RuntimeCommand::PreviewTableChanges {
+            request_id: runtime_request_id(request_id),
+            connection_id,
+            schema,
+            table,
+            changes: changes
+                .into_iter()
+                .map(map_table_mutation)
+                .collect::<Option<Vec<_>>>()?,
+        }),
         _ => None,
     }
 }
@@ -490,10 +508,20 @@ pub(crate) fn map_table_mutation(mutation: UiTableMutation) -> Option<db_pro_cor
             columns,
             data_types,
             values,
-        } => Some(db_pro_core::application::TableDataMutation::Insert {
-            columns,
-            values: map_typed_cells(values, &data_types)?,
-        }),
+        } => {
+            let values = map_typed_cells(values, &data_types)?;
+            // Types that do not line up with the values are left out, as they are for the cells.
+            let data_types = if data_types.len() == values.len() {
+                data_types
+            } else {
+                Vec::new()
+            };
+            Some(db_pro_core::application::TableDataMutation::Insert {
+                columns,
+                data_types,
+                values,
+            })
+        }
     }
 }
 
@@ -615,7 +643,7 @@ pub(crate) fn translate_schema_command(command: UiCommand) -> Option<RuntimeComm
             table,
             limit,
             offset,
-            filters,
+            condition,
             sorts,
         } => Some(RuntimeCommand::LoadTableData {
             request_id: runtime_request_id(request_id),
@@ -624,7 +652,7 @@ pub(crate) fn translate_schema_command(command: UiCommand) -> Option<RuntimeComm
             table,
             limit,
             offset,
-            filters: filters.into_iter().map(map_table_data_filter).collect(),
+            condition: condition.map(map_row_condition),
             sorts: sorts.into_iter().map(map_table_data_sort).collect(),
         }),
         _ => None,

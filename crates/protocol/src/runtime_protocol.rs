@@ -75,10 +75,18 @@ pub enum UiCommand {
         table: String,
         limit: u64,
         offset: u64,
-        filters: Vec<UiTableDataFilter>,
+        condition: Option<UiRowCondition>,
         sorts: Vec<UiTableDataSort>,
     },
     ApplyTableChanges {
+        request_id: RequestId,
+        connection_id: String,
+        schema: String,
+        table: String,
+        changes: Vec<UiTableMutation>,
+    },
+    /// Ask for the statements `ApplyTableChanges` would run, without running them.
+    PreviewTableChanges {
         request_id: RequestId,
         connection_id: String,
         schema: String,
@@ -694,6 +702,10 @@ pub enum UiEvent {
     OperationCompleted {
         request_id: RequestId,
         operation: String,
+    },
+    TableChangesPreviewed {
+        request_id: RequestId,
+        statements: Vec<UiStatementPreview>,
     },
     TableChangesFailed {
         request_id: RequestId,

@@ -39,6 +39,7 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
         init(cx);
         super::theme::register_fonts(cx);
         crate::query_workbench::register_sql_editor_languages(cx);
+        crate::query_workbench::register_table_cell_keys(cx);
         cx.set_global(copy_port);
         let mut runtime_settings = settings.clone();
         runtime_settings.ui_zoom = super::theme::resolve_ui_zoom(settings.ui_zoom);

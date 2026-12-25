@@ -6,13 +6,15 @@
 
 use db_pro_protocol::{RequestId, UiEvent};
 
+use gpui_kit::{Context, Window};
+
 use super::table_data_preview::TableDataPreview;
 use super::QueryWorkbench;
 
 /// `(schema, table)` identifies one open table tab.
 pub(super) type TableTabKey = (String, String);
 
-const LEAVE_MESSAGE: &str = "Stage, save, or discard table changes before leaving";
+const LEAVE_MESSAGE: &str = "Submit or revert the staged changes before leaving this table";
 
 fn key_of(preview: &TableDataPreview) -> TableTabKey {
     (preview.schema.clone(), preview.table.clone())
@@ -103,12 +105,26 @@ impl QueryWorkbench {
         }
     }
 
+    /// Closes a tab, after asking when that would lose staged changes.
+    pub(super) fn request_close_table_tab(&mut self, key: &TableTabKey, window: &mut Window, cx: &mut Context<Self>) {
+        let is_active = self.active_table_key().as_ref() == Some(key);
+        let asks = is_active
+            && self
+                .table_preview
+                .as_ref()
+                .is_some_and(|preview| preview.edit.staged_count() > 0 && !preview.edit.is_pending());
+        if asks {
+            self.open_table_discard_dialog(true, window, cx);
+        } else {
+            self.close_table_tab(key);
+        }
+    }
+
     pub(super) fn close_table_tab(&mut self, key: &TableTabKey) {
         if self.active_table_key().as_ref() == Some(key) {
             if let Some(preview) = &mut self.table_preview {
                 if has_unsaved_edits(preview) {
-                    preview.edit.error =
-                        Some("Stage, save, or discard table changes before closing this tab".to_owned());
+                    preview.edit.error = Some("Stage or cancel the open edit before closing this tab".to_owned());
                     return;
                 }
             }

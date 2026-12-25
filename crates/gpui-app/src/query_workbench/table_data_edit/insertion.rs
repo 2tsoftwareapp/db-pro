@@ -1,6 +1,6 @@
 use db_pro_protocol::{UiCell, UiTableColumn, UiTableMutation};
-use gpui_kit::component::input::InputState;
-use gpui_kit::{App, AppContext as _, Context, Entity, Window};
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Window};
 
 use super::{values, TableDataEdit};
 
@@ -12,11 +12,22 @@ pub(super) struct InsertChange {
 }
 
 impl InsertChange {
-    pub(super) fn preview_row(&self, columns: &[db_pro_protocol::UiColumn]) -> Vec<UiCell> {
-        let mut row = vec![UiCell::Null; columns.len()];
+    /// The columns that get a value; the rest take their defaults.
+    pub(super) fn summary(&self) -> String {
+        self.columns
+            .iter()
+            .zip(&self.values)
+            .map(|(column, value)| format!("{column} = {}", values::format_cell_preview(value)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// The new row as the grid shows it; `None` is a value the database fills in.
+    pub(super) fn preview_row(&self, columns: &[db_pro_protocol::UiColumn]) -> Vec<Option<UiCell>> {
+        let mut row = vec![None; columns.len()];
         for ((name, _), value) in self.columns.iter().zip(self.data_types.iter()).zip(self.values.iter()) {
             if let Some(index) = columns.iter().position(|column| column.name == *name) {
-                row[index] = value.clone();
+                row[index] = Some(value.clone());
             }
         }
         row
@@ -31,6 +42,7 @@ struct InsertField {
     column: UiTableColumn,
     input: Entity<InputState>,
     mode: InsertValueMode,
+    _typed: Subscription,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -64,20 +76,31 @@ impl TableDataEdit {
                 field.mode = InsertValueMode::Default;
                 continue;
             }
-            let value = if field.column.is_primary_key {
-                String::new()
+            if field.column.is_primary_key {
+                field.mode = InsertValueMode::Value;
+                continue;
+            }
+            let index = result
+                .columns
+                .iter()
+                .position(|column| column.name == field.column.name)
+                .ok_or_else(|| format!("Column {} is missing from the loaded row", field.column.name))?;
+            let cell = source
+                .get(index)
+                .ok_or_else(|| format!("Column {} has no row value", field.column.name))?;
+            if cell.is_truncated() {
+                return Err(format!(
+                    "{} is loaded only in part and cannot be copied",
+                    field.column.name
+                ));
+            }
+            // The copy keeps the source's own values, also where the column has a default.
+            field.mode = if *cell == UiCell::Null {
+                InsertValueMode::Null
             } else {
-                let index = result
-                    .columns
-                    .iter()
-                    .position(|column| column.name == field.column.name)
-                    .ok_or_else(|| format!("Column {} is missing from the loaded row", field.column.name))?;
-                values::editor_text(
-                    source
-                        .get(index)
-                        .ok_or_else(|| format!("Column {} has no row value", field.column.name))?,
-                )?
+                InsertValueMode::Value
             };
+            let value = values::editor_text(cell)?;
             field.input.update(cx, |input, cx| input.set_value(value, window, cx));
         }
         self.error = None;
@@ -88,7 +111,7 @@ impl TableDataEdit {
     pub(in crate::query_workbench) fn staged_insert_rows(
         &self,
         columns: &[db_pro_protocol::UiColumn],
-    ) -> Vec<Vec<UiCell>> {
+    ) -> Vec<Vec<Option<UiCell>>> {
         self.staged_inserts
             .iter()
             .map(|insert| insert.preview_row(columns))
@@ -124,8 +147,17 @@ impl TableDataEdit {
     }
 
     pub(in crate::query_workbench) fn cancel_insert_form(&mut self) {
+        self.return_focus = true;
         self.insert_form = None;
         self.error = None;
+    }
+
+    /// Typing into a field means that value, not the column's default.
+    pub(in crate::query_workbench) fn use_typed_insert_value(&mut self, index: usize, input: &Entity<InputState>) {
+        let field = self.insert_form.as_mut().and_then(|form| form.fields.get_mut(index));
+        if let Some(field) = field.filter(|field| field.input == *input) {
+            field.mode = InsertValueMode::Value;
+        }
     }
 
     pub(in crate::query_workbench) fn cycle_insert_field_mode(&mut self, index: usize) {
@@ -158,6 +190,10 @@ impl TableDataEdit {
                 InsertValueMode::Default => continue,
                 InsertValueMode::Null if field.column.nullable => UiCell::Null,
                 InsertValueMode::Null => return Err(format!("{} is NOT NULL", field.column.name)),
+                InsertValueMode::Value if !field.column.enum_labels.is_empty() => {
+                    values::enum_value(field.input.read(cx).value().trim(), &field.column.enum_labels)
+                        .map_err(|error| format!("{}: {error}", field.column.name))?
+                }
                 InsertValueMode::Value => {
                     if !values::supports(&field.column.data_type) {
                         return Err(format!(
@@ -178,6 +214,8 @@ impl TableDataEdit {
         }
         self.staged_inserts.push(change);
         self.insert_form = None;
+        self.insert_staged = true;
+        self.return_focus = true;
         self.error = None;
         Ok(())
     }
@@ -209,8 +247,20 @@ impl InsertRowForm {
             .iter()
             .filter(|column| !column.is_identity && !column.is_generated)
             .cloned()
-            .map(|column| {
-                let input = cx.new(|cx| InputState::new(window, cx).placeholder(format!("{} value", column.name)));
+            .enumerate()
+            .map(|(index, column)| {
+                let hint = if column.enum_labels.is_empty() {
+                    format!("{} value", column.name)
+                } else {
+                    column.enum_labels.join(", ")
+                };
+                let input = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
+                let typed = cx.subscribe(&input, move |workbench, input, event: &InputEvent, cx| {
+                    if matches!(event, InputEvent::Change) && !input.read(cx).value().is_empty() {
+                        workbench.use_typed_insert_value(index, &input);
+                        cx.notify();
+                    }
+                });
                 let mode = if column.default.is_some() {
                     InsertValueMode::Default
                 } else if column.nullable {
@@ -218,7 +268,12 @@ impl InsertRowForm {
                 } else {
                     InsertValueMode::Value
                 };
-                InsertField { column, input, mode }
+                InsertField {
+                    column,
+                    input,
+                    mode,
+                    _typed: typed,
+                }
             })
             .collect();
         Self { fields }

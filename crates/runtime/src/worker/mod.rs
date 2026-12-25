@@ -290,7 +290,7 @@ impl Worker {
                 table,
                 limit,
                 offset,
-                filters,
+                condition,
                 sorts,
             } => {
                 self.load_table_data(data::LoadTableDataArgs {
@@ -300,7 +300,7 @@ impl Worker {
                     table,
                     limit,
                     offset,
-                    filters,
+                    condition,
                     sorts,
                 })
                 .await
@@ -371,6 +371,22 @@ impl Worker {
                 changes,
             } => {
                 self.apply_table_changes(data::ApplyTableChangesArgs {
+                    request_id,
+                    connection_id,
+                    schema,
+                    table,
+                    changes,
+                })
+                .await
+            }
+            RuntimeCommand::PreviewTableChanges {
+                request_id,
+                connection_id,
+                schema,
+                table,
+                changes,
+            } => {
+                self.preview_table_changes(data::ApplyTableChangesArgs {
                     request_id,
                     connection_id,
                     schema,
