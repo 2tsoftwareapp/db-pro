@@ -144,6 +144,51 @@ impl QueryBuilderPanel {
         cx.notify();
     }
 
+    /// Ticks or unticks a plain `alias.column` on its table card. A column
+    /// added with an alias or aggregate through the manual form is left
+    /// alone — only the matching plain selection is toggled.
+    pub(super) fn toggle_column_tick(&mut self, table_alias: String, column: String, cx: &mut Context<Self>) {
+        let existing = self.draft.columns.iter().position(|selected| {
+            selected.table_alias == table_alias && selected.column == column && selected.aggregate.is_none()
+        });
+        match existing {
+            Some(index) => {
+                self.draft.columns.remove(index);
+            }
+            None => {
+                self.draft.columns.push(BuilderColumn {
+                    table_alias,
+                    column,
+                    alias: None,
+                    aggregate: None,
+                });
+                self.draft.select_star = false;
+            }
+        }
+        self.refresh_preview();
+        cx.notify();
+    }
+
+    /// Moves a selected column one slot earlier (`delta = -1`) or later
+    /// (`delta = 1`) in the SELECT list; out-of-range moves are ignored.
+    pub(super) fn move_column(&mut self, index: usize, delta: isize, cx: &mut Context<Self>) {
+        let Some(target) = index.checked_add_signed(delta) else {
+            return;
+        };
+        if target >= self.draft.columns.len() {
+            return;
+        }
+        self.draft.columns.swap(index, target);
+        self.refresh_preview();
+        cx.notify();
+    }
+
+    pub(super) fn toggle_predicate_combinator(&mut self, cx: &mut Context<Self>) {
+        self.draft.predicate_combinator = self.draft.predicate_combinator.toggled();
+        self.refresh_preview();
+        cx.notify();
+    }
+
     pub(super) fn add_filter(&mut self, cx: &mut Context<Self>) {
         let Some((left_alias, left_column)) = split_alias_column(&self.inputs.value(InputField::FilterLeft, cx)) else {
             self.builder_error = Some("Filter column must be alias.column.".to_owned());

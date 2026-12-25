@@ -129,6 +129,7 @@ pub(crate) enum CaptureState {
     QueryConnectionLost,
     QueryNewSession,
     QueryRollbackReview,
+    QueryBuilder,
 }
 
 impl CaptureState {
@@ -170,6 +171,9 @@ impl CaptureState {
             "settings_plugins" | "settings-plugins" => Some(Self::SettingsPlugins),
             "palette" | "command_palette" | "quick_open" => Some(Self::Palette),
             "palette_actions" | "palette-actions" => Some(Self::PaletteActions),
+            "query_builder" | "query-builder" | "visual_query_builder" | "visual-query-builder" => {
+                Some(Self::QueryBuilder)
+            }
             _ => None,
         }
     }
@@ -440,6 +444,14 @@ impl MigrationShell {
         self.start_capture_settle(cx);
     }
 
+    fn step_query_builder_capture(&mut self, cx: &mut Context<Self>) {
+        self.show_section(WorkspaceSection::Builder, cx);
+        if let Some(builder) = self.active_workspace().map(|workspace| workspace.builder.clone()) {
+            builder.update(cx, |panel, cx| panel.seed_capture(cx));
+        }
+        self.start_capture_settle(cx);
+    }
+
     fn step_mongodb_capture(&mut self, state: CaptureState, window: &mut Window, cx: &mut Context<Self>) {
         if self.active_workspace().is_none() {
             self.add_workspace(
@@ -678,6 +690,7 @@ impl MigrationShell {
             CaptureState::Services => self.services_open = true,
             CaptureState::Agent => self.show_section(WorkspaceSection::Agent, cx),
             CaptureState::SchemaCompare => self.show_section(WorkspaceSection::Compare, cx),
+            CaptureState::QueryBuilder => self.step_query_builder_capture(cx),
             CaptureState::SavedTasks => self.show_section(WorkspaceSection::Tasks, cx),
             CaptureState::Settings => self.show_section(WorkspaceSection::Settings, cx),
             CaptureState::SettingsPlugins => self.open_settings_section("plugins", true, cx),

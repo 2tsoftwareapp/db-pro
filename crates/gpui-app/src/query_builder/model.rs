@@ -41,12 +41,55 @@ pub(super) struct BuilderOrder {
     pub(super) descending: bool,
 }
 
+/// How the WHERE group's predicates combine — one toggle for the whole group,
+/// matching the Stitch "WHERE Group · ALL (AND) / ANY (OR)" control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Combinator {
+    And,
+    Or,
+}
+
+impl Combinator {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::And => "ALL (AND)",
+            Self::Or => "ANY (OR)",
+        }
+    }
+
+    pub(super) fn toggled(self) -> Self {
+        match self {
+            Self::And => Self::Or,
+            Self::Or => Self::And,
+        }
+    }
+
+    fn joiner(self) -> &'static str {
+        match self {
+            Self::And => " AND ",
+            Self::Or => " OR ",
+        }
+    }
+}
+
+/// A WHERE value that is bound at run time instead of being inlined into the
+/// generated SQL ("typed placeholders"): `generate_sql` emits the dialect's
+/// placeholder spelling and the Review step collects the actual value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct ParamSlot {
+    pub(super) index: usize,
+    pub(super) alias: String,
+    pub(super) column: String,
+    pub(super) example_value: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct QueryDraft {
     pub(super) table: Option<BuilderTable>,
     pub(super) joins: Vec<BuilderJoin>,
     pub(super) columns: Vec<BuilderColumn>,
     pub(super) predicates: Vec<BuilderPredicate>,
+    pub(super) predicate_combinator: Combinator,
     pub(super) order_by: Vec<BuilderOrder>,
     pub(super) select_star: bool,
     pub(super) limit: Option<u64>,
@@ -60,6 +103,7 @@ impl Default for QueryDraft {
             joins: Vec::new(),
             columns: Vec::new(),
             predicates: Vec::new(),
+            predicate_combinator: Combinator::And,
             order_by: Vec::new(),
             select_star: true,
             limit: None,
@@ -101,64 +145,40 @@ impl QueryDraft {
         }
     }
 
+    /// Non-null-check predicates in SQL order, each paired with the typed
+    /// placeholder index `generate_sql` gives it and the example value typed
+    /// into the builder (bound for a single Review & run once run, never inlined).
+    pub(super) fn parameter_slots(&self) -> Vec<ParamSlot> {
+        self.predicates
+            .iter()
+            .filter(|predicate| !predicate.is_null_check)
+            .enumerate()
+            .map(|(position, predicate)| ParamSlot {
+                index: position + 1,
+                alias: predicate.left_alias.clone(),
+                column: predicate.left_column.clone(),
+                example_value: predicate.value.clone(),
+            })
+            .collect()
+    }
+
     pub(super) fn generate_sql(&self, dialect: &DriverDialect) -> Result<String, String> {
         let table = self
             .table
             .as_ref()
             .ok_or_else(|| "Add a FROM table first.".to_owned())?;
-        let mut sql = String::from("SELECT ");
-        if self.select_star {
-            sql.push('*');
-        } else {
-            if self.columns.is_empty() {
-                return Err("Add at least one column or enable SELECT *.".to_owned());
-            }
-            let columns = self
-                .columns
-                .iter()
-                .map(|column| render_column(column, dialect))
-                .collect::<Result<Vec<_>, _>>()?;
-            sql.push_str(&columns.join(", "));
-        }
+        let mut sql = self.select_clause(dialect)?;
         sql.push_str(&format!(
             "\nFROM {} AS {}",
             qualify(dialect, &table.schema, &table.name),
             dialect.quote_identifier(&table.alias)
         ));
-        for join in &self.joins {
-            sql.push_str(&format!(
-                "\nINNER JOIN {} AS {} ON {}.{} = {}.{}",
-                qualify(dialect, &join.table.schema, &join.table.name),
-                dialect.quote_identifier(&join.table.alias),
-                dialect.quote_identifier(&join.left_alias),
-                dialect.quote_identifier(&join.left_column),
-                dialect.quote_identifier(&join.right_alias),
-                dialect.quote_identifier(&join.right_column),
-            ));
+        sql.push_str(&self.join_clauses(dialect));
+        if let Some(where_clause) = self.where_clause(dialect)? {
+            sql.push_str(&where_clause);
         }
-        if !self.predicates.is_empty() {
-            let predicates = self
-                .predicates
-                .iter()
-                .map(|predicate| render_predicate(predicate, dialect))
-                .collect::<Result<Vec<_>, _>>()?;
-            sql.push_str(&format!("\nWHERE {}", predicates.join(" AND ")));
-        }
-        if !self.order_by.is_empty() {
-            let order = self
-                .order_by
-                .iter()
-                .map(|item| {
-                    format!(
-                        "{}.{}{}",
-                        dialect.quote_identifier(&item.alias),
-                        dialect.quote_identifier(&item.column),
-                        if item.descending { " DESC" } else { " ASC" }
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            sql.push_str(&format!("\nORDER BY {order}"));
+        if let Some(order_clause) = self.order_by_clause(dialect) {
+            sql.push_str(&order_clause);
         }
         if let Some(limit) = self.limit {
             sql.push_str(&format!("\nLIMIT {limit}"));
@@ -168,6 +188,84 @@ impl QueryDraft {
         }
         sql.push(';');
         Ok(sql)
+    }
+
+    fn select_clause(&self, dialect: &DriverDialect) -> Result<String, String> {
+        if self.select_star {
+            return Ok("SELECT *".to_owned());
+        }
+        if self.columns.is_empty() {
+            return Err("Add at least one column or enable SELECT *.".to_owned());
+        }
+        let columns = self
+            .columns
+            .iter()
+            .map(|column| render_column(column, dialect))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(format!("SELECT {}", columns.join(", ")))
+    }
+
+    fn join_clauses(&self, dialect: &DriverDialect) -> String {
+        self.joins
+            .iter()
+            .map(|join| {
+                format!(
+                    "\nINNER JOIN {} AS {} ON {}.{} = {}.{}",
+                    qualify(dialect, &join.table.schema, &join.table.name),
+                    dialect.quote_identifier(&join.table.alias),
+                    dialect.quote_identifier(&join.left_alias),
+                    dialect.quote_identifier(&join.left_column),
+                    dialect.quote_identifier(&join.right_alias),
+                    dialect.quote_identifier(&join.right_column),
+                )
+            })
+            .collect()
+    }
+
+    /// Non-null-check predicates bind as typed placeholders (`$1`, `?`, …),
+    /// numbered in SQL order — see [`Self::parameter_slots`].
+    fn where_clause(&self, dialect: &DriverDialect) -> Result<Option<String>, String> {
+        if self.predicates.is_empty() {
+            return Ok(None);
+        }
+        let mut next_placeholder = 0usize;
+        let predicates = self
+            .predicates
+            .iter()
+            .map(|predicate| {
+                let placeholder_index = if predicate.is_null_check {
+                    None
+                } else {
+                    next_placeholder += 1;
+                    Some(next_placeholder)
+                };
+                render_predicate(predicate, dialect, placeholder_index)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Some(format!(
+            "\nWHERE {}",
+            predicates.join(self.predicate_combinator.joiner())
+        )))
+    }
+
+    fn order_by_clause(&self, dialect: &DriverDialect) -> Option<String> {
+        if self.order_by.is_empty() {
+            return None;
+        }
+        let order = self
+            .order_by
+            .iter()
+            .map(|item| {
+                format!(
+                    "{}.{}{}",
+                    dialect.quote_identifier(&item.alias),
+                    dialect.quote_identifier(&item.column),
+                    if item.descending { " DESC" } else { " ASC" }
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        Some(format!("\nORDER BY {order}"))
     }
 }
 
@@ -210,7 +308,11 @@ fn render_column(column: &BuilderColumn, dialect: &DriverDialect) -> Result<Stri
     })
 }
 
-fn render_predicate(predicate: &BuilderPredicate, dialect: &DriverDialect) -> Result<String, String> {
+fn render_predicate(
+    predicate: &BuilderPredicate,
+    dialect: &DriverDialect,
+    placeholder_index: Option<usize>,
+) -> Result<String, String> {
     let left = format!(
         "{}.{}",
         dialect.quote_identifier(&predicate.left_alias),
@@ -223,7 +325,8 @@ fn render_predicate(predicate: &BuilderPredicate, dialect: &DriverDialect) -> Re
     if is_null_check {
         return Ok(format!("{left} {op}"));
     }
-    Ok(format!("{left} {op} {}", quote_value(&predicate.value)))
+    let index = placeholder_index.ok_or_else(|| "Missing placeholder index for filter.".to_owned())?;
+    Ok(format!("{left} {op} {}", dialect.placeholder(index)))
 }
 
 pub(super) fn normalize_operator(value: &str) -> Result<(String, bool), String> {
@@ -250,13 +353,6 @@ pub(super) fn normalize_aggregate(value: &str) -> Result<Option<String>, String>
     }
 }
 
-fn quote_value(value: &str) -> String {
-    let trimmed = value.trim();
-    if trimmed.eq_ignore_ascii_case("null") {
-        return "NULL".to_owned();
-    }
-    if trimmed.parse::<i64>().is_ok() || trimmed.parse::<f64>().is_ok_and(f64::is_finite) {
-        return trimmed.to_owned();
-    }
-    format!("'{}'", value.replace('\'', "''"))
-}
+#[cfg(test)]
+#[path = "tests/model_tests.rs"]
+mod tests;

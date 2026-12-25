@@ -1,7 +1,9 @@
 //! GPUI Kit visual SELECT builder. SQL is returned to the caller and is never executed here.
 
 use db_pro_core::application::DriverDialect;
-use db_pro_protocol::{RequestId, TaskBridgeSender, UiCommand, UiConnectionSummary, UiEvent, UiSchemaSummary};
+use db_pro_protocol::{
+    RequestId, TaskBridgeSender, UiCommand, UiConnectionSummary, UiEvent, UiQueryResult, UiSchemaSummary,
+};
 use gpui_kit::component::{searchable_list::SearchableVec, select::SelectState};
 use gpui_kit::{Context, Entity, Window};
 
@@ -11,11 +13,13 @@ mod clauses_view;
 mod confirmations;
 mod inputs;
 mod model;
+mod review;
 mod view;
 
 use catalog::CatalogChoice;
 use inputs::BuilderInputs;
 use model::QueryDraft;
+use review::ReviewInputs;
 
 const CHANNEL_CLOSED: &str = "Runtime command channel is closed";
 
@@ -35,6 +39,11 @@ pub(crate) struct QueryBuilderPanel {
     pending_sql: Option<String>,
     notice: Option<String>,
     pending_change: Option<confirmations::PendingChange>,
+    review_open: bool,
+    review_inputs: ReviewInputs,
+    run_request: Option<RequestId>,
+    run_result: Option<UiQueryResult>,
+    run_error: Option<String>,
 }
 
 impl QueryBuilderPanel {
@@ -55,6 +64,11 @@ impl QueryBuilderPanel {
             pending_sql: None,
             notice: None,
             pending_change: None,
+            review_open: false,
+            review_inputs: ReviewInputs::default(),
+            run_request: None,
+            run_result: None,
+            run_error: None,
         }
     }
 
@@ -84,6 +98,18 @@ impl QueryBuilderPanel {
             UiEvent::QueryFailed { request_id, message } if self.schema_request == Some(*request_id) => {
                 self.schema_request = None;
                 self.schema_error = Some(message.clone());
+                true
+            }
+            UiEvent::QueryCompleted { request_id, result, .. } if self.run_request == Some(*request_id) => {
+                self.run_request = None;
+                self.run_result = Some(result.clone());
+                self.run_error = None;
+                true
+            }
+            UiEvent::QueryFailed { request_id, message } if self.run_request == Some(*request_id) => {
+                self.run_request = None;
+                self.run_result = None;
+                self.run_error = Some(message.clone());
                 true
             }
             _ => false,
@@ -151,5 +177,64 @@ impl QueryBuilderPanel {
 
     fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.inputs.ensure(window, cx);
+    }
+
+    /// Deterministic state for the headless capture harness: a FROM + JOIN
+    /// draft with ticked columns, a typed WHERE filter, and the review step
+    /// open, so a screenshot shows every new builder control at once.
+    pub(crate) fn seed_capture(&mut self, cx: &mut Context<Self>) {
+        self.draft.table = Some(model::BuilderTable {
+            schema: "main".to_owned(),
+            name: "orders".to_owned(),
+            alias: "o".to_owned(),
+        });
+        self.draft.joins.push(model::BuilderJoin {
+            table: model::BuilderTable {
+                schema: "main".to_owned(),
+                name: "customers".to_owned(),
+                alias: "c".to_owned(),
+            },
+            left_alias: "o".to_owned(),
+            left_column: "customer_id".to_owned(),
+            right_alias: "c".to_owned(),
+            right_column: "id".to_owned(),
+        });
+        self.draft.select_star = false;
+        self.draft.columns = vec![
+            model::BuilderColumn {
+                table_alias: "o".to_owned(),
+                column: "id".to_owned(),
+                alias: None,
+                aggregate: None,
+            },
+            model::BuilderColumn {
+                table_alias: "c".to_owned(),
+                column: "name".to_owned(),
+                alias: None,
+                aggregate: None,
+            },
+            model::BuilderColumn {
+                table_alias: "o".to_owned(),
+                column: "status".to_owned(),
+                alias: None,
+                aggregate: None,
+            },
+        ];
+        self.draft.predicates.push(model::BuilderPredicate {
+            left_alias: "o".to_owned(),
+            left_column: "status".to_owned(),
+            op: "=".to_owned(),
+            value: "paid".to_owned(),
+            is_null_check: false,
+        });
+        self.draft.order_by.push(model::BuilderOrder {
+            alias: "o".to_owned(),
+            column: "id".to_owned(),
+            descending: false,
+        });
+        self.draft.limit = Some(100);
+        self.refresh_preview();
+        self.review_open = true;
+        cx.notify();
     }
 }

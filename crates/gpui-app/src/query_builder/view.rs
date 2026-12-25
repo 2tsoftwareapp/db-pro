@@ -3,6 +3,7 @@ use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     alert::Alert,
     button::{Button, ButtonVariants},
+    checkbox::Checkbox,
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     group_box::{GroupBox, GroupBoxVariants as _},
     label::Label,
@@ -23,6 +24,7 @@ impl Render for QueryBuilderPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_loaded(cx);
         self.ensure_inputs(window, cx);
+        self.ensure_review_inputs(window, cx);
         catalog::ensure_selector(&self.catalog, &mut self.schema_selector, window, cx);
         div()
             .flex()
@@ -220,6 +222,7 @@ impl QueryBuilderPanel {
             .child(self.render_filters(cx))
             .child(self.render_order_limit(cx))
             .child(self.render_preview(cx))
+            .child(self.render_review(cx))
             .into_any_element()
     }
 
@@ -338,6 +341,7 @@ impl QueryBuilderPanel {
     fn render_columns(&self, cx: &mut Context<Self>) -> AnyElement {
         let editing_disabled = self.pending_change.is_some();
         let mut group = GroupBox::new().outline().title("Columns");
+        group = group.child(self.render_column_tick_cards(editing_disabled, cx));
         group = group.child(
             div()
                 .flex()
@@ -371,6 +375,91 @@ impl QueryBuilderPanel {
             group = group.child(self.column_row(index, column, editing_disabled, cx));
         }
         group.into_any_element()
+    }
+
+    /// One card per table in the draft (FROM, then each JOIN), each listing
+    /// its known columns as ticks that add or remove a plain `alias.column`
+    /// selection — the Stitch "tick columns on the table card" control.
+    fn render_column_tick_cards(&self, editing_disabled: bool, cx: &mut Context<Self>) -> AnyElement {
+        let Some(schema) = &self.schema else {
+            return div().into_any_element();
+        };
+        let mut tables = Vec::new();
+        if let Some(table) = &self.draft.table {
+            tables.push(table.clone());
+        }
+        tables.extend(self.draft.joins.iter().map(|join| join.table.clone()));
+        if tables.is_empty() {
+            return div().into_any_element();
+        }
+        let mut row = div().flex().flex_wrap().items_start().gap_2();
+        for table in &tables {
+            row = row.child(self.column_tick_card(table, schema, editing_disabled, cx));
+        }
+        row.into_any_element()
+    }
+
+    fn column_tick_card(
+        &self,
+        table: &super::model::BuilderTable,
+        schema: &db_pro_protocol::UiSchemaSummary,
+        editing_disabled: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let columns = catalog::columns_for(schema, &table.schema, &table.name);
+        let mut card = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .min_w(px(220.))
+            .p_2()
+            .rounded(cx.theme().radius)
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().colors.table)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .child(Tag::info().outline().xsmall().child(format!("AS {}", table.alias)))
+                    .child(Label::new(qualify(&table.schema, &table.name)).text_color(cx.theme().muted_foreground)),
+            );
+        if columns.is_empty() {
+            card =
+                card.child(Label::new("No column metadata for this relation.").text_color(cx.theme().muted_foreground));
+            return card.into_any_element();
+        }
+        for column in columns {
+            let alias = table.alias.clone();
+            let name = column.name.clone();
+            let ticked = self.draft.columns.iter().any(|selected| {
+                selected.table_alias == table.alias && selected.column == column.name && selected.aggregate.is_none()
+            });
+            card = card.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        Checkbox::new(format!("query-builder-tick-{}-{}", table.alias, column.name))
+                            .label(format!("{}.{}", table.alias, column.name))
+                            .checked(ticked)
+                            .disabled(editing_disabled)
+                            .on_change(cx.listener(move |this, _value, _, cx| {
+                                this.toggle_column_tick(alias.clone(), name.clone(), cx);
+                            })),
+                    )
+                    .child(
+                        div()
+                            .text_size(tokens::text_caption())
+                            .text_color(cx.theme().muted_foreground)
+                            .child(Label::new(column.data_type.clone())),
+                    ),
+            );
+        }
+        card.into_any_element()
     }
 }
 
