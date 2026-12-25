@@ -39,6 +39,36 @@ jobs:
           --health-timeout 5s
           --health-retries 5
 
+      # Passwordless `reviewer` superuser for review_regressions.rs.
+      postgres-review:
+        image: postgres:16
+        env:
+          POSTGRES_USER: reviewer
+          POSTGRES_DB: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U reviewer -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      # Live fixture for oracle_live.rs and oracle_transactions.rs.
+      oracle:
+        image: gvenzl/oracle-free:23-slim
+        env:
+          ORACLE_RANDOM_PASSWORD: true
+          APP_USER: dbpro
+          APP_USER_PASSWORD: dbpro_test
+        ports:
+          - 1521:1521
+        options: >-
+          --health-cmd healthcheck.sh
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 30
+
     env:
       DATABASE_URL: postgres://dbpro:dbpro_test@localhost:5432/dbpro_fixture
       DATA_DIFF_TARGET_DATABASE: dbpro_fixture_diff
@@ -47,6 +77,12 @@ jobs:
       PGPORT: 5432
       PGUSER: dbpro
       PGPASSWORD: dbpro_test
+      DB_PRO_REVIEW_PG_PORT: 5433
+      DB_PRO_ORACLE_HOST: localhost
+      DB_PRO_ORACLE_PORT: 1521
+      DB_PRO_ORACLE_SERVICE: FREEPDB1
+      DB_PRO_ORACLE_USER: dbpro
+      DB_PRO_ORACLE_PASSWORD: dbpro_test
 
     steps:
       - uses: actions/checkout@v4
