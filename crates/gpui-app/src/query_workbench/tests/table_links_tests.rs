@@ -75,6 +75,8 @@ fn tables_that_reference_this_one_are_listed_from_the_schema() {
         to_schema: "public".to_owned(),
         to_table: to_table.to_owned(),
         to_columns: strings(&["id"]),
+        on_update: String::new(),
+        on_delete: String::new(),
     };
     let summary = UiSchemaSummary {
         table_details: vec![UiTableSummary {
@@ -101,6 +103,8 @@ fn a_referencing_table_is_named_once_even_with_two_keys() {
         to_schema: "public".to_owned(),
         to_table: "items".to_owned(),
         to_columns: strings(&["id"]),
+        on_update: String::new(),
+        on_delete: String::new(),
     };
     let summary = UiSchemaSummary {
         table_details: vec![UiTableSummary {

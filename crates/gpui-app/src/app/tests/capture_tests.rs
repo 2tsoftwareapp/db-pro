@@ -42,6 +42,12 @@ fn parses_all_capture_states_and_aliases() {
         Some(CaptureState::TableTabsSwitch)
     );
     assert_eq!(CaptureState::parse("er_diagram"), Some(CaptureState::ErDiagram));
+    for raw in ["er_diagram_inspector", "er-diagram-inspector"] {
+        assert_eq!(CaptureState::parse(raw), Some(CaptureState::ErDiagramInspector));
+    }
+    for raw in ["er_diagram_entities", "er-diagram-entities"] {
+        assert_eq!(CaptureState::parse(raw), Some(CaptureState::ErDiagramEntities));
+    }
     assert_eq!(CaptureState::parse("saved_tasks"), Some(CaptureState::SavedTasks));
     assert_eq!(CaptureState::parse("settings"), Some(CaptureState::Settings));
     assert_eq!(
@@ -106,6 +112,8 @@ fn sample_database_requirement_matches_workspace_views() {
     assert!(CaptureState::TableTabs.needs_sample_database());
     assert!(CaptureState::TableTabsSwitch.needs_sample_database());
     assert!(CaptureState::ErDiagram.needs_sample_database());
+    assert!(CaptureState::ErDiagramInspector.needs_sample_database());
+    assert!(CaptureState::ErDiagramEntities.needs_sample_database());
     assert!(CaptureState::SavedTasks.needs_sample_database());
     assert!(CaptureState::Settings.needs_sample_database());
     assert!(CaptureState::SettingsPlugins.needs_sample_database());

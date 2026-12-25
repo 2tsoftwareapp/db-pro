@@ -114,6 +114,8 @@ pub struct ForeignKeySummary {
     pub to_schema: String,
     pub to_table: String,
     pub to_columns: Vec<String>,
+    pub on_update: String,
+    pub on_delete: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -682,6 +684,8 @@ fn group_foreign_keys_by_table(
                 to_schema: foreign_key.to_schema.clone(),
                 to_table: foreign_key.to_table.clone(),
                 to_columns: foreign_key.to_columns.clone(),
+                on_update: foreign_key.on_update.clone(),
+                on_delete: foreign_key.on_delete.clone(),
             });
     }
     by_table

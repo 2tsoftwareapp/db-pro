@@ -66,6 +66,8 @@ fn sample_schema() -> Rc<UiSchemaSummary> {
                     to_schema: "public".to_owned(),
                     to_table: "users".to_owned(),
                     to_columns: vec!["id".to_owned()],
+                    on_update: String::new(),
+                    on_delete: String::new(),
                 }],
             },
         ],
