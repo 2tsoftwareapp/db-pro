@@ -766,47 +766,41 @@ impl QueryWorkbench {
     }
 
     fn render_workspace_panes(&self, content: AnyElement, cx: &mut Context<Self>) -> AnyElement {
-        let palette = crate::app::theme::islands_palette(cx.theme());
-        let center_island = div()
+        let center = div()
             .flex()
             .flex_col()
             .size_full()
             .min_h(px(0.))
             .min_w(px(0.))
-            .rounded(px(10.))
-            .bg(palette.island_bg)
-            .border_1()
-            .border_color(palette.island_border)
+            .bg(cx.theme().background)
             .overflow_hidden()
             .px_2p5()
             .py_1p5()
             .child(content);
         if self.sidebar_collapsed {
-            return center_island.into_any_element();
+            return center.into_any_element();
         }
-        let left_island = div()
+        let sidebar = div()
             .flex()
             .flex_col()
             .size_full()
             .min_h(px(0.))
             .min_w(px(0.))
-            .rounded(px(10.))
-            .bg(palette.island_bg)
-            .border_1()
-            .border_color(palette.island_border)
+            .bg(cx.theme().sidebar)
             .overflow_hidden()
             .px_1p5()
             .py_1()
             .child(self.render_sidebar(cx));
+        // The resize handle between the panels draws the 1px divider.
         h_resizable("query-explorer")
             .with_state(&self.sidebar_resizable)
             .child(
                 resizable_panel()
                     .size(px(self.sidebar_width.max(250.)))
                     .size_range(px(250.)..px(420.))
-                    .child(div().size_full().pr(px(3.)).child(left_island)),
+                    .child(sidebar),
             )
-            .child(resizable_panel().child(div().size_full().pl(px(3.)).child(center_island)))
+            .child(resizable_panel().child(center))
             .into_any_element()
     }
 

@@ -34,6 +34,7 @@ mod snippets;
 mod startup;
 mod status_bar;
 pub(crate) mod theme;
+mod title_bar;
 pub(crate) mod tokens;
 mod workspace;
 mod workspace_lifecycle;
@@ -660,7 +661,7 @@ impl Render for MigrationShell {
             .size_full()
             .bg(palette_colors.shell_bg)
             .text_color(cx.theme().foreground)
-            .child(self.render_islands_top_bar(cx))
+            .child(self.render_title_bar(cx))
             .child(body)
             .children(editor_modal)
             .children(welcome_modal)
@@ -859,28 +860,14 @@ impl MigrationShell {
 
     fn render_active_view(&self, cx: &mut Context<Self>) -> AnyElement {
         if let Some(settings) = &self.hub_settings {
-            let palette = theme::islands_palette(cx.theme());
             div()
                 .flex()
                 .flex_col()
                 .flex_1()
                 .min_h(px(0.))
                 .w_full()
-                .px(px(6.))
-                .pb(px(6.))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_h(px(0.))
-                        .rounded(px(10.))
-                        .bg(palette.island_bg)
-                        .border_1()
-                        .border_color(palette.island_border)
-                        .overflow_hidden()
-                        .child(settings.clone()),
-                )
+                .bg(cx.theme().background)
+                .child(settings.clone())
                 .into_any_element()
         } else if self.active_workspace().is_some() {
             self.render_query(cx)

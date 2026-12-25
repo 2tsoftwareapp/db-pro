@@ -5,7 +5,9 @@
 //! (`Cmd+=` / `Cmd+-` / `Cmd+0`) scales custom surfaces in lockstep with GPUI Kit controls.
 
 use db_pro_design_tokens as scale;
-use gpui_kit::{px, rems, Pixels, Rems};
+use gpui_kit::{px, rems, App, Pixels, Rems};
+
+use super::preferences::current_ui_zoom;
 
 const BASE_REM_PX: f32 = scale::FONT_SIZE_BODY_SM;
 
@@ -140,4 +142,54 @@ pub(crate) fn radius_lg() -> Pixels {
 
 pub(crate) fn radius_full() -> Pixels {
     px(scale::RADIUS_FULL)
+}
+
+/// Shell chrome is sized in pixels, so it looks the same on the welcome screen (which has its
+/// own rem size) and in a workspace; the UI zoom is applied here.
+fn shell(size: f32, cx: &App) -> Pixels {
+    px(size * current_ui_zoom(cx))
+}
+
+pub(crate) fn shell_title_bar_height(cx: &App) -> Pixels {
+    shell(scale::SHELL_TITLE_BAR_HEIGHT, cx)
+}
+
+pub(crate) fn shell_status_bar_height(cx: &App) -> Pixels {
+    shell(scale::SHELL_STATUS_BAR_HEIGHT, cx)
+}
+
+pub(crate) fn shell_rail_width(cx: &App) -> Pixels {
+    shell(scale::SHELL_RAIL_WIDTH, cx)
+}
+
+pub(crate) fn shell_control(cx: &App) -> Pixels {
+    shell(scale::SHELL_CONTROL_SIZE, cx)
+}
+
+pub(crate) fn shell_rail_icon(cx: &App) -> Pixels {
+    shell(scale::SHELL_RAIL_ICON, cx)
+}
+
+pub(crate) fn shell_search_width(cx: &App) -> Pixels {
+    shell(scale::SHELL_SEARCH_WIDTH, cx)
+}
+
+pub(crate) fn shell_connection_max_width(cx: &App) -> Pixels {
+    shell(scale::SHELL_CONNECTION_MAX_WIDTH, cx)
+}
+
+pub(crate) fn shell_files_width(cx: &App) -> Pixels {
+    shell(scale::SHELL_FILES_WIDTH, cx)
+}
+
+pub(crate) fn shell_title_text(cx: &App) -> Pixels {
+    shell(scale::FONT_SIZE_TITLE, cx)
+}
+
+pub(crate) fn shell_text(cx: &App) -> Pixels {
+    shell(scale::FONT_SIZE_UI_LABEL, cx)
+}
+
+pub(crate) fn shell_caption(cx: &App) -> Pixels {
+    shell(scale::FONT_SIZE_CAPTION, cx)
 }
