@@ -173,7 +173,7 @@ impl Render for QueryWorkbench {
         self.apply_pending_editor_location(window, cx);
         self.ensure_sidebar_filter(window, cx);
         self.open_loaded_ddl(window, cx);
-        self.run_pending_export(cx);
+        self.run_pending_export(window, cx);
         let driver = self.connection.driver.clone();
         let schema = &mut self.active_tab_mut().query_schema;
         schema.ensure_selector(&driver, window, cx);
@@ -280,13 +280,23 @@ impl QueryWorkbench {
         } else {
             self.render_query_surface(window, cx)
         };
-        div()
+        let surface = div()
             .flex()
             .flex_col()
             .flex_1()
+            .min_w_0()
             .min_h_0()
             .child(self.render_query_tabs(cx))
-            .child(body)
+            .child(body);
+        let Some(panel) = self.render_export_panel(cx) else {
+            return surface.into_any_element();
+        };
+        div()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .child(surface)
+            .child(panel)
             .into_any_element()
     }
 

@@ -505,6 +505,19 @@ pub enum UiCommand {
     CancelQuery {
         request_id: RequestId,
     },
+    /// Reads every row again and writes them to `path`.
+    ExportRows {
+        request_id: RequestId,
+        connection_id: String,
+        source: UiExportSource,
+        settings: Box<db_pro_core::application::result_writer::ExportSettings>,
+        path: std::path::PathBuf,
+        /// Whether the user agreed to replace an existing file.
+        replace: bool,
+    },
+    CancelExport {
+        request_id: RequestId,
+    },
     RequestSqlPrediction {
         request_id: RequestId,
         document_id: String,
@@ -598,6 +611,22 @@ pub enum UiEvent {
         request_id: RequestId,
         operation: String,
         status: String,
+    },
+    ExportProgress {
+        request_id: RequestId,
+        rows: u64,
+    },
+    ExportCompleted {
+        request_id: RequestId,
+        rows: u64,
+        bytes: u64,
+    },
+    ExportFailed {
+        request_id: RequestId,
+        message: String,
+    },
+    ExportCancelled {
+        request_id: RequestId,
     },
     BackupCompleted {
         request_id: RequestId,

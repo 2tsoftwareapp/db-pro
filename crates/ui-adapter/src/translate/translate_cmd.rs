@@ -272,6 +272,8 @@ pub fn translate_command(command: UiCommand) -> Option<RuntimeCommand> {
         | UiCommand::RevokePrivilege { .. }
         | UiCommand::DiffTableDataKeyed { .. }
         | UiCommand::CancelQuery { .. }
+        | UiCommand::ExportRows { .. }
+        | UiCommand::CancelExport { .. }
         | UiCommand::RequestSqlPrediction { .. }
         | UiCommand::CancelSqlPrediction { .. } => translate_execution_command(command),
     }
@@ -782,6 +784,7 @@ pub(crate) fn translate_execution_command(command: UiCommand) -> Option<RuntimeC
         | UiCommand::GrantPrivilege { .. }
         | UiCommand::RevokePrivilege { .. } => map_access_control_command(command),
         UiCommand::DiffTableDataKeyed { .. } => map_diff_command(command),
+        UiCommand::ExportRows { .. } | UiCommand::CancelExport { .. } => map_export_command(command),
         _ => None,
     }
 }
@@ -911,6 +914,48 @@ fn map_backup_command(command: UiCommand) -> Option<RuntimeCommand> {
             },
         }),
         _ => None,
+    }
+}
+
+fn map_export_command(command: UiCommand) -> Option<RuntimeCommand> {
+    match command {
+        UiCommand::ExportRows {
+            request_id,
+            connection_id,
+            source,
+            settings,
+            path,
+            replace,
+        } => Some(RuntimeCommand::ExportRows {
+            request_id: runtime_request_id(request_id),
+            connection_id,
+            source: map_export_source(source),
+            settings,
+            path,
+            replace,
+        }),
+        UiCommand::CancelExport { request_id } => Some(RuntimeCommand::CancelOperation {
+            request_id: runtime_request_id(request_id),
+        }),
+        _ => None,
+    }
+}
+
+fn map_export_source(source: UiExportSource) -> db_pro_core::application::ExportSource {
+    use db_pro_core::application::ExportSource;
+    match source {
+        UiExportSource::Query { sql, params, schema } => ExportSource::Query { sql, params, schema },
+        UiExportSource::Table {
+            schema,
+            table,
+            condition,
+            sorts,
+        } => ExportSource::Table {
+            schema,
+            table,
+            condition: condition.map(map_row_condition),
+            sorts: sorts.into_iter().map(map_table_data_sort).collect(),
+        },
     }
 }
 

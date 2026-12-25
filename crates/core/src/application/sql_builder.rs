@@ -1,7 +1,9 @@
 use crate::domain::query::{CellValue, QueryParam};
 use crate::ports::SqlDialect;
 
-pub use condition::{build_count_matching, build_select_matching, CompareOp, ConditionColumn, RowCondition};
+pub use condition::{
+    build_count_matching, build_select_all, build_select_matching, CompareOp, ConditionColumn, RowCondition,
+};
 pub use mutation::{
     build_delete, build_insert, build_select_by_pk, build_typed_insert, build_update, build_update_with_original,
 };

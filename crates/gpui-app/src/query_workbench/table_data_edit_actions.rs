@@ -2,6 +2,8 @@ use db_pro_protocol::UiCommand;
 use gpui_kit::component::input::InputState;
 use gpui_kit::{App, Context, Entity};
 
+use super::row_selection::RowClick;
+use super::table_data_preview::TableDataPreview;
 use super::QueryWorkbench;
 
 mod insertion;
@@ -33,6 +35,39 @@ impl QueryWorkbench {
     }
 
     /// Selects what was clicked: one cell, or the whole row from its number.
+    /// A click on a row number; with Shift or Ctrl/Cmd it adds to the rows picked before.
+    pub(super) fn click_table_row(&mut self, row: usize, click: RowClick, cx: &mut Context<Self>) {
+        let extends = |preview: &TableDataPreview| match click {
+            RowClick::Replace => false,
+            // The first modified click starts a selection of rows, not of the focused cell.
+            RowClick::Extend => true,
+            RowClick::Toggle => !preview.selection.rows().is_empty(),
+        };
+        match &mut self.table_preview {
+            Some(preview) if extends(preview) => {
+                let columns = preview.result.as_ref().map_or(0, |result| result.columns.len());
+                let extend = click == RowClick::Extend;
+                preview.selection.select_row(row, columns, extend, !extend);
+                self.show_table_selection(cx);
+            }
+            _ => self.select_table_preview_row(row, cx),
+        }
+        cx.notify();
+    }
+
+    fn show_table_selection(&self, cx: &mut Context<Self>) {
+        let Some(preview) = &self.table_preview else {
+            return;
+        };
+        if let Some(table) = preview.table_state.clone() {
+            let selection = preview.selection.clone();
+            table.update(cx, |table, cx| {
+                table.delegate_mut().set_selection(selection);
+                cx.notify();
+            });
+        }
+    }
+
     pub(super) fn select_grid_target(&mut self, row: usize, column: Option<usize>, cx: &mut Context<Self>) {
         match column {
             Some(column) if self.is_active_table_cell(row, column) => {}

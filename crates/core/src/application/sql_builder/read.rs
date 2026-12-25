@@ -132,7 +132,7 @@ fn build_where(dialect: &dyn SqlDialect, filters: &[TableFilter]) -> (String, Ve
     (format!(" WHERE {}", conditions.join(" AND ")), params)
 }
 
-fn build_order(dialect: &dyn SqlDialect, sorts: &[SortClause]) -> String {
+pub(super) fn build_order(dialect: &dyn SqlDialect, sorts: &[SortClause]) -> String {
     if sorts.is_empty() {
         return String::new();
     }

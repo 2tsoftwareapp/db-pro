@@ -62,6 +62,26 @@ pub fn translate_event(event: RuntimeEvent) -> Option<UiEvent> {
             operation,
             status,
         } => translate_operation_progress(request_id, operation, status),
+        RuntimeEvent::ExportProgress { request_id, rows } => Some(UiEvent::ExportProgress {
+            request_id: ui_request_id(request_id),
+            rows,
+        }),
+        RuntimeEvent::ExportCompleted {
+            request_id,
+            rows,
+            bytes,
+        } => Some(UiEvent::ExportCompleted {
+            request_id: ui_request_id(request_id),
+            rows,
+            bytes,
+        }),
+        RuntimeEvent::ExportFailed { request_id, message } => Some(UiEvent::ExportFailed {
+            request_id: ui_request_id(request_id),
+            message,
+        }),
+        RuntimeEvent::ExportCancelled { request_id } => Some(UiEvent::ExportCancelled {
+            request_id: ui_request_id(request_id),
+        }),
         RuntimeEvent::BackupCompleted {
             request_id,
             output_path,

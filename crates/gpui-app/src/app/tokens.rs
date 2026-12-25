@@ -274,6 +274,10 @@ pub(crate) fn grid_inspector_width() -> Pixels {
     px(scale::GRID_INSPECTOR_WIDTH)
 }
 
+pub(crate) fn export_panel_width() -> Pixels {
+    px(scale::EXPORT_PANEL_WIDTH)
+}
+
 pub(crate) fn grid_review_height() -> Pixels {
     px(scale::GRID_REVIEW_HEIGHT)
 }

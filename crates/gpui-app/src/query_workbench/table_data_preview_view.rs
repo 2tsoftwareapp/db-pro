@@ -106,8 +106,7 @@ impl QueryWorkbench {
                 cx,
             ))
             .child(self.render_table_footer(preview, cx));
-        let inspector = self
-            .table_inspector_open
+        let inspector = (self.table_inspector_open && !self.export_panel_visible())
             .then(|| self.render_table_inspector(preview, cx));
         div()
             .flex()

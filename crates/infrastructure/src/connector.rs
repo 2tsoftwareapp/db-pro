@@ -432,6 +432,18 @@ impl DbConnector for CompositeConnector {
         connector.query(&inner, sql, params).await
     }
 
+    async fn stream_query(
+        &self,
+        handle: &db_pro_core::domain::connection::ConnectionHandle,
+        sql: &str,
+        params: &[db_pro_core::domain::query::QueryParam],
+        sink: db_pro_core::ports::SharedRowSink,
+        revocation: ExecutionRevocation,
+    ) -> Result<(), DbError> {
+        let (connector, inner) = self.clone_connection(handle)?;
+        connector.stream_query(&inner, sql, params, sink, revocation).await
+    }
+
     async fn query_with_revocation(
         &self,
         handle: &db_pro_core::domain::connection::ConnectionHandle,

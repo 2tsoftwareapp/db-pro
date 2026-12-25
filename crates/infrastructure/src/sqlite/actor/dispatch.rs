@@ -41,6 +41,18 @@ impl SqliteActor {
                 });
                 let _ = responder.send(map_revoked_sqlite_error(result, revocation));
             }
+            SqliteCommand::Stream {
+                sql,
+                params,
+                sink,
+                delivered,
+                responder,
+            } => {
+                let result = dispatch_guarded(self, |actor| {
+                    actor.single(&sql, || actor.handle_stream(&sql, &params, &sink, &delivered))
+                });
+                let _ = responder.send(map_revoked_sqlite_error(result, revocation));
+            }
             SqliteCommand::Explain { sql, params, responder } => {
                 let result = dispatch_guarded(self, |actor| actor.handle_explain(&sql, &params));
                 let _ = responder.send(map_revoked_sqlite_error(result, revocation));

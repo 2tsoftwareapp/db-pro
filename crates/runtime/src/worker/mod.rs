@@ -12,6 +12,7 @@ mod backup;
 mod connection;
 mod data;
 mod document;
+mod export;
 mod monitoring;
 mod postgres_tools;
 mod prediction;
@@ -570,6 +571,21 @@ impl Worker {
                 analyze,
                 schema,
                 session_id,
+            }),
+            RuntimeCommand::ExportRows {
+                request_id,
+                connection_id,
+                source,
+                settings,
+                path,
+                replace,
+            } => self.export_rows(export::ExportRowsArgs {
+                request_id,
+                connection_id,
+                source,
+                settings: *settings,
+                path,
+                replace,
             }),
             RuntimeCommand::CancelQuery { request_id } => self.cancel_query(request_id).await,
 

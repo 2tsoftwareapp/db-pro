@@ -310,7 +310,7 @@ impl QueryWorkbench {
                 actions.push(self.render_record_toggle(cx).into_any_element());
             }
             actions.push(self.render_chart_toggle(cx).into_any_element());
-            actions.push(self.render_export_action(cx));
+            actions.push(self.render_result_export_action(cx));
         }
         actions
     }

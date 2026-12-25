@@ -21,6 +21,8 @@ use gpui_kit::{
     ParentElement as _, Styled as _, WeakEntity, Window,
 };
 
+use super::export_panel::ExportRequest;
+use super::export_rows::ExportScope;
 use super::sidebar_destroy_model::DestroyAction;
 use super::sidebar_menu_model::{
     ask_agent_table_prompt, returns_trigger, select_rows_sql, sidebar_menu_entries, MenuTint, SidebarMenuAction,
@@ -573,37 +575,31 @@ impl QueryWorkbench {
         }
     }
 
-    /// Runs the export chosen in the explorer once its rows are on screen.
-    pub(super) fn run_pending_export(&mut self, cx: &mut Context<Self>) {
+    /// Opens the export chosen in the explorer once the rows of its table are on screen.
+    pub(super) fn run_pending_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(pending) = &self.sidebar.pending_export else {
             return;
         };
-        let Some(preview) = self
+        let shown = self
             .table_preview
             .as_ref()
-            .filter(|_| self.active_table_key().as_ref() == Some(&pending.table))
-        else {
-            self.sidebar.pending_export = None;
-            return;
-        };
-        if preview.request_id.is_some() {
+            .filter(|_| self.active_table_key().as_ref() == Some(&pending.table));
+        if shown.is_some_and(|preview| preview.request_id.is_some()) {
             return;
         }
+        let loaded = shown.is_some_and(|preview| preview.result.is_some());
         let format = pending.format;
-        let loaded = preview.result.as_ref().map(|result| result.rows.len() as u64);
-        let total = preview.total_rows;
         self.sidebar.pending_export = None;
-        let Some(loaded) = loaded else {
-            return;
-        };
-        if loaded < total {
-            self.push_toast(
-                FeedbackLevel::Warning,
-                "Exporting loaded rows only",
-                format!("{loaded} of {total} rows are loaded. Raise the page size in Settings to export more."),
-            );
+        if loaded {
+            let request = ExportRequest {
+                format: Some(format),
+                scope: Some(ExportScope::Complete),
+            };
+            // Changes made while drawing do not reach the status bar.
+            cx.defer_in(window, move |this, window, cx| {
+                this.open_export_panel(request, window, cx)
+            });
         }
-        self.export_table_preview_as(format, cx);
     }
 
     pub(super) fn effective_sidebar_targets(&self, fallback_id: &str, cx: &Context<Self>) -> Vec<(String, String)> {

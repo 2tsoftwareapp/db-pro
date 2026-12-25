@@ -151,6 +151,7 @@ pub const GRID_MENU_WIDTH: f32 = 280.0;
 pub const GRID_MENU_HEIGHT: f32 = 320.0;
 pub const GRID_SEARCH_WIDTH: f32 = 176.0;
 pub const GRID_INSPECTOR_WIDTH: f32 = 272.0;
+pub const EXPORT_PANEL_WIDTH: f32 = 340.0;
 pub const GRID_REVIEW_HEIGHT: f32 = 248.0;
 pub const GRID_DIALOG_WIDTH: f32 = 448.0;
 pub const GRID_DIALOG_LIST_HEIGHT: f32 = 176.0;

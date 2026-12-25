@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use crate::application::delimited_transfer::{guard_csv_field_with, DelimitedSafety};
 use crate::application::driver_dialect::{driver_type_from_name, DriverDialect};
+use crate::application::result_writer::{ExportSettings, ResultWriter};
 use crate::domain::connection::DriverType;
 use crate::domain::error::DbError;
 use crate::ports::SqlDialect;
@@ -138,28 +139,29 @@ pub fn export_result<'a, R: AsRef<[ExportCell<'a>]>>(
     rows: &[R],
     options: &ExportOptions<'_>,
 ) -> Result<Vec<u8>, DbError> {
-    match options.format {
-        ExportFormat::Csv => {
-            Ok(format_result_delimited_with_null(columns, rows, ",", options.null_mode.null_text()).into_bytes())
-        }
-        ExportFormat::Tsv => {
-            Ok(format_result_delimited_with_null(columns, rows, "\t", options.null_mode.null_text()).into_bytes())
-        }
-        ExportFormat::Json => Ok(format_result_json(columns, rows).into_bytes()),
-        ExportFormat::Excel => format_result_excel(columns, rows),
-        ExportFormat::Markdown => Ok(format_result_markdown(columns, rows).into_bytes()),
-        ExportFormat::SqlInsert => Ok(format_result_sql_insert_qualified(
-            columns,
-            rows,
-            SqlInsertTarget {
-                schema: options.schema_name.unwrap_or(""),
-                table: options.table_name,
-                driver: options.driver,
-            },
+    let settings = ExportSettings {
+        null_mode: options.null_mode,
+        schema: options.schema_name.unwrap_or_default().to_owned(),
+        ..ExportSettings::new(
+            options.format,
+            options.table_name,
+            driver_type_from_name(options.driver),
         )
-        .into_bytes()),
-        ExportFormat::SqlCopy => Ok(format_result_copy(columns, rows, options.table_name, options.driver).into_bytes()),
+    };
+    write_rows(columns, rows, settings)
+}
+
+/// Renders every row in memory with the writer that streamed exports use.
+pub fn write_rows<'a, R: AsRef<[ExportCell<'a>]>>(
+    columns: &[ExportColumn<'a>],
+    rows: &[R],
+    settings: ExportSettings,
+) -> Result<Vec<u8>, DbError> {
+    let mut writer = ResultWriter::begin(Vec::new(), columns, settings)?;
+    for row in rows {
+        writer.row(row.as_ref())?;
     }
+    writer.finish()
 }
 
 pub fn quote_sql_identifier(driver: &str, identifier: &str) -> String {
@@ -188,13 +190,27 @@ pub fn format_cell_sql_literal(cell: &ExportCell<'_>, driver: DriverType) -> Str
             _ => if *value { "TRUE" } else { "FALSE" }.to_owned(),
         },
         ExportCell::Number(value) if is_finite_sql_number(value) => (*value).to_owned(),
-        ExportCell::Number(value) | ExportCell::Text(value) | ExportCell::Json(value) | ExportCell::Bytes(value) => {
+        ExportCell::Bytes(value) => bytes_sql_literal(value, driver),
+        ExportCell::Number(value) | ExportCell::Text(value) | ExportCell::Json(value) => {
             let escaped = match driver {
                 DriverType::Mysql => value.replace('\\', "\\\\").replace('\'', "''"),
                 _ => value.replace('\'', "''"),
             };
             format!("'{escaped}'")
         }
+    }
+}
+
+/// Bytes arrive as `\x` followed by hex digits, which only PostgreSQL reads as binary.
+fn bytes_sql_literal(value: &str, driver: DriverType) -> String {
+    let hex = value
+        .strip_prefix("\\x")
+        .filter(|hex| hex.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    match (hex, driver) {
+        (Some(hex), DriverType::SQLite | DriverType::Mysql) => format!("X'{hex}'"),
+        (Some(hex), DriverType::SqlServer) => format!("0x{hex}"),
+        (Some(hex), DriverType::Oracle) => format!("HEXTORAW('{hex}')"),
+        _ => format!("'{}'", value.replace('\'', "''")),
     }
 }
 
@@ -234,85 +250,27 @@ pub fn format_cell_delimited_with_null(
     }
 }
 
-pub fn format_result_delimited<'a, R: AsRef<[ExportCell<'a>]>>(
-    columns: &[ExportColumn<'a>],
-    rows: &[R],
-    delimiter: &str,
-) -> String {
-    format_result_delimited_with_null(columns, rows, delimiter, NULL_SENTINEL)
-}
-
-pub fn format_result_delimited_with_null<'a, R: AsRef<[ExportCell<'a>]>>(
-    columns: &[ExportColumn<'a>],
-    rows: &[R],
-    delimiter: &str,
-    null_text: &str,
-) -> String {
-    let separator = delimiter.chars().next().unwrap_or(',');
-    let mut output = columns
-        .iter()
-        .map(|col| escape_delimited_field(col.name, separator))
-        .collect::<Vec<_>>()
-        .join(delimiter);
-    output.push('\n');
-    for row in rows {
-        let cells = row.as_ref();
-        let line = (0..columns.len())
-            .map(|idx| {
-                let cell = cells.get(idx).unwrap_or(&ExportCell::Null);
-                format_cell_delimited_with_null(cell, separator, DelimitedSafety::ExcelSafe, null_text)
-            })
-            .collect::<Vec<_>>()
-            .join(delimiter);
-        output.push_str(&line);
-        output.push('\n');
-    }
-    output
-}
-
-pub fn format_result_excel<'a, R: AsRef<[ExportCell<'a>]>>(
-    columns: &[ExportColumn<'a>],
-    rows: &[R],
-) -> Result<Vec<u8>, DbError> {
-    let mut workbook = rust_xlsxwriter::Workbook::new();
-    let worksheet = workbook.add_worksheet();
-    let header = rust_xlsxwriter::Format::new().set_bold();
-
-    for (col_idx, column) in columns.iter().enumerate() {
-        let col = excel_column_index(col_idx)?;
+pub(super) fn write_excel_header(worksheet: &mut rust_xlsxwriter::Worksheet, names: &[String]) -> Result<(), DbError> {
+    let bold = rust_xlsxwriter::Format::new().set_bold();
+    for (index, name) in names.iter().enumerate() {
         worksheet
-            .write_string_with_format(0, col, column.name, &header)
+            .write_string_with_format(0, excel_column_index(index)?, name, &bold)
             .map_err(|error| DbError::Internal(format!("excel header write failed: {error}")))?;
     }
-    for (row_idx, row) in rows.iter().enumerate() {
-        let excel_row = excel_row_index(row_idx)?;
-        for (col_idx, cell) in row.as_ref().iter().enumerate() {
-            write_excel_cell(worksheet, excel_row, excel_column_index(col_idx)?, cell)?;
-        }
-    }
-
-    workbook
-        .save_to_buffer()
-        .map_err(|error| DbError::Internal(format!("excel save failed: {error}")))
+    Ok(())
 }
 
 fn excel_column_index(index: usize) -> Result<u16, DbError> {
     u16::try_from(index).map_err(|_| DbError::Validation("Excel export has too many columns".to_owned()))
 }
 
-fn excel_row_index(index: usize) -> Result<u32, DbError> {
-    index
-        .checked_add(1)
-        .and_then(|idx| u32::try_from(idx).ok())
-        .ok_or_else(|| DbError::Validation("Excel export has too many rows".to_owned()))
-}
-
-fn write_excel_cell(
+pub(super) fn write_excel_cell(
     worksheet: &mut rust_xlsxwriter::Worksheet,
     row: u32,
-    column: u16,
+    column: usize,
     cell: &ExportCell<'_>,
 ) -> Result<(), DbError> {
+    let column = excel_column_index(column)?;
     let written = match cell {
         ExportCell::Null => return Ok(()),
         ExportCell::Bool(value) => worksheet.write_boolean(row, column, *value).map(|_| ()),
@@ -386,52 +344,14 @@ pub fn cell_to_json_value(cell: &ExportCell<'_>) -> serde_json::Value {
     }
 }
 
-pub fn format_result_json<'a, R: AsRef<[ExportCell<'a>]>>(columns: &[ExportColumn<'a>], rows: &[R]) -> String {
-    let keys = unique_json_keys(columns);
-    let array: Vec<serde_json::Map<String, serde_json::Value>> = rows
-        .iter()
-        .map(|row| {
-            let cells = row.as_ref();
-            let mut obj = serde_json::Map::new();
-            for (col_idx, key) in keys.iter().enumerate() {
-                let cell = cells.get(col_idx).unwrap_or(&ExportCell::Null);
-                obj.insert(key.clone(), cell_to_json_value(cell));
-            }
-            obj
-        })
-        .collect();
-    serde_json::to_string_pretty(&array).unwrap_or_else(|_| "[]".to_owned())
-}
-
-pub fn format_result_markdown<'a, R: AsRef<[ExportCell<'a>]>>(columns: &[ExportColumn<'a>], rows: &[R]) -> String {
-    if columns.is_empty() {
-        return String::new();
-    }
-    let mut output = String::from("|");
-    for col in columns {
-        output.push_str(&format!(" {} |", col.name.replace('|', "\\|")));
-    }
-    output.push_str("\n|");
-    for _ in columns {
-        output.push_str(" --- |");
-    }
-    output.push('\n');
-    for row in rows {
-        let cells = row.as_ref();
-        output.push('|');
-        for col_idx in 0..columns.len() {
-            let text = match cells.get(col_idx).unwrap_or(&ExportCell::Null) {
-                ExportCell::Null => "NULL".to_owned(),
-                ExportCell::Bool(v) => v.to_string(),
-                ExportCell::Number(v) | ExportCell::Text(v) | ExportCell::Json(v) | ExportCell::Bytes(v) => {
-                    v.replace('|', "\\|").replace('\n', " ")
-                }
-            };
-            output.push_str(&format!(" {text} |"));
+pub(super) fn format_cell_markdown(cell: &ExportCell<'_>) -> String {
+    match cell {
+        ExportCell::Null => "NULL".to_owned(),
+        ExportCell::Bool(value) => value.to_string(),
+        ExportCell::Number(value) | ExportCell::Text(value) | ExportCell::Json(value) | ExportCell::Bytes(value) => {
+            value.replace('|', "\\|").replace('\n', " ")
         }
-        output.push('\n');
     }
-    output
 }
 
 /// Target table and dialect for qualified SQL `INSERT` exports.
@@ -442,89 +362,24 @@ pub struct SqlInsertTarget<'a> {
     pub driver: &'a str,
 }
 
-pub fn format_result_sql_insert<'a, R: AsRef<[ExportCell<'a>]>>(
-    columns: &[ExportColumn<'a>],
-    rows: &[R],
-    table: &str,
-    driver: &str,
-) -> String {
-    format_result_sql_insert_qualified(
-        columns,
-        rows,
-        SqlInsertTarget {
-            schema: "",
-            table,
-            driver,
-        },
-    )
-}
-
 pub fn format_result_sql_insert_qualified<'a, R: AsRef<[ExportCell<'a>]>>(
     columns: &[ExportColumn<'a>],
     rows: &[R],
     target: SqlInsertTarget<'_>,
-) -> String {
-    if columns.is_empty() {
-        return String::new();
-    }
-    let dialect = DriverDialect::from_name(target.driver);
-    let driver_type = driver_type_from_name(target.driver);
-    let qualified_target = qualified_sql_name(target.driver, target.schema, target.table);
-    let cols = columns
-        .iter()
-        .map(|col| dialect.quote_identifier(col.name))
-        .collect::<Vec<_>>()
-        .join(", ");
-
-    let mut output = String::new();
-    const BATCH: usize = 50;
-    for chunk in rows.chunks(BATCH) {
-        output.push_str(&format!("INSERT INTO {qualified_target} ({cols}) VALUES\n"));
-        for (idx, row) in chunk.iter().enumerate() {
-            let cells = row.as_ref();
-            let values = (0..columns.len())
-                .map(|col_idx| {
-                    let cell = cells.get(col_idx).unwrap_or(&ExportCell::Null);
-                    format_cell_sql_literal(cell, driver_type)
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            output.push_str("  (");
-            output.push_str(&values);
-            output.push_str(if idx + 1 < chunk.len() { "),\n" } else { ");\n" });
-        }
-        output.push('\n');
-    }
-    output
+) -> Result<String, DbError> {
+    let settings = ExportSettings {
+        schema: target.schema.to_owned(),
+        ..ExportSettings::new(
+            ExportFormat::SqlInsert,
+            target.table,
+            driver_type_from_name(target.driver),
+        )
+    };
+    String::from_utf8(write_rows(columns, rows, settings)?)
+        .map_err(|error| DbError::Internal(format!("SQL export is not UTF-8: {error}")))
 }
 
-pub fn format_result_copy<'a, R: AsRef<[ExportCell<'a>]>>(
-    columns: &[ExportColumn<'a>],
-    rows: &[R],
-    table: &str,
-    driver: &str,
-) -> String {
-    let dialect = DriverDialect::from_name(driver);
-    let cols = columns
-        .iter()
-        .map(|col| dialect.quote_identifier(col.name))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let mut output = format!("COPY {} ({cols}) FROM stdin;\n", dialect.quote_identifier(table));
-    for row in rows {
-        let cells = row.as_ref();
-        let line = (0..columns.len())
-            .map(|col_idx| format_cell_copy_field(cells.get(col_idx).unwrap_or(&ExportCell::Null)))
-            .collect::<Vec<_>>()
-            .join("\t");
-        output.push_str(&line);
-        output.push('\n');
-    }
-    output.push_str("\\.\n");
-    output
-}
-
-fn format_cell_copy_field(cell: &ExportCell<'_>) -> String {
+pub(super) fn format_cell_copy_field(cell: &ExportCell<'_>) -> String {
     match cell {
         ExportCell::Null => NULL_SENTINEL.to_owned(),
         ExportCell::Bool(value) => if *value { "t" } else { "f" }.to_owned(),

@@ -308,7 +308,8 @@ fn wave1_result_export_formats_and_driver_quoting() {
             table: "users",
             driver: "mysql",
         },
-    );
+    )
+    .expect("sql export");
     assert!(
         mysql_insert.contains("INSERT INTO `app`.`users` (`id`, `name`, `active`)"),
         "{mysql_insert}"
