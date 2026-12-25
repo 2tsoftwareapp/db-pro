@@ -51,6 +51,12 @@ pub enum UiCommand {
         schema: String,
         table: String,
     },
+    /// Build one script that recreates every object of a schema. Answers with `TableDdlLoaded`.
+    LoadSchemaDdl {
+        request_id: RequestId,
+        connection_id: String,
+        schema: String,
+    },
     /// Read the server catalogs that decide whether PL/pgSQL routine debugging is
     /// possible on this connection (#252). Catalog-only: it installs nothing.
     ProbeRoutineDebug {

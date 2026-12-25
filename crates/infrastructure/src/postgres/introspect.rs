@@ -49,11 +49,23 @@ fn is_transient_catalog_error(error: &DbError) -> bool {
     .any(|marker| message.contains(marker))
 }
 
-// cc-scan:allow COMPLEXITY — classifier/dispatch ladder — one case per branch
+// cc-scan:allow COMPLEXITY,LONG_FUNCTION — one linear step per catalog query
 async fn run_introspection_once(pool: &sqlx::PgPool) -> Result<IntrospectResult, DbError> {
     // Run independent introspection queries in parallel
     // cc-scan:allow LINE_TOO_LONG — literal must not wrap
-    let (schemas, tables, raw_cols, primary_keys, indexes, foreign_keys, check_constraints, views, triggers, functions) = tokio::join!(
+    let (
+        schemas,
+        tables,
+        raw_cols,
+        primary_keys,
+        indexes,
+        foreign_keys,
+        check_constraints,
+        views,
+        triggers,
+        functions,
+        sequences,
+    ) = tokio::join!(
         introspect_schemas(pool),
         introspect_tables(pool),
         introspect_columns_raw(pool),
@@ -64,6 +76,7 @@ async fn run_introspection_once(pool: &sqlx::PgPool) -> Result<IntrospectResult,
         introspect_views(pool),
         introspect_triggers(pool),
         introspect_functions(pool),
+        introspect_sequences(pool),
     );
 
     let schemas = schemas?;
@@ -76,6 +89,7 @@ async fn run_introspection_once(pool: &sqlx::PgPool) -> Result<IntrospectResult,
     let views = views?;
     let triggers = triggers?;
     let functions = functions?;
+    let sequences = sequences?;
 
     // Build PK column set from already-fetched primary_keys (no extra query)
     let (pk_column_set, unique_column_set) = column_flag_sets(&primary_keys, &indexes);
@@ -92,6 +106,7 @@ async fn run_introspection_once(pool: &sqlx::PgPool) -> Result<IntrospectResult,
         views,
         triggers,
         functions,
+        sequences,
         table_definition_sql: Vec::new(),
     })
 }
@@ -996,6 +1011,58 @@ async fn introspect_functions(pool: &sqlx::PgPool) -> Result<Vec<Function>, DbEr
                 volatility,
                 security_definer,
                 parameters: parse_routine_parameters(&argument_list),
+            })
+        })
+        .collect()
+}
+
+/// Sequences, with the column that owns each one.
+///
+/// `deptype = 'a'` is `OWNED BY` (serial columns); `deptype = 'i'` is an identity
+/// column, whose sequence PostgreSQL refuses to drop on its own.
+// cc-scan:allow LONG_FUNCTION — one catalog query plus its row mapping
+async fn introspect_sequences(pool: &sqlx::PgPool) -> Result<Vec<Sequence>, DbError> {
+    let rows = sqlx::query(
+        r#"
+        SELECT
+            n.nspname AS schema_name,
+            c.relname AS sequence_name,
+            format_type(s.seqtypid, NULL) AS data_type,
+            format(
+                E'CREATE SEQUENCE %I.%I\n    AS %s\n    INCREMENT BY %s\n    MINVALUE %s\n    MAXVALUE %s\n    START WITH %s\n    CACHE %s%s;',
+                n.nspname, c.relname, format_type(s.seqtypid, NULL), s.seqincrement, s.seqmin, s.seqmax,
+                s.seqstart, s.seqcache, CASE WHEN s.seqcycle THEN E'\n    CYCLE' ELSE '' END
+            ) AS definition,
+            CASE WHEN a.attname IS NOT NULL
+                THEN format('%I.%I.%I', tn.nspname, t.relname, a.attname)
+            END AS owned_by,
+            COALESCE(d.deptype = 'i', false) AS is_identity
+        FROM pg_sequence s
+        JOIN pg_class c ON c.oid = s.seqrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        LEFT JOIN pg_depend d
+          ON d.classid = 'pg_class'::regclass AND d.objid = c.oid
+         AND d.refclassid = 'pg_class'::regclass AND d.refobjsubid > 0 AND d.deptype IN ('a', 'i')
+        LEFT JOIN pg_class t ON t.oid = d.refobjid
+        LEFT JOIN pg_namespace tn ON tn.oid = t.relnamespace
+        LEFT JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
+        WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast') AND n.nspname !~ '^pg_(toast_)?temp'
+        ORDER BY n.nspname, c.relname
+        "#,
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(crate::error::from_sqlx)?;
+
+    rows.into_iter()
+        .map(|row| -> Result<Sequence, DbError> {
+            Ok(Sequence {
+                name: required_string(&row, "sequence_name")?,
+                schema: required_string(&row, "schema_name")?,
+                data_type: optional_string(&row, "data_type")?.unwrap_or_default(),
+                definition: optional_string(&row, "definition")?.unwrap_or_default(),
+                owned_by: optional_string(&row, "owned_by")?,
+                identity: row.try_get::<bool, _>("is_identity").unwrap_or(false),
             })
         })
         .collect()

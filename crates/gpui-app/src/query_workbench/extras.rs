@@ -1,4 +1,4 @@
-//! Explain plan and table DDL requests.
+//! Explain plan and schema DDL requests.
 
 use std::rc::Rc;
 
@@ -77,16 +77,16 @@ impl QueryWorkbench {
         self.extras.explain = Some(explain);
     }
 
-    pub(super) fn load_table_ddl(&mut self, schema: String, table: String) {
+    /// Loads a script that recreates `schema`; it opens in a new tab.
+    pub(super) fn load_schema_ddl(&mut self, schema: String) {
         if self.extras.ddl_request.is_some() {
             return;
         }
         let request_id = self.bridge.next_request_id();
-        let command = UiCommand::LoadTableDdl {
+        let command = UiCommand::LoadSchemaDdl {
             request_id,
             connection_id: self.connection.id.clone(),
             schema,
-            table,
         };
         if self.bridge.send(command).is_ok() {
             self.extras.ddl_request = Some(request_id);

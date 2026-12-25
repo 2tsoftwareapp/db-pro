@@ -229,7 +229,7 @@ fn sanitize_file_stem(raw: &str) -> String {
     }
 }
 
-const WORKBENCH_EXPORT_FORMATS: [ExportFormat; 6] = [
+pub(super) const WORKBENCH_EXPORT_FORMATS: [ExportFormat; 6] = [
     ExportFormat::Csv,
     ExportFormat::Tsv,
     ExportFormat::Json,

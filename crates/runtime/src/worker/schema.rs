@@ -96,6 +96,17 @@ impl Worker {
         let _ = self.event_tx.send(event).await;
     }
 
+    pub(super) async fn load_schema_ddl(&self, request_id: RuntimeRequestId, connection_id: String, schema: String) {
+        let event = match self.runtime.schema_api().schema_ddl(&connection_id, &schema).await {
+            Ok(sql) => RuntimeEvent::TableDdlLoaded { request_id, sql },
+            Err(error) => RuntimeEvent::Failed {
+                request_id,
+                message: error.message,
+            },
+        };
+        let _ = self.event_tx.send(event).await;
+    }
+
     pub(super) fn probe_routine_debug(&self, request_id: RuntimeRequestId, connection_id: String) {
         let schema_api = self.runtime.schema_api();
         let event_tx = self.event_tx.clone();

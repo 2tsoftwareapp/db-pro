@@ -4,7 +4,7 @@ use std::{fs, path::Path};
 
 /// Hand-written `px(..)` sizes still present outside the theme and token files.
 /// Only lower this number: new sizes belong in `db-pro-design-tokens`.
-const PX_LITERAL_BUDGET: usize = 532;
+const PX_LITERAL_BUDGET: usize = 505;
 
 fn sources(dir: &Path, files: &mut Vec<(String, String)>) {
     for entry in fs::read_dir(dir).expect("readable source directory") {

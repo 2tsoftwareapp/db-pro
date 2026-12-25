@@ -18,7 +18,7 @@ fn key_of(preview: &TableDataPreview) -> TableTabKey {
     (preview.schema.clone(), preview.table.clone())
 }
 
-fn has_unsaved_edits(preview: &TableDataPreview) -> bool {
+pub(super) fn has_unsaved_edits(preview: &TableDataPreview) -> bool {
     preview.edit.staged_count() > 0 || preview.edit.has_open_draft() || preview.edit.is_pending()
 }
 

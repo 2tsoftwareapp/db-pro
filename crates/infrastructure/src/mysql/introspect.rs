@@ -72,6 +72,7 @@ impl MySqlIntrospect {
             views,
             triggers,
             functions,
+            sequences: Vec::new(),
             table_definition_sql: Vec::new(),
         })
     }

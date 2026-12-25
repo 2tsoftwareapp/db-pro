@@ -72,6 +72,7 @@ fn sample_schema_summary() -> UiSchemaSummary {
         views: vec![],
         triggers: vec![],
         functions: vec![],
+        sequences: vec![],
     }
 }
 
