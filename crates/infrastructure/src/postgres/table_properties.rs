@@ -181,6 +181,7 @@ fn foreign_key(row: ForeignKeyRow) -> ForeignKeyProperties {
         spec: row.spec,
         indexed: row.indexed,
         locked: locked.map(str::to_owned),
+        from_parent: row.from_parent,
     }
 }
 
@@ -231,6 +232,7 @@ fn trigger(row: TriggerRow) -> TriggerProperties {
         },
         definition: row.definition,
         locked: locked.map(str::to_owned),
+        from_parent: row.from_parent,
     }
 }
 

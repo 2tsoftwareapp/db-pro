@@ -42,6 +42,17 @@ pub fn plan_design(target: &DesignTarget, changes: &[StagedChange]) -> Result<De
     Ok(plan)
 }
 
+/// Refreshes the planner statistics of the table.
+pub fn plan_analyze(target: &DesignTarget) -> Result<DesignPlan, String> {
+    if let Some(blocker) = TableSection::Statistics.edit_blocker(target.driver) {
+        return Err(blocker.to_owned());
+    }
+    Ok(DesignPlan {
+        transactional: vec![format!("ANALYZE {}", sql_text::table(target))],
+        ..DesignPlan::default()
+    })
+}
+
 /// Plans one change on its own.
 fn plan_change(target: &DesignTarget, staged: &StagedChange) -> Result<DesignPlan, String> {
     if let Some(blocker) = section_of(&staged.change).edit_blocker(target.driver) {

@@ -126,6 +126,7 @@ mod table_links;
 mod table_matview_refresh;
 mod table_matview_refresh_view;
 mod table_pages;
+mod table_properties;
 mod table_review_actions;
 mod table_row_panel;
 mod table_row_panel_view;
@@ -852,6 +853,9 @@ impl QueryWorkbench {
             .as_ref()
             .filter(|_| self.schema_diagram_focus.is_none())
         {
+            if let Some(staged) = preview.properties.status_summary() {
+                return Some(format!("{}.{} · {staged}", preview.schema, preview.table));
+            }
             return Some(table_status_summary(preview));
         }
         if self.schema_diagram_focus.is_some() {

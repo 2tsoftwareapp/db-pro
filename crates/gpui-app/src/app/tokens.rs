@@ -387,3 +387,43 @@ pub(crate) fn import_mapping_type_width() -> Pixels {
 pub(crate) fn import_mapping_check_width() -> Pixels {
     px(scale::IMPORT_MAPPING_CHECK_WIDTH)
 }
+
+pub(crate) fn properties_wide_window() -> Pixels {
+    px(scale::PROPERTIES_WIDE_WINDOW)
+}
+
+pub(crate) fn properties_nav_width() -> Pixels {
+    px(scale::PROPERTIES_NAV_WIDTH)
+}
+
+pub(crate) fn properties_inspector_width() -> Pixels {
+    px(scale::PROPERTIES_INSPECTOR_WIDTH)
+}
+
+pub(crate) fn properties_filter_width() -> Pixels {
+    px(scale::PROPERTIES_FILTER_WIDTH)
+}
+
+pub(crate) fn properties_row_height() -> Pixels {
+    px(scale::PROPERTIES_ROW_HEIGHT)
+}
+
+pub(crate) fn properties_number_width() -> Pixels {
+    px(scale::PROPERTIES_NUMBER_WIDTH)
+}
+
+pub(crate) fn properties_code_height() -> Pixels {
+    px(scale::PROPERTIES_CODE_HEIGHT)
+}
+
+pub(crate) fn properties_bar_height() -> Pixels {
+    px(scale::PROPERTIES_BAR_HEIGHT)
+}
+
+pub(crate) fn properties_review_width() -> Pixels {
+    px(scale::PROPERTIES_REVIEW_WIDTH)
+}
+
+pub(crate) fn properties_review_sql_height() -> Pixels {
+    px(scale::PROPERTIES_REVIEW_SQL_HEIGHT)
+}

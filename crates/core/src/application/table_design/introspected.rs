@@ -145,6 +145,7 @@ fn foreign_keys(
             spec: foreign_key_spec(key),
             indexed,
             locked: None,
+            from_parent: false,
         }
     })
     .collect()
@@ -236,6 +237,7 @@ fn trigger_properties(trigger: &Trigger) -> TriggerProperties {
             })
         },
         definition: trigger.definition.clone(),
+        from_parent: false,
     }
 }
 

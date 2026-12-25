@@ -153,6 +153,8 @@ pub struct ForeignKeyProperties {
     pub indexed: bool,
     /// Why the key cannot be edited without losing part of it.
     pub locked: Option<String>,
+    /// Belongs to the partitioned parent, so it cannot be dropped here either.
+    pub from_parent: bool,
 }
 
 /// A foreign key of another table that points at this one.
@@ -240,7 +242,10 @@ pub struct TriggerProperties {
     pub spec: TriggerSpec,
     /// `CREATE TRIGGER` text from the server.
     pub definition: String,
+    /// Why the trigger cannot be edited without losing part of it.
     pub locked: Option<String>,
+    /// Belongs to the partitioned parent, so it cannot be dropped here either.
+    pub from_parent: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

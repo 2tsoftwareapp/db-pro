@@ -23,12 +23,19 @@ enum ViewTab {
 }
 
 /// Every table shows these; `kind` adds Definition (view/materialized view)
-/// and Refresh (materialized view only) between Diagram and DDL.
+/// and Refresh (materialized view only) between Diagram and DDL. A base table
+/// (`kind` is `None`) gets the editable Properties tab instead of the
+/// read-only Structure tab that views and foreign tables use.
 fn view_tabs(kind: Option<RelationKind>) -> Vec<ViewTab> {
+    let structure_or_properties = if kind.is_none() {
+        ViewTab::Mode(TablePreviewMode::Properties)
+    } else {
+        ViewTab::Mode(TablePreviewMode::Structure)
+    };
     let mut tabs = vec![
         ViewTab::Mode(TablePreviewMode::Data),
         ViewTab::Mode(TablePreviewMode::Record),
-        ViewTab::Mode(TablePreviewMode::Structure),
+        structure_or_properties,
         ViewTab::Diagram,
     ];
     if matches!(kind, Some(RelationKind::View | RelationKind::MaterializedView)) {
@@ -55,6 +62,7 @@ impl ViewTab {
             Self::Mode(TablePreviewMode::Data) => LucideIcon::Table,
             Self::Mode(TablePreviewMode::Record) => LucideIcon::Rows3,
             Self::Mode(TablePreviewMode::Structure) => LucideIcon::SlidersHorizontal,
+            Self::Mode(TablePreviewMode::Properties) => LucideIcon::SlidersHorizontal,
             Self::Mode(TablePreviewMode::Ddl) => LucideIcon::Code,
             Self::Mode(TablePreviewMode::Profile) => LucideIcon::ChartPie,
             Self::Mode(TablePreviewMode::Definition) => LucideIcon::FileCode,

@@ -554,6 +554,13 @@ fn a_batch_runs_in_dependency_order() {
 }
 
 #[test]
+fn analyze_quotes_the_table_and_needs_a_supported_engine() {
+    let plan = plan_analyze(&target(DriverType::SQLite)).expect("plan");
+    assert_eq!(plan.transactional, ["ANALYZE \"shop\".\"orders\""]);
+    assert!(plan_analyze(&target(DriverType::Oracle)).is_err());
+}
+
+#[test]
 fn an_error_names_the_change_it_belongs_to() {
     let spec = IndexSpec {
         keys: String::new(),

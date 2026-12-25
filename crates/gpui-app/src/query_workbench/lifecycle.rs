@@ -25,7 +25,7 @@ impl QueryWorkbench {
         if self.export_run.is_some() {
             return Some("Wait for the running export to finish, or stop it, before closing this connection.");
         }
-        if self.sidebar.destroy_run.is_some() {
+        if self.sidebar.destroy_run.is_some() || self.is_table_design_running() {
             return Some("Wait for the running schema change to finish before closing this connection.");
         }
         if self.schema_diagram_layout_save_request.is_some() {
@@ -50,8 +50,6 @@ impl QueryWorkbench {
 
     pub(crate) fn has_unsaved_workspace_changes(&self, cx: &App) -> bool {
         self.tabs.iter().any(|tab| tab.is_dirty(cx))
-            || self
-                .all_table_previews()
-                .any(|preview| preview.edit.staged_count() > 0 || preview.edit.has_open_draft())
+            || self.all_table_previews().any(super::table_tabs::has_unsaved_edits)
     }
 }
