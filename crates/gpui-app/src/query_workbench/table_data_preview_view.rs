@@ -16,6 +16,8 @@ use gpui_kit::{
 use super::table_data_ddl_view::render_table_ddl_body;
 use super::table_data_preview::{TableDataPreview, TablePreviewMode};
 use super::table_data_profile_view::render_table_profile_view;
+use super::table_matview_refresh_view::render_matview_refresh_body;
+use super::table_view_definition_view::render_view_definition_body;
 use super::{
     table_data_edit_view::{prepare_editor, render_controls},
     table_data_filter_view::render_table_data_filter,
@@ -38,6 +40,18 @@ impl QueryWorkbench {
         preview.sync_filter_columns(cx);
         prepare_editor(preview, window, cx);
         table_data_preview::ensure_table_state(preview, read_only, window, cx);
+        if matches!(
+            self.table_preview.as_ref().map(|preview| preview.mode),
+            Some(TablePreviewMode::Definition)
+        ) {
+            self.ensure_view_definition_editor(window, cx);
+        }
+        if matches!(
+            self.table_preview.as_ref().map(|preview| preview.mode),
+            Some(TablePreviewMode::Refresh)
+        ) {
+            self.ensure_matview_refresh(window, cx);
+        }
 
         let Some(preview) = self.table_preview.as_ref() else {
             return div().into_any_element();
@@ -51,6 +65,8 @@ impl QueryWorkbench {
             TablePreviewMode::Ddl => render_table_ddl_body(preview, &self.connection.driver, header, cx),
             TablePreviewMode::Structure => mode_body(header, render_table_structure(preview, cx)),
             TablePreviewMode::Data | TablePreviewMode::Record => self.render_preview_data_body(preview, header, cx),
+            TablePreviewMode::Definition => render_view_definition_body(preview, header, cx),
+            TablePreviewMode::Refresh => render_matview_refresh_body(preview, header, cx),
         };
         div()
             .flex()

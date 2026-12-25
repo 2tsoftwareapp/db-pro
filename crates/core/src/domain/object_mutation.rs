@@ -120,7 +120,13 @@ pub struct ViewDefinition {
     pub name: String,
     pub select_sql: String,
     pub materialized: bool,
+    /// `Alter` on a non-materialized view: use `CREATE OR REPLACE VIEW` instead
+    /// of `DROP` + `CREATE`. Ignored for materialized views, which PostgreSQL
+    /// has no `CREATE OR REPLACE` for and always get `DROP` + `CREATE`.
     pub replace: bool,
+    /// `Refresh` on a materialized view: `REFRESH MATERIALIZED VIEW CONCURRENTLY`.
+    #[serde(default)]
+    pub concurrently: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
