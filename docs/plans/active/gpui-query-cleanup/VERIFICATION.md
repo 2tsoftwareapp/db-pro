@@ -8,7 +8,7 @@ Baseline: `main` @ 379a7c6, clippy clean, 238 `db-pro-gpui` tests pass.
 | `cargo clippy --workspace --all-targets -- -D warnings` | clean |
 | `cargo test -p db-pro-gpui` | 243 pass, 0 fail |
 | `cargo test --all --no-fail-fast -- --include-ignored` with the CI fixtures | 1468 pass, 2 fail |
-| `python3 tools/cc-scan.py . --fail-on error` | pass with `cda44f6` from PR #664 (`main` fails with 3 errors) |
+| `python3 tools/cc-scan.py . --fail-on error` | pass (the baseline failed with 3 errors, fixed by PR #664) |
 | `python3 -m unittest discover -s scripts/release/tests` | 8 pass |
 
 The two failures:

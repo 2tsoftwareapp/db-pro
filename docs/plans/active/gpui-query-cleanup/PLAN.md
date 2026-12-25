@@ -24,7 +24,7 @@ CI was already failing on `main`, so its repairs are included as separate commit
 ## Out of scope
 
 - `activity_rail.rs`, `islands_shell.rs`, `status_bar.rs`: rewritten on the app shell branch.
-- `islands_welcome_center.rs`, `workspace_tabs_view.rs`: only carry commit `cda44f6` from PR #664, because `cc-scan` fails on `main` without it.
+- `islands_welcome_center.rs`, `workspace_tabs_view.rs`: already split in PR #664.
 - Runtime, protocol and database behavior.
 
 ## Provider
