@@ -44,8 +44,11 @@ impl SqlDialect for PostgresDialect {
     /// temporal values are sent as text and cast by the server. That keeps the
     /// column's own operators, and reads a time without a zone the way psql does.
     fn filter_operand(&self, placeholder: &str, data_type: &str, param: QueryParam) -> (String, QueryParam) {
-        let (QueryParam::Text(text) | QueryParam::DateTime(text) | QueryParam::Time(text)) = param else {
-            return (placeholder.to_owned(), param);
+        let text = match param {
+            QueryParam::Text(text) | QueryParam::DateTime(text) | QueryParam::Time(text) => text,
+            // NaN and Infinity have no native numeric bind form either.
+            QueryParam::Decimal(text) if super::query_mapper::is_special_decimal(&text) => text,
+            param => return (placeholder.to_owned(), param),
         };
         let operand = super::type_cast::text_cast(placeholder, data_type).unwrap_or_else(|| placeholder.to_owned());
         (operand, QueryParam::Text(text))

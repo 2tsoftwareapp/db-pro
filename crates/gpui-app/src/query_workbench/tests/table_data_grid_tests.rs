@@ -90,3 +90,33 @@ fn tsv_round_trip_preserves_tabs_quotes_and_newlines() {
     );
     assert_eq!(parse_tsv("a\t"), vec![vec![String::from("a"), String::new()]]);
 }
+
+#[test]
+fn ticked_rows_win_over_the_selected_cells() {
+    let mut selection = GridSelection::default();
+    selection.select_cell(4, 1, false, false);
+    assert_eq!(selection.target_rows(), [4]);
+    selection.toggle_checked(2);
+    selection.toggle_checked(0);
+    assert_eq!(selection.target_rows(), [0, 2]);
+    selection.toggle_checked(0);
+    selection.toggle_checked(2);
+    assert_eq!(selection.target_rows(), [4]);
+}
+
+#[test]
+fn moving_between_cells_keeps_the_ticks() {
+    let mut selection = GridSelection::default();
+    selection.toggle_checked(2);
+    selection.select_cell(4, 1, false, false);
+    assert_eq!(selection.target_rows(), [2]);
+}
+
+#[test]
+fn hidden_ticks_do_not_count_as_shown_ones() {
+    let mut selection = GridSelection::default();
+    selection.set_checked([1, 5, 7]);
+    assert_eq!(selection.checked_among([0, 1, 2]), 1);
+    assert_eq!(selection.checked_among([5, 7]), 2);
+    assert_eq!(selection.checked_among([]), 0);
+}

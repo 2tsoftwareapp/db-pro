@@ -273,7 +273,9 @@ pub fn translate_command(command: UiCommand) -> Option<RuntimeCommand> {
         | UiCommand::DiffTableDataKeyed { .. }
         | UiCommand::CancelQuery { .. }
         | UiCommand::RequestSqlPrediction { .. }
-        | UiCommand::CancelSqlPrediction { .. } => translate_execution_command(command),
+        | UiCommand::CancelSqlPrediction { .. }
+        | UiCommand::RequestTableFill { .. }
+        | UiCommand::CancelTableFill { .. } => translate_execution_command(command),
     }
 }
 
@@ -746,7 +748,9 @@ pub(crate) fn translate_execution_command(command: UiCommand) -> Option<RuntimeC
         | UiCommand::ExplainQuery { .. }
         | UiCommand::CancelQuery { .. }
         | UiCommand::RequestSqlPrediction { .. }
-        | UiCommand::CancelSqlPrediction { .. } => map_query_exec_command(command),
+        | UiCommand::CancelSqlPrediction { .. }
+        | UiCommand::RequestTableFill { .. }
+        | UiCommand::CancelTableFill { .. } => map_query_exec_command(command),
         UiCommand::Backup { .. } | UiCommand::Restore { .. } => map_backup_command(command),
         UiCommand::MonitoringSnapshot { .. }
         | UiCommand::MonitoringCancelBackend { .. }
@@ -865,6 +869,13 @@ fn map_query_exec_command(command: UiCommand) -> Option<RuntimeCommand> {
             },
         }),
         UiCommand::CancelSqlPrediction { request_id } => Some(RuntimeCommand::CancelSqlPrediction {
+            request_id: runtime_request_id(request_id),
+        }),
+        UiCommand::RequestTableFill { request_id, fill } => Some(RuntimeCommand::RequestTableFill {
+            request_id: runtime_request_id(request_id),
+            fill,
+        }),
+        UiCommand::CancelTableFill { request_id } => Some(RuntimeCommand::CancelTableFill {
             request_id: runtime_request_id(request_id),
         }),
         _ => None,
