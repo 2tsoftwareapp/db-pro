@@ -251,63 +251,71 @@ impl MigrationShell {
         }
     }
 
+    fn render_driver_card(
+        &self,
+        driver: UiDriver,
+        name: &'static str,
+        detail: &'static str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let key = name.split(" /").next().unwrap_or(name);
+        let accent = driver_accent_color(key, cx.theme());
+        div()
+            .id(name)
+            .flex()
+            .items_center()
+            .gap_2p5()
+            .p_2p5()
+            .rounded(cx.theme().radius_lg)
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(surface_card(cx.theme()))
+            .cursor_pointer()
+            .hover(|card| card.border_color(cx.theme().info))
+            .child(render_icon_tile(LucideIcon::Database, accent, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .text_size(tokens::welcome_ui())
+                            .font_medium()
+                            .truncate()
+                            .child(name),
+                    )
+                    .child(
+                        div()
+                            .text_size(tokens::welcome_caption())
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_color(cx.theme().muted_foreground)
+                            .truncate()
+                            .child(detail),
+                    ),
+            )
+            .child(
+                div()
+                    .px_1p5()
+                    .py_0p5()
+                    .rounded(cx.theme().radius)
+                    .bg(accent.opacity(0.15))
+                    .text_size(tokens::welcome_caption())
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_color(accent)
+                    .child(driver_short_tag(key)),
+            )
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                this.open_new_connection_with_driver(driver, None, window, cx);
+            }))
+            .into_any_element()
+    }
+
     fn render_driver_cards(&self, cx: &mut Context<Self>) -> AnyElement {
         let cards: Vec<AnyElement> = DRIVER_CARDS
             .into_iter()
-            .map(|(driver, name, detail)| {
-                let key = name.split(" /").next().unwrap_or(name);
-                let accent = driver_accent_color(key, cx.theme());
-                div()
-                    .id(name)
-                    .flex()
-                    .items_center()
-                    .gap_2p5()
-                    .p_2p5()
-                    .rounded(cx.theme().radius_lg)
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .bg(surface_card(cx.theme()))
-                    .cursor_pointer()
-                    .hover(|card| card.border_color(cx.theme().info))
-                    .child(render_icon_tile(LucideIcon::Database, accent, cx))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .child(
-                                div()
-                                    .text_size(tokens::welcome_ui())
-                                    .font_medium()
-                                    .truncate()
-                                    .child(name),
-                            )
-                            .child(
-                                div()
-                                    .text_size(tokens::welcome_caption())
-                                    .font_family(cx.theme().mono_font_family.clone())
-                                    .text_color(cx.theme().muted_foreground)
-                                    .truncate()
-                                    .child(detail),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .px_1p5()
-                            .py_0p5()
-                            .rounded(cx.theme().radius)
-                            .bg(accent.opacity(0.15))
-                            .text_size(tokens::welcome_caption())
-                            .font_family(cx.theme().mono_font_family.clone())
-                            .text_color(accent)
-                            .child(driver_short_tag(key)),
-                    )
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.open_new_connection_with_driver(driver, None, window, cx);
-                    }))
-                    .into_any_element()
-            })
+            .map(|(driver, name, detail)| self.render_driver_card(driver, name, detail, cx))
             .collect();
 
         let all = Button::new("welcome-all-sources")
@@ -336,13 +344,101 @@ impl MigrationShell {
             .into_any_element()
     }
 
-    fn render_quick_actions(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_quick_actions_list(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .flex_col()
+            .rounded(cx.theme().radius_lg)
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(surface_card(cx.theme()))
+            .overflow_hidden()
+            .child(render_quick_action(
+                "welcome-action-new",
+                cx,
+                Icon::new(LucideIcon::CirclePlus).text_color(cx.theme().info),
+                "Create new connection",
+                Some(shortcut_label("connection.new", cx)),
+                cx.listener(|this, _, window, cx| this.open_new_connection(window, cx)),
+            ))
+            .child(div().h_px().bg(cx.theme().border))
+            .child(render_quick_action(
+                "welcome-action-open-file",
+                cx,
+                Icon::new(LucideIcon::FolderOpen).text_color(cx.theme().warning),
+                "Open local SQLite file",
+                None,
+                cx.listener(|this, _, window, cx| this.open_local_database(window, cx)),
+            ))
+            .child(div().h_px().bg(cx.theme().border))
+            .child(render_quick_action(
+                "welcome-action-scratch",
+                cx,
+                Icon::new(LucideIcon::Terminal).text_color(cx.theme().cyan),
+                "New scratch SQL file",
+                None,
+                cx.listener(|this, _, _, cx| this.new_welcome_scratch(cx)),
+            ))
+            .child(div().h_px().bg(cx.theme().border))
+            .child(render_quick_action(
+                "welcome-action-palette",
+                cx,
+                Icon::new(LucideIcon::Search).text_color(cx.theme().magenta),
+                "Command palette",
+                Some(shortcut_label("palette.commands", cx)),
+                cx.listener(|this, _, window, cx| this.open_command_palette(window, cx)),
+            ))
+            .into_any_element()
+    }
+
+    fn render_saved_connections_summary(&self, cx: &Context<Self>) -> AnyElement {
         let saved = self.connections.as_ref().map_or(0, Vec::len);
         let title = if saved == 0 {
             "No saved connections"
         } else {
             "Saved connections"
         };
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .p_3()
+            .bg(surface_card(cx.theme()))
+            .rounded(cx.theme().radius_lg)
+            .border_1()
+            .border_dashed()
+            .border_color(cx.theme().border)
+            .child(
+                Icon::new(LucideIcon::Clock)
+                    .small()
+                    .text_color(cx.theme().muted_foreground),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .child(div().text_size(tokens::welcome_ui()).font_medium().child(title))
+                    .child(
+                        div()
+                            .text_size(tokens::welcome_caption())
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_color(cx.theme().muted_foreground)
+                            .child("Saved connections appear here"),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(tokens::welcome_caption())
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_color(cx.theme().muted_foreground)
+                    .child(format!("{saved} saved")),
+            )
+            .into_any_element()
+    }
+
+    fn render_quick_actions(&self, cx: &mut Context<Self>) -> AnyElement {
         let hint = div()
             .flex()
             .items_center()
@@ -361,90 +457,8 @@ impl MigrationShell {
             .flex_col()
             .gap_2()
             .child(render_column_heading("QUICK ACTIONS", hint, cx))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .rounded(cx.theme().radius_lg)
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .bg(surface_card(cx.theme()))
-                    .overflow_hidden()
-                    .child(render_quick_action(
-                        "welcome-action-new",
-                        cx,
-                        Icon::new(LucideIcon::CirclePlus).text_color(cx.theme().info),
-                        "Create new connection",
-                        Some(shortcut_label("connection.new", cx)),
-                        cx.listener(|this, _, window, cx| this.open_new_connection(window, cx)),
-                    ))
-                    .child(div().h_px().bg(cx.theme().border))
-                    .child(render_quick_action(
-                        "welcome-action-open-file",
-                        cx,
-                        Icon::new(LucideIcon::FolderOpen).text_color(cx.theme().warning),
-                        "Open local SQLite file",
-                        None,
-                        cx.listener(|this, _, window, cx| this.open_local_database(window, cx)),
-                    ))
-                    .child(div().h_px().bg(cx.theme().border))
-                    .child(render_quick_action(
-                        "welcome-action-scratch",
-                        cx,
-                        Icon::new(LucideIcon::Terminal).text_color(cx.theme().cyan),
-                        "New scratch SQL file",
-                        None,
-                        cx.listener(|this, _, _, cx| this.new_welcome_scratch(cx)),
-                    ))
-                    .child(div().h_px().bg(cx.theme().border))
-                    .child(render_quick_action(
-                        "welcome-action-palette",
-                        cx,
-                        Icon::new(LucideIcon::Search).text_color(cx.theme().magenta),
-                        "Command palette",
-                        Some(shortcut_label("palette.commands", cx)),
-                        cx.listener(|this, _, window, cx| this.open_command_palette(window, cx)),
-                    )),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .p_3()
-                    .bg(surface_card(cx.theme()))
-                    .rounded(cx.theme().radius_lg)
-                    .border_1()
-                    .border_dashed()
-                    .border_color(cx.theme().border)
-                    .child(
-                        Icon::new(LucideIcon::Clock)
-                            .small()
-                            .text_color(cx.theme().muted_foreground),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .flex()
-                            .flex_col()
-                            .child(div().text_size(tokens::welcome_ui()).font_medium().child(title))
-                            .child(
-                                div()
-                                    .text_size(tokens::welcome_caption())
-                                    .font_family(cx.theme().mono_font_family.clone())
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child("Saved connections appear here"),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_size(tokens::welcome_caption())
-                            .font_family(cx.theme().mono_font_family.clone())
-                            .text_color(cx.theme().muted_foreground)
-                            .child(format!("{saved} saved")),
-                    ),
-            )
+            .child(self.render_quick_actions_list(cx))
+            .child(self.render_saved_connections_summary(cx))
             .into_any_element()
     }
 }

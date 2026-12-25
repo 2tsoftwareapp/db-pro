@@ -8,7 +8,7 @@ Contents by platform
 --------------------
 macOS   : "DB Pro.app" - run it from this folder or drag it to Applications.
 Windows : db-pro-native.exe
-Linux   : db-pro-native
+Linux   : db-pro-gpui (tar.gz) or db-pro-v<version>-linux-x86_64.AppImage
 
 Every archive also contains LICENSE and THIRD_PARTY_NOTICES.md at its root.
 
@@ -19,8 +19,9 @@ macOS   : open "DB Pro.app". The build is unsigned and not notarized, so
           "Open", then confirm. This build is for Apple Silicon (arm64) only.
 Windows : run db-pro-native.exe. The build is unsigned, so SmartScreen may
           warn on first launch ("More info" > "Run anyway").
-Linux   : make the file executable if needed (chmod +x db-pro-native) and run
-          it. Requires an X11 or Wayland session with a working OpenGL driver,
+Linux   : make the file executable if needed (chmod +x db-pro-gpui or
+          chmod +x db-pro-v<version>-linux-x86_64.AppImage) and run it.
+          Requires an X11 or Wayland session with a working OpenGL driver,
           and a D-Bus Secret Service provider (for example gnome-keyring) to
           store connection secrets.
 

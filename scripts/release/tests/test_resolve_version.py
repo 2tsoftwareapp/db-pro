@@ -99,7 +99,7 @@ class ResolveVersionTests(unittest.TestCase):
             self.assert_rejected(Path(directory) / "missing.toml")
 
     def test_shipped_manifest_is_valid(self) -> None:
-        manifest = REPO_ROOT / "crates" / "native-app" / "Cargo.toml"
+        manifest = REPO_ROOT / "crates" / "gpui-app" / "Cargo.toml"
         with manifest.open("rb") as handle:
             expected = tomllib.load(handle)["package"]["version"]
         result = self.resolve(manifest)

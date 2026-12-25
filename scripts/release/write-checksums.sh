@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Generates SHA256SUMS.txt covering exactly the three v0.1 release archives.
+# Generates SHA256SUMS.txt covering the release artifacts.
 #
 # Usage: write-checksums.sh <version> <artifacts-dir> [output-file]
 #
@@ -36,8 +36,9 @@ if [[ ! -d "${artifacts_dir}" ]]; then
     exit 1
 fi
 
-# Exactly the v0.1 release contract: three portable archives, in a stable order.
+# Release artifacts in a stable sorted order.
 archives=(
+    "db-pro-v${version}-linux-x86_64.AppImage"
     "db-pro-v${version}-linux-x86_64.tar.gz"
     "db-pro-v${version}-macos-arm64.tar.gz"
     "db-pro-v${version}-windows-x86_64.zip"
@@ -82,9 +83,10 @@ tmp_file="${output_file}.tmp"
 ) > "${tmp_file}"
 mv "${tmp_file}" "${output_file}"
 
+expected_count="${#archives[@]}"
 entry_count="$(wc -l < "${output_file}" | tr -d '[:space:]')"
-if [[ "${entry_count}" != "3" ]]; then
-    echo "::error::expected 3 checksum entries, found ${entry_count}" >&2
+if [[ "${entry_count}" != "${expected_count}" ]]; then
+    echo "::error::expected ${expected_count} checksum entries, found ${entry_count}" >&2
     exit 1
 fi
 

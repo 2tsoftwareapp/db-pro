@@ -11,10 +11,11 @@ name: Release Build
 # see docs/release/0.1.0-packaging.md and docs/release/evidence/v01-06/.
 #
 # Release artifacts (exact names, produced by the package + checksums jobs):
-#   db-pro-v<version>-macos-arm64.tar.gz    -> "DB Pro.app" + README-INSTALL.txt + LICENSE + THIRD_PARTY_NOTICES.md
-#   db-pro-v<version>-windows-x86_64.zip    -> db-pro-gpui.exe + README-INSTALL.txt + LICENSE + THIRD_PARTY_NOTICES.md
-#   db-pro-v<version>-linux-x86_64.tar.gz   -> db-pro-gpui + README-INSTALL.txt + LICENSE + THIRD_PARTY_NOTICES.md
-#   SHA256SUMS.txt                          -> SHA-256 of those three archives
+#   db-pro-v<version>-macos-arm64.tar.gz       -> "DB Pro.app" + README-INSTALL.txt + LICENSE + THIRD_PARTY_NOTICES.md
+#   db-pro-v<version>-windows-x86_64.zip       -> db-pro-gpui.exe + README-INSTALL.txt + LICENSE + THIRD_PARTY_NOTICES.md
+#   db-pro-v<version>-linux-x86_64.tar.gz      -> db-pro-gpui + README-INSTALL.txt + LICENSE + THIRD_PARTY_NOTICES.md
+#   db-pro-v<version>-linux-x86_64.AppImage    -> AppImage bundle (db-pro-gpui + desktop entry + icon + notices)
+#   SHA256SUMS.txt                             -> SHA-256 of those four release artifacts
 #
 # This workflow builds and packages only. It runs with `contents: read`, uses no
 # secrets, creates no GitHub Release and pushes no tag.
@@ -548,6 +549,29 @@ jobs:
           echo "ARCHIVE_PATH=${archive}" >> "${GITHUB_ENV}"
           echo "ARCHIVE_NAME=$(basename "${archive}")" >> "${GITHUB_ENV}"
 
+      - name: Package AppImage (Linux)
+        if: matrix.platform == 'Linux'
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.resolve.outputs.app_version }}
+        run: |
+          set -euo pipefail
+          tool_dir="$(mktemp -d "${RUNNER_TEMP}/appimagetool.XXXXXX")"
+          tool_path="${tool_dir}/appimagetool-x86_64.AppImage"
+          curl -fsSL \
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage" \
+            -o "${tool_path}"
+          chmod 755 "${tool_path}"
+          appimage="$(APPIMAGETOOL="${tool_path}" bash scripts/release/package-linux-appimage.sh "${APP_VERSION}" "build-output/${{ matrix.binary_name }}" dist)"
+          test -f "${appimage}"
+          expected_appimage="db-pro-v${APP_VERSION}-linux-x86_64.AppImage"
+          if [[ "$(basename "${appimage}")" != "${expected_appimage}" ]]; then
+            echo "::error::AppImage name '$(basename "${appimage}")' does not match '${expected_appimage}'"
+            exit 1
+          fi
+          echo "APPIMAGE_PATH=${appimage}" >> "${GITHUB_ENV}"
+          echo "APPIMAGE_NAME=$(basename "${appimage}")" >> "${GITHUB_ENV}"
+
       - name: Package archive (Windows)
         if: matrix.platform == 'Windows'
         shell: pwsh
@@ -579,6 +603,15 @@ jobs:
         with:
           name: ${{ env.ARCHIVE_NAME }}
           path: ${{ env.ARCHIVE_PATH }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Linux AppImage
+        if: matrix.platform == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APPIMAGE_NAME }}
+          path: ${{ env.APPIMAGE_PATH }}
           if-no-files-found: error
           retention-days: 30
 
