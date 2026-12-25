@@ -28,3 +28,9 @@ None known.
 ## Fixed after review and CI
 - A complete table export did not check for an open transaction, so it could leave out uncommitted changes.
 - On SQLite a stopped export could be reported just before its unfinished file was removed.
+
+## Fixed from the reviewer's post-merge notes
+- "Selected rows" did not export ticked row checkboxes from the bulk-edit screen, only cells with
+  a selected cell.
+- Opening Export while the add/bulk-edit/AI Fill row panel was open stacked both panels beside the
+  grid.

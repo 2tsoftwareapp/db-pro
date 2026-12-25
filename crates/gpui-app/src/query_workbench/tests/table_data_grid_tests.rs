@@ -130,3 +130,13 @@ fn hidden_ticks_do_not_count_as_shown_ones() {
     assert_eq!(selection.checked_among([5, 7]), 2);
     assert_eq!(selection.checked_among([]), 0);
 }
+
+#[test]
+fn ticked_rows_are_exported_over_a_touched_cell() {
+    let mut selection = GridSelection::default();
+    selection.select_cell(4, 1, false, false);
+    assert_eq!(selection.picked_rows().into_iter().collect::<Vec<_>>(), [4]);
+    selection.toggle_checked(2);
+    selection.toggle_checked(0);
+    assert_eq!(selection.picked_rows().into_iter().collect::<Vec<_>>(), [0, 2]);
+}
