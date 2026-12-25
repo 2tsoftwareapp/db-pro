@@ -1,7 +1,8 @@
 # Checklist
 
-- [x] Tách 7 hàm trong phạm vi
-- [x] Test cho phím mũi tên, phím chính, bước chuyển record và khớp phím tắt
+- [x] Split the seven functions in scope
+- [x] Tests for arrow keys, primary keys, record stepping and shortcut matching
 - [x] fmt, clippy, test
-- [x] So ảnh chụp trước và sau
-- [ ] Review độc lập
+- [x] Compare captures before and after
+- [x] Repair the CI failures already present on `main`
+- [ ] Independent review
