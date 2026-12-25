@@ -47,16 +47,20 @@ fn column_role(table: &TableProperties, column: &str) -> Cell {
         table
             .constraints
             .iter()
-            .any(|constraint| constraint.spec.kind == kind && uses(&constraint.spec.columns))
+            .find(|constraint| constraint.spec.kind == kind && uses(&constraint.spec.columns))
     };
-    if key_of(ConstraintKind::PrimaryKey) {
+    if key_of(ConstraintKind::PrimaryKey).is_some() {
         return Cell::tag("PRIMARY KEY", Tone::Warning);
     }
     if let Some(key) = table.foreign_keys.iter().find(|key| uses(&key.spec.columns)) {
         return Cell::tag(format!("FK → {}", key.spec.ref_table), Tone::Primary);
     }
-    if key_of(ConstraintKind::Unique) {
-        return Cell::tag("UNIQUE", Tone::Info);
+    if let Some(key) = key_of(ConstraintKind::Unique) {
+        // One column of a wider key is not unique by itself.
+        return match key.spec.columns.len() {
+            0 | 1 => Cell::tag("UNIQUE", Tone::Info),
+            width => Cell::tag(format!("UNIQUE · {width} cols"), Tone::Info),
+        };
     }
     Cell::text("—", Tone::Muted)
 }
@@ -131,18 +135,15 @@ pub(super) fn foreign_key_cells(spec: &ForeignKeySpec, indexed: bool) -> Vec<Cel
     } else {
         Cell::tag("NOT INDEXED", Tone::Warning)
     };
+    let mut target = format!("{}.{}", display_name(&spec.ref_schema), display_name(&spec.ref_table));
+    // Without columns the key points at the primary key of the target.
+    if !spec.ref_columns.is_empty() {
+        target.push_str(&format!(" ({})", display_names(&spec.ref_columns)));
+    }
     vec![
         Cell::text(&spec.name, Tone::Normal),
         Cell::text(display_names(&spec.columns), Tone::Primary),
-        Cell::text(
-            format!(
-                "{}.{} ({})",
-                display_name(&spec.ref_schema),
-                display_name(&spec.ref_table),
-                display_names(&spec.ref_columns)
-            ),
-            Tone::Info,
-        ),
+        Cell::text(target, Tone::Info),
         Cell::text(format!("{} / {}", spec.on_update, spec.on_delete), Tone::Normal),
         status,
     ]

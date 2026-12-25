@@ -13,6 +13,9 @@ use super::forms::{fields, is_visible, read, read_options, Field, FieldKind, For
 use super::model::{ObjectKey, ObjectSpec};
 use super::QueryWorkbench;
 
+/// Lists up to this long are read faster than searched.
+const SHORT_CHOICE: usize = 8;
+
 pub(super) type ChoiceState = SelectState<SearchableVec<String>>;
 
 pub(super) enum Control {
@@ -166,8 +169,9 @@ fn create_control(
         }
         FieldKind::Choice(options) => {
             let selected = options.iter().position(|option| *option == value).map(IndexPath::new);
+            let searchable = options.len() > SHORT_CHOICE;
             let options = SearchableVec::new(options.clone());
-            let select = cx.new(|cx| SelectState::new(options, selected, window, cx).searchable(true));
+            let select = cx.new(|cx| SelectState::new(options, selected, window, cx).searchable(searchable));
             subscriptions.push(cx.subscribe(
                 &select,
                 |workbench, _, event: &SelectEvent<SearchableVec<String>>, cx| {

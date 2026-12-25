@@ -223,8 +223,8 @@ fn render_form_title(state: &TablePropertiesState, form: &FormState) -> AnyEleme
         form.base().name().to_owned()
     };
     let tag = match state.staging.get(&form.key).map(|edit| edit.kind()) {
-        Some(StagedKind::Drop) => Cell::tag(StagedKind::Drop.label(), Tone::Danger),
-        Some(kind) => Cell::tag(kind.label(), Tone::Warning),
+        Some(StagedKind::Drop) => Cell::tag(StagedKind::Drop.label(form.key.list), Tone::Danger),
+        Some(kind) => Cell::tag(kind.label(form.key.list), Tone::Warning),
         None => Cell::tag(noun.to_uppercase(), Tone::Primary),
     };
     inspector_title(title, &tag)

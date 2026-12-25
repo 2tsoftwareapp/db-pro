@@ -73,7 +73,7 @@ impl QueryWorkbench {
                 .into_any_element(),
             Err(reason) => notice(reason.clone(), error_accent(cx.theme())),
         };
-        let notes = plan.as_ref().map(plan_notes).unwrap_or_default();
+        let notes = plan.as_ref().map(|plan| plan.notes.clone()).unwrap_or_default();
         div()
             .id("properties-review")
             .w(tokens::properties_review_width())
@@ -194,17 +194,4 @@ impl QueryWorkbench {
             })
             .into_any_element()
     }
-}
-
-/// The planner's notes, and how much of the script is undone when a statement fails.
-fn plan_notes(plan: &DesignPlan) -> Vec<String> {
-    let mut notes = plan.notes.clone();
-    if !plan.standalone.is_empty() {
-        notes.push(
-            "Statements marked CONCURRENTLY cannot be in a transaction. They run last, one at a time, and what ran \
-             before a failure stays applied."
-                .to_owned(),
-        );
-    }
-    notes
 }

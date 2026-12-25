@@ -260,8 +260,10 @@ pub(super) enum StagedKind {
 }
 
 impl StagedKind {
-    pub(super) fn label(self) -> &'static str {
+    pub(super) fn label(self, list: ObjectList) -> &'static str {
         match self {
+            Self::Create if list == ObjectList::Grants => "STAGED GRANT",
+            Self::Drop if list == ObjectList::Grants => "STAGED REVOKE",
             Self::Create => "STAGED CREATE",
             Self::Edit => "STAGED EDIT",
             Self::Drop => "STAGED DROP",

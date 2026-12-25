@@ -189,7 +189,7 @@ fn mark_staged(row: &mut ListRow, kind: StagedKind) {
         StagedKind::Create | StagedKind::Edit => Tone::Warning,
     };
     if let Some(cell) = status.and_then(|at| row.cells.get_mut(at)) {
-        *cell = Cell::tag(kind.label(), tone);
+        *cell = Cell::tag(kind.label(row.key.list), tone);
     }
     row.staged = Some(kind);
     row.groups.push(STAGED_GROUP.to_owned());

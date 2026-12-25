@@ -49,7 +49,9 @@ impl QueryWorkbench {
             .flex_1()
             .min_w_0()
             .min_h_0()
-            .when(!wide, |main| main.child(render_section_tabs(state, &table, cx)))
+            .when(!wide, |main| {
+                main.child(div().px_3().child(render_section_tabs(state, &table, cx)))
+            })
             .children(
                 state
                     .notice
@@ -98,6 +100,11 @@ impl QueryWorkbench {
         table: &TableProperties,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // The note above already says that this engine has no privileges.
+        let lists = match state.section {
+            TableSection::Permissions if table.access.is_none() => &[],
+            section => ObjectList::of_section(section),
+        };
         div()
             .flex()
             .flex_col()
@@ -105,7 +112,7 @@ impl QueryWorkbench {
             .min_h_0()
             .gap_3()
             .p_3()
-            .children(ObjectList::of_section(state.section).iter().map(|&list| {
+            .children(lists.iter().map(|&list| {
                 let shown = state
                     .lists
                     .get(list)

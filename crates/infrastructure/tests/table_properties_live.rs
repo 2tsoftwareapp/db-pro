@@ -173,7 +173,7 @@ GRANT INSERT ON $S."Orders" TO "$S Reader"
 ANALYZE $S."Orders"
 "#;
 
-fn find<'a, T>(items: &'a [T], matches: impl Fn(&T) -> bool) -> &'a T {
+fn find<T>(items: &[T], matches: impl Fn(&T) -> bool) -> &T {
     items.iter().find(|item| matches(item)).expect("object")
 }
 

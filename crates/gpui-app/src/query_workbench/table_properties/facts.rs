@@ -230,12 +230,12 @@ fn statistics(overview: &TableOverview) -> Vec<Fact> {
 }
 
 fn last_analyze(overview: &TableOverview) -> Fact {
-    let tone = if overview.statistics_are_stale() {
-        Tone::Warning
-    } else {
-        Tone::Success
-    };
+    let stale = overview.statistics_are_stale();
+    let tone = if stale { Tone::Warning } else { Tone::Success };
     let value = match overview.seconds_since_analyze {
+        Some(seconds) if overview.last_analyze.is_some() && stale => {
+            format!("{} · stale", age(seconds))
+        }
         Some(seconds) if overview.last_analyze.is_some() => age(seconds),
         _ => "Never".to_owned(),
     };
