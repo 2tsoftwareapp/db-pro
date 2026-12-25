@@ -38,6 +38,8 @@ impl QueryWorkbench {
             .flex()
             .flex_col()
             .gap_2()
+            .px_4()
+            .py_2()
             .child(
                 div()
                     .flex()

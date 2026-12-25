@@ -160,6 +160,7 @@ fn heuristics_ignore_nonfinite_provider_metrics() {
             actual_loops: Some(f64::NAN),
             shared_hit_blocks: None,
             shared_read_blocks: None,
+            detail: None,
             children: Vec::new(),
             findings: Vec::new(),
         },
@@ -256,4 +257,39 @@ fn sqlite_explain_groups_multiple_roots_under_a_plan_node() {
 fn sqlite_explain_rejects_non_row_arrays() {
     assert!(parse_sqlite_explain_json(&serde_json::json!([])).is_none());
     assert!(parse_sqlite_explain_json(&serde_json::json!([{ "Plan": {} }])).is_none());
+}
+
+#[test]
+fn postgres_nodes_say_what_they_work_on() {
+    let plan = parse_postgres_explain_str(
+        r#"[{"Plan": {"Node Type": "Sort", "Sort Key": ["a DESC", "b"], "Plans": [
+            {"Node Type": "Seq Scan", "Relation Name": "t", "Filter": "(a > 1)"},
+            {"Node Type": "Limit"}
+        ]}}]"#,
+    )
+    .unwrap();
+    assert_eq!(plan.root.detail.as_deref(), Some("Key: a DESC, b"));
+    assert_eq!(plan.root.children[0].detail.as_deref(), Some("Filter: (a > 1)"));
+    assert_eq!(plan.root.children[1].detail, None);
+}
+
+#[test]
+fn sqlite_nodes_keep_what_the_other_fields_do_not_say() {
+    let detail = |text: &str| {
+        let rows = serde_json::json!([{ "id": 1, "parent": 0, "detail": text }]);
+        parse_sqlite_explain_json(&rows).expect("parse").root.detail
+    };
+    assert_eq!(
+        detail("USE TEMP B-TREE FOR ORDER BY").as_deref(),
+        Some("TEMP B-TREE FOR ORDER BY")
+    );
+    assert_eq!(
+        detail("SEARCH c USING INTEGER PRIMARY KEY (rowid=?)").as_deref(),
+        Some("USING INTEGER PRIMARY KEY (rowid=?)")
+    );
+    assert_eq!(
+        detail("SEARCH orders USING INDEX idx_user (user_id=?)").as_deref(),
+        Some("(user_id=?)")
+    );
+    assert_eq!(detail("SCAN orders"), None);
 }

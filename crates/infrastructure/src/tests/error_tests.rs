@@ -47,3 +47,15 @@ fn sqlite_known_constraint_categories_remain_distinct() {
         assert!(matches!(error, DbError::ConstraintViolation { details } if details.constraint_type == expected));
     }
 }
+
+#[test]
+fn sqlite_prepare_error_points_at_the_unknown_column() {
+    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    connection.execute_batch("CREATE TABLE t (email TEXT);").unwrap();
+    let error = connection.prepare("SELECT 'é', emial FROM t").unwrap_err();
+    let error = from_rusqlite(error);
+    assert_eq!(error.code(), "QUERY_SYNTAX_ERROR");
+    assert!(error.to_string().contains("no such column: emial"), "{error}");
+    assert_eq!(error.position(), Some(13));
+    assert_eq!(error.sqlstate(), None);
+}

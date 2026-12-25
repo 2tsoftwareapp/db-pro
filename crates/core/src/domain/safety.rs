@@ -24,7 +24,7 @@ mod safety_split;
 #[path = "safety/safety_statement_ranges.rs"]
 mod safety_statement_ranges;
 
-pub use safety_statement_ranges::statement_range_at_byte_offset;
+pub use safety_statement_ranges::{statement_range_at_byte_offset, statement_ranges_for_driver};
 
 /// Classification of a SQL statement for safety enforcement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -282,11 +282,23 @@ pub fn translate_event(event: RuntimeEvent) -> Option<UiEvent> {
             total_rows,
         } => translate_table_data_loaded(request_id, result, total_rows),
         RuntimeEvent::QueryCancelled { request_id } => translate_query_cancelled(request_id),
-        RuntimeEvent::QueryFailedDetailed { request_id, error } => Some(UiEvent::QueryFailedDetailed {
+        RuntimeEvent::QueryFailedDetailed { request_id, error } => {
+            let server = error.server.map(|server| *server).unwrap_or_default();
+            Some(UiEvent::QueryFailedDetailed {
+                request_id: ui_request_id(request_id),
+                code: error.code,
+                message: error.message,
+                position: error.position,
+                sqlstate: server.sqlstate,
+                hint: server.hint,
+            })
+        }
+        RuntimeEvent::QueryStatementStarted {
+            request_id,
+            statement_index,
+        } => Some(UiEvent::QueryStatementStarted {
             request_id: ui_request_id(request_id),
-            code: error.code,
-            message: error.message,
-            position: error.position,
+            statement_index,
         }),
         RuntimeEvent::AgentProviderReady { provider, detail } => Some(UiEvent::AgentProviderReady { provider, detail }),
         RuntimeEvent::AgentFailed { request_id, message } => translate_agent_failed(request_id, message),
@@ -462,6 +474,7 @@ fn map_multi_query_output(output: db_pro_core::application::MultiQueryResult) ->
                 position: error.position,
                 detail: error.detail,
                 hint: error.hint,
+                sqlstate: error.sqlstate,
             }),
         });
         statements.sort_by_key(|statement| statement.statement_index);

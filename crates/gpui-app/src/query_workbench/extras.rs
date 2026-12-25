@@ -2,57 +2,66 @@
 
 use std::rc::Rc;
 
+use db_pro_core::domain::explain_plan::QueryPlan;
 use db_pro_protocol::{RequestId, UiCommand, UiEvent};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants, DropdownButton},
     menu::{PopupMenu, PopupMenuItem},
-    Disableable as _, Sizable as _,
+    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _,
 };
-use gpui_kit::{AnyElement, App, Context, IntoElement as _, Window};
+use gpui_kit::gpui::prelude::FluentBuilder as _;
+use gpui_kit::{AnyElement, App, Context, IntoElement as _, Styled as _, Window};
 
-use super::explain_view::{render_explain_panel, ExplainPanelActions};
-use super::{driver_type, QueryWorkbench};
+use super::{
+    driver_type,
+    execution_events::now_ms,
+    explain_view::{parse_explain_plan, plan_message},
+    result_state::{MessageTag, QueryMessage},
+    OutputTab, QueryWorkbench,
+};
 
 const CHANNEL_CLOSED: &str = "Runtime command channel is closed";
 
-struct Explain {
-    tab_id: String,
-    request: Option<RequestId>,
-    outcome: Option<Result<String, String>>,
+/// The latest plan of a tab. It stays next to the results until it is closed or
+/// another statement is explained.
+pub(super) struct TabPlan {
+    /// `§n` of the explained statement, when it is a whole statement.
+    pub(super) section: Option<usize>,
+    pub(super) analyze: bool,
+    pub(super) sql: String,
+    pub(super) request: Option<RequestId>,
+    pub(super) outcome: Option<Result<String, String>>,
+    pub(super) parsed: Option<Rc<QueryPlan>>,
 }
 
 #[derive(Default)]
 pub(super) struct Extras {
-    explain: Option<Explain>,
     ddl_request: Option<RequestId>,
     ddl_ready: Option<String>,
 }
 
-impl Extras {
-    pub(super) fn clear_plan(&mut self, tab_id: &str) {
-        if self.explain.as_ref().is_some_and(|explain| explain.tab_id == tab_id) {
-            self.explain = None;
-        }
-    }
-}
-
 impl QueryWorkbench {
-    fn explain(&mut self, analyze: bool, cx: &App) {
+    pub(super) fn explain(&mut self, analyze: bool, cx: &App) {
         let origin = self.origin_at_cursor(cx);
         let tab = self.active_tab();
-        let tab_id = tab.id.clone();
+        let mut plan = TabPlan {
+            section: None,
+            analyze,
+            sql: String::new(),
+            request: None,
+            outcome: None,
+            parsed: None,
+        };
+        if let Ok(origin) = &origin {
+            plan.section = origin.targets.first().map(|section| section.number);
+            plan.sql.clone_from(&origin.sql);
+        }
         let prepared = match (origin, driver_type(&self.connection.driver)) {
             (Err(message), _) => Err(message.to_owned()),
             (Ok(origin), _) if origin.sql.is_empty() => Err("Enter SQL before explaining it.".to_owned()),
             (Ok(origin), Some(driver)) => tab.query_parameters.prepare(origin, &self.connection.driver, driver),
             (Ok(_), None) => Err(format!("Unsupported database engine: {}", self.connection.driver)),
-        };
-        let schema = tab.query_schema.selected(cx);
-        let mut explain = Explain {
-            tab_id: tab_id.clone(),
-            request: None,
-            outcome: None,
         };
         match prepared {
             Ok(query) => {
@@ -63,18 +72,20 @@ impl QueryWorkbench {
                     sql: query.sql,
                     params: query.params,
                     analyze,
-                    schema,
-                    session_id: Some(tab_id),
+                    schema: tab.query_schema.selected(cx),
+                    session_id: Some(tab.id.clone()),
                 };
                 if self.bridge.send(command).is_ok() {
-                    explain.request = Some(request_id);
+                    plan.request = Some(request_id);
                 } else {
-                    explain.outcome = Some(Err(CHANNEL_CLOSED.to_owned()));
+                    plan.outcome = Some(Err(CHANNEL_CLOSED.to_owned()));
                 }
             }
-            Err(error) => explain.outcome = Some(Err(error)),
+            Err(error) => plan.outcome = Some(Err(error)),
         }
-        self.extras.explain = Some(explain);
+        let tab = self.active_tab_mut();
+        tab.plan = Some(plan);
+        tab.output_tab = OutputTab::Plan;
     }
 
     /// Loads a script that recreates `schema`; it opens in a new tab.
@@ -96,14 +107,13 @@ impl QueryWorkbench {
     }
 
     pub(super) fn on_extras_event(&mut self, event: &UiEvent) -> bool {
-        let explain_request = self.extras.explain.as_ref().and_then(|explain| explain.request);
         match event {
-            UiEvent::ExplainCompleted { request_id, plan } if explain_request == Some(*request_id) => {
-                self.finish_explain(Ok(plan.clone()));
+            UiEvent::ExplainCompleted { request_id, plan } => {
+                return self.finish_explain(*request_id, Ok(plan.clone()))
             }
-            UiEvent::QueryFailed { request_id, message } if explain_request == Some(*request_id) => {
-                self.finish_explain(Err(message.clone()));
-            }
+            UiEvent::QueryFailed { request_id, message } if self.finish_explain(*request_id, Err(message.clone())) => {}
+            UiEvent::QueryCancelled { request_id }
+                if self.finish_explain(*request_id, Err("Explain was cancelled.".to_owned())) => {}
             UiEvent::TableDdlLoaded { request_id, sql } if self.extras.ddl_request == Some(*request_id) => {
                 self.extras.ddl_request = None;
                 self.extras.ddl_ready = Some(sql.clone());
@@ -117,10 +127,42 @@ impl QueryWorkbench {
         true
     }
 
-    fn finish_explain(&mut self, outcome: Result<String, String>) {
-        if let Some(explain) = &mut self.extras.explain {
-            explain.request = None;
-            explain.outcome = Some(outcome);
+    /// Stores the outcome on the tab that asked for it. `false` when no tab did.
+    fn finish_explain(&mut self, request_id: RequestId, outcome: Result<String, String>) -> bool {
+        let Some(index) = self
+            .tabs
+            .iter()
+            .position(|tab| tab.plan.as_ref().is_some_and(|plan| plan.request == Some(request_id)))
+        else {
+            return false;
+        };
+        let Some(plan) = self.tabs[index].plan.as_mut() else {
+            return false;
+        };
+        plan.request = None;
+        plan.parsed = outcome
+            .as_ref()
+            .ok()
+            .and_then(|raw| parse_explain_plan(raw))
+            .map(Rc::new);
+        let message = plan.parsed.as_ref().map(|parsed| {
+            QueryMessage::note(
+                MessageTag::Plan,
+                plan.section,
+                plan_message(parsed, plan.section),
+                now_ms(),
+            )
+        });
+        plan.outcome = Some(outcome);
+        self.push_messages(index, message);
+        true
+    }
+
+    pub(super) fn close_plan(&mut self) {
+        let tab = self.active_tab_mut();
+        tab.plan = None;
+        if tab.output_tab == OutputTab::Plan {
+            tab.output_tab = OutputTab::Results;
         }
     }
 
@@ -148,12 +190,12 @@ impl QueryWorkbench {
         cx.notify();
     }
 
-    pub(super) fn render_explain_action(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_explain_action(&self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
         let busy = self
-            .extras
-            .explain
+            .active_tab()
+            .plan
             .as_ref()
-            .is_some_and(|explain| explain.request.is_some());
+            .is_some_and(|plan| plan.request.is_some());
         let disabled = busy || self.active_tab().running_request.is_some();
         let wb = cx.weak_entity();
         DropdownButton::new("explain-query-dropdown")
@@ -163,47 +205,21 @@ impl QueryWorkbench {
                 Button::new("explain-query")
                     .ghost()
                     .small()
-                    .icon(LucideIcon::ListTree)
-                    .label(if busy { "Explaining…" } else { "Explain" })
+                    .icon(Icon::new(LucideIcon::Network).text_color(cx.theme().magenta))
+                    .when(!compact || busy, |button| {
+                        button.label(if busy { "Explaining…" } else { "Explain" })
+                    })
+                    .selected(self.active_tab().output_tab == OutputTab::Plan)
                     .tooltip("Explain execution plan (safe, does not execute statement)")
                     .disabled(disabled)
-                    .on_click(cx.listener(|this, _, _, cx| {
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.focus_editor(window, cx);
                         this.explain(false, cx);
                         cx.notify();
                     })),
             )
             .dropdown_menu(move |menu: PopupMenu, _, _| build_explain_menu(menu, wb.clone(), disabled))
             .into_any_element()
-    }
-
-    pub(super) fn render_plan(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let explain = self.extras.explain.as_ref()?;
-        if explain.tab_id != self.active_tab().id {
-            return None;
-        }
-        let tab_id = explain.tab_id.clone();
-        let weak_mode = cx.weak_entity();
-        let weak_close = cx.weak_entity();
-        let actions = ExplainPanelActions {
-            on_set_mode: Some(Rc::new(move |mode, _, cx| {
-                let _ = weak_mode.update(cx, |this, cx| {
-                    this.explain_mode = mode;
-                    cx.notify();
-                });
-            })),
-            on_close: Some(Rc::new(move |_, cx| {
-                let _ = weak_close.update(cx, |this, cx| {
-                    this.extras.clear_plan(&tab_id);
-                    cx.notify();
-                });
-            })),
-        };
-        Some(render_explain_panel(
-            explain.outcome.as_ref(),
-            self.explain_mode,
-            actions,
-            cx,
-        ))
     }
 }
 
@@ -213,8 +229,9 @@ fn build_explain_menu(menu: PopupMenu, wb: gpui_kit::WeakEntity<QueryWorkbench>,
         PopupMenuItem::new("Explain Plan (safe)")
             .icon(LucideIcon::ListTree)
             .disabled(disabled)
-            .on_click(move |_, _, cx| {
+            .on_click(move |_, window, cx| {
                 let _ = wb_plan.update(cx, |this, cx| {
+                    this.focus_editor(window, cx);
                     this.explain(false, cx);
                     cx.notify();
                 });
@@ -224,8 +241,9 @@ fn build_explain_menu(menu: PopupMenu, wb: gpui_kit::WeakEntity<QueryWorkbench>,
         PopupMenuItem::new("Explain Analyze (executes query)")
             .icon(LucideIcon::Activity)
             .disabled(disabled)
-            .on_click(move |_, _, cx| {
+            .on_click(move |_, window, cx| {
                 let _ = wb.update(cx, |this, cx| {
+                    this.focus_editor(window, cx);
                     this.explain(true, cx);
                     cx.notify();
                 });

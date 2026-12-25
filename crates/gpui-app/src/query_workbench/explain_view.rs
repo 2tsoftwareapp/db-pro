@@ -1,24 +1,19 @@
 //! Explain plan tree presentation helpers and GPUI renderer over `db_pro_core::domain::explain_plan`.
 
 use crate::app::tokens;
-use std::rc::Rc;
-
 use db_pro_core::domain::explain_plan::{
     parse_postgres_explain_str, parse_sqlite_explain_str, PlanFinding, PlanFindingSeverity, QueryPlan, QueryPlanNode,
     MAX_EXPLAIN_PLAN_DEPTH, MAX_EXPLAIN_PLAN_NODES, PLAN_TRUNCATION_MESSAGE,
 };
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
-    button::{Button, ButtonVariants as _},
-    label::Label,
-    scroll::ScrollableElement as _,
-    tag::Tag,
-    ActiveTheme as _, Icon, Selectable as _, Sizable as _, Theme,
+    label::Label, scroll::ScrollableElement as _, tag::Tag, ActiveTheme as _, Icon, Sizable as _, Theme,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
-use gpui_kit::{div, px, AnyElement, App, Hsla, IntoElement as _, ParentElement as _, Styled as _, Window};
+use gpui_kit::{div, px, AnyElement, App, FontWeight, Hsla, IntoElement as _, ParentElement as _, Styled as _};
 
 const EXPLAIN_ROW_INDENT: f32 = 18.0;
+const EXPLAIN_MAX_INDENT_DEPTH: usize = 12;
 const EXPLAIN_FINDING_INDENT_OFFSET: f32 = 20.0;
 const EXPLAIN_BAR_WIDTH: f32 = 44.0;
 const EXPLAIN_BAR_HEIGHT: f32 = 5.0;
@@ -74,16 +69,6 @@ pub(crate) struct ExplainNodeMetrics {
     pub(crate) flame: FlameBarMetrics,
     pub(crate) skew_badge: Option<String>,
     pub(crate) stat_text: String,
-}
-
-pub(crate) type ExplainModeCallback = Rc<dyn Fn(ExplainViewMode, &mut Window, &mut App)>;
-pub(crate) type ExplainCloseCallback = Rc<dyn Fn(&mut Window, &mut App)>;
-
-/// Callbacks wired by the workbench when rendering the explain panel.
-#[derive(Clone, Default)]
-pub(crate) struct ExplainPanelActions {
-    pub(crate) on_set_mode: Option<ExplainModeCallback>,
-    pub(crate) on_close: Option<ExplainCloseCallback>,
 }
 
 /// Parses raw provider EXPLAIN output into a canonical [`QueryPlan`] when structured.
@@ -209,145 +194,62 @@ pub(crate) fn summarize_node_metrics(
     }
 }
 
-/// Renders the complete Explain Plan panel with `Tree` / `Raw` toggle, flame bars, and findings.
-pub(crate) fn render_explain_panel(
-    outcome: Option<&Result<String, String>>,
-    mode: ExplainViewMode,
-    actions: ExplainPanelActions,
-    cx: &App,
-) -> AnyElement {
-    let parsed = outcome
-        .and_then(|res| res.as_ref().ok())
-        .and_then(|raw| parse_explain_plan(raw));
-    let header = render_panel_header(parsed.as_ref(), mode, &actions, cx);
-    let body = render_panel_body(outcome, parsed.as_ref(), mode, cx);
-
-    div()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_h(px(0.))
-        .gap_2()
-        .p_3()
-        .rounded(cx.theme().radius)
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().group_box)
-        .child(header)
-        .child(body)
-        .into_any_element()
-}
-
-fn render_panel_header(
-    plan: Option<&QueryPlan>,
-    mode: ExplainViewMode,
-    actions: &ExplainPanelActions,
-    cx: &App,
-) -> AnyElement {
-    let mut left = div()
-        .flex()
-        .items_center()
-        .gap_2()
-        .child(Label::new("Execution Plan Analysis"));
-
-    if plan.is_some_and(|p| p.has_runtime_stats) {
-        left = left.child(Tag::warning().outline().xsmall().child("EXPLAIN ANALYZE"));
-    }
-
-    let mut right = div().flex().items_center().gap_2();
-    if let Some(plan) = plan {
-        right = right.child(render_plan_totals(plan, cx));
-    }
-    if plan.is_some() {
-        right = right.child(render_mode_toggle(mode, actions));
-    }
-    if let Some(on_close) = actions.on_close.clone() {
-        right = right.child(
-            Button::new("close-explain-plan")
-                .ghost()
-                .small()
-                .label("Close plan")
-                .on_click(move |_, window, cx| on_close(window, cx)),
-        );
-    }
-
-    div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .w_full()
-        .pb_2()
-        .border_b_1()
-        .border_color(cx.theme().border)
-        .child(left)
-        .child(right)
-        .into_any_element()
-}
-
-fn render_plan_totals(plan: &QueryPlan, cx: &App) -> AnyElement {
-    let total = plan.display_total_ms();
-    let total_label = if plan.has_runtime_stats {
-        format!("Total Exec: {total:.2}ms")
-    } else {
-        format!("Total Cost: {total:.2}")
-    };
-    let mut row = div().flex().items_center().gap_2();
+/// `Planning: 0.42 ms · Exec: 13.78 ms · Buffers: shared hit=128`, from what the
+/// plan reports. Engines without costs or timings leave it empty.
+pub(super) fn plan_totals(plan: &QueryPlan) -> String {
+    let mut parts = Vec::new();
     if let Some(planning) = plan.planning_time_ms {
-        row = row.child(
-            Label::new(format!("Planning: {planning:.2}ms"))
-                .text_size(tokens::text_caption())
-                .font_family(cx.theme().mono_font_family.clone())
-                .text_color(cx.theme().muted_foreground),
-        );
+        parts.push(format!("Planning: {planning:.2} ms"));
     }
-    row.child(
-        Label::new(total_label)
-            .text_size(tokens::text_caption())
-            .font_family(cx.theme().mono_font_family.clone())
-            .text_color(cx.theme().foreground),
-    )
-    .into_any_element()
+    if plan.has_runtime_stats {
+        parts.push(format!("Exec: {:.2} ms", plan.display_total_ms()));
+    } else if let Some(cost) = plan.root.total_cost {
+        parts.push(format!("Cost: {cost:.2}"));
+    }
+    if let Some(hit) = plan.root.shared_hit_blocks {
+        let read = plan.root.shared_read_blocks.filter(|read| *read > 0.0);
+        let read = read.map(|read| format!(" read={read:.0}")).unwrap_or_default();
+        parts.push(format!("Buffers: shared hit={hit:.0}{read}"));
+    }
+    parts.join(" · ")
 }
 
-fn render_mode_toggle(mode: ExplainViewMode, actions: &ExplainPanelActions) -> AnyElement {
-    let on_tree = actions.on_set_mode.clone();
-    let on_raw = actions.on_set_mode.clone();
-
-    div()
-        .flex()
-        .items_center()
-        .gap_1()
-        .child(
-            Button::new("explain-mode-tree")
-                .ghost()
-                .small()
-                .selected(mode == ExplainViewMode::Tree)
-                .icon(LucideIcon::ListTree)
-                .label("Tree")
-                .on_click(move |_, window, cx| {
-                    if let Some(cb) = &on_tree {
-                        cb(ExplainViewMode::Tree, window, cx);
-                    }
-                }),
-        )
-        .child(
-            Button::new("explain-mode-raw")
-                .ghost()
-                .small()
-                .selected(mode == ExplainViewMode::Raw)
-                .icon(LucideIcon::Code)
-                .label("Raw")
-                .on_click(move |_, window, cx| {
-                    if let Some(cb) = &on_raw {
-                        cb(ExplainViewMode::Raw, window, cx);
-                    }
-                }),
-        )
-        .into_any_element()
+/// One log line for a finished plan, built only from values in the plan.
+pub(super) fn plan_message(plan: &QueryPlan, section: Option<usize>) -> String {
+    let mut indexes = Vec::new();
+    collect_indexes(&plan.root, &mut indexes);
+    let subject = section.map_or_else(|| "Statement".to_owned(), |number| format!("§{number}"));
+    let action = if plan.has_runtime_stats {
+        "executed and explained"
+    } else {
+        "explained"
+    };
+    let index = if indexes.is_empty() {
+        "no index named in the plan".to_owned()
+    } else {
+        format!("uses {}", indexes.join(", "))
+    };
+    let totals = plan_totals(plan);
+    if totals.is_empty() {
+        format!("{subject} {action}; {index}")
+    } else {
+        format!("{subject} {action}; {index} · {totals}")
+    }
 }
 
-fn render_panel_body(
+fn collect_indexes<'a>(node: &'a QueryPlanNode, names: &mut Vec<&'a str>) {
+    if let Some(name) = node.index_name.as_deref() {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    for child in &node.children {
+        collect_indexes(child, names);
+    }
+}
+
+/// Plan body: the node cards, or the engine's own output in raw mode.
+pub(super) fn render_plan_body(
     outcome: Option<&Result<String, String>>,
     parsed: Option<&QueryPlan>,
     mode: ExplainViewMode,
@@ -369,7 +271,8 @@ fn render_panel_body(
 fn render_status_message(text: &str, color: Hsla) -> AnyElement {
     div()
         .flex_1()
-        .min_h(px(0.))
+        .min_h_0()
+        .p_4()
         .child(Label::new(text.to_owned()).text_color(color))
         .into_any_element()
 }
@@ -388,8 +291,9 @@ fn render_raw_plan(raw: &str, cx: &App) -> AnyElement {
         .collect::<Vec<_>>();
     div()
         .flex_1()
-        .min_h(px(0.))
+        .min_h_0()
         .overflow_y_scrollbar()
+        .p_4()
         .text_size(tokens::text_caption())
         .font_family(cx.theme().mono_font_family.clone())
         .children(lines)
@@ -419,9 +323,9 @@ fn render_plan_tree(plan: &QueryPlan, cx: &App) -> AnyElement {
 
     div()
         .flex_1()
-        .min_h(px(0.))
+        .min_h_0()
         .overflow_y_scrollbar()
-        .child(div().flex().flex_col().gap_1().w_full().children(rows))
+        .child(div().flex().flex_col().gap_2().p_4().w_full().children(rows))
         .into_any_element()
 }
 
@@ -469,38 +373,51 @@ fn render_node_row(
     metrics: &ExplainNodeMetrics,
     cx: &App,
 ) -> AnyElement {
+    let accent = if metrics.is_bottleneck {
+        Some(cx.theme().warning)
+    } else if node.index_name.is_some() {
+        Some(cx.theme().success)
+    } else {
+        None
+    };
     div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap_3()
-        .w_full()
-        .py_0p5()
-        .child(render_node_label(node, (depth, row_index), metrics.is_bottleneck, cx))
-        .child(render_node_stats(metrics, row_index, cx))
+        .pl(px(indent_for(depth)))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .w_full()
+                .px_3()
+                .py_1p5()
+                .rounded(tokens::radius_sm())
+                .border_1()
+                .border_color(accent.map_or(cx.theme().border, |color| color.opacity(0.4)))
+                .bg(accent.map_or(cx.theme().transparent, |color| color.opacity(0.06)))
+                .child(render_node_label(node, row_index, metrics.is_bottleneck, cx))
+                .when(has_estimates(node), |card| {
+                    card.child(render_node_stats(metrics, row_index, cx))
+                }),
+        )
         .into_any_element()
 }
 
-fn render_node_label(
-    node: &QueryPlanNode,
-    (depth, row_index): (usize, usize),
-    is_bottleneck: bool,
-    cx: &App,
-) -> AnyElement {
-    let indent = depth as f32 * EXPLAIN_ROW_INDENT;
+fn render_node_label(node: &QueryPlanNode, row_index: usize, is_bottleneck: bool, cx: &App) -> AnyElement {
     let (icon, icon_color) = node_icon_and_color(node, is_bottleneck, cx.theme());
 
     let mut left = div()
         .flex()
         .items_center()
         .gap_1p5()
-        .min_w(px(0.))
-        .pl(px(indent))
+        .min_w_0()
+        .overflow_hidden()
         .child(Icon::new(icon).xsmall().text_color(icon_color))
         .child(
             Label::new(node.node_type.clone())
                 .id(("explain-node-type", row_index))
                 .text_size(tokens::text_caption())
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(cx.theme().foreground),
         );
 
@@ -521,7 +438,28 @@ fn render_node_label(
                 .text_color(cx.theme().primary),
         );
     }
+    if let Some(detail) = &node.detail {
+        left = left.child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(tokens::text_caption())
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_color(cx.theme().muted_foreground)
+                .child(detail.clone()),
+        );
+    }
     left.into_any_element()
+}
+
+/// SQLite plans carry neither costs nor row estimates.
+fn has_estimates(node: &QueryPlanNode) -> bool {
+    node.total_cost.is_some() || node.plan_rows.is_some() || node.actual_total_ms.is_some()
+}
+
+/// Deep plans stop indenting, so a card never leaves the pane.
+fn indent_for(depth: usize) -> f32 {
+    depth.min(EXPLAIN_MAX_INDENT_DEPTH) as f32 * EXPLAIN_ROW_INDENT
 }
 
 fn render_node_stats(metrics: &ExplainNodeMetrics, row_index: usize, cx: &App) -> AnyElement {
@@ -571,7 +509,7 @@ fn render_flame_bar(flame: FlameBarMetrics, cx: &App) -> AnyElement {
 }
 
 fn render_finding_row(finding: &PlanFinding, depth: usize, finding_index: usize, cx: &App) -> AnyElement {
-    let indent = depth as f32 * EXPLAIN_ROW_INDENT + EXPLAIN_FINDING_INDENT_OFFSET;
+    let indent = indent_for(depth) + EXPLAIN_FINDING_INDENT_OFFSET;
     let (icon, color) = match finding.severity {
         PlanFindingSeverity::Hotspot => (LucideIcon::Flame, cx.theme().danger),
         PlanFindingSeverity::Warning => (LucideIcon::TriangleAlert, cx.theme().warning),
@@ -593,7 +531,7 @@ fn render_finding_row(finding: &PlanFinding, depth: usize, finding_index: usize,
 }
 
 fn render_truncation_row(depth: usize, cx: &App) -> AnyElement {
-    let indent = depth as f32 * EXPLAIN_ROW_INDENT + EXPLAIN_FINDING_INDENT_OFFSET;
+    let indent = indent_for(depth) + EXPLAIN_FINDING_INDENT_OFFSET;
     div()
         .pl(px(indent))
         .child(

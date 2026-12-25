@@ -121,6 +121,20 @@ pub const EXPLORER_MENU_WIDTH: f32 = 236.0;
 pub const EXPLORER_DIALOG_WIDTH: f32 = 480.0;
 pub const EXPLORER_DIALOG_SQL_HEIGHT: f32 = 160.0;
 
+// ── Query editor layout ─────────────────────────────────────────────────────
+
+pub const QUERY_LIMIT_WIDTH: f32 = 116.0;
+pub const QUERY_FILTER_WIDTH: f32 = 176.0;
+/// Distance between a statement's controls and the right edge of the editor.
+pub const QUERY_LENS_INSET: f32 = 20.0;
+/// Below this editor width a statement shows Run without the Logic button.
+pub const QUERY_LENS_FULL_WIDTH: f32 = 640.0;
+pub const QUERY_ROW_NUMBER_WIDTH: f32 = 80.0;
+pub const QUERY_COLUMN_WIDTH: f32 = 180.0;
+/// Fits an ISO timestamp with its time zone.
+pub const QUERY_TEMPORAL_COLUMN_WIDTH: f32 = 232.0;
+pub const QUERY_PLAN_MESSAGES_WIDTH: f32 = 400.0;
+
 // ── Onboarding layout ───────────────────────────────────────────────────────
 
 pub const WELCOME_CONTENT_WIDTH: f32 = 896.0;

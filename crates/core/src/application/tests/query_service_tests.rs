@@ -797,10 +797,12 @@ async fn execute_multi_partial_failure_preserves_earlier_results() {
             statement_index: 1,
             outcome: TransactionFailureOutcome::RolledBack,
             results: vec![TransactionStatementResult::Query(test_result())],
-            error: DbError::QueryFailedAt {
+            error: DbError::QueryFailedReported(Box::new(crate::domain::error::StatementErrorDetails {
                 message: "permission denied".into(),
-                position: 8,
-            },
+                position: Some(8),
+                sqlstate: Some("42501".into()),
+                hint: Some("ask the owner".into()),
+            })),
         })
     });
 
@@ -828,6 +830,8 @@ async fn execute_multi_partial_failure_preserves_earlier_results() {
     assert_eq!(idx, 1);
     assert!(msg.message.contains("permission denied"));
     assert_eq!(msg.code, "QUERY_FAILED");
+    assert_eq!(msg.sqlstate.as_deref(), Some("42501"));
+    assert_eq!(msg.hint.as_deref(), Some("ask the owner"));
     assert_eq!(msg.position, Some(8));
     assert_eq!(result.results.len(), 1);
     assert_eq!(result.results[0].row_count, 1);
