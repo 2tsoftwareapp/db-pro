@@ -162,3 +162,11 @@ async fn history_keeps_a_stopped_query_and_leaves_out_the_apps_own() {
 fn temp_data_dir() -> std::path::PathBuf {
     std::env::temp_dir().join(format!("db-pro-history-{}", uuid::Uuid::new_v4()))
 }
+
+#[test]
+fn connection_loss_codes_are_recognized_regardless_of_whether_they_were_in_flight() {
+    assert!(is_connection_loss("DB_CONNECTION_LOST"));
+    assert!(is_connection_loss("DB_CONNECTION_LOST_IN_FLIGHT"));
+    assert!(!is_connection_loss("DB_QUERY_SYNTAX_ERROR"));
+    assert!(!is_connection_loss(""));
+}
