@@ -22,6 +22,7 @@ pub(crate) enum WorkspaceSection {
     Snapshots,
     Data,
     Tasks,
+    TestCheck,
     Settings,
 }
 
@@ -40,6 +41,7 @@ impl WorkspaceSection {
         Self::Snapshots,
         Self::Data,
         Self::Tasks,
+        Self::TestCheck,
         Self::Settings,
     ];
 
@@ -58,6 +60,7 @@ impl WorkspaceSection {
             Self::Snapshots => tr("gpui.section_snapshots"),
             Self::Data => tr("gpui.section_data"),
             Self::Tasks => tr("gpui.section_tasks"),
+            Self::TestCheck => tr("gpui.section_test_check"),
             Self::Settings => tr("gpui.section_settings"),
         }
     }
@@ -104,6 +107,7 @@ impl MigrationShell {
             WorkspaceSection::Compare => workspace.compare.update(cx, |panel, cx| panel.ensure_loaded(cx)),
             WorkspaceSection::Snapshots => workspace.snapshots.update(cx, |panel, cx| panel.ensure_loaded(cx)),
             WorkspaceSection::Data => workspace.data.update(cx, |panel, cx| panel.ensure_loaded(cx)),
+            WorkspaceSection::TestCheck => workspace.test_check.update(cx, |panel, cx| panel.ensure_loaded(cx)),
         }
         cx.notify();
     }
@@ -162,5 +166,6 @@ pub(super) fn render_section_body(workspace: &ConnectionWorkspace) -> AnyElement
         WorkspaceSection::Snapshots => body.child(workspace.snapshots.clone()).into_any_element(),
         WorkspaceSection::Data => body.child(workspace.data.clone()).into_any_element(),
         WorkspaceSection::Tasks => body.child(workspace.tasks.clone()).into_any_element(),
+        WorkspaceSection::TestCheck => body.child(workspace.test_check.clone()).into_any_element(),
     }
 }

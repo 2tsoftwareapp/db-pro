@@ -672,6 +672,7 @@ gpui:
   section_files: "ファイル"
   section_agent: "AI エージェント"
   section_tasks: "保存済みタスク"
+  section_test_check: "テストチェック"
   section_monitoring: "モニタリング"
   section_security: "セキュリティ"
   section_server: "サーバー管理"

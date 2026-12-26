@@ -672,6 +672,7 @@ gpui:
   section_files: "파일"
   section_agent: "AI 에이전트"
   section_tasks: "저장된 작업"
+  section_test_check: "테스트 체크"
   section_monitoring: "모니터링"
   section_security: "보안"
   section_server: "서버 관리"
