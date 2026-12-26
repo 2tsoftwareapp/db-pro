@@ -381,7 +381,7 @@ impl TestCheckPanel {
     }
 
     fn render_outcome(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some((outcome, target_label)) = &self.outcome else {
+        let Some((outcome, target_label, _executed_at)) = &self.outcome else {
             return div().into_any_element();
         };
         let (tag, alert): (AnyElement, AnyElement) = match outcome.kind {

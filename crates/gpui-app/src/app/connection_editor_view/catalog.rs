@@ -59,13 +59,24 @@ pub(super) fn matching_drivers(group: DriverGroup, query: &str) -> Vec<(&'static
         .collect()
 }
 
+/// `matching_drivers` reordered into the SQL-then-NoSQL groups
+/// `render_driver_groups` renders, so the keyboard cursor (measured over this
+/// same order) can never desync from what is on screen, even if a future NoSQL
+/// driver is added or reordered.
+pub(super) fn grouped_matching_drivers(group: DriverGroup, query: &str) -> Vec<(&'static str, UiDriver)> {
+    let (mut sql, nosql): (Vec<_>, Vec<_>) = matching_drivers(group, query)
+        .into_iter()
+        .partition(|(_, driver)| *driver != UiDriver::MongoDb);
+    sql.extend(nosql);
+    sql
+}
+
 impl MigrationShell {
     pub(super) fn render_driver_catalog(&self, editor: &ConnectionEditor, cx: &mut Context<Self>) -> AnyElement {
         let query = editor.driver_filter_input.read(cx).value().to_string();
-        // Cursor position is measured over this same flat order, so it lines up
-        // with the rows rendered below (SQL rows happen to precede the single
-        // NoSQL row already, so partitioning below does not reorder anything).
-        let drivers = matching_drivers(editor.driver_group, &query);
+        // Cursor position is measured over this same grouped order, so it always
+        // lines up with the rows `render_driver_groups` renders below.
+        let drivers = grouped_matching_drivers(editor.driver_group, &query);
         let driver_count = drivers.len();
         let cursor = (driver_count > 0).then(|| editor.catalog_cursor.min(driver_count - 1));
         let list = render_driver_groups(drivers, editor.template.driver, cursor, cx);
@@ -112,7 +123,7 @@ impl MigrationShell {
             }
             "enter" => {
                 let query = editor.driver_filter_input.read(cx).value().to_string();
-                let drivers = matching_drivers(editor.driver_group, &query);
+                let drivers = grouped_matching_drivers(editor.driver_group, &query);
                 // Clamp the same way render_driver_catalog does: a search typed
                 // after the last Up/Down can leave catalog_cursor past the end
                 // of this narrower list, and Enter should still pick the row
@@ -200,6 +211,8 @@ pub(super) fn driver_icon(driver: UiDriver) -> LucideIcon {
 /// Builds the SQL/NoSQL sections of the catalog list, numbering rows in the
 /// same flat order `handle_catalog_key` uses so the keyboard cursor lines up
 /// with whatever is actually rendered.
+/// `drivers` must already be in `grouped_matching_drivers` order — SQL rows
+/// first, then NoSQL — so `row_index` here lines up with the keyboard cursor.
 fn render_driver_groups(
     drivers: Vec<(&'static str, UiDriver)>,
     active_driver: UiDriver,

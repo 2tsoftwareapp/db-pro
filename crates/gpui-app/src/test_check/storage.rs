@@ -35,8 +35,12 @@ fn read(path: &Path) -> Result<Option<String>, String> {
     }
 }
 
+pub(crate) fn checks_file_path(data_dir: &Path) -> PathBuf {
+    data_dir.join(FILE_NAME)
+}
+
 pub(crate) fn load(data_dir: &Path) -> Result<(TestCheckStore, PathBuf), String> {
-    let path = data_dir.join(FILE_NAME);
+    let path = checks_file_path(data_dir);
     let Some(json) = read(&path)? else {
         return Ok((TestCheckStore::new(), path));
     };
@@ -50,6 +54,9 @@ pub(crate) fn load(data_dir: &Path) -> Result<(TestCheckStore, PathBuf), String>
 
 /// Writes beside the target and renames, so a crash cannot leave half a file.
 pub(crate) fn save(path: &Path, store: &TestCheckStore) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| format!("create {}: {error}", parent.display()))?;
+    }
     let mut store = store.clone();
     store.version = CURRENT_VERSION;
     let json = serde_json::to_string_pretty(&store).map_err(|error| format!("serialize test checks: {error}"))?;
