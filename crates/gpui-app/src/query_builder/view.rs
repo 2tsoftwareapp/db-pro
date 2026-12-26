@@ -434,7 +434,10 @@ impl QueryBuilderPanel {
             let alias = table.alias.clone();
             let name = column.name.clone();
             let ticked = self.draft.columns.iter().any(|selected| {
-                selected.table_alias == table.alias && selected.column == column.name && selected.aggregate.is_none()
+                selected.table_alias == table.alias
+                    && selected.column == column.name
+                    && selected.aggregate.is_none()
+                    && selected.alias.is_none()
             });
             card = card.child(
                 div()
