@@ -4,6 +4,7 @@ pub mod db_connector;
 pub mod dialect;
 pub mod document_connector;
 pub mod introspection_cache;
+pub mod keyvalue_connector;
 pub mod monitoring;
 pub mod provider_factory;
 pub mod query_history_repository;
@@ -31,6 +32,10 @@ pub use document_connector::{
     DocumentRecord, DocumentResponse, DocumentUpdateOutcome, FindDocuments, UpdateDocument,
 };
 pub use introspection_cache::IntrospectionCache;
+pub use keyvalue_connector::{
+    authorize_redis_command, is_destructive_redis_command, KeyValueConnector, RedisConnectionConfig, RedisKeyEntry,
+    RedisScanPage, RedisValueType,
+};
 pub use monitoring::MonitoringPort;
 pub use provider_factory::ProviderFactory;
 pub use query_history_repository::{NewQueryHistory, QueryHistoryRepository};
