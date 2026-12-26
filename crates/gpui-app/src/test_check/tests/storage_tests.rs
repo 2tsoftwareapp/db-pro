@@ -56,6 +56,21 @@ fn save_then_load_round_trips() {
 }
 
 #[test]
+fn save_with_a_bare_relative_filename_does_not_fail_on_an_empty_parent() {
+    // `Path::new(FILE_NAME).parent()` is `Some(Path::new(""))`, not `None`; `save` must not pass
+    // that empty path to `create_dir_all`, which errors on it.
+    static CWD_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = CWD_LOCK.lock().expect("lock cwd");
+
+    let dir = TempDir::new("bare-filename");
+    let previous = std::env::current_dir().expect("current dir");
+    std::env::set_current_dir(&dir.0).expect("set current dir");
+    let result = save(Path::new(FILE_NAME), &TestCheckStore::new());
+    std::env::set_current_dir(previous).expect("restore current dir");
+    result.expect("save");
+}
+
+#[test]
 fn newer_version_is_rejected() {
     let dir = TempDir::new("newer-version");
     let path = dir.0.join(FILE_NAME);
