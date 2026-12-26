@@ -82,7 +82,9 @@ impl SnapshotRecord {
     }
 
     pub(super) fn is_key_valid(&self) -> bool {
-        !self.key_columns.is_empty() && self.validate_key().is_empty()
+        !self.key_columns.is_empty()
+            && self.key_indexes().len() == self.key_columns.len()
+            && self.validate_key().is_empty()
     }
 }
 

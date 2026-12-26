@@ -70,6 +70,23 @@ fn composite_key_combines_columns() {
 }
 
 #[test]
+fn key_column_missing_from_columns_is_never_valid() {
+    // A snapshot whose key_columns references a column name that isn't in
+    // `columns` (e.g. a hand-edited or stale snapshot JSON) must never read
+    // as valid just because validate_key() has nothing to report.
+    let rec = record(
+        &["missing_column"],
+        &["id", "status"],
+        vec![vec![Some("1"), Some("shipped")]],
+    );
+    assert!(rec.validate_key().is_empty(), "no per-row issues to report");
+    assert!(
+        !rec.is_key_valid(),
+        "but the key itself cannot be resolved, so it is invalid"
+    );
+}
+
+#[test]
 fn empty_string_key_is_valid_on_its_own() {
     // "" is a real (if odd) key value, not NULL — only `None` blocks the key.
     let rec = record(&["id"], &["id"], vec![vec![Some("")]]);

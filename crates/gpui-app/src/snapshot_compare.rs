@@ -209,11 +209,12 @@ impl SnapshotComparePanel {
     }
 
     fn confirm_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(record) = self.import_preview.take() else {
+        let Some(record) = self.import_preview.clone() else {
             return;
         };
         match save_snapshot(&record) {
             Ok(_path) => {
+                self.import_preview = None;
                 self.refresh_list();
                 if let Some(input) = self.import_path.clone() {
                     input.update(cx, |state, cx| state.set_value("", window, cx));
@@ -234,15 +235,21 @@ impl SnapshotComparePanel {
         if let Err(error) = delete_snapshot(&path) {
             self.list_error = Some(error);
         }
+        let mut selection_changed = false;
         if self.expected_path.as_ref() == Some(&path) {
             self.expected = None;
             self.expected_path = None;
+            selection_changed = true;
         }
         if self.actual_path.as_ref() == Some(&path) {
             self.actual = None;
             self.actual_path = None;
+            selection_changed = true;
         }
         self.refresh_list();
+        if selection_changed {
+            self.recompute();
+        }
         cx.notify();
     }
 

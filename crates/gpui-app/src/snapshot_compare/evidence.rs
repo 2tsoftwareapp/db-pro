@@ -37,6 +37,22 @@ fn mask_value(column: &str, value: &Option<String>, options: &EvidenceOptions) -
     }
 }
 
+/// The key is a single joined string, not a per-column value, so it can only
+/// be shown raw or fully redacted — never partially. It is shown raw only
+/// when every column that makes it up has been explicitly unmasked; masking
+/// everything by default must not leak a sensitive key (e.g. an email used
+/// as the comparison key) just because it is not one of the diffed fields.
+fn mask_key(key: &str, key_columns: &[String], options: &EvidenceOptions) -> Value {
+    if key_columns
+        .iter()
+        .all(|column| options.unmasked_columns.contains(column))
+    {
+        Value::String(key.to_owned())
+    } else {
+        Value::String("***".to_owned())
+    }
+}
+
 fn state_label(state: RowDiffState) -> &'static str {
     match state {
         RowDiffState::Changed => "changed",
@@ -61,7 +77,7 @@ pub(super) fn build_evidence(
         .filter(|row| options.include_matched || row.state != RowDiffState::Matched)
         .map(|row| {
             json!({
-                "key": row.key,
+                "key": mask_key(&row.key, &expected.key_columns, options),
                 "state": state_label(row.state),
                 "fields": row.fields.iter().map(|field| json!({
                     "column": field.column,

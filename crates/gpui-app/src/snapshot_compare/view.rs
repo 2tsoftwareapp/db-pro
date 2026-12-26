@@ -80,7 +80,7 @@ fn render_header(step: Step, cx: &Context<SnapshotComparePanel>) -> Div {
                 .gap_2()
                 .children(steps.into_iter().map(|(s, label)| {
                     let text = if s == step {
-                        format!("{label} ·current")
+                        format!("{label} · current")
                     } else {
                         label.to_owned()
                     };
@@ -179,6 +179,7 @@ impl SnapshotComparePanel {
     }
 
     fn render_import_preview(&self, preview: &super::model::SnapshotRecord, cx: &Context<Self>) -> Div {
+        let key_valid = preview.is_key_valid();
         let issues = preview.validate_key();
         let mut card = section("Resolve snapshot capture issues").child(Label::new(format!(
             "{} rows · {} columns · key ({})",
@@ -191,7 +192,10 @@ impl SnapshotComparePanel {
                 Label::new("Row limit reached — unloaded rows are unknown, not absent.").text_color(cx.theme().warning),
             );
         }
-        if issues.is_empty() {
+        if preview.key_columns.is_empty() {
+            card =
+                card.child(Label::new("Choose at least one key column before saving.").text_color(cx.theme().danger));
+        } else if key_valid {
             card = card.child(Label::new("Key validated: non-NULL and unique.").text_color(cx.theme().success));
         } else {
             for issue in &issues {
@@ -216,7 +220,7 @@ impl SnapshotComparePanel {
                     Button::new("snapshot-save")
                         .primary()
                         .label("Save snapshot locally")
-                        .disabled(!issues.is_empty())
+                        .disabled(!key_valid)
                         .on_click(cx.listener(|this, _, window, cx| this.confirm_import(window, cx))),
                 )
                 .child(
@@ -464,11 +468,11 @@ impl SnapshotComparePanel {
     }
 
     fn render_evidence_panel(&self, cx: &mut Context<Self>) -> Div {
-        let (Some(expected), Some(_actual)) = (&self.expected, &self.actual) else {
+        let (Some(expected), Some(_actual), Some(preflight)) = (&self.expected, &self.actual, &self.preflight) else {
             return div();
         };
-        let mut columns: Vec<String> = expected
-            .columns
+        let mut columns: Vec<String> = preflight
+            .shared_columns
             .iter()
             .filter(|c| !expected.key_columns.contains(c))
             .cloned()
