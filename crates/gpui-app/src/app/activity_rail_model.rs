@@ -46,7 +46,7 @@ const QUERY_ITEMS: [RailSpec; 4] = [
     ),
 ];
 
-const TOOL_ITEMS: [RailSpec; 5] = [
+const TOOL_ITEMS: [RailSpec; 6] = [
     (
         RailTarget::Section(WorkspaceSection::Builder),
         IconName::Blocks,
@@ -58,6 +58,12 @@ const TOOL_ITEMS: [RailSpec; 5] = [
         IconName::GitCompare,
         "gpui.section_compare",
         Some("section.compare"),
+    ),
+    (
+        RailTarget::Section(WorkspaceSection::Snapshots),
+        IconName::Camera,
+        "gpui.section_snapshots",
+        Some("section.snapshots"),
     ),
     (
         RailTarget::Section(WorkspaceSection::Data),
@@ -79,7 +85,7 @@ const TOOL_ITEMS: [RailSpec; 5] = [
     ),
 ];
 
-const ADMIN_ITEMS: [RailSpec; 5] = [
+const ADMIN_ITEMS: [RailSpec; 6] = [
     (
         RailTarget::Section(WorkspaceSection::Monitoring),
         IconName::Activity,
@@ -108,6 +114,12 @@ const ADMIN_ITEMS: [RailSpec; 5] = [
         RailTarget::Section(WorkspaceSection::Backup),
         IconName::Archive,
         "gpui.section_backup",
+        None,
+    ),
+    (
+        RailTarget::Section(WorkspaceSection::TestCheck),
+        IconName::ListChecks,
+        "gpui.section_test_check",
         None,
     ),
 ];

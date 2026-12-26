@@ -173,7 +173,7 @@ impl Render for QueryWorkbench {
         self.apply_pending_editor_location(window, cx);
         self.ensure_sidebar_filter(window, cx);
         self.open_loaded_ddl(window, cx);
-        self.run_pending_export(cx);
+        self.run_pending_export(window, cx);
         let driver = self.connection.driver.clone();
         let schema = &mut self.active_tab_mut().query_schema;
         schema.ensure_selector(&driver, window, cx);
@@ -186,7 +186,11 @@ impl Render for QueryWorkbench {
         let vgroup_dialog = self.render_vgroup_dialog_overlay(cx);
         let destroy_dialog = self.render_destroy_overlay(cx);
         let discard_dialog = self.render_table_discard_overlay(cx);
+        let properties_review = self.render_properties_review(cx);
         let go_to_line = self.render_go_to_line_overlay(cx);
+        let rollback_dialog = super::recovery::render_rollback_dialog(self, cx);
+        let routines_browser = self.render_routines_browser_overlay(cx);
+        let routine_run_dialog = self.render_routine_run_overlay(cx);
 
         div()
             .relative()
@@ -199,7 +203,11 @@ impl Render for QueryWorkbench {
             .children(vgroup_dialog)
             .children(destroy_dialog)
             .children(discard_dialog)
+            .children(properties_review)
             .children(go_to_line)
+            .children(rollback_dialog)
+            .children(routines_browser)
+            .children(routine_run_dialog)
     }
 }
 
@@ -280,13 +288,23 @@ impl QueryWorkbench {
         } else {
             self.render_query_surface(window, cx)
         };
-        div()
+        let surface = div()
             .flex()
             .flex_col()
             .flex_1()
+            .min_w_0()
             .min_h_0()
             .child(self.render_query_tabs(cx))
-            .child(body)
+            .child(body);
+        let Some(panel) = self.render_export_panel(cx) else {
+            return surface.into_any_element();
+        };
+        div()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .child(surface)
+            .child(panel)
             .into_any_element()
     }
 
@@ -380,6 +398,7 @@ impl QueryWorkbench {
             .min_h_0()
             .child(self.render_header(window, cx))
             .children(self.render_script_progress())
+            .children(super::recovery::render_recovery_banner(self, cx))
             .child(self.render_save_bar(cx))
             .child(self.render_query_library(cx))
             .child(self.render_close_confirmation(cx))

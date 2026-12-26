@@ -4,6 +4,7 @@ use super::{
 };
 use crate::application::report_statement_started;
 use crate::domain::connection::{ConnectionId, DriverType};
+use crate::domain::error::DbError;
 use crate::domain::query::QueryResult;
 use crate::domain::safety::{
     transaction_control_verb_for_driver, validate_against_policy_for_driver, ConnectionSafetyPolicy,
@@ -95,9 +96,12 @@ impl MultiQueryExecution<'_> {
         let mut result = self.convert_transaction_results(failure.results);
         if result.error.is_none() {
             let message = format_transaction_failure(failure.phase, failure.outcome, &failure_error);
+            let lost_in_flight = matches!(&failure_error, DbError::ConnectionLostInFlight(_));
             let mut error = MultiQueryError::from(failure_error);
             error.message = message;
-            if failure.outcome == TransactionFailureOutcome::Unknown {
+            // A lost connection already says the outcome is unknown, and the editor needs
+            // to know that it must reconnect.
+            if failure.outcome == TransactionFailureOutcome::Unknown && !lost_in_flight {
                 error.detail = Some(format!("underlying error code: {}", error.code));
                 error.code = "TRANSACTION_FINAL_OUTCOME_UNKNOWN".to_owned();
             }

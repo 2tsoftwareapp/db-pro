@@ -227,6 +227,11 @@ pub enum RuntimeCommand {
         request_id: RuntimeRequestId,
         connection_id: String,
     },
+    /// Replace a session the server ended with a new one.
+    Reconnect {
+        request_id: RuntimeRequestId,
+        connection_id: String,
+    },
     ExecuteQuery {
         request_id: RuntimeRequestId,
         connection_id: String,
@@ -414,11 +419,28 @@ pub enum RuntimeCommand {
         connection_id: String,
         role_name: String,
     },
+    ListEffectivePrivileges {
+        request_id: RuntimeRequestId,
+        connection_id: String,
+        role_name: String,
+    },
     ListTableRls {
         request_id: RuntimeRequestId,
         connection_id: String,
         schema: String,
         table: String,
+    },
+    LoadTableProperties {
+        request_id: RuntimeRequestId,
+        connection_id: String,
+        schema: String,
+        table: String,
+    },
+    /// Runs reviewed table changes: one transaction, then the statements that cannot be in one.
+    ApplyTableDesign {
+        request_id: RuntimeRequestId,
+        connection_id: String,
+        plan: db_pro_core::domain::table_design::DesignPlan,
     },
     AlterRole {
         request_id: RuntimeRequestId,
@@ -457,6 +479,7 @@ pub enum RuntimeCommand {
         schema: String,
         object_name: String,
         privilege: String,
+        with_grant_option: bool,
     },
     RevokePrivilege {
         request_id: RuntimeRequestId,
@@ -475,6 +498,14 @@ pub enum RuntimeCommand {
         table: String,
         key_columns: Vec<String>,
         sample_limit: Option<u64>,
+    },
+    ExportRows {
+        request_id: RuntimeRequestId,
+        connection_id: String,
+        source: db_pro_core::application::ExportSource,
+        settings: Box<db_pro_core::application::result_writer::ExportSettings>,
+        path: std::path::PathBuf,
+        replace: bool,
     },
     CancelQuery {
         request_id: RuntimeRequestId,
@@ -580,6 +611,22 @@ pub enum RuntimeEvent {
         operation: &'static str,
         status: &'static str,
     },
+    ExportProgress {
+        request_id: RuntimeRequestId,
+        rows: u64,
+    },
+    ExportCompleted {
+        request_id: RuntimeRequestId,
+        rows: u64,
+        bytes: u64,
+    },
+    ExportFailed {
+        request_id: RuntimeRequestId,
+        message: String,
+    },
+    ExportCancelled {
+        request_id: RuntimeRequestId,
+    },
     BackupCompleted {
         request_id: RuntimeRequestId,
         output_path: String,
@@ -662,11 +709,29 @@ pub enum RuntimeEvent {
         role_name: String,
         privileges: Vec<db_pro_core::domain::user::Privilege>,
     },
+    EffectivePrivilegesLoaded {
+        request_id: RuntimeRequestId,
+        connection_id: String,
+        role_name: String,
+        privileges: Vec<db_pro_core::domain::user::EffectivePrivilege>,
+    },
     MembershipsLoaded {
         request_id: RuntimeRequestId,
         connection_id: String,
         member: String,
         memberships: Vec<db_pro_core::domain::user::RoleMembership>,
+    },
+    TablePropertiesLoaded {
+        request_id: RuntimeRequestId,
+        connection_id: String,
+        properties: Box<db_pro_core::domain::table_properties::TableProperties>,
+    },
+    TableDesignApplied {
+        request_id: RuntimeRequestId,
+    },
+    TableDesignFailed {
+        request_id: RuntimeRequestId,
+        failure: db_pro_core::domain::table_design::DesignFailure,
     },
     TableRlsLoaded {
         request_id: RuntimeRequestId,
@@ -718,6 +783,20 @@ pub enum RuntimeEvent {
     },
     QueryCancelled {
         request_id: RuntimeRequestId,
+    },
+    /// Transaction state of the tab's session after a run that did not succeed.
+    /// Sent before the event that reports the run itself.
+    SessionTransaction {
+        request_id: RuntimeRequestId,
+        state: db_pro_core::domain::transaction_control::SessionTransaction,
+    },
+    Reconnected {
+        request_id: RuntimeRequestId,
+        connection_id: String,
+    },
+    ReconnectFailed {
+        request_id: RuntimeRequestId,
+        message: String,
     },
     /// A script began running its statement at `statement_index`.
     QueryStatementStarted {

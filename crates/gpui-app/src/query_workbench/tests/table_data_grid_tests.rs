@@ -92,6 +92,16 @@ fn tsv_round_trip_preserves_tabs_quotes_and_newlines() {
 }
 
 #[test]
+fn touched_rows_count_rows_and_single_cells_once() {
+    let mut selection = GridSelection::default();
+    selection.select_cell(3, 1, false, false);
+    selection.select_cell(4, 2, true, false);
+    assert_eq!(selection.touched_rows().into_iter().collect::<Vec<_>>(), [3, 4]);
+    selection.select_row(7, 3, false, false);
+    assert_eq!(selection.touched_rows().into_iter().collect::<Vec<_>>(), [7]);
+}
+
+#[test]
 fn ticked_rows_win_over_the_selected_cells() {
     let mut selection = GridSelection::default();
     selection.select_cell(4, 1, false, false);
@@ -119,4 +129,14 @@ fn hidden_ticks_do_not_count_as_shown_ones() {
     assert_eq!(selection.checked_among([0, 1, 2]), 1);
     assert_eq!(selection.checked_among([5, 7]), 2);
     assert_eq!(selection.checked_among([]), 0);
+}
+
+#[test]
+fn ticked_rows_are_exported_over_a_touched_cell() {
+    let mut selection = GridSelection::default();
+    selection.select_cell(4, 1, false, false);
+    assert_eq!(selection.picked_rows().into_iter().collect::<Vec<_>>(), [4]);
+    selection.toggle_checked(2);
+    selection.toggle_checked(0);
+    assert_eq!(selection.picked_rows().into_iter().collect::<Vec<_>>(), [0, 2]);
 }

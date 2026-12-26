@@ -106,12 +106,15 @@ pub(crate) enum CaptureState {
     Files,
     Services,
     Agent,
+    AgentPatchDraft,
     SchemaCompare,
     TablePreview,
     TableDdl,
     TableTabs,
     TableTabsSwitch,
     ErDiagram,
+    ErDiagramInspector,
+    ErDiagramEntities,
     SavedTasks,
     Settings,
     SettingsPlugins,
@@ -123,6 +126,11 @@ pub(crate) enum CaptureState {
     MongoDbLoading,
     MongoDbError,
     MongoDbEmpty,
+    QueryTransactionFailed,
+    QueryConnectionLost,
+    QueryNewSession,
+    QueryRollbackReview,
+    QueryBuilder,
 }
 
 impl CaptureState {
@@ -141,6 +149,7 @@ impl CaptureState {
             "files" => Some(Self::Files),
             "services" => Some(Self::Services),
             "agent" => Some(Self::Agent),
+            "agent_patch_draft" | "agent-patch-draft" => Some(Self::AgentPatchDraft),
             "schema_compare" | "schema-compare" => Some(Self::SchemaCompare),
             "table_preview" | "table-preview" => Some(Self::TablePreview),
             "table_ddl" | "table-ddl" => Some(Self::TableDdl),
@@ -152,12 +161,21 @@ impl CaptureState {
             "mongodb_loading" | "mongodb-loading" => Some(Self::MongoDbLoading),
             "mongodb_error" | "mongodb-error" => Some(Self::MongoDbError),
             "mongodb_empty" | "mongodb-empty" => Some(Self::MongoDbEmpty),
+            "query_transaction_failed" | "query-transaction-failed" => Some(Self::QueryTransactionFailed),
+            "query_connection_lost" | "query-connection-lost" => Some(Self::QueryConnectionLost),
+            "query_new_session" | "query-new-session" => Some(Self::QueryNewSession),
+            "query_rollback_review" | "query-rollback-review" => Some(Self::QueryRollbackReview),
             "er_diagram" | "er-diagram" => Some(Self::ErDiagram),
+            "er_diagram_inspector" | "er-diagram-inspector" => Some(Self::ErDiagramInspector),
+            "er_diagram_entities" | "er-diagram-entities" => Some(Self::ErDiagramEntities),
             "saved_tasks" | "saved-tasks" | "tasks" => Some(Self::SavedTasks),
             "settings" => Some(Self::Settings),
             "settings_plugins" | "settings-plugins" => Some(Self::SettingsPlugins),
             "palette" | "command_palette" | "quick_open" => Some(Self::Palette),
             "palette_actions" | "palette-actions" => Some(Self::PaletteActions),
+            "query_builder" | "query-builder" | "visual_query_builder" | "visual-query-builder" => {
+                Some(Self::QueryBuilder)
+            }
             _ => None,
         }
     }
@@ -428,6 +446,14 @@ impl MigrationShell {
         self.start_capture_settle(cx);
     }
 
+    fn step_query_builder_capture(&mut self, cx: &mut Context<Self>) {
+        self.show_section(WorkspaceSection::Builder, cx);
+        if let Some(builder) = self.active_workspace().map(|workspace| workspace.builder.clone()) {
+            builder.update(cx, |panel, cx| panel.seed_capture(cx));
+        }
+        self.start_capture_settle(cx);
+    }
+
     fn step_mongodb_capture(&mut self, state: CaptureState, window: &mut Window, cx: &mut Context<Self>) {
         if self.active_workspace().is_none() {
             self.add_workspace(
@@ -627,6 +653,18 @@ impl MigrationShell {
         let is_named = self.has_named_capture_connection();
         match state {
             CaptureState::Query | CaptureState::QueryChart => self.start_capture_settle(cx),
+            CaptureState::QueryTransactionFailed
+            | CaptureState::QueryConnectionLost
+            | CaptureState::QueryNewSession
+            | CaptureState::QueryRollbackReview => {
+                query.update(cx, |workbench, _cx| match state {
+                    CaptureState::QueryTransactionFailed => workbench.seed_capture_failed_transaction(),
+                    CaptureState::QueryConnectionLost => workbench.seed_capture_lost_session(false),
+                    CaptureState::QueryNewSession => workbench.seed_capture_lost_session(true),
+                    _ => workbench.seed_capture_rollback_review(),
+                });
+                self.start_capture_settle(cx);
+            }
             CaptureState::Notifications | CaptureState::NotificationsEmpty | CaptureState::NotificationsErrors => {
                 self.apply_notifications_capture(state, cx);
             }
@@ -639,7 +677,9 @@ impl MigrationShell {
             | CaptureState::TableDdl
             | CaptureState::TableTabs
             | CaptureState::TableTabsSwitch
-            | CaptureState::ErDiagram => {
+            | CaptureState::ErDiagram
+            | CaptureState::ErDiagramInspector
+            | CaptureState::ErDiagramEntities => {
                 self.apply_table_or_diagram_capture(state, &query, is_named, window, cx);
             }
             _ => self.apply_shell_section_capture(state, window, cx),
@@ -651,7 +691,15 @@ impl MigrationShell {
             CaptureState::Files => self.workspace_files_open = true,
             CaptureState::Services => self.services_open = true,
             CaptureState::Agent => self.show_section(WorkspaceSection::Agent, cx),
+            CaptureState::AgentPatchDraft => {
+                self.show_section(WorkspaceSection::Agent, cx);
+                if let Some(ws) = self.active_workspace() {
+                    let agent = ws.agent.clone();
+                    agent.update(cx, |agent, cx| agent.seed_capture_patch_draft(window, cx));
+                }
+            }
             CaptureState::SchemaCompare => self.show_section(WorkspaceSection::Compare, cx),
+            CaptureState::QueryBuilder => self.step_query_builder_capture(cx),
             CaptureState::SavedTasks => self.show_section(WorkspaceSection::Tasks, cx),
             CaptureState::Settings => self.show_section(WorkspaceSection::Settings, cx),
             CaptureState::SettingsPlugins => self.open_settings_section("plugins", true, cx),
@@ -729,6 +777,20 @@ impl MigrationShell {
             CaptureState::ErDiagram => {
                 query.update(cx, |workbench, cx| {
                     workbench.open_capture_er_diagram(&first_schema, &first_table, cx);
+                });
+                self.start_capture_settle(cx);
+            }
+            CaptureState::ErDiagramInspector => {
+                query.update(cx, |workbench, cx| {
+                    workbench.open_capture_er_diagram(&first_schema, &first_table, cx);
+                    workbench.select_first_er_diagram_relationship(cx);
+                });
+                self.start_capture_settle(cx);
+            }
+            CaptureState::ErDiagramEntities => {
+                query.update(cx, |workbench, cx| {
+                    workbench.open_capture_er_diagram(&first_schema, &first_table, cx);
+                    workbench.show_er_diagram_entities_tab(cx);
                 });
                 self.start_capture_settle(cx);
             }

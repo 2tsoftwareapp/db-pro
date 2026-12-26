@@ -1,42 +1,23 @@
-//! Multi-format result export (`CSV`, `TSV`, `JSON`, `Excel`, `Markdown`, `SQL INSERT`, `COPY`)
-//! and clipboard helpers over `db_pro_core::application::result_export`.
+//! The Export button of a grid, and clipboard helpers over
+//! `db_pro_core::application::result_export`.
 
 use db_pro_core::application::delimited_transfer::guard_csv_field;
 use db_pro_core::application::result_export::{
-    export_result, format_clipboard_cell, format_clipboard_row, format_clipboard_rows,
-    format_clipboard_rows_with_headers, ExportCell, ExportColumn, ExportOptions,
+    format_clipboard_cell, format_clipboard_row, format_clipboard_rows, format_clipboard_rows_with_headers, ExportCell,
+    ExportColumn,
 };
 pub(crate) use db_pro_core::application::result_export::{ExportFormat, ExportNullMode};
 use db_pro_protocol::{UiCell, UiColumn, UiQueryResult};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
-    button::{Button, ButtonVariants, DropdownButton},
+    button::{Button, DropdownButton},
     menu::{PopupMenu, PopupMenuItem},
     Sizable as _,
 };
-use gpui_kit::{AnyElement, App, ClipboardItem, Context, IntoElement as _};
+use gpui_kit::{AnyElement, App, ClipboardItem, Context, IntoElement as _, WeakEntity};
 
+use super::export_panel::ExportRequest;
 use super::QueryWorkbench;
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct ExportTarget<'a> {
-    pub(crate) table_name: &'a str,
-    pub(crate) schema_name: Option<&'a str>,
-    pub(crate) driver: &'a str,
-    pub(crate) null_mode: ExportNullMode,
-}
-
-impl<'a> ExportTarget<'a> {
-    #[allow(dead_code)] // Used by export_result_csv_dialog and Wave 4B callers.
-    pub(crate) fn new(table_name: &'a str, driver: &'a str) -> Self {
-        Self {
-            table_name,
-            schema_name: None,
-            driver,
-            null_mode: ExportNullMode::PostgresSentinel,
-        }
-    }
-}
 
 /// RFC 4180 with the shared spreadsheet formula guard; NULL becomes an empty field.
 /// Preserved for existing callers such as `saved_tasks::export`.
@@ -96,23 +77,6 @@ pub(crate) fn ui_rows_to_export_rows(rows: &[Vec<UiCell>]) -> Vec<Vec<ExportCell
         .collect()
 }
 
-pub(crate) fn export_query_result(
-    result: &UiQueryResult,
-    format: ExportFormat,
-    target: ExportTarget<'_>,
-) -> Result<Vec<u8>, String> {
-    let columns = ui_columns_to_export_columns(&result.columns);
-    let rows = ui_rows_to_export_rows(&result.rows);
-    let options = ExportOptions {
-        format,
-        null_mode: target.null_mode,
-        table_name: target.table_name,
-        schema_name: target.schema_name,
-        driver: target.driver,
-    };
-    export_result(&columns, &rows, &options).map_err(|err| err.to_string())
-}
-
 /// Format a single cell for clipboard copy (`NULL` -> `\N`, preserving `""`).
 #[allow(dead_code)] // Wired in Wave 4B cell context menu.
 pub(crate) fn format_copy_cell(cell: &UiCell) -> String {
@@ -160,76 +124,6 @@ pub(crate) fn copy_visible_rows_to_clipboard(
     )));
 }
 
-pub(crate) fn export_result_dialog(
-    result: &UiQueryResult,
-    format: ExportFormat,
-    target: ExportTarget<'_>,
-    cx: &mut Context<QueryWorkbench>,
-) {
-    let entity = cx.entity();
-    let bytes = match export_query_result(result, format, target) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            cx.defer(move |cx| {
-                entity.update(cx, |this, cx| {
-                    this.active_tab_mut().error = Some(format!("Could not prepare export: {error}"));
-                    cx.notify();
-                });
-            });
-            return;
-        }
-    };
-    let default_name = format!("{}.{}", sanitize_file_stem(target.table_name), format.extension());
-    let filter_label = format.label().to_owned();
-    let ext = format.extension().to_owned();
-    cx.spawn(async move |this, cx| {
-        let tab_id = this.read_with(cx, |this, _| this.active_tab().id.clone()).ok();
-        let dialog = rfd::AsyncFileDialog::new()
-            .set_title("Export loaded rows")
-            .add_filter(&filter_label, &[ext.as_str()])
-            .set_file_name(&default_name);
-        let Some(file) = dialog.save_file().await else {
-            return;
-        };
-        let written = file.write(&bytes).await;
-        let _ = this.update(cx, |this, cx| {
-            let tab = match tab_id.as_deref().and_then(|id| this.tab_index(id)) {
-                Some(index) => &mut this.tabs[index],
-                None => this.active_tab_mut(),
-            };
-            match written {
-                Ok(()) => tab.status = format!("Exported {}", file.file_name()),
-                Err(error) => tab.error = Some(format!("Could not export: {error}")),
-            }
-            cx.notify();
-        });
-    })
-    .detach();
-}
-
-#[allow(dead_code)] // Preserved entry point for Wave 4B callers.
-pub(crate) fn export_result_csv_dialog(result: &UiQueryResult, cx: &mut Context<QueryWorkbench>) {
-    export_result_dialog(result, ExportFormat::Csv, ExportTarget::new("result", "postgres"), cx);
-}
-
-fn sanitize_file_stem(raw: &str) -> String {
-    let cleaned: String = raw
-        .chars()
-        .map(|ch| {
-            if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
-                ch
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    if cleaned.trim_matches('_').is_empty() {
-        "result".to_owned()
-    } else {
-        cleaned
-    }
-}
-
 pub(super) const WORKBENCH_EXPORT_FORMATS: [ExportFormat; 6] = [
     ExportFormat::Csv,
     ExportFormat::Tsv,
@@ -248,75 +142,59 @@ impl QueryWorkbench {
             .and_then(|statement| statement.result_set.as_ref())
     }
 
-    fn export_selected_result(&mut self, cx: &mut Context<Self>) {
-        self.export_selected_result_as(ExportFormat::Csv, cx);
-    }
-
-    pub(crate) fn export_selected_result_as(&mut self, format: ExportFormat, cx: &mut Context<Self>) {
-        let Some(result) = self.active_result_set().cloned() else {
-            return;
-        };
-        let driver = self.connection.driver.clone();
-        let schema = self.active_tab().query_schema.selected(cx);
-        let table = self
-            .active_tab()
-            .query_schema
-            .selected_table(cx)
-            .map_or_else(|| "result".to_owned(), |t| t.name.clone());
-        let target = ExportTarget {
-            table_name: &table,
-            schema_name: schema.as_deref(),
-            driver: &driver,
-            null_mode: ExportNullMode::PostgresSentinel,
-        };
-        export_result_dialog(&result, format, target, cx);
-    }
-
-    pub(crate) fn export_table_preview_as(&mut self, format: ExportFormat, cx: &mut Context<Self>) {
-        let Some(preview) = self.table_preview.as_ref() else {
-            return;
-        };
-        let Some(result) = preview.result.clone() else {
-            return;
-        };
-        let driver = self.connection.driver.clone();
-        let schema = preview.schema.clone();
-        let table = preview.table.clone();
-        let target = ExportTarget {
-            table_name: &table,
-            schema_name: (!schema.is_empty()).then_some(schema.as_str()),
-            driver: &driver,
-            null_mode: ExportNullMode::PostgresSentinel,
-        };
-        export_result_dialog(&result, format, target, cx);
-    }
-
-    pub(super) fn render_preview_export_action(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// The Export button of a grid, with the formats behind its arrow. `extend` adds items of its own.
+    pub(super) fn render_export_action(
+        &self,
+        extend: impl Fn(PopupMenu, &WeakEntity<Self>) -> PopupMenu + 'static,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let view = cx.entity().downgrade();
-        DropdownButton::new("export-preview-menu")
-            .ghost()
+        DropdownButton::new("export-menu")
+            .outline()
             .small()
             .button(
-                Button::new("export-preview-csv")
-                    .ghost()
+                Button::new("export-open")
+                    .outline()
                     .small()
                     .icon(LucideIcon::Download)
                     .label("Export")
-                    .tooltip("Export the loaded rows as CSV")
-                    .on_click(cx.listener(|this, _, _, cx| this.export_table_preview_as(ExportFormat::Csv, cx))),
+                    .tooltip("Choose the rows, format and file to export")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_export_panel(ExportRequest::default(), window, cx);
+                    })),
             )
             .dropdown_menu(move |mut menu: PopupMenu, _, _| {
                 for format in WORKBENCH_EXPORT_FORMATS {
                     let view = view.clone();
-                    menu = menu.item(PopupMenuItem::new(format!("Export {}", format.label())).on_click(
-                        move |_, _, cx| {
-                            let _ = view.update(cx, |this, cx| this.export_table_preview_as(format, cx));
-                        },
-                    ));
+                    let label = format!("Export {}…", format.label());
+                    menu = menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                        let request = ExportRequest {
+                            format: Some(format),
+                            scope: None,
+                        };
+                        let _ = view.update(cx, |this, cx| this.open_export_panel(request, window, cx));
+                    }));
                 }
-                menu
+                extend(menu, &view)
             })
             .into_any_element()
+    }
+
+    pub(super) fn render_result_export_action(&self, cx: &mut Context<Self>) -> AnyElement {
+        self.render_export_action(
+            |menu, view| {
+                let copy_item = |label: &'static str, include_headers: bool| {
+                    let view = view.clone();
+                    PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                        let _ = view.update(cx, |this, cx| this.copy_active_result_rows(include_headers, cx));
+                    })
+                };
+                menu.separator()
+                    .item(copy_item("Copy visible rows (TSV)", false))
+                    .item(copy_item("Copy visible rows with headers", true))
+            },
+            cx,
+        )
     }
 
     pub(crate) fn copy_active_result_rows(&mut self, include_headers: bool, cx: &mut Context<Self>) {
@@ -353,42 +231,6 @@ impl QueryWorkbench {
         copy_visible_rows_to_clipboard(&columns, &rows, include_headers, cx);
         self.active_tab_mut().status = format!("Copied {row_count} row(s) to clipboard");
         cx.notify();
-    }
-
-    pub(super) fn render_export_action(&self, cx: &mut Context<Self>) -> AnyElement {
-        let view = cx.entity().downgrade();
-        DropdownButton::new("export-result-menu")
-            .ghost()
-            .small()
-            .button(
-                Button::new("export-result-csv")
-                    .ghost()
-                    .small()
-                    .label("Export CSV")
-                    .on_click(cx.listener(|this, _, _, cx| this.export_selected_result(cx))),
-            )
-            .dropdown_menu(move |mut menu: PopupMenu, _, _| {
-                for format in WORKBENCH_EXPORT_FORMATS {
-                    let view = view.clone();
-                    menu = menu.item(PopupMenuItem::new(format!("Export {}", format.label())).on_click(
-                        move |_, _, cx| {
-                            let _ = view.update(cx, |this, cx| this.export_selected_result_as(format, cx));
-                        },
-                    ));
-                }
-                let copy_view = view.clone();
-                let copy_headers_view = view.clone();
-                menu.separator()
-                    .item(PopupMenuItem::new("Copy visible rows (TSV)").on_click(move |_, _, cx| {
-                        let _ = copy_view.update(cx, |this, cx| this.copy_active_result_rows(false, cx));
-                    }))
-                    .item(
-                        PopupMenuItem::new("Copy visible rows with headers").on_click(move |_, _, cx| {
-                            let _ = copy_headers_view.update(cx, |this, cx| this.copy_active_result_rows(true, cx));
-                        }),
-                    )
-            })
-            .into_any_element()
     }
 }
 

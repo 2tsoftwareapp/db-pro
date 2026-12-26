@@ -18,14 +18,14 @@ use db_pro_core::application::sql_builder::{
 use db_pro_core::application::with_query_session;
 use db_pro_core::domain::connection::{Connection, ConnectionConfig, ConnectionHandle, DriverType, SslMode};
 use db_pro_core::domain::error::DbError;
-use db_pro_core::domain::query::{CellValue, QueryParam, QueryResult};
+use db_pro_core::domain::query::{CellValue, ColumnMeta, QueryParam, QueryResult, Row};
 use db_pro_core::ports::{
-    ConnectionRepository, DbConnector, ParameterizedTransactionStatement, TransactionFailureOutcome,
-    TransactionFailurePhase, TransactionStatementResult,
+    ConnectionRepository, DbConnector, ExecutionRevocation, ParameterizedTransactionStatement, RowSink, SharedRowSink,
+    TransactionFailureOutcome, TransactionFailurePhase, TransactionStatementResult,
 };
 use db_pro_infrastructure::meta::store::SQLiteMetaStore;
 use db_pro_infrastructure::postgres::connector::PostgresConnector;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// Build a ConnectionConfig from the DATABASE_URL environment variable.
 /// Returns None if DATABASE_URL is not set (tests will be skipped).
@@ -2620,4 +2620,118 @@ async fn pg_reconstructed_table_ddl_rebuilds_the_table() {
         .unwrap();
     rebuilt.expect("the reconstructed DDL runs");
     assert_eq!(after.expect("the table is back").sql, before.sql);
+}
+
+#[derive(Default)]
+struct CollectedRows {
+    columns: Vec<String>,
+    rows: Vec<Vec<CellValue>>,
+    revoke_at_first_row: Option<ExecutionRevocation>,
+}
+
+impl RowSink for CollectedRows {
+    fn begin(&mut self, columns: &[ColumnMeta]) -> Result<(), DbError> {
+        self.columns = columns.iter().map(|column| column.name.clone()).collect();
+        Ok(())
+    }
+
+    fn row(&mut self, row: &Row) -> Result<(), DbError> {
+        self.rows.push(row.0.clone());
+        if let Some(revocation) = &self.revoke_at_first_row {
+            revocation.revoke();
+        }
+        Ok(())
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires the disposable PostgreSQL integration fixture"]
+async fn pg_stream_reads_every_row_past_the_connection_cap() {
+    let (connector, handle) = setup().await;
+    let sink = Arc::new(Mutex::new(CollectedRows::default()));
+    connector
+        .stream_query(
+            &handle,
+            "SELECT n, 'row ' || n AS label FROM generate_series(1, $1) AS n",
+            &[QueryParam::Int64(150_000)],
+            SharedRowSink::new(sink.clone()),
+            ExecutionRevocation::default(),
+        )
+        .await
+        .expect("stream");
+    {
+        let collected = sink.lock().expect("sink");
+        assert_eq!(collected.columns, ["n", "label"]);
+        assert_eq!(collected.rows.len(), 150_000);
+        assert_eq!(collected.rows[149_999][1], CellValue::Text("row 150000".into()));
+    }
+    connector.disconnect(&handle).await.expect("disconnect");
+}
+
+#[tokio::test]
+#[ignore = "requires the disposable PostgreSQL integration fixture"]
+async fn pg_stream_cannot_write_through_a_function() {
+    let (connector, handle) = setup().await;
+    let sequence = format!("dbpro_export_{}", uuid::Uuid::new_v4().simple());
+    connector
+        .execute(&handle, &format!("CREATE SEQUENCE public.{sequence}"), &[])
+        .await
+        .expect("create sequence");
+    let result = connector
+        .stream_query(
+            &handle,
+            &format!("SELECT nextval('public.{sequence}')"),
+            &[],
+            SharedRowSink::new(Arc::new(Mutex::new(CollectedRows::default()))),
+            ExecutionRevocation::default(),
+        )
+        .await;
+    connector
+        .execute(&handle, &format!("DROP SEQUENCE public.{sequence}"), &[])
+        .await
+        .expect("drop sequence");
+    let message = result.expect_err("a read-only run must refuse it").to_string();
+    assert!(message.contains("read-only"), "{message}");
+    connector.disconnect(&handle).await.expect("disconnect");
+}
+
+#[tokio::test]
+#[ignore = "requires the disposable PostgreSQL integration fixture"]
+async fn pg_stopped_stream_ends_its_backend_and_no_other_query() {
+    let (connector, handle) = setup().await;
+    let connector = Arc::new(connector);
+    let marker = format!("export_{}", uuid::Uuid::new_v4().simple());
+    let editor = tokio::spawn({
+        let connector = Arc::clone(&connector);
+        async move { connector.query(&handle, "SELECT pg_sleep(1.5), 7 AS answer", &[]).await }
+    });
+    let revocation = ExecutionRevocation::default();
+    let sink = CollectedRows {
+        revoke_at_first_row: Some(revocation.clone()),
+        ..Default::default()
+    };
+    let result = connector
+        .stream_query(
+            &handle,
+            // Each row is wider than the server's send buffer, so it leaves at once.
+            &format!("SELECT repeat('x', 9000), pg_sleep(0.2) FROM generate_series(1, 100000) /* {marker} */"),
+            &[],
+            SharedRowSink::new(Arc::new(Mutex::new(sink))),
+            revocation,
+        )
+        .await;
+    assert!(matches!(result, Err(DbError::QueryCancelled)), "{result:?}");
+    let active = connector
+        .query(
+            &handle,
+            "SELECT count(*) FROM pg_stat_activity WHERE state = 'active' AND pid <> pg_backend_pid() \
+             AND query LIKE '%' || $1 || '%'",
+            &[QueryParam::Text(marker)],
+        )
+        .await
+        .expect("activity");
+    assert_eq!(active.rows[0].0[0], CellValue::Int64(0));
+    let editor = editor.await.expect("join").expect("the editor query is untouched");
+    assert_eq!(editor.row_count, 1);
+    connector.disconnect(&handle).await.expect("disconnect");
 }

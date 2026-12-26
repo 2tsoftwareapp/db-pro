@@ -51,6 +51,8 @@ impl DataToolsPanel {
 
     fn handle_write_completed(&mut self, output: &db_pro_protocol::UiQueryExecutionOutput) {
         self.write_request = None;
+        let was_import = self.import_write_pending;
+        self.import_write_pending = false;
         if let Some(statement) = output.statements.iter().find(|s| s.error.is_some()) {
             let error = statement
                 .error
@@ -77,6 +79,10 @@ impl DataToolsPanel {
         self.insert_sql.clear();
         self.sql_output_rows = 0;
         self.insert_target = None;
+        // The rows just written must not stay re-applicable from a stale wizard.
+        if was_import {
+            self.invalidate_import_parse();
+        }
     }
 
     fn handle_export_query_completed(&mut self, result: &UiQueryResult) {
@@ -131,6 +137,7 @@ impl DataToolsPanel {
         }
         if self.write_request == Some(request_id) {
             self.write_request = None;
+            self.import_write_pending = false;
             self.error = Some(format!("Write failed: {message}"));
             return true;
         }

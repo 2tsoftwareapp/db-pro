@@ -31,7 +31,7 @@ pub(super) async fn push_session_search_path(
     let previous: String = sqlx::query_scalar("SELECT current_setting('search_path')")
         .fetch_one(&mut *conn)
         .await
-        .map_err(crate::error::from_sqlx)?;
+        .map_err(crate::error::from_uncommitted)?;
     // Keep `public` reachable: extension objects and shared helpers must not
     // vanish when the picker selects a tenant schema.
     // `is_local` must follow the connection state: inside an explicit transaction
@@ -44,7 +44,7 @@ pub(super) async fn push_session_search_path(
         .bind(in_transaction)
         .execute(&mut *conn)
         .await
-        .map_err(crate::error::from_sqlx)?;
+        .map_err(crate::error::from_uncommitted)?;
     Ok(Some(previous))
 }
 
@@ -63,7 +63,7 @@ pub(super) async fn pop_session_search_path(
         .bind(in_transaction)
         .execute(&mut *conn)
         .await
-        .map_err(crate::error::from_sqlx)?;
+        .map_err(crate::error::from_uncommitted)?;
     Ok(())
 }
 
@@ -78,7 +78,7 @@ pub(super) async fn set_local_search_path(conn: &mut PgConnection) -> Result<(),
         .bind(schema)
         .execute(&mut *conn)
         .await
-        .map_err(crate::error::from_sqlx)?;
+        .map_err(crate::error::from_uncommitted)?;
     Ok(())
 }
 

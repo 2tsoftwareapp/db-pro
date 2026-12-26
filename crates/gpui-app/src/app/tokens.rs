@@ -148,6 +148,42 @@ pub(crate) fn explorer_dialog_sql_height() -> Pixels {
     px(scale::EXPLORER_DIALOG_SQL_HEIGHT)
 }
 
+pub(crate) fn routine_run_dialog_max_height() -> Pixels {
+    px(scale::ROUTINE_RUN_DIALOG_MAX_HEIGHT)
+}
+
+pub(crate) fn routine_arg_label_width() -> Pixels {
+    px(scale::ROUTINE_ARG_LABEL_WIDTH)
+}
+
+pub(crate) fn routine_arg_input_width() -> Pixels {
+    px(scale::ROUTINE_ARG_INPUT_WIDTH)
+}
+
+pub(crate) fn routine_args_list_max_height() -> Pixels {
+    px(scale::ROUTINE_ARGS_LIST_MAX_HEIGHT)
+}
+
+pub(crate) fn routine_result_max_height() -> Pixels {
+    px(scale::ROUTINE_RESULT_MAX_HEIGHT)
+}
+
+pub(crate) fn routine_result_column_min_width() -> Pixels {
+    px(scale::QUERY_COLUMN_WIDTH)
+}
+
+pub(crate) fn routines_browser_dialog_max_height() -> Pixels {
+    px(scale::ROUTINES_BROWSER_DIALOG_MAX_HEIGHT)
+}
+
+pub(crate) fn routines_browser_list_min_height() -> Pixels {
+    px(scale::ROUTINES_BROWSER_LIST_MIN_HEIGHT)
+}
+
+pub(crate) fn routines_browser_list_max_height() -> Pixels {
+    px(scale::ROUTINES_BROWSER_LIST_MAX_HEIGHT)
+}
+
 pub(crate) fn radius_md() -> Pixels {
     px(scale::RADIUS_MD)
 }
@@ -158,6 +194,14 @@ pub(crate) fn radius_lg() -> Pixels {
 
 pub(crate) fn radius_full() -> Pixels {
     px(scale::RADIUS_FULL)
+}
+
+pub(crate) fn flex_min_cross_axis() -> Pixels {
+    px(scale::FLEX_MIN_CROSS_AXIS)
+}
+
+pub(crate) fn view_definition_editor_min_height() -> Pixels {
+    px(scale::VIEW_DEFINITION_EDITOR_MIN_HEIGHT)
 }
 
 /// Shell chrome is sized in pixels, so it looks the same on the welcome screen (which has its
@@ -278,6 +322,10 @@ pub(crate) fn grid_inspector_width() -> Pixels {
     px(scale::GRID_INSPECTOR_WIDTH)
 }
 
+pub(crate) fn export_panel_width() -> Pixels {
+    px(scale::EXPORT_PANEL_WIDTH)
+}
+
 pub(crate) fn grid_review_height() -> Pixels {
     px(scale::GRID_REVIEW_HEIGHT)
 }
@@ -314,4 +362,78 @@ pub(crate) fn grid_json_height() -> Pixels {
 pub(crate) fn grid_column_width(chars: usize) -> Pixels {
     let width = chars as f32 * scale::GRID_HEADER_CHAR_WIDTH + scale::GRID_HEADER_PADDING;
     px(width.clamp(scale::GRID_COLUMN_MIN_WIDTH, scale::GRID_COLUMN_MAX_WIDTH))
+}
+
+pub(crate) fn import_target_width() -> Pixels {
+    px(scale::IMPORT_TARGET_WIDTH)
+}
+
+/// `min_w(zero())` / `min_h(zero())` let a flex child shrink below its content size
+/// instead of forcing the row or column to overflow — the standard GPUI Kit idiom.
+pub(crate) fn zero() -> Pixels {
+    px(0.)
+}
+
+pub(crate) fn import_csv_height() -> Pixels {
+    px(scale::IMPORT_CSV_HEIGHT)
+}
+
+pub(crate) fn import_review_sql_height() -> Pixels {
+    px(scale::IMPORT_REVIEW_SQL_HEIGHT)
+}
+
+pub(crate) fn import_mapping_col_width() -> Pixels {
+    px(scale::IMPORT_MAPPING_COL_WIDTH)
+}
+
+pub(crate) fn import_mapping_sample_width() -> Pixels {
+    px(scale::IMPORT_MAPPING_SAMPLE_WIDTH)
+}
+
+pub(crate) fn import_mapping_type_width() -> Pixels {
+    px(scale::IMPORT_MAPPING_TYPE_WIDTH)
+}
+
+pub(crate) fn import_mapping_check_width() -> Pixels {
+    px(scale::IMPORT_MAPPING_CHECK_WIDTH)
+}
+
+pub(crate) fn properties_wide_window() -> Pixels {
+    px(scale::PROPERTIES_WIDE_WINDOW)
+}
+
+pub(crate) fn properties_nav_width() -> Pixels {
+    px(scale::PROPERTIES_NAV_WIDTH)
+}
+
+pub(crate) fn properties_inspector_width() -> Pixels {
+    px(scale::PROPERTIES_INSPECTOR_WIDTH)
+}
+
+pub(crate) fn properties_filter_width() -> Pixels {
+    px(scale::PROPERTIES_FILTER_WIDTH)
+}
+
+pub(crate) fn properties_row_height() -> Pixels {
+    px(scale::PROPERTIES_ROW_HEIGHT)
+}
+
+pub(crate) fn properties_number_width() -> Pixels {
+    px(scale::PROPERTIES_NUMBER_WIDTH)
+}
+
+pub(crate) fn properties_code_height() -> Pixels {
+    px(scale::PROPERTIES_CODE_HEIGHT)
+}
+
+pub(crate) fn properties_bar_height() -> Pixels {
+    px(scale::PROPERTIES_BAR_HEIGHT)
+}
+
+pub(crate) fn properties_review_width() -> Pixels {
+    px(scale::PROPERTIES_REVIEW_WIDTH)
+}
+
+pub(crate) fn properties_review_sql_height() -> Pixels {
+    px(scale::PROPERTIES_REVIEW_SQL_HEIGHT)
 }

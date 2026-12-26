@@ -8,7 +8,7 @@ use db_pro_protocol::{RequestId, UiEvent};
 
 use gpui_kit::{Context, Window};
 
-use super::table_data_preview::TableDataPreview;
+use super::table_data_preview::{TableDataPreview, TablePreviewMode};
 use super::QueryWorkbench;
 
 /// `(schema, table)` identifies one open table tab.
@@ -21,7 +21,25 @@ fn key_of(preview: &TableDataPreview) -> TableTabKey {
 }
 
 pub(super) fn has_unsaved_edits(preview: &TableDataPreview) -> bool {
+    has_unsaved_rows(preview) || preview.properties.has_unsaved_changes()
+}
+
+pub(super) fn has_unsaved_rows(preview: &TableDataPreview) -> bool {
     preview.edit.staged_count() > 0 || preview.edit.has_open_draft() || preview.edit.is_pending()
+}
+
+/// Says on the view that holds the edits why the table stays open.
+fn refuse_leaving(preview: &mut TableDataPreview, message: &str) {
+    if has_unsaved_rows(preview) {
+        preview.edit.error = Some(message.to_owned());
+    }
+    if preview.properties.has_unsaved_changes() {
+        preview.properties.refuse_leaving();
+        // Row edits have their own bar; structure edits are only visible on their view.
+        if !has_unsaved_rows(preview) {
+            preview.mode = TablePreviewMode::Properties;
+        }
+    }
 }
 
 /// Request id carried by the events a table preview consumes.
@@ -30,6 +48,7 @@ pub(super) fn table_event_request_id(event: &UiEvent) -> Option<RequestId> {
         UiEvent::TableInfoLoaded { request_id, .. }
         | UiEvent::TableDataLoaded { request_id, .. }
         | UiEvent::TableDdlLoaded { request_id, .. }
+        | UiEvent::TablePropertiesLoaded { request_id, .. }
         | UiEvent::QueryFailed { request_id, .. } => Some(*request_id),
         _ => None,
     }
@@ -66,7 +85,7 @@ impl QueryWorkbench {
             return true;
         };
         if has_unsaved_edits(preview) {
-            preview.edit.error = Some(blocked_message.to_owned());
+            refuse_leaving(preview, blocked_message);
             return false;
         }
         if let Some(preview) = self.table_preview.take() {
@@ -125,7 +144,7 @@ impl QueryWorkbench {
         if self.active_table_key().as_ref() == Some(key) {
             if let Some(preview) = &mut self.table_preview {
                 if has_unsaved_edits(preview) {
-                    preview.edit.error = Some("Stage or cancel the open edit before closing this tab".to_owned());
+                    refuse_leaving(preview, "Stage, save, or discard table changes before closing this tab");
                     return;
                 }
             }
@@ -148,6 +167,7 @@ impl QueryWorkbench {
             p.request_id == Some(request_id)
                 || p.table_info_request == Some(request_id)
                 || p.ddl.request == Some(request_id)
+                || p.properties.owns_request(request_id)
         }) else {
             return false;
         };

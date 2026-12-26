@@ -1,7 +1,8 @@
 use crate::app::tokens;
-use db_pro_core::domain::user::{Privilege, PrivilegeObjectKind, RoleAttributes};
+use db_pro_core::domain::user::{EffectivePrivilege, Privilege, PrivilegeObjectKind, PrivilegeSource, RoleAttributes};
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
+    checkbox::Checkbox,
     input::{Input, InputContentType},
     label::Label,
     spinner::Spinner,
@@ -30,8 +31,91 @@ impl SecurityPanel {
             .child(self.render_attributes(role, cx))
             .child(self.render_password(role, cx))
             .child(self.render_memberships(role, cx))
+            .child(self.render_effective_privileges(role, cx))
             .child(self.render_privileges(role, cx))
             .into_any_element()
+    }
+
+    /// Effective object privileges (Stitch screen 70): what the role can
+    /// actually do, and whether that came from a direct grant, role-membership
+    /// inheritance, or a `PUBLIC` default — the gap the plain "Privileges"
+    /// list below (direct grants the admin can revoke) does not cover.
+    fn render_effective_privileges(&self, role: &str, cx: &mut Context<Self>) -> AnyElement {
+        let mut group = section(format!("Effective privileges · {role}"));
+        match &self.effective_privileges {
+            None if self.effective_privileges_request.is_some() => {
+                group = group.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(Spinner::new().xsmall().color(cx.theme().primary))
+                        .child(muted("Loading effective privileges…".to_owned(), cx)),
+                );
+            }
+            None => group = group.child(muted("Effective privileges have not been loaded.".to_owned(), cx)),
+            Some(privileges) if privileges.is_empty() => {
+                group = group.child(muted(
+                    "No effective table or schema/sequence privileges (direct, inherited, or PUBLIC).".to_owned(),
+                    cx,
+                ));
+            }
+            Some(privileges) => {
+                for effective in privileges {
+                    group = group.child(self.render_effective_privilege_row(effective, cx));
+                }
+            }
+        }
+        group
+            .child(muted(
+                "Table and schema/sequence privileges only; database-level grants are listed below.".to_owned(),
+                cx,
+            ))
+            .into_any_element()
+    }
+
+    fn render_effective_privilege_row(&self, effective: &EffectivePrivilege, cx: &mut Context<Self>) -> AnyElement {
+        let source_tag = match effective.source {
+            PrivilegeSource::Direct => Tag::info().outline().xsmall().child("direct").into_any_element(),
+            PrivilegeSource::Inherited => Tag::secondary()
+                .outline()
+                .xsmall()
+                .child(format!(
+                    "inherited · via {}",
+                    effective.via_role.as_deref().unwrap_or("?")
+                ))
+                .into_any_element(),
+            PrivilegeSource::Public => Tag::warning().outline().xsmall().child("PUBLIC").into_any_element(),
+        };
+        let mut row = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .py_1p5()
+            .border_b_1()
+            .border_color(cx.theme().table_row_border)
+            .child(
+                Tag::secondary()
+                    .outline()
+                    .xsmall()
+                    .child(effective.privilege.object_kind.as_label()),
+            )
+            .child(Label::new(privilege_target(&effective.privilege)))
+            .child(
+                Tag::info()
+                    .outline()
+                    .xsmall()
+                    .child(effective.privilege.privilege_type.clone()),
+            )
+            .child(source_tag);
+        if effective.grantable {
+            row = row.child(Tag::success().outline().xsmall().child("grant option"));
+        }
+        if let Some(grantor) = &effective.grantor {
+            row = row.child(muted(format!("granted by {grantor}"), cx));
+        }
+        row.into_any_element()
     }
 
     fn render_attributes(&self, role: &str, cx: &mut Context<Self>) -> AnyElement {
@@ -292,13 +376,22 @@ impl SecurityPanel {
         if let Some(input) = &self.grant_privilege {
             fields = fields.child(div().w(px(200.)).child(Input::new(input)));
         }
+        fields = fields.child(
+            Checkbox::new("security-grant-with-option")
+                .label("WITH GRANT OPTION")
+                .checked(self.grant_with_option)
+                .on_change(cx.listener(|this, value, _, cx| {
+                    this.grant_with_option = *value;
+                    cx.notify();
+                })),
+        );
         fields
             .child(
                 Button::new("security-grant-privilege")
                     .primary()
-                    .label(if busy { "Working…" } else { "Grant privilege" })
+                    .label(if busy { "Working…" } else { "Review grant…" })
                     .disabled(busy)
-                    .on_click(cx.listener(|this, _, _, cx| this.grant_privilege(cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.request_grant_privilege(cx))),
             )
             .into_any_element()
     }

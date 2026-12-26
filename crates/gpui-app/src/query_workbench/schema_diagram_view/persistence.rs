@@ -10,6 +10,7 @@ impl QueryWorkbench {
         self.schema_diagram_pan.reset();
         self.schema_diagram_nodes.end_drag();
         self.schema_diagram_error = None;
+        self.schema_diagram_selected_edge = None;
 
         let request_id = self.bridge.next_request_id();
         self.schema_diagram_layout_load_request = Some((request_id, (schema.clone(), table.clone())));

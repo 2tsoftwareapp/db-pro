@@ -25,6 +25,8 @@ use gpui_kit::{
 
 use db_pro_core::application::table_sql_templates::TableSqlTemplateKind;
 
+use super::routine_run::RoutineRunDialog;
+use super::routines_browser::RoutinesBrowserDialog;
 use super::sidebar_destroy::{DestroyDialog, DestroyRun};
 use super::sidebar_destroy_model::DestroyAction;
 use super::sidebar_filter::{SidebarQueryMatcher, SidebarSearchMode};
@@ -95,6 +97,10 @@ pub(super) struct SchemaSidebar {
     pub(super) pending_export: Option<PendingExport>,
     /// Global sidebar display preferences (density, info mode, double-click, hidden prefixes).
     pub(super) preferences: SidebarPreferences,
+    /// Searchable catalog of this connection's functions and procedures.
+    pub(super) routines_browser: Option<RoutinesBrowserDialog>,
+    /// Argument form, preflight and result of running one function or procedure.
+    pub(super) routine_run_dialog: Option<RoutineRunDialog>,
 }
 
 impl SchemaSidebar {
@@ -147,6 +153,8 @@ impl SchemaSidebar {
             destroy_run: None,
             pending_export: None,
             preferences,
+            routines_browser: None,
+            routine_run_dialog: None,
         }
     }
 }

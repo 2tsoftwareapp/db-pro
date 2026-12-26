@@ -15,6 +15,7 @@ mod task_bridge;
 pub use db_pro_core::domain::subset_clone::{
     SubsetCloneCommand, SubsetCloneEvent, SubsetCloneRecipe, SubsetRequest, SubsetTarget,
 };
+pub use db_pro_core::domain::transaction_control::SessionTransaction;
 pub use protocol::{UiCommand, UiEvent};
 pub use runtime_connection_types::*;
 pub use runtime_query_types::*;

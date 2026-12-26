@@ -252,6 +252,25 @@ pub fn build_drop_view(dialect: &dyn SqlDialect, schema: &str, name: &str) -> St
     format!("DROP VIEW {qualified}")
 }
 
+/// Build a `CREATE OR REPLACE VIEW` statement.
+///
+/// PostgreSQL accepts this as long as the new query returns the same column
+/// names, order and types as the existing view, otherwise it fails with an
+/// error (no destructive replace). SQLite has no `CREATE OR REPLACE VIEW`;
+/// callers on that dialect must drop and recreate instead.
+///
+/// **Warning**: `select_sql` is a raw SQL fragment inserted verbatim.
+pub fn build_create_or_replace_view(
+    dialect: &dyn SqlDialect,
+    schema: &str,
+    name: &str,
+    select_sql: &str,
+) -> Result<String, String> {
+    validate_raw_fragment(select_sql, "select_sql")?;
+    let qualified = qualify(dialect, schema, name);
+    Ok(format!("CREATE OR REPLACE VIEW {qualified} AS\n{select_sql}"))
+}
+
 pub fn build_create_index(
     dialect: &dyn SqlDialect,
     schema: &str,
@@ -331,9 +350,19 @@ pub fn build_create_materialized_view(
     Ok(format!("CREATE MATERIALIZED VIEW {qualified} AS\n{select_sql}"))
 }
 
-pub fn build_refresh_materialized_view(dialect: &dyn SqlDialect, schema: &str, name: &str) -> String {
+/// `concurrently` requires a column-only, non-partial `UNIQUE` index on the
+/// materialized view, and that it already holds data (`WITH DATA`); callers
+/// must check both before offering it, PostgreSQL rejects the statement
+/// otherwise.
+pub fn build_refresh_materialized_view(
+    dialect: &dyn SqlDialect,
+    schema: &str,
+    name: &str,
+    concurrently: bool,
+) -> String {
     let qualified = qualify(dialect, schema, name);
-    format!("REFRESH MATERIALIZED VIEW {qualified}")
+    let modifier = if concurrently { " CONCURRENTLY" } else { "" };
+    format!("REFRESH MATERIALIZED VIEW{modifier} {qualified}")
 }
 
 pub fn build_drop_materialized_view(dialect: &dyn SqlDialect, schema: &str, name: &str) -> String {

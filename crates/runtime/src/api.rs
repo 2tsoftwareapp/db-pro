@@ -4,7 +4,7 @@ use db_pro_core::application::sql_builder::{RowCondition, SortClause};
 use db_pro_core::application::{
     AuditService, BackupService, ConnectionRegistry, ConnectionService, DataDiffService, ExportService,
     MonitoringService, MutationStatementPreview, QueryService, RlsService, SchemaService, TableDataMutation,
-    TableDataService, UserService,
+    TableDataService, TableDesignService, UserService,
 };
 use db_pro_core::domain::backup::{BackupOptions, BackupResult, RestoreOptions};
 use db_pro_core::domain::connection::{Connection, ConnectionConfig, ConnectionId};
@@ -16,7 +16,12 @@ use db_pro_core::domain::query::{CellValue, QueryParam, QueryResult};
 use db_pro_core::domain::rls::TableRlsState;
 use db_pro_core::domain::run_config::RunConfig;
 use db_pro_core::domain::schema::{IntrospectResult, RelationDdl};
-use db_pro_core::domain::user::{DatabaseUser, Privilege, PrivilegeObjectKind, RoleAttributes, RoleMembership};
+use db_pro_core::domain::table_design::{DesignFailure, DesignPlan};
+use db_pro_core::domain::table_properties::TableProperties;
+use db_pro_core::domain::transaction_control::SessionTransaction;
+use db_pro_core::domain::user::{
+    DatabaseUser, EffectivePrivilege, Privilege, PrivilegeObjectKind, RoleAttributes, RoleMembership,
+};
 use db_pro_core::ports::ConnectionRepository;
 use db_pro_infrastructure::connector::CompositeConnector;
 use db_pro_infrastructure::meta::store::SQLiteMetaStore;
@@ -113,6 +118,8 @@ pub struct ForeignKeySummary {
     pub to_schema: String,
     pub to_table: String,
     pub to_columns: Vec<String>,
+    pub on_update: String,
+    pub on_delete: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -294,6 +301,16 @@ impl ConnectionApi {
             .map_err(Into::into)
     }
 
+    /// Replace a session the server ended with a new one.
+    pub async fn reconnect(&self, connection_id: &str) -> Result<(), DbErrorDto> {
+        let connection_id = parse_connection_id(connection_id)?;
+        self.service
+            .reconnect(&connection_id)
+            .await
+            .map(|_| ())
+            .map_err(Into::into)
+    }
+
     pub async fn disconnect(&self, connection_id: &str) -> Result<(), DbErrorDto> {
         let connection_id = ConnectionId::parse(connection_id).map_err(|error| DbErrorDto {
             code: "VALIDATION_ERROR".to_owned(),
@@ -329,6 +346,15 @@ impl QueryApi {
     pub async fn cancel_revocable(&self, connection_id: &str) -> Result<(), DbErrorDto> {
         let connection_id = parse_connection_id(connection_id)?;
         self.service.cancel_revocable(&connection_id).await.map_err(Into::into)
+    }
+
+    /// State of the transaction the active query session holds.
+    pub async fn session_transaction(&self, connection_id: &str) -> Result<SessionTransaction, DbErrorDto> {
+        let connection_id = parse_connection_id(connection_id)?;
+        self.service
+            .session_transaction(&connection_id)
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn execute_with_context(
@@ -662,6 +688,8 @@ fn group_foreign_keys_by_table(
                 to_schema: foreign_key.to_schema.clone(),
                 to_table: foreign_key.to_table.clone(),
                 to_columns: foreign_key.to_columns.clone(),
+                on_update: foreign_key.on_update.clone(),
+                on_delete: foreign_key.on_delete.clone(),
             });
     }
     by_table
@@ -991,6 +1019,19 @@ impl ExportApi {
         Self { service }
     }
 
+    pub async fn stream_to_file(
+        &self,
+        connection_id: &str,
+        source: db_pro_core::application::ExportSource,
+        job: db_pro_core::application::ExportJob<'_>,
+    ) -> Result<db_pro_core::application::ExportSummary, DbErrorDto> {
+        let connection_id = parse_connection_id(connection_id)?;
+        self.service
+            .stream_to_file(&connection_id, source, job)
+            .await
+            .map_err(Into::into)
+    }
+
     pub async fn csv(
         &self,
         connection_id: &str,
@@ -1150,6 +1191,19 @@ impl UserApi {
             .map_err(Into::into)
     }
 
+    pub async fn list_effective_privileges(
+        &self,
+        connection_id: &str,
+        role_name: &str,
+    ) -> Result<Vec<EffectivePrivilege>, DbErrorDto> {
+        let connection_id = parse_connection_id(connection_id)?;
+        self.service
+            .list_effective_privileges(&connection_id, role_name)
+            .await
+            .map_err(Into::into)
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub async fn grant_privilege(
         &self,
         connection_id: &str,
@@ -1158,10 +1212,19 @@ impl UserApi {
         schema: &str,
         object_name: &str,
         privilege: &str,
+        with_grant_option: bool,
     ) -> Result<(), DbErrorDto> {
         let connection_id = parse_connection_id(connection_id)?;
         self.service
-            .grant_privilege(&connection_id, role_name, object_kind, schema, object_name, privilege)
+            .grant_privilege(
+                &connection_id,
+                role_name,
+                object_kind,
+                schema,
+                object_name,
+                privilege,
+                with_grant_option,
+            )
             .await
             .map_err(Into::into)
     }
@@ -1204,6 +1267,31 @@ impl RlsApi {
             .table_rls_state(&connection_id, schema, table)
             .await
             .map_err(Into::into)
+    }
+}
+
+#[derive(Clone)]
+pub struct TableDesignApi {
+    service: Arc<TableDesignService>,
+}
+
+impl TableDesignApi {
+    pub(crate) fn new(service: Arc<TableDesignService>) -> Self {
+        Self { service }
+    }
+
+    pub async fn load(&self, connection_id: &str, schema: &str, table: &str) -> Result<TableProperties, DbErrorDto> {
+        let connection_id = parse_connection_id(connection_id)?;
+        self.service
+            .load(&connection_id, schema, table)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn apply(&self, connection_id: &str, plan: &DesignPlan) -> Result<(), DesignFailure> {
+        let connection_id =
+            parse_connection_id(connection_id).map_err(|error| DesignFailure::nothing_applied(&error.message))?;
+        self.service.apply(&connection_id, plan).await
     }
 }
 

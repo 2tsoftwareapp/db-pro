@@ -8,9 +8,10 @@ use std::time::Instant;
 use db_pro_core::domain::error::DbError;
 use db_pro_core::domain::query::{QueryParam, QueryResult, Row};
 use db_pro_core::domain::schema::IntrospectResult;
+use db_pro_core::domain::transaction_control::SessionTransaction;
 use db_pro_core::ports::{
-    ExecutionRevocation, ParameterizedTransactionStatement, TransactionFailure, TransactionFailureOutcome,
-    TransactionFailurePhase, TransactionStatementResult,
+    ExecutionRevocation, ParameterizedTransactionStatement, SharedRowSink, TransactionFailure,
+    TransactionFailureOutcome, TransactionFailurePhase, TransactionStatementResult,
 };
 use tokio::sync::oneshot;
 use tracing;
@@ -21,6 +22,7 @@ use super::query_mapper::{
 
 mod changes;
 mod dispatch;
+mod stream;
 pub(crate) use changes::Session;
 use db_pro_core::domain::change_journal::{ChangeCommand, ChangeEvent};
 
@@ -71,6 +73,14 @@ pub enum SqliteCommand {
         max_rows: u64,
         responder: oneshot::Sender<Result<QueryResult, DbError>>,
     },
+    Stream {
+        sql: String,
+        params: Vec<QueryParam>,
+        sink: SharedRowSink,
+        /// Counts delivered rows, so the waiting side can tell a long read from a stuck one.
+        delivered: Arc<AtomicU64>,
+        responder: oneshot::Sender<Result<(), DbError>>,
+    },
     Interrupt {
         responder: oneshot::Sender<Result<(), DbError>>,
     },
@@ -80,6 +90,9 @@ pub enum SqliteCommand {
     },
     Introspect {
         responder: oneshot::Sender<Result<IntrospectResult, DbError>>,
+    },
+    SessionTransaction {
+        responder: oneshot::Sender<Result<SessionTransaction, DbError>>,
     },
     Explain {
         sql: String,
@@ -167,11 +180,17 @@ impl SqliteCommand {
             Self::Execute { responder, .. } => {
                 let _ = responder.send(Err(DbError::QueryCancelled));
             }
+            Self::Stream { responder, .. } => {
+                let _ = responder.send(Err(DbError::QueryCancelled));
+            }
             Self::Interrupt { .. } | Self::Shutdown => {}
             Self::ExtractSubset { responder, .. } => {
                 let _ = responder.send(Err(DbError::QueryCancelled));
             }
             Self::Introspect { responder } => {
+                let _ = responder.send(Err(DbError::QueryCancelled));
+            }
+            Self::SessionTransaction { responder } => {
                 let _ = responder.send(Err(DbError::QueryCancelled));
             }
             Self::Explain { responder, .. } => {
@@ -206,6 +225,9 @@ impl SqliteCommand {
                 let _ = responder.send(Err(error));
             }
             Self::Execute { responder, .. } => {
+                let _ = responder.send(Err(error));
+            }
+            Self::Stream { responder, .. } => {
                 let _ = responder.send(Err(error));
             }
             Self::ExtractSubset { responder, .. } => {
@@ -344,6 +366,16 @@ impl SqliteHandle {
         tokio::task::spawn_blocking(move || sender.send(cmd))
             .await
             .map_err(|e| DbError::Internal(e.to_string()))?
+            .map_err(|_| DbError::ConnectionFailed("SQLite actor stopped".into()))?;
+        self.await_result(rx, timeout_ms).await
+    }
+
+    /// Whether the one connection has a transaction open. SQLite never refuses
+    /// statements after a failure: it either keeps the transaction or rolls it back.
+    pub async fn session_transaction(&self, timeout_ms: u64) -> Result<SessionTransaction, DbError> {
+        let (tx, rx) = oneshot::channel();
+        self.sender
+            .send(self.work_item(SqliteCommand::SessionTransaction { responder: tx }))
             .map_err(|_| DbError::ConnectionFailed("SQLite actor stopped".into()))?;
         self.await_result(rx, timeout_ms).await
     }

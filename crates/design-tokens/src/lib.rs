@@ -125,6 +125,17 @@ pub const EXPLORER_DIALOG_SQL_HEIGHT: f32 = 160.0;
 
 pub const DDL_SUMMARY_WIDTH: f32 = 312.0;
 
+// ── Routines (functions and procedures) ─────────────────────────────────────
+
+pub const ROUTINE_RUN_DIALOG_MAX_HEIGHT: f32 = 620.0;
+pub const ROUTINE_ARG_LABEL_WIDTH: f32 = 160.0;
+pub const ROUTINE_ARG_INPUT_WIDTH: f32 = 260.0;
+pub const ROUTINE_ARGS_LIST_MAX_HEIGHT: f32 = 220.0;
+pub const ROUTINE_RESULT_MAX_HEIGHT: f32 = 220.0;
+pub const ROUTINES_BROWSER_DIALOG_MAX_HEIGHT: f32 = 560.0;
+pub const ROUTINES_BROWSER_LIST_MIN_HEIGHT: f32 = 120.0;
+pub const ROUTINES_BROWSER_LIST_MAX_HEIGHT: f32 = 320.0;
+
 // ── Query editor layout ─────────────────────────────────────────────────────
 
 pub const QUERY_LIMIT_WIDTH: f32 = 116.0;
@@ -155,6 +166,7 @@ pub const GRID_MENU_WIDTH: f32 = 280.0;
 pub const GRID_MENU_HEIGHT: f32 = 320.0;
 pub const GRID_SEARCH_WIDTH: f32 = 176.0;
 pub const GRID_INSPECTOR_WIDTH: f32 = 272.0;
+pub const EXPORT_PANEL_WIDTH: f32 = 340.0;
 pub const GRID_REVIEW_HEIGHT: f32 = 248.0;
 pub const GRID_DIALOG_WIDTH: f32 = 448.0;
 pub const GRID_DIALOG_LIST_HEIGHT: f32 = 176.0;
@@ -163,6 +175,20 @@ pub const GRID_FIELD_WIDTH: f32 = 204.0;
 pub const GRID_BATCH_HEIGHT: f32 = 280.0;
 pub const GRID_PHRASE_WIDTH: f32 = 160.0;
 pub const GRID_JSON_HEIGHT: f32 = 192.0;
+
+// ── Table properties layout ─────────────────────────────────────────────────
+
+/// Below this window width the sections move from a side list to a row of tabs.
+pub const PROPERTIES_WIDE_WINDOW: f32 = 1360.0;
+pub const PROPERTIES_NAV_WIDTH: f32 = 160.0;
+pub const PROPERTIES_INSPECTOR_WIDTH: f32 = 288.0;
+pub const PROPERTIES_FILTER_WIDTH: f32 = 168.0;
+pub const PROPERTIES_ROW_HEIGHT: f32 = 30.0;
+pub const PROPERTIES_NUMBER_WIDTH: f32 = 36.0;
+pub const PROPERTIES_CODE_HEIGHT: f32 = 64.0;
+pub const PROPERTIES_BAR_HEIGHT: f32 = 4.0;
+pub const PROPERTIES_REVIEW_WIDTH: f32 = 640.0;
+pub const PROPERTIES_REVIEW_SQL_HEIGHT: f32 = 320.0;
 
 // ── Onboarding layout ───────────────────────────────────────────────────────
 
@@ -196,3 +222,19 @@ pub const DIALOG_LINE_BODY: f32 = 18.0;
 pub const DIALOG_LINE_TITLE: f32 = 20.0;
 /// Rem size the onboarding design is drawn against (its spacing steps are multiples of 4px).
 pub const WELCOME_REM_SIZE: f32 = 16.0;
+
+pub const IMPORT_TARGET_WIDTH: f32 = 220.0;
+pub const IMPORT_CSV_HEIGHT: f32 = 96.0;
+pub const IMPORT_REVIEW_SQL_HEIGHT: f32 = 200.0;
+pub const IMPORT_MAPPING_COL_WIDTH: f32 = 160.0;
+pub const IMPORT_MAPPING_SAMPLE_WIDTH: f32 = 140.0;
+pub const IMPORT_MAPPING_TYPE_WIDTH: f32 = 110.0;
+pub const IMPORT_MAPPING_CHECK_WIDTH: f32 = 24.0;
+
+// ── View / materialized view layout ─────────────────────────────────────────
+
+/// Zeroes a flex child's `min-height`/`min-width` so it can shrink below its content
+/// (e.g. inside a scrollable column) instead of overflowing its parent.
+pub const FLEX_MIN_CROSS_AXIS: f32 = 0.0;
+/// Minimum height for the view/materialized view definition's SQL editor.
+pub const VIEW_DEFINITION_EDITOR_MIN_HEIGHT: f32 = 120.0;

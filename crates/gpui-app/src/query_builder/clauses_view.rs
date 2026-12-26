@@ -17,7 +17,29 @@ use super::QueryBuilderPanel;
 impl QueryBuilderPanel {
     pub(super) fn render_filters(&self, cx: &mut Context<Self>) -> AnyElement {
         let editing_disabled = self.pending_change.is_some();
-        let mut group = GroupBox::new().outline().title("WHERE filters");
+        let mut group = GroupBox::new().outline().title("WHERE group");
+        group = group.child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    div().text_size(tokens::text_caption()).child(
+                        Label::new("Values below bind as typed placeholders at run time; nothing is inlined.")
+                            .text_color(cx.theme().muted_foreground),
+                    ),
+                )
+                .child(
+                    Button::new("query-builder-toggle-combinator")
+                        .secondary()
+                        .small()
+                        .label(self.draft.predicate_combinator.label())
+                        .disabled(editing_disabled || self.draft.predicates.len() < 2)
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_predicate_combinator(cx))),
+                ),
+        );
         group = group.child(
             div()
                 .flex()
@@ -148,6 +170,13 @@ impl QueryBuilderPanel {
                     .on_click(cx.listener(|this, _, _, cx| this.use_generated_sql(cx))),
             )
             .child(
+                Button::new("query-builder-open-review")
+                    .secondary()
+                    .label("Review & run once")
+                    .disabled(editing_disabled || self.sql_preview.is_empty())
+                    .on_click(cx.listener(|this, _, _, cx| this.open_review(cx))),
+            )
+            .child(
                 Button::new("query-builder-clear-draft")
                     .ghost()
                     .small()
@@ -231,20 +260,39 @@ impl QueryBuilderPanel {
             (None, Some(alias)) => format!("{}.{} AS {alias}", column.table_alias, column.column),
             (None, None) => format!("{}.{}", column.table_alias, column.column),
         };
-        clause_row(
-            "COL",
-            expression,
-            Button::new(format!("query-builder-remove-column-{index}"))
-                .ghost()
-                .small()
-                .label("Remove")
-                .disabled(disabled)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.request_remove_column(index);
-                    cx.notify();
-                })),
-            cx,
-        )
+        let last = self.draft.columns.len().saturating_sub(1);
+        let actions = div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(
+                Button::new(format!("query-builder-move-column-up-{index}"))
+                    .ghost()
+                    .small()
+                    .label("↑")
+                    .disabled(disabled || index == 0)
+                    .on_click(cx.listener(move |this, _, _, cx| this.move_column(index, -1, cx))),
+            )
+            .child(
+                Button::new(format!("query-builder-move-column-down-{index}"))
+                    .ghost()
+                    .small()
+                    .label("↓")
+                    .disabled(disabled || index >= last)
+                    .on_click(cx.listener(move |this, _, _, cx| this.move_column(index, 1, cx))),
+            )
+            .child(
+                Button::new(format!("query-builder-remove-column-{index}"))
+                    .ghost()
+                    .small()
+                    .label("Remove")
+                    .disabled(disabled)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.request_remove_column(index);
+                        cx.notify();
+                    })),
+            );
+        clause_row("COL", expression, actions, cx)
     }
 
     fn filter_row(
@@ -284,7 +332,12 @@ impl QueryBuilderPanel {
     }
 }
 
-fn clause_row(tag: &'static str, text: String, remove: Button, cx: &Context<QueryBuilderPanel>) -> AnyElement {
+fn clause_row(
+    tag: &'static str,
+    text: String,
+    actions: impl IntoElement,
+    cx: &Context<QueryBuilderPanel>,
+) -> AnyElement {
     div()
         .flex()
         .flex_wrap()
@@ -304,7 +357,7 @@ fn clause_row(tag: &'static str, text: String, remove: Button, cx: &Context<Quer
                 .child(Tag::secondary().outline().xsmall().child(tag))
                 .child(Label::new(text)),
         )
-        .child(remove)
+        .child(actions)
         .into_any_element()
 }
 

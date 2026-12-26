@@ -69,6 +69,26 @@ pub fn translate_event(event: RuntimeEvent) -> Option<UiEvent> {
             operation,
             status,
         } => translate_operation_progress(request_id, operation, status),
+        RuntimeEvent::ExportProgress { request_id, rows } => Some(UiEvent::ExportProgress {
+            request_id: ui_request_id(request_id),
+            rows,
+        }),
+        RuntimeEvent::ExportCompleted {
+            request_id,
+            rows,
+            bytes,
+        } => Some(UiEvent::ExportCompleted {
+            request_id: ui_request_id(request_id),
+            rows,
+            bytes,
+        }),
+        RuntimeEvent::ExportFailed { request_id, message } => Some(UiEvent::ExportFailed {
+            request_id: ui_request_id(request_id),
+            message,
+        }),
+        RuntimeEvent::ExportCancelled { request_id } => Some(UiEvent::ExportCancelled {
+            request_id: ui_request_id(request_id),
+        }),
         RuntimeEvent::BackupCompleted {
             request_id,
             output_path,
@@ -213,6 +233,17 @@ pub fn translate_event(event: RuntimeEvent) -> Option<UiEvent> {
             role_name,
             privileges,
         }),
+        RuntimeEvent::EffectivePrivilegesLoaded {
+            request_id,
+            connection_id,
+            role_name,
+            privileges,
+        } => Some(UiEvent::EffectivePrivilegesLoaded {
+            request_id: ui_request_id(request_id),
+            connection_id,
+            role_name,
+            privileges,
+        }),
         RuntimeEvent::MembershipsLoaded {
             request_id,
             connection_id,
@@ -223,6 +254,22 @@ pub fn translate_event(event: RuntimeEvent) -> Option<UiEvent> {
             connection_id,
             member,
             memberships,
+        }),
+        RuntimeEvent::TablePropertiesLoaded {
+            request_id,
+            connection_id,
+            properties,
+        } => Some(UiEvent::TablePropertiesLoaded {
+            request_id: ui_request_id(request_id),
+            connection_id,
+            properties,
+        }),
+        RuntimeEvent::TableDesignApplied { request_id } => Some(UiEvent::TableDesignApplied {
+            request_id: ui_request_id(request_id),
+        }),
+        RuntimeEvent::TableDesignFailed { request_id, failure } => Some(UiEvent::TableDesignFailed {
+            request_id: ui_request_id(request_id),
+            failure,
         }),
         RuntimeEvent::TableRlsLoaded {
             request_id,
@@ -305,6 +352,21 @@ pub fn translate_event(event: RuntimeEvent) -> Option<UiEvent> {
                 hint: server.hint,
             })
         }
+        RuntimeEvent::SessionTransaction { request_id, state } => Some(UiEvent::SessionTransaction {
+            request_id: ui_request_id(request_id),
+            state,
+        }),
+        RuntimeEvent::Reconnected {
+            request_id,
+            connection_id,
+        } => Some(UiEvent::Reconnected {
+            request_id: ui_request_id(request_id),
+            connection_id,
+        }),
+        RuntimeEvent::ReconnectFailed { request_id, message } => Some(UiEvent::ReconnectFailed {
+            request_id: ui_request_id(request_id),
+            message,
+        }),
         RuntimeEvent::QueryStatementStarted {
             request_id,
             statement_index,
@@ -712,6 +774,8 @@ fn map_foreign_key(foreign_key: db_pro_runtime::ForeignKeySummary) -> UiSchemaFo
         to_schema: foreign_key.to_schema,
         to_table: foreign_key.to_table,
         to_columns: foreign_key.to_columns,
+        on_update: foreign_key.on_update,
+        on_delete: foreign_key.on_delete,
     }
 }
 

@@ -41,6 +41,8 @@ fn sample_schema_summary() -> UiSchemaSummary {
                 to_schema: "public".to_owned(),
                 to_table: "users".to_owned(),
                 to_columns: vec!["id".to_owned()],
+                on_update: String::new(),
+                on_delete: String::new(),
             },
             UiSchemaForeignKey {
                 name: "fk_orders_reviewer".to_owned(),
@@ -48,6 +50,8 @@ fn sample_schema_summary() -> UiSchemaSummary {
                 to_schema: "public".to_owned(),
                 to_table: "users".to_owned(),
                 to_columns: vec!["id".to_owned()],
+                on_update: String::new(),
+                on_delete: String::new(),
             },
         ],
     );
@@ -60,6 +64,8 @@ fn sample_schema_summary() -> UiSchemaSummary {
             to_schema: "public".to_owned(),
             to_table: "categories".to_owned(),
             to_columns: vec!["id".to_owned()],
+            on_update: String::new(),
+            on_delete: String::new(),
         }],
     );
 

@@ -171,8 +171,10 @@ pub(super) fn section_to_slug(section: WorkspaceSection) -> &'static str {
         WorkspaceSection::Objects => "objects",
         WorkspaceSection::Backup => "backup",
         WorkspaceSection::Compare => "compare",
+        WorkspaceSection::Snapshots => "snapshots",
         WorkspaceSection::Data => "data",
         WorkspaceSection::Tasks => "tasks",
+        WorkspaceSection::TestCheck => "test_check",
         WorkspaceSection::Settings => "settings",
     }
 }
@@ -188,8 +190,10 @@ pub(super) fn section_from_slug(slug: &str) -> WorkspaceSection {
         "objects" => WorkspaceSection::Objects,
         "backup" => WorkspaceSection::Backup,
         "compare" => WorkspaceSection::Compare,
+        "snapshots" => WorkspaceSection::Snapshots,
         "data" => WorkspaceSection::Data,
         "tasks" => WorkspaceSection::Tasks,
+        "test_check" => WorkspaceSection::TestCheck,
         "settings" => WorkspaceSection::Settings,
         _ => WorkspaceSection::Query,
     }

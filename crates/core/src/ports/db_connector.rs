@@ -9,7 +9,9 @@ use crate::domain::connection::{ConnectionConfig, ConnectionHandle};
 use crate::domain::error::DbError;
 use crate::domain::query::{QueryParam, QueryResult, QueryResultPage};
 use crate::domain::schema::IntrospectResult;
+use crate::domain::transaction_control::SessionTransaction;
 use crate::ports::dialect::SqlDialect;
+use crate::ports::row_sink::SharedRowSink;
 
 #[derive(Debug)]
 pub enum TransactionStatementResult {
@@ -144,6 +146,28 @@ pub trait DbConnector: Send + Sync {
         })
     }
 
+    /// Reads every row of one read-only query into `sink`, with no row cap.
+    ///
+    /// Revoking `revocation` stops this read and nothing else on the connection. Connectors that
+    /// cannot stream fall back to loading the whole result first: they still enforce their query
+    /// timeout, and they need memory for every row.
+    async fn stream_query(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        sink: SharedRowSink,
+        revocation: ExecutionRevocation,
+    ) -> Result<(), DbError> {
+        let page = self.query_page(handle, sql, params, None).await?;
+        sink.begin(&page.result.columns)?;
+        for row in &page.result.rows {
+            revocation.validate()?;
+            sink.row(row)?;
+        }
+        Ok(())
+    }
+
     /// Query execution carrying caller-owned revocation. Connectors with an
     /// internal queue must override this and validate the token where the work
     /// actually starts, not only before enqueueing it.
@@ -188,6 +212,12 @@ pub trait DbConnector: Send + Sync {
     /// their connection-wide cancel implementation.
     async fn cancel_revocable(&self, handle: &ConnectionHandle) -> Result<(), DbError> {
         self.cancel(handle).await
+    }
+
+    /// State of the transaction the active query session holds. Asked after a
+    /// failure, so the editor shows what the server says instead of guessing.
+    async fn session_transaction(&self, _handle: &ConnectionHandle) -> Result<SessionTransaction, DbError> {
+        Ok(SessionTransaction::Unknown)
     }
 
     /// Execute multiple SQL statements atomically inside a single transaction.
@@ -321,6 +351,17 @@ impl<T: DbConnector + ?Sized> DbConnector for Arc<T> {
         self.as_ref().query(handle, sql, params).await
     }
 
+    async fn stream_query(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        sink: SharedRowSink,
+        revocation: ExecutionRevocation,
+    ) -> Result<(), DbError> {
+        self.as_ref().stream_query(handle, sql, params, sink, revocation).await
+    }
+
     async fn query_with_revocation(
         &self,
         handle: &ConnectionHandle,
@@ -355,6 +396,10 @@ impl<T: DbConnector + ?Sized> DbConnector for Arc<T> {
 
     async fn cancel_revocable(&self, handle: &ConnectionHandle) -> Result<(), DbError> {
         self.as_ref().cancel_revocable(handle).await
+    }
+
+    async fn session_transaction(&self, handle: &ConnectionHandle) -> Result<SessionTransaction, DbError> {
+        self.as_ref().session_transaction(handle).await
     }
 
     async fn execute_batch(&self, handle: &ConnectionHandle, statements: &[String]) -> Result<u64, DbError> {

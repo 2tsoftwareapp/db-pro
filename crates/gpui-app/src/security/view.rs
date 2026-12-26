@@ -136,7 +136,8 @@ impl SecurityPanel {
         let Some(pending) = &self.confirmation else {
             return div().into_any_element();
         };
-        div()
+        let is_grant_preflight = pending.grant_preview_sql().is_some();
+        let mut card = div()
             .flex()
             .flex_col()
             .gap_2()
@@ -145,27 +146,51 @@ impl SecurityPanel {
             .border_1()
             .border_color(cx.theme().warning)
             .bg(cx.theme().colors.table)
-            .child(Label::new(pending.prompt()).text_color(cx.theme().warning))
-            .child(
+            .child(Label::new(pending.prompt()).text_color(cx.theme().warning));
+        if let Some(sql) = pending.grant_preview_sql() {
+            card = card.child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        Button::new("security-confirm")
-                            .danger()
-                            .label(pending.confirm_label())
-                            .disabled(self.action_request.is_some())
-                            .on_click(cx.listener(|this, _, _, cx| this.confirm_action(cx))),
-                    )
-                    .child(
-                        Button::new("security-dismiss")
-                            .secondary()
-                            .label("Cancel")
-                            .on_click(cx.listener(|this, _, _, cx| this.dismiss_confirmation(cx))),
-                    ),
-            )
-            .into_any_element()
+                    .p_2()
+                    .rounded(cx.theme().radius)
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .bg(cx.theme().background)
+                    .font_family("monospace")
+                    .child(Label::new(sql)),
+            );
+        }
+        if is_grant_preflight {
+            card = card.child(muted(
+                "Server permissions are authoritative; PostgreSQL rejects the statement (SQLSTATE 42501) if the \
+                 current connection lacks grant authority on this object."
+                    .to_owned(),
+                cx,
+            ));
+        }
+        card.child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child({
+                    let button = Button::new("security-confirm")
+                        .label(pending.confirm_label())
+                        .disabled(self.action_request.is_some())
+                        .on_click(cx.listener(|this, _, _, cx| this.confirm_action(cx)));
+                    if is_grant_preflight {
+                        button.primary()
+                    } else {
+                        button.danger()
+                    }
+                })
+                .child(
+                    Button::new("security-dismiss")
+                        .secondary()
+                        .label("Cancel")
+                        .on_click(cx.listener(|this, _, _, cx| this.dismiss_confirmation(cx))),
+                ),
+        )
+        .into_any_element()
     }
 
     fn render_body(&self, cx: &mut Context<Self>) -> AnyElement {

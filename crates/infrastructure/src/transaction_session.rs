@@ -83,6 +83,8 @@ pub(crate) struct SessionLease<C: DiscardOnDrop> {
     /// Session-wide state is live on the connection; dropping the lease without
     /// a completed restore must close it instead of returning it to the pool.
     discard_on_abandon: bool,
+    /// The server closed this session; keeping it would fail every later statement.
+    lost: bool,
 }
 
 impl<C: DiscardOnDrop> SessionLease<C> {
@@ -105,6 +107,17 @@ impl<C: DiscardOnDrop> SessionLease<C> {
     pub(crate) fn allow_reuse(&mut self) {
         self.discard_on_abandon = false;
     }
+
+    /// Drop the connection for good when `result` says its session has ended.
+    pub(crate) fn note_loss<T>(&mut self, result: &Result<T, DbError>) {
+        if let Err(error) = result {
+            self.note_loss_error(error);
+        }
+    }
+
+    pub(crate) fn note_loss_error(&mut self, error: &DbError) {
+        self.lost |= error.is_connection_lost();
+    }
 }
 
 impl<C: DiscardOnDrop> Drop for SessionLease<C> {
@@ -112,7 +125,7 @@ impl<C: DiscardOnDrop> Drop for SessionLease<C> {
         let Some(mut conn) = self.conn.take() else {
             return;
         };
-        if self.discard_on_abandon {
+        if self.discard_on_abandon || self.lost {
             conn.discard_on_drop();
             return;
         }
@@ -151,6 +164,7 @@ where
         control,
         ok: false,
         discard_on_abandon: false,
+        lost: false,
     })
 }
 

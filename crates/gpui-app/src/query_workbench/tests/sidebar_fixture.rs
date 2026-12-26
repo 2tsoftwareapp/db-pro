@@ -60,6 +60,8 @@ pub(super) fn summary() -> UiSchemaSummary {
         to_schema: "public".into(),
         to_table: "customers".into(),
         to_columns: vec!["id".into()],
+        on_update: String::new(),
+        on_delete: String::new(),
     });
     UiSchemaSummary {
         schemas: vec!["public".into(), "audit".into()],

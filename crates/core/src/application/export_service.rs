@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::domain::connection::ConnectionId;
+use crate::domain::connection::{ConnectionHandle, ConnectionId, DriverType};
 use crate::domain::error::DbError;
 use crate::domain::query::QueryResult;
 use crate::domain::safety::{validate_against_policy_for_driver, ConnectionSafetyPolicy};
@@ -45,6 +45,24 @@ impl ExportService {
         }
     }
 
+    pub(super) fn connector(&self) -> &dyn DbConnector {
+        self.connector.as_ref()
+    }
+
+    pub(super) fn active_handle(&self, connection_id: &ConnectionId) -> Result<ConnectionHandle, DbError> {
+        self.registry
+            .get(connection_id)
+            .ok_or_else(|| DbError::ConnectionFailed(format!("connection {connection_id} is not active")))
+    }
+
+    pub(super) async fn driver_for(&self, connection_id: &ConnectionId) -> Result<DriverType, DbError> {
+        self.connections
+            .get_config(connection_id)
+            .await?
+            .map(|config| config.driver)
+            .ok_or_else(|| DbError::ConnectionFailed(format!("connection {connection_id} not found")))
+    }
+
     // cc-scan:allow COMPLEXITY — classifier/dispatch ladder — one case per branch
     async fn execute_for_export(&self, connection_id: &ConnectionId, sql: &str) -> Result<QueryResult, DbError> {
         let config = self
@@ -63,10 +81,7 @@ impl ExportService {
         };
         validate_against_policy_for_driver(sql, &policy, config.driver).map_err(DbError::QueryFailed)?;
 
-        let handle = self
-            .registry
-            .get(connection_id)
-            .ok_or_else(|| DbError::ConnectionFailed(format!("connection {connection_id} is not active")))?;
+        let handle = self.active_handle(connection_id)?;
 
         let result = self.connector.query(&handle, sql, &[]).await?;
         // Hard row cap (#484): reject before renderers buffer per-row output.

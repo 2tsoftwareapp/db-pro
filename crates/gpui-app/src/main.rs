@@ -17,7 +17,9 @@ mod schema_compare;
 mod security;
 mod server_admin;
 mod settings;
+mod snapshot_compare;
 mod table_copy_port;
+mod test_check;
 mod ui;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

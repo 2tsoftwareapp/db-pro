@@ -7,6 +7,7 @@ use db_pro_core::domain::error::DbError;
 use db_pro_core::domain::query::{QueryParam, QueryResult};
 use db_pro_core::domain::schema::IntrospectResult;
 use db_pro_core::domain::subset_clone::SubsetRequest;
+use db_pro_core::domain::transaction_control::{self, SessionTransaction, TransactionControl};
 use db_pro_core::ports::{
     DbConnector, ExecutionRevocation, ParameterizedTransactionStatement, SqlDialect, TransactionFailure,
     TransactionFailureOutcome, TransactionFailurePhase, TransactionStatementResult,
@@ -25,6 +26,14 @@ use tokio::sync::RwLock;
 /// One desktop connection should not open the driver's default pool (10) against
 /// a large server, and introspection already runs its catalog reads together.
 const PG_POOL_MAX_CONNECTIONS: u32 = 5;
+
+/// How long the editor may wait to learn the transaction state after a failure.
+const TRANSACTION_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// `in_failed_sql_transaction`: only a rollback is accepted.
+const FAILED_TRANSACTION_SQLSTATE: &str = "25P02";
+
+type PgLease = crate::transaction_session::SessionLease<sqlx::pool::PoolConnection<sqlx::Postgres>>;
 
 pub(crate) struct PostgresDialect;
 impl SqlDialect for PostgresDialect {
@@ -138,6 +147,36 @@ where
         })?
 }
 
+/// Everything but `COMMIT` in an open transaction is undone when its session ends.
+/// Outside one, the server may have finished the statement by itself.
+fn undone_with_session(in_transaction: bool, control: Option<TransactionControl>) -> bool {
+    in_transaction && control != Some(TransactionControl::Commit)
+}
+
+fn run_error(error: sqlx::Error, in_transaction: bool, control: Option<TransactionControl>) -> DbError {
+    if undone_with_session(in_transaction, control) {
+        crate::error::from_uncommitted(error)
+    } else {
+        crate::error::from_in_flight(error)
+    }
+}
+
+/// Columns of a query, prepared with the types its arguments are encoded in.
+pub(super) async fn describe_typed_query(
+    conn: &mut sqlx::PgConnection,
+    sql: &str,
+    param_types: &[sqlx::postgres::PgTypeInfo],
+) -> Result<Vec<db_pro_core::domain::query::ColumnMeta>, DbError> {
+    conn.prepare_with(sqlx::AssertSqlSafe(sql.to_owned()).into_sql_str(), param_types)
+        .await
+        .map_err(crate::error::from_uncommitted)?;
+    let describe = conn
+        .describe(sqlx::AssertSqlSafe(sql.to_owned()).into_sql_str())
+        .await
+        .map_err(crate::error::from_uncommitted)?;
+    Ok(super::query_mapper::columns_from_describe(&describe))
+}
+
 /// Prepare metadata with the encoded argument types before starting a bounded
 /// stream, so returning capped rows never waits to describe an unused tail.
 async fn fetch_typed_query(
@@ -147,21 +186,14 @@ async fn fetch_typed_query(
     param_types: &[sqlx::postgres::PgTypeInfo],
     max_rows: u64,
 ) -> Result<QueryResult, DbError> {
-    conn.prepare_with(sqlx::AssertSqlSafe(sql.to_owned()).into_sql_str(), param_types)
-        .await
-        .map_err(crate::error::from_sqlx)?;
-    let describe = conn
-        .describe(sqlx::AssertSqlSafe(sql.to_owned()).into_sql_str())
-        .await
-        .map_err(crate::error::from_sqlx)?;
-    let columns = super::query_mapper::columns_from_describe(&describe);
+    let columns = describe_typed_query(conn, sql, param_types).await?;
     use futures_util::StreamExt;
     let mut stream = sqlx::query_with(sqlx::AssertSqlSafe(sql.to_owned()), pg_args).fetch(&mut *conn);
     let mut result_rows = Vec::with_capacity(max_rows.min(1024) as usize);
     while (result_rows.len() as u64) < max_rows {
         let pg_row = match stream.next().await {
             Some(Ok(row)) => row,
-            Some(Err(e)) => return Err(crate::error::from_sqlx(e)),
+            Some(Err(e)) => return Err(crate::error::from_in_flight(e)),
             None => break,
         };
         let row = super::query_mapper::map_row(&pg_row, &columns)?;
@@ -221,22 +253,38 @@ impl PostgresConnector {
     /// Install this run's search path and publish its backend for cancel.
     /// An autocommit run arms the lease: a dropped future must close the
     /// connection instead of pooling the session-wide path.
+    ///
+    /// A failed transaction refuses everything but a rollback, the backend pid
+    /// lookup included, so a rollback on a held session goes out on its own.
+    /// `COMMIT` keeps the lookup: PostgreSQL answers `COMMIT` in a failed
+    /// transaction by rolling back without an error, which must not look like a commit.
     async fn begin_scoped_run(
         &self,
         handle_id: u64,
-        lease: &mut crate::transaction_session::SessionLease<sqlx::pool::PoolConnection<sqlx::Postgres>>,
-        in_transaction: bool,
+        lease: &mut PgLease,
+        sql: &str,
         terminate_on_cancel: bool,
     ) -> Result<(Option<String>, Option<ActiveBackend>), DbError> {
-        let (backend_pid, previous) = {
+        let in_transaction = lease.was_held();
+        if in_transaction && transaction_control::recovers_failed_transaction(sql) {
+            return Ok((None, None));
+        }
+        let prepared = async {
             let conn = std::ops::DerefMut::deref_mut(lease.conn());
             let backend_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
                 .fetch_one(&mut *conn)
                 .await
-                .map_err(crate::error::from_sqlx)?;
-            let previous = super::search_path::push_session_search_path(conn, in_transaction).await?;
-            (backend_pid, previous)
-        };
+                .map_err(crate::error::from_uncommitted)?;
+            let previous = if transaction_control::manages_transaction_only(sql) {
+                None
+            } else {
+                super::search_path::push_session_search_path(conn, in_transaction).await?
+            };
+            Ok((backend_pid, previous))
+        }
+        .await;
+        lease.note_loss(&prepared);
+        let (backend_pid, previous) = prepared?;
         let active = self.track_backend(handle_id, backend_pid, terminate_on_cancel).await;
         if previous.is_some() && !in_transaction {
             lease.discard_if_abandoned();
@@ -246,19 +294,27 @@ impl PostgresConnector {
 
     /// Restore the previous search path, then combine it with the run's outcome.
     async fn finish_scoped_run<T>(
-        lease: &mut crate::transaction_session::SessionLease<sqlx::pool::PoolConnection<sqlx::Postgres>>,
+        lease: &mut PgLease,
         previous: Option<String>,
         in_transaction: bool,
         result: Result<T, DbError>,
     ) -> Result<T, DbError> {
+        lease.note_loss(&result);
         let restored = {
             let conn = std::ops::DerefMut::deref_mut(lease.conn());
             super::search_path::pop_session_search_path(conn, previous, in_transaction).await
         };
-        if restored.is_ok() {
-            lease.allow_reuse();
-        }
-        let combined = super::search_path::combine(result, restored);
+        lease.note_loss(&restored);
+        let combined = match (result, restored) {
+            (result, Ok(())) => {
+                lease.allow_reuse();
+                result
+            }
+            // The server confirmed the statement before the session ended, and
+            // autocommit made it final. The connection is closed, not reused.
+            (Ok(value), Err(error)) if error.is_connection_lost() && !in_transaction => Ok(value),
+            (result, restored) => super::search_path::combine(result, restored),
+        };
         if combined.is_ok() {
             lease.succeed();
         }
@@ -268,7 +324,7 @@ impl PostgresConnector {
     async fn execute_batch_joined(
         &self,
         handle: &ConnectionHandle,
-        mut lease: crate::transaction_session::SessionLease<sqlx::pool::PoolConnection<sqlx::Postgres>>,
+        lease: &mut PgLease,
         timeout: Duration,
         statements: &[String],
     ) -> Result<u64, DbError> {
@@ -278,7 +334,7 @@ impl PostgresConnector {
             let backend_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
                 .fetch_one(&mut *conn)
                 .await
-                .map_err(crate::error::from_sqlx)?;
+                .map_err(crate::error::from_uncommitted)?;
             let _active = self.track_backend(handle.0, backend_pid, false).await;
             let previous = super::search_path::push_session_search_path(conn, in_transaction).await?;
             let deadline = std::time::Instant::now() + timeout;
@@ -306,7 +362,7 @@ impl PostgresConnector {
                         }
                     },
                     Ok(Err(error)) => {
-                        ran = Err(crate::error::from_sqlx(error));
+                        ran = Err(crate::error::from_uncommitted(error));
                         break;
                     }
                     Err(_) => {
@@ -331,7 +387,7 @@ impl PostgresConnector {
     async fn execute_parameterized_transaction_joined(
         &self,
         handle: &ConnectionHandle,
-        mut lease: crate::transaction_session::SessionLease<sqlx::pool::PoolConnection<sqlx::Postgres>>,
+        lease: &mut PgLease,
         timeout: Duration,
         statements: &[ParameterizedTransactionStatement],
     ) -> Result<Vec<TransactionStatementResult>, TransactionFailure> {
@@ -343,7 +399,7 @@ impl PostgresConnector {
                 .await
             {
                 Ok(pid) => pid,
-                Err(error) => return Err(boundary_left_open(crate::error::from_sqlx(error))),
+                Err(error) => return Err(boundary_left_open(crate::error::from_uncommitted(error))),
             };
             let _active = self.track_backend(handle.0, backend_pid, false).await;
             let previous = match super::search_path::push_session_search_path(conn, in_transaction).await {
@@ -356,7 +412,7 @@ impl PostgresConnector {
                 .await
             {
                 let _ = super::search_path::pop_session_search_path(conn, previous, in_transaction).await;
-                return Err(boundary_left_open(crate::error::from_sqlx(error)));
+                return Err(boundary_left_open(crate::error::from_uncommitted(error)));
             }
             let deadline = std::time::Instant::now() + timeout;
             let mut results = Vec::with_capacity(statements.len());
@@ -379,7 +435,7 @@ impl PostgresConnector {
                     let affected = sqlx::query_with(sqlx::AssertSqlSafe(statement.sql.clone()), args)
                         .execute(&mut *conn)
                         .await
-                        .map_err(crate::error::from_sqlx)?
+                        .map_err(crate::error::from_uncommitted)?
                         .rows_affected();
                     Ok::<u64, DbError>(affected)
                 })
@@ -423,7 +479,7 @@ impl PostgresConnector {
                 let rollback = sqlx::query(sqlx::AssertSqlSafe(format!("ROLLBACK TO SAVEPOINT {savepoint}")))
                     .execute(&mut *conn)
                     .await
-                    .map_err(crate::error::from_sqlx);
+                    .map_err(crate::error::from_uncommitted);
                 let _ = super::search_path::pop_session_search_path(conn, previous, in_transaction).await;
                 if let Err(rollback_error) = rollback {
                     // Undoing the savepoint is the only thing that keeps the caller's
@@ -445,7 +501,11 @@ impl PostgresConnector {
                 .await
             {
                 let _ = super::search_path::pop_session_search_path(conn, previous, in_transaction).await;
-                return Err(left_open(statements.len(), results, crate::error::from_sqlx(error)));
+                return Err(left_open(
+                    statements.len(),
+                    results,
+                    crate::error::from_uncommitted(error),
+                ));
             }
             let restored = super::search_path::pop_session_search_path(conn, previous, in_transaction).await;
             match restored {
@@ -462,7 +522,7 @@ impl PostgresConnector {
     async fn execute_transaction_joined(
         &self,
         handle: &ConnectionHandle,
-        mut lease: crate::transaction_session::SessionLease<sqlx::pool::PoolConnection<sqlx::Postgres>>,
+        lease: &mut PgLease,
         timeout: Duration,
         max_rows: u64,
         statements: &[String],
@@ -477,7 +537,7 @@ impl PostgresConnector {
                 .await
             {
                 Ok(pid) => pid,
-                Err(error) => return Err(left_open(0, Vec::new(), crate::error::from_sqlx(error))),
+                Err(error) => return Err(left_open(0, Vec::new(), crate::error::from_uncommitted(error))),
             };
             let _active = self.track_backend(handle.0, backend_pid, revocation.is_some()).await;
             if revocation
@@ -519,7 +579,7 @@ impl PostgresConnector {
                         let describe = conn
                             .describe(sqlx::AssertSqlSafe(statement.to_owned()).into_sql_str())
                             .await
-                            .map_err(crate::error::from_sqlx)?;
+                            .map_err(crate::error::from_uncommitted)?;
                         let columns = super::query_mapper::columns_from_describe(&describe);
                         use futures_util::StreamExt;
                         let mut stream = sqlx::query(sqlx::AssertSqlSafe(statement.to_owned())).fetch(&mut *conn);
@@ -527,7 +587,7 @@ impl PostgresConnector {
                         while (rows.len() as u64) < max_rows {
                             let row = match stream.next().await {
                                 Some(Ok(row)) => row,
-                                Some(Err(error)) => return Err(crate::error::from_sqlx(error)),
+                                Some(Err(error)) => return Err(crate::error::from_uncommitted(error)),
                                 None => break,
                             };
                             rows.push(super::query_mapper::map_row(&row, &columns)?);
@@ -542,7 +602,7 @@ impl PostgresConnector {
                         let affected = sqlx::query(sqlx::AssertSqlSafe(statement.to_owned()))
                             .execute(&mut *conn)
                             .await
-                            .map_err(crate::error::from_sqlx)?
+                            .map_err(crate::error::from_uncommitted)?
                             .rows_affected();
                         Ok(TransactionStatementResult::Affected {
                             row_count: affected,
@@ -596,7 +656,7 @@ impl PostgresConnector {
         let session = entry.open_session.clone();
         drop(pools);
 
-        let control = db_pro_core::domain::transaction_control::transaction_control(sql);
+        let control = transaction_control::transaction_control(sql);
         let future = async {
             let mut pg_args = sqlx::postgres::PgArguments::default();
             super::query_mapper::bind_params(params, &mut pg_args)?;
@@ -606,13 +666,17 @@ impl PostgresConnector {
             // statement kept running. An open transaction reuses the BEGIN connection.
             let mut lease = crate::transaction_session::checkout(
                 session,
-                || async { pool.acquire().await.map_err(crate::error::from_sqlx) },
+                || async {
+                    pool.acquire()
+                        .await
+                        .map_err(|error| crate::error::from_acquire(&pool, error))
+                },
                 control,
             )
             .await?;
             let in_transaction = lease.was_held();
             let (previous, _active) = self
-                .begin_scoped_run(handle.0, &mut lease, in_transaction, revocation.is_some())
+                .begin_scoped_run(handle.0, &mut lease, sql, revocation.is_some())
                 .await?;
             if let Some(revocation) = revocation.as_ref() {
                 // Publish the backend before validating again. Once this check passes,
@@ -625,7 +689,7 @@ impl PostgresConnector {
                     .execute(&mut *conn)
                     .await
                     .map(|result| result.rows_affected())
-                    .map_err(crate::error::from_sqlx)
+                    .map_err(|error| run_error(error, in_transaction, control))
             };
             Self::finish_scoped_run(&mut lease, previous, in_transaction, executed).await
         };
@@ -681,7 +745,9 @@ impl PostgresConnector {
         drop(pools);
 
         let joined = match crate::transaction_session::checkout_if_held(session, || async {
-            pool.acquire().await.map_err(crate::error::from_sqlx)
+            pool.acquire()
+                .await
+                .map_err(|error| crate::error::from_acquire(&pool, error))
         })
         .await
         {
@@ -696,11 +762,11 @@ impl PostgresConnector {
                 });
             }
         };
-        if let Some(lease) = joined {
-            return self
+        if let Some(mut lease) = joined {
+            let ran = self
                 .execute_transaction_joined(
                     handle,
-                    lease,
+                    &mut lease,
                     timeout,
                     max_rows,
                     statements,
@@ -708,22 +774,28 @@ impl PostgresConnector {
                     revocation.clone(),
                 )
                 .await;
+            return ran.map_err(|failure| settle_joined_loss(&mut lease, failure));
         }
 
         let deadline = std::time::Instant::now() + timeout;
-        let mut tx =
-            match with_query_timeout(timeout, async { pool.begin().await.map_err(crate::error::from_sqlx) }).await {
-                Ok(tx) => tx,
-                Err(error) => {
-                    return Err(TransactionFailure {
-                        phase: TransactionFailurePhase::Begin,
-                        statement_index: 0,
-                        outcome: TransactionFailureOutcome::NotStarted,
-                        results: Vec::new(),
-                        error,
-                    });
-                }
-            };
+        let mut tx = match with_query_timeout(timeout, async {
+            pool.begin()
+                .await
+                .map_err(|error| crate::error::from_acquire(&pool, error))
+        })
+        .await
+        {
+            Ok(tx) => tx,
+            Err(error) => {
+                return Err(TransactionFailure {
+                    phase: TransactionFailurePhase::Begin,
+                    statement_index: 0,
+                    outcome: TransactionFailureOutcome::NotStarted,
+                    results: Vec::new(),
+                    error,
+                });
+            }
+        };
         let mut results = Vec::with_capacity(statements.len());
         let _active_backend = match sqlx::query_scalar::<_, i32>("SELECT pg_backend_pid()")
             .fetch_one(&mut *tx)
@@ -805,7 +877,7 @@ impl PostgresConnector {
                         let describe = tx
                             .describe(sqlx::AssertSqlSafe(statement.to_owned()).into_sql_str())
                             .await
-                            .map_err(crate::error::from_sqlx)?;
+                            .map_err(crate::error::from_uncommitted)?;
                         let columns = super::query_mapper::columns_from_describe(&describe);
                         use futures_util::StreamExt;
                         let mut stream = sqlx::query(sqlx::AssertSqlSafe(statement.to_owned())).fetch(&mut *tx);
@@ -813,7 +885,7 @@ impl PostgresConnector {
                         while (rows.len() as u64) < max_rows {
                             let row = match stream.next().await {
                                 Some(Ok(row)) => row,
-                                Some(Err(error)) => return Err(crate::error::from_sqlx(error)),
+                                Some(Err(error)) => return Err(crate::error::from_uncommitted(error)),
                                 None => break,
                             };
                             rows.push(super::query_mapper::map_row(&row, &columns)?);
@@ -828,7 +900,7 @@ impl PostgresConnector {
                         let affected = sqlx::query(sqlx::AssertSqlSafe(statement.to_owned()))
                             .execute(&mut *tx)
                             .await
-                            .map_err(crate::error::from_sqlx)?
+                            .map_err(crate::error::from_uncommitted)?
                             .rows_affected();
                         Ok(TransactionStatementResult::Affected {
                             row_count: affected,
@@ -848,6 +920,8 @@ impl PostgresConnector {
                 Err(error) => {
                     let (error, outcome) = match tx.rollback().await.map_err(crate::error::from_sqlx) {
                         Ok(()) => (error, TransactionFailureOutcome::RolledBack),
+                        // `COMMIT` was never sent, so the server drops the work with the session.
+                        Err(_) if error.is_connection_lost() => (error, TransactionFailureOutcome::RolledBack),
                         Err(rollback_error) => (
                             DbError::Internal(format!("statement failed: {error}; rollback failed: {rollback_error}")),
                             TransactionFailureOutcome::Unknown,
@@ -882,7 +956,7 @@ impl PostgresConnector {
 
         // Do not cancel COMMIT at the client deadline: cancellation would make the
         // commit outcome unknown and could not safely be reported as a rollback.
-        if let Err(error) = tx.commit().await.map_err(crate::error::from_sqlx) {
+        if let Err(error) = tx.commit().await.map_err(crate::error::from_in_flight) {
             return Err(TransactionFailure {
                 phase: TransactionFailurePhase::Commit,
                 statement_index: statements.len(),
@@ -927,7 +1001,7 @@ impl PostgresConnector {
         let session = entry.open_session.clone();
         drop(pools);
 
-        let control = db_pro_core::domain::transaction_control::transaction_control(sql);
+        let control = transaction_control::transaction_control(sql);
         let revocable = revocation.is_some();
         let future = async {
             let mut pg_args = sqlx::postgres::PgArguments::default();
@@ -937,14 +1011,16 @@ impl PostgresConnector {
             // An open transaction reuses the connection `BEGIN` checked out.
             let mut lease = crate::transaction_session::checkout(
                 session,
-                || async { pool.acquire().await.map_err(crate::error::from_sqlx) },
+                || async {
+                    pool.acquire()
+                        .await
+                        .map_err(|error| crate::error::from_acquire(&pool, error))
+                },
                 control,
             )
             .await?;
             let in_transaction = lease.was_held();
-            let (previous, _active) = self
-                .begin_scoped_run(handle.0, &mut lease, in_transaction, revocable)
-                .await?;
+            let (previous, _active) = self.begin_scoped_run(handle.0, &mut lease, sql, revocable).await?;
             if let Some(revocation) = revocation.as_ref() {
                 revocation.validate()?;
             }
@@ -971,6 +1047,12 @@ impl PostgresConnector {
                     fetch_typed_query(conn, sql, pg_args, &param_types, max_rows).await
                 }
             };
+            let queried = queried.map_err(|error| match error {
+                DbError::ConnectionLostInFlight(message) if undone_with_session(in_transaction, control) => {
+                    DbError::ConnectionLost(message)
+                }
+                error => error,
+            });
             Self::finish_scoped_run(&mut lease, previous, in_transaction, queried).await
         };
 
@@ -1015,16 +1097,18 @@ impl PostgresConnector {
         with_query_timeout(timeout, async {
             let mut lease = crate::transaction_session::checkout(
                 session,
-                || async { pool.acquire().await.map_err(crate::error::from_sqlx) },
+                || async {
+                    pool.acquire()
+                        .await
+                        .map_err(|error| crate::error::from_acquire(&pool, error))
+                },
                 None,
             )
             .await?;
             let in_transaction = lease.was_held();
             let mut pg_args = sqlx::postgres::PgArguments::default();
             super::query_mapper::bind_params(params, &mut pg_args)?;
-            let (previous, _active) = self
-                .begin_scoped_run(handle.0, &mut lease, in_transaction, revocable)
-                .await?;
+            let (previous, _active) = self.begin_scoped_run(handle.0, &mut lease, sql, revocable).await?;
             if let Some(revocation) = revocation.as_ref() {
                 revocation.validate()?;
             }
@@ -1034,7 +1118,7 @@ impl PostgresConnector {
                     .fetch_one(&mut *conn)
                     .await
                     .map(|(row,): (serde_json::Value,)| row)
-                    .map_err(crate::error::from_sqlx)
+                    .map_err(crate::error::from_in_flight)
             };
             Self::finish_scoped_run(&mut lease, previous, in_transaction, explained).await
         })
@@ -1217,6 +1301,25 @@ impl DbConnector for PostgresConnector {
         self.query_inner(handle, sql, params, revocation, None).await
     }
 
+    async fn stream_query(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        sink: db_pro_core::ports::SharedRowSink,
+        revocation: ExecutionRevocation,
+    ) -> Result<(), DbError> {
+        let (options, timeout) = {
+            let pools = self.pools.read().await;
+            let entry = pools
+                .get(&handle.0)
+                .ok_or_else(|| DbError::ConnectionFailed("handle not found".into()))?;
+            entry.changes.read(DriverType::Postgres, sql)?;
+            (entry.pool.connect_options(), entry.query_timeout)
+        };
+        super::stream::stream_rows(&options, sql, params, &sink, timeout, &revocation).await
+    }
+
     async fn query_page(
         &self,
         handle: &ConnectionHandle,
@@ -1263,6 +1366,41 @@ impl DbConnector for PostgresConnector {
     }
 
     // cc-scan:allow LONG_FUNCTION — linear pipeline — one cohesive pass
+    async fn session_transaction(&self, handle: &ConnectionHandle) -> Result<SessionTransaction, DbError> {
+        let pools = self.pools.read().await;
+        let entry = pools
+            .get(&handle.0)
+            .ok_or_else(|| DbError::ConnectionFailed("handle not found".into()))?;
+        let pool = entry.pool.clone();
+        let session = entry.open_session.clone();
+        drop(pools);
+        let held = crate::transaction_session::checkout_if_held(session, || async {
+            pool.acquire()
+                .await
+                .map_err(|error| crate::error::from_acquire(&pool, error))
+        })
+        .await?;
+        let Some(mut lease) = held else {
+            return Ok(SessionTransaction::NotOpen);
+        };
+        let probe = {
+            let conn = std::ops::DerefMut::deref_mut(lease.conn());
+            tokio::time::timeout(TRANSACTION_PROBE_TIMEOUT, sqlx::query("SELECT 1").execute(&mut *conn)).await
+        };
+        let Ok(probe) = probe else {
+            return Ok(SessionTransaction::Unknown);
+        };
+        let state = match probe {
+            Ok(_) => Ok(SessionTransaction::Open),
+            Err(error) => match crate::error::from_uncommitted(error) {
+                error if error.sqlstate() == Some(FAILED_TRANSACTION_SQLSTATE) => Ok(SessionTransaction::Failed),
+                error => Err(error),
+            },
+        };
+        lease.note_loss(&state);
+        state
+    }
+
     async fn execute_batch(&self, handle: &ConnectionHandle, statements: &[String]) -> Result<u64, DbError> {
         let pools = self.pools.read().await;
         let entry = pools
@@ -1275,11 +1413,16 @@ impl DbConnector for PostgresConnector {
         drop(pools);
 
         if let Some(lease) = crate::transaction_session::checkout_if_held(session, || async {
-            pool.acquire().await.map_err(crate::error::from_sqlx)
+            pool.acquire()
+                .await
+                .map_err(|error| crate::error::from_acquire(&pool, error))
         })
         .await?
         {
-            return self.execute_batch_joined(handle, lease, timeout, statements).await;
+            let mut lease = lease;
+            let ran = self.execute_batch_joined(handle, &mut lease, timeout, statements).await;
+            lease.note_loss(&ran);
+            return ran;
         }
 
         let deadline = std::time::Instant::now() + timeout;
@@ -1382,7 +1525,9 @@ impl DbConnector for PostgresConnector {
         drop(pools);
 
         let joined = match crate::transaction_session::checkout_if_held(session, || async {
-            pool.acquire().await.map_err(crate::error::from_sqlx)
+            pool.acquire()
+                .await
+                .map_err(|error| crate::error::from_acquire(&pool, error))
         })
         .await
         {
@@ -1397,10 +1542,11 @@ impl DbConnector for PostgresConnector {
                 });
             }
         };
-        if let Some(lease) = joined {
-            return self
-                .execute_parameterized_transaction_joined(handle, lease, timeout, statements)
+        if let Some(mut lease) = joined {
+            let ran = self
+                .execute_parameterized_transaction_joined(handle, &mut lease, timeout, statements)
                 .await;
+            return ran.map_err(|failure| settle_joined_loss(&mut lease, failure));
         }
 
         let deadline = std::time::Instant::now() + timeout;
@@ -1688,6 +1834,15 @@ impl PostgresConnector {
         )
         .await
     }
+}
+
+/// The transaction a joined run belonged to ends with its session, so nothing is left open.
+fn settle_joined_loss(lease: &mut PgLease, mut failure: TransactionFailure) -> TransactionFailure {
+    lease.note_loss_error(&failure.error);
+    if failure.error.is_connection_lost() {
+        failure.outcome = TransactionFailureOutcome::RolledBack;
+    }
+    failure
 }
 
 /// Rolls back a failed batch; when the rollback itself fails the error reports

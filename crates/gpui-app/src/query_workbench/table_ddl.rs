@@ -54,7 +54,7 @@ impl TableDdl {
     }
 
     /// Drops an answer still on its way, because it may describe the schema from before the refresh.
-    fn mark_stale(&mut self) {
+    pub(super) fn mark_stale(&mut self) {
         self.request = None;
         self.stale = true;
     }

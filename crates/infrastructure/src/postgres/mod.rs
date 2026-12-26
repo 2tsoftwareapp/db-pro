@@ -11,5 +11,7 @@ pub mod replication;
 pub mod rls_manager;
 mod search_path;
 pub mod settings;
+mod stream;
+pub mod table_properties;
 mod type_cast;
 pub mod user_manager;

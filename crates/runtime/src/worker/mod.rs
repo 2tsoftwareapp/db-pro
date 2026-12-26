@@ -12,6 +12,7 @@ mod backup;
 mod connection;
 mod data;
 mod document;
+mod export;
 mod monitoring;
 mod postgres_tools;
 mod prediction;
@@ -20,6 +21,7 @@ mod query;
 mod saved_queries;
 mod schema;
 mod security;
+mod table_design;
 mod table_fill;
 
 use agent_lifecycle::{AgentCancellationMap, AgentProviderCallMap, AgentRunMap, AgentTargetGenerationMap};
@@ -225,6 +227,10 @@ impl Worker {
                 request_id,
                 connection_id,
             } => self.disconnect(request_id, connection_id).await,
+            RuntimeCommand::Reconnect {
+                request_id,
+                connection_id,
+            } => self.reconnect(request_id, connection_id).await,
 
             RuntimeCommand::IntrospectSchema {
                 request_id,
@@ -575,6 +581,21 @@ impl Worker {
                 schema,
                 session_id,
             }),
+            RuntimeCommand::ExportRows {
+                request_id,
+                connection_id,
+                source,
+                settings,
+                path,
+                replace,
+            } => self.export_rows(export::ExportRowsArgs {
+                request_id,
+                connection_id,
+                source,
+                settings: *settings,
+                path,
+                replace,
+            }),
             RuntimeCommand::CancelQuery { request_id } => self.cancel_query(request_id).await,
 
             RuntimeCommand::Backup { request_id, options } => self.backup(request_id, options).await,
@@ -765,12 +786,28 @@ impl Worker {
                 connection_id,
                 role_name,
             } => self.list_privileges(request_id, connection_id, role_name),
+            RuntimeCommand::ListEffectivePrivileges {
+                request_id,
+                connection_id,
+                role_name,
+            } => self.list_effective_privileges(request_id, connection_id, role_name),
             RuntimeCommand::ListTableRls {
                 request_id,
                 connection_id,
                 schema,
                 table,
             } => self.list_table_rls(request_id, connection_id, schema, table),
+            RuntimeCommand::LoadTableProperties {
+                request_id,
+                connection_id,
+                schema,
+                table,
+            } => self.load_table_properties(request_id, connection_id, schema, table),
+            RuntimeCommand::ApplyTableDesign {
+                request_id,
+                connection_id,
+                plan,
+            } => self.apply_table_design(request_id, connection_id, plan),
             RuntimeCommand::AlterRole {
                 request_id,
                 connection_id,
@@ -808,6 +845,7 @@ impl Worker {
                 schema,
                 object_name,
                 privilege,
+                with_grant_option,
             } => self.grant_privilege(security::GrantPrivilegeArgs {
                 request_id,
                 connection_id,
@@ -816,6 +854,7 @@ impl Worker {
                 schema,
                 object_name,
                 privilege,
+                with_grant_option,
             }),
             RuntimeCommand::RevokePrivilege {
                 request_id,

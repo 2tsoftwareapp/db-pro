@@ -33,6 +33,8 @@ fn key(name: &str, from: &[&str], (schema, table): (&str, &str), to: &[&str]) ->
         to_schema: schema.to_owned(),
         to_table: table.to_owned(),
         to_columns: columns(to),
+        on_update: String::new(),
+        on_delete: String::new(),
     }
 }
 
