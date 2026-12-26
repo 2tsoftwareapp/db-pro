@@ -86,3 +86,11 @@ fn json_report_excludes_matched_rows_when_not_requested() {
     let entries = value["objects"].as_array().expect("objects array");
     assert_eq!(entries.len(), objects.len() - 1);
 }
+
+#[test]
+fn escape_cell_strips_crlf_and_bare_cr_as_well_as_bare_lf() {
+    assert_eq!(escape_cell("line one\r\nline two"), "line one line two");
+    assert_eq!(escape_cell("line one\nline two"), "line one line two");
+    assert_eq!(escape_cell("line one\rline two"), "line one line two");
+    assert_eq!(escape_cell("a | b"), "a \\| b");
+}

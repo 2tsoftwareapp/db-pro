@@ -3,7 +3,8 @@
 use db_pro_core::application::{placeholder_remains, MigrationPlanner};
 use db_pro_core::domain::migration::{MigrationPlan, MigrationRisk};
 use db_pro_protocol::{RequestId, TaskBridgeSender, UiCommand, UiConnectionSummary, UiEvent, UiSchemaSummary};
-use gpui_kit::{AppContext as _, Context};
+use gpui_kit::component::input::InputEvent;
+use gpui_kit::{AppContext as _, Context, Subscription};
 
 mod data;
 mod report;
@@ -41,6 +42,7 @@ pub(crate) struct SchemaComparePanel {
     comparison: Option<SchemaComparison>,
     diff_filter: Option<DiffState>,
     object_filter: Option<gpui_kit::Entity<gpui_kit::component::input::InputState>>,
+    object_filter_subscription: Option<Subscription>,
     selected_object: Option<usize>,
     migration: Option<MigrationPlan>,
     data: DataCompare,
@@ -63,6 +65,7 @@ impl SchemaComparePanel {
             comparison: None,
             diff_filter: None,
             object_filter: None,
+            object_filter_subscription: None,
             selected_object: None,
             migration: None,
             data: DataCompare::default(),
@@ -143,9 +146,14 @@ impl SchemaComparePanel {
 
     fn ensure_filter_input(&mut self, window: &mut gpui_kit::Window, cx: &mut Context<Self>) {
         if self.object_filter.is_none() {
-            self.object_filter = Some(
-                cx.new(|cx| gpui_kit::component::input::InputState::new(window, cx).placeholder("Filter object…")),
-            );
+            let state =
+                cx.new(|cx| gpui_kit::component::input::InputState::new(window, cx).placeholder("Filter object…"));
+            self.object_filter_subscription = Some(cx.subscribe(&state, |_, _, event, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            }));
+            self.object_filter = Some(state);
         }
     }
 
@@ -222,7 +230,9 @@ impl SchemaComparePanel {
     fn copy_report(&mut self, cx: &mut Context<Self>) {
         if let Some(text) = self.report_text() {
             cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+            self.report.error = None;
             self.report.notice = Some("Report copied to the clipboard.".to_owned());
+            cx.notify();
         }
     }
 
