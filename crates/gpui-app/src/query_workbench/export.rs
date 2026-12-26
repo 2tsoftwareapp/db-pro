@@ -124,10 +124,12 @@ pub(crate) fn copy_visible_rows_to_clipboard(
     )));
 }
 
-pub(super) const WORKBENCH_EXPORT_FORMATS: [ExportFormat; 6] = [
+pub(super) const WORKBENCH_EXPORT_FORMATS: [ExportFormat; 8] = [
     ExportFormat::Csv,
     ExportFormat::Tsv,
     ExportFormat::Json,
+    ExportFormat::Ndjson,
+    ExportFormat::Parquet,
     ExportFormat::Excel,
     ExportFormat::Markdown,
     ExportFormat::SqlInsert,

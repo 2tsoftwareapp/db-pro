@@ -17,6 +17,8 @@ pub enum ExportFormat {
     Csv,
     Tsv,
     Json,
+    Ndjson,
+    Parquet,
     Excel,
     Markdown,
     SqlInsert,
@@ -24,10 +26,12 @@ pub enum ExportFormat {
 }
 
 impl ExportFormat {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
         Self::Csv,
         Self::Tsv,
         Self::Json,
+        Self::Ndjson,
+        Self::Parquet,
         Self::Excel,
         Self::Markdown,
         Self::SqlInsert,
@@ -45,6 +49,8 @@ impl ExportFormat {
             Self::Csv => "csv",
             Self::Tsv => "tsv",
             Self::Json => "json",
+            Self::Ndjson => "ndjson",
+            Self::Parquet => "parquet",
             Self::Excel => "xlsx",
             Self::Markdown => "md",
             Self::SqlInsert | Self::SqlCopy => "sql",
@@ -56,6 +62,8 @@ impl ExportFormat {
             Self::Csv => "CSV",
             Self::Tsv => "TSV",
             Self::Json => "JSON",
+            Self::Ndjson => "NDJSON",
+            Self::Parquet => "Parquet",
             Self::Excel => "Excel (.xlsx)",
             Self::Markdown => "Markdown",
             Self::SqlInsert => "SQL INSERT",
@@ -68,6 +76,8 @@ impl ExportFormat {
             Self::Csv => "text/csv",
             Self::Tsv => "text/tab-separated-values",
             Self::Json => "application/json",
+            Self::Ndjson => "application/x-ndjson",
+            Self::Parquet => "application/vnd.apache.parquet",
             Self::Excel => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             Self::Markdown => "text/markdown",
             Self::SqlInsert | Self::SqlCopy => "application/sql",

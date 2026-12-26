@@ -7,6 +7,7 @@ use std::io::Write;
 
 use crate::application::delimited_transfer::DelimitedSafety;
 use crate::application::driver_dialect::DriverDialect;
+use crate::application::parquet_sink::ParquetSink;
 use crate::application::result_export::{
     cell_to_json_value, escape_delimited_field_with, format_cell_copy_field, format_cell_delimited_with_null,
     format_cell_markdown, format_cell_sql_literal, qualified_sql_name, unique_json_keys, write_excel_cell,
@@ -96,33 +97,43 @@ impl ExportSettings {
 }
 
 /// Writes one result set in the chosen format.
-pub struct ResultWriter<W: Write> {
-    out: W,
+pub struct ResultWriter<W: Write + Send> {
+    /// `None` only while [`ExportFormat::Parquet`] holds it inside `parquet` instead.
+    out: Option<W>,
     settings: ExportSettings,
     columns: Vec<String>,
-    /// Unique object keys, JSON only.
+    /// Unique object keys, JSON and NDJSON only.
     keys: Vec<String>,
     /// `INSERT INTO … VALUES`, SQL INSERT only.
     insert_prefix: String,
     workbook: Option<rust_xlsxwriter::Workbook>,
+    parquet: Option<ParquetSink<W>>,
     rows: u64,
 }
 
-impl<W: Write> ResultWriter<W> {
+impl<W: Write + Send> ResultWriter<W> {
     /// Writes whatever the format puts before its first row.
     pub fn begin(out: W, columns: &[ExportColumn<'_>], settings: ExportSettings) -> Result<Self, DbError> {
         let mut writer = Self {
-            out,
+            out: Some(out),
             columns: columns.iter().map(|column| column.name.to_owned()).collect(),
             keys: Vec::new(),
             insert_prefix: String::new(),
             workbook: None,
+            parquet: None,
             rows: 0,
             settings,
         };
         match writer.settings.format {
             ExportFormat::Csv | ExportFormat::Tsv => writer.begin_delimited()?,
-            ExportFormat::Json => writer.keys = unique_json_keys(columns),
+            ExportFormat::Json | ExportFormat::Ndjson => writer.keys = unique_json_keys(columns),
+            ExportFormat::Parquet => {
+                let out = writer
+                    .out
+                    .take()
+                    .ok_or_else(|| DbError::Internal("export sink is missing".into()))?;
+                writer.parquet = Some(ParquetSink::begin(out, columns)?);
+            }
             ExportFormat::Excel => writer.begin_excel()?,
             ExportFormat::Markdown => writer.begin_markdown()?,
             ExportFormat::SqlInsert => {
@@ -159,6 +170,12 @@ impl<W: Write> ResultWriter<W> {
                 self.put("\n")?;
             }
             ExportFormat::Json => self.json_row(cells)?,
+            ExportFormat::Ndjson => self.ndjson_row(cells)?,
+            ExportFormat::Parquet => self
+                .parquet
+                .as_mut()
+                .ok_or_else(|| DbError::Internal("Parquet export was not started".into()))?
+                .row(cells)?,
             ExportFormat::Excel => self.excel_row(cells)?,
             ExportFormat::Markdown => {
                 if !self.columns.is_empty() {
@@ -180,29 +197,71 @@ impl<W: Write> ResultWriter<W> {
     /// Writes whatever the format puts after its last row and hands the output back.
     pub fn finish(mut self) -> Result<W, DbError> {
         match self.settings.format {
-            ExportFormat::Csv | ExportFormat::Tsv | ExportFormat::Markdown => {}
+            ExportFormat::Csv | ExportFormat::Tsv | ExportFormat::Markdown | ExportFormat::Ndjson => {}
             ExportFormat::Json => self.put(if self.rows == 0 { "[]" } else { "\n]" })?,
-            ExportFormat::Excel => {
-                if let Some(mut workbook) = self.workbook.take() {
-                    let bytes = workbook
-                        .save_to_buffer()
-                        .map_err(|error| DbError::Internal(format!("excel save failed: {error}")))?;
-                    self.out.write_all(&bytes).map_err(write_error)?;
-                }
-            }
-            ExportFormat::SqlInsert => {
-                if self.rows > 0 && !self.columns.is_empty() {
-                    self.put(";\n\n")?;
-                }
-            }
+            ExportFormat::Parquet => self.finish_parquet()?,
+            ExportFormat::Excel => self.finish_excel()?,
+            ExportFormat::SqlInsert => self.finish_sql_insert()?,
             ExportFormat::SqlCopy => self.put("\\.\n")?,
         }
-        self.out.flush().map_err(write_error)?;
-        Ok(self.out)
+        let mut out = self
+            .out
+            .take()
+            .ok_or_else(|| DbError::Internal("export sink is missing".into()))?;
+        out.flush().map_err(write_error)?;
+        Ok(out)
+    }
+
+    fn finish_parquet(&mut self) -> Result<(), DbError> {
+        let sink = self
+            .parquet
+            .take()
+            .ok_or_else(|| DbError::Internal("Parquet export was not started".into()))?;
+        self.out = Some(sink.finish()?);
+        Ok(())
+    }
+
+    fn finish_excel(&mut self) -> Result<(), DbError> {
+        let Some(mut workbook) = self.workbook.take() else {
+            return Ok(());
+        };
+        let bytes = workbook
+            .save_to_buffer()
+            .map_err(|error| DbError::Internal(format!("excel save failed: {error}")))?;
+        self.out_mut()?.write_all(&bytes).map_err(write_error)
+    }
+
+    fn finish_sql_insert(&mut self) -> Result<(), DbError> {
+        if self.rows > 0 && !self.columns.is_empty() {
+            self.put(";\n\n")?;
+        }
+        Ok(())
+    }
+
+    fn out_mut(&mut self) -> Result<&mut W, DbError> {
+        self.out
+            .as_mut()
+            .ok_or_else(|| DbError::Internal("export sink is missing".into()))
     }
 
     fn put(&mut self, text: &str) -> Result<(), DbError> {
-        self.out.write_all(text.as_bytes()).map_err(write_error)
+        self.out_mut()?.write_all(text.as_bytes()).map_err(write_error)
+    }
+
+    fn ndjson_row(&mut self, cells: &[ExportCell<'_>]) -> Result<(), DbError> {
+        let object: serde_json::Map<String, serde_json::Value> = self
+            .keys
+            .iter()
+            .enumerate()
+            .map(|(index, key)| {
+                let value = cell_to_json_value(cells.get(index).unwrap_or(&ExportCell::Null));
+                (key.clone(), value)
+            })
+            .collect();
+        let text = serde_json::to_string(&object)
+            .map_err(|error| DbError::Internal(format!("NDJSON row could not be written: {error}")))?;
+        self.put(&text)?;
+        self.put("\n")
     }
 
     /// One rendered value per column; a short row is padded with NULL.
