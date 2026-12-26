@@ -339,14 +339,23 @@ fn call_value(index: usize, argument: &RoutineArgument<'_>, procedure: bool) -> 
         return procedure.then(|| "NULL".to_owned());
     }
     let prefix = if mode == "VARIADIC" { "VARIADIC " } else { "" };
-    let is_plain = !argument.name.is_empty()
-        && !argument.name.starts_with(|ch: char| ch.is_ascii_digit())
-        && argument.name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
-    Some(if is_plain {
-        format!("{prefix}:{}", argument.name)
+    Some(format!("{prefix}{}", routine_bind_key(argument.name, index)))
+}
+
+/// The `:name`/`:argN` placeholder a routine argument binds under: a plain identifier name
+/// (non-empty, not digit-led, only ASCII alphanumerics/`_`) gets `:name`, otherwise the
+/// positional `:arg{index + 1}` — common for PostgreSQL routines with unnamed parameters, and
+/// chosen so two unnamed arguments can never collide on the same key. Shared by `call_value`
+/// and the Run/Call dialog's own argument binding so the two can't drift apart.
+pub fn routine_bind_key(name: &str, index: usize) -> String {
+    let is_plain = !name.is_empty()
+        && !name.starts_with(|ch: char| ch.is_ascii_digit())
+        && name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+    if is_plain {
+        format!(":{name}")
     } else {
-        format!("{prefix}:arg{}", index + 1)
-    })
+        format!(":arg{}", index + 1)
+    }
 }
 
 /// The routine's own definition under a new name, as a plain `CREATE` so it cannot replace anything.

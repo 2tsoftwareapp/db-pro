@@ -59,6 +59,26 @@ fn filtered_routines_sorts_by_schema_then_name() {
 }
 
 #[test]
+fn filtered_routines_breaks_overload_ties_on_identity_arguments() {
+    let mut text_overload = function("public", "total_orders", "integer");
+    text_overload.identity_arguments = "text".to_owned();
+    let mut int_overload = function("public", "total_orders", "integer");
+    int_overload.identity_arguments = "integer".to_owned();
+    // Given in the opposite order the tie-break should produce, so the sort (rather than the
+    // input order) is what makes the result deterministic.
+    let routines = vec![text_overload, int_overload];
+
+    let first = filtered_routines(&routines, "", None, RoutineKindFilter::All);
+    let second = filtered_routines(&routines, "", None, RoutineKindFilter::All);
+    let identity_args: Vec<_> = first
+        .iter()
+        .map(|routine| routine.identity_arguments.as_str())
+        .collect();
+    assert_eq!(identity_args, vec!["integer", "text"]);
+    assert_eq!(first, second);
+}
+
+#[test]
 fn routine_schemas_is_sorted_and_deduplicated() {
     assert_eq!(
         routine_schemas(&routines()),
