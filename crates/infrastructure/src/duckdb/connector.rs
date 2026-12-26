@@ -251,6 +251,8 @@ fn introspect_columns(conn: &Connection) -> Result<Vec<SchemaColumn>, DbError> {
     Ok(stmt
         .query_map([], |row| {
             Ok(SchemaColumn {
+                schema: row.get(0)?,
+                table_name: row.get(1)?,
                 name: row.get(2)?,
                 ordinal: row.get::<_, i64>(3)? as usize,
                 data_type: row.get(4)?,
@@ -295,7 +297,10 @@ fn introspect_primary_keys(conn: &Connection) -> Result<Vec<PrimaryKey>, DbError
 #[async_trait]
 impl DbConnector for DuckDbConnector {
     async fn connect(&self, config: &ConnectionConfig, _password: &str) -> Result<ConnectionHandle, DbError> {
-        let conn = open_connection(&config.database)?;
+        let database = config.database.clone();
+        let conn = tokio::task::spawn_blocking(move || open_connection(&database))
+            .await
+            .map_err(|error| DbError::ConnectionFailed(format!("DuckDB task panicked: {error}")))??;
         let interrupt = conn.interrupt_handle();
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         self.connections

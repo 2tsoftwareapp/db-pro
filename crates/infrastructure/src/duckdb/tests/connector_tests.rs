@@ -162,6 +162,7 @@ async fn introspect_reports_tables_columns_and_primary_keys() {
         .filter(|c| c.name == "id" || c.name == "name")
         .collect();
     assert_eq!(columns.len(), 2);
+    assert!(columns.iter().all(|c| c.table_name == "widgets" && c.schema == "main"));
     assert!(introspected
         .primary_keys
         .iter()

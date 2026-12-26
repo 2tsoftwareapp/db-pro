@@ -82,10 +82,10 @@ impl FieldKey {
 
     pub(crate) fn label_for_driver(self, driver: UiDriver) -> &'static str {
         if self == Self::Database {
-            return if driver == UiDriver::Sqlite {
-                "SQLite file path"
-            } else {
-                "Database"
+            return match driver {
+                UiDriver::Sqlite => "SQLite file path",
+                UiDriver::DuckDb => "DuckDB file path",
+                _ => "Database",
             };
         }
         self.label()
@@ -427,7 +427,7 @@ impl ConnectionEditor {
     pub(crate) fn switch_driver<T: 'static>(&mut self, driver: UiDriver, window: &mut Window, cx: &mut Context<T>) {
         self.template.driver = driver;
         if self.editing_id.is_none()
-            && !matches!(driver, UiDriver::Sqlite | UiDriver::MongoDb)
+            && !matches!(driver, UiDriver::Sqlite | UiDriver::DuckDb | UiDriver::MongoDb)
             && self.template.ssl_mode == UiSslMode::Disable
         {
             self.template.ssl_mode = UiSslMode::Require;

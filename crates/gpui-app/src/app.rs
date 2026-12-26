@@ -306,7 +306,10 @@ impl MigrationShell {
             db_pro_protocol::UiDriver::MongoDb => "27017".to_owned(),
             db_pro_protocol::UiDriver::DuckDb => String::new(),
         };
-        if matches!(driver, db_pro_protocol::UiDriver::Sqlite | db_pro_protocol::UiDriver::DuckDb) {
+        if matches!(
+            driver,
+            db_pro_protocol::UiDriver::Sqlite | db_pro_protocol::UiDriver::DuckDb
+        ) {
             draft.ssl_mode = db_pro_protocol::UiSslMode::Disable;
             draft.create_if_missing = true;
         } else {

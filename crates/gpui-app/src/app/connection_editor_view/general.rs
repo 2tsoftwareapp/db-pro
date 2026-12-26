@@ -56,7 +56,7 @@ impl MigrationShell {
             .gap_4()
             .child(self.render_url_strip(editor, cx))
             .child(self.render_endpoint_card(editor, cx));
-        if editor.template.driver != UiDriver::Sqlite {
+        if !matches!(editor.template.driver, UiDriver::Sqlite | UiDriver::DuckDb) {
             panel = panel.child(self.render_credentials_card(editor, cx));
         }
         panel.into_any_element()
@@ -179,7 +179,7 @@ impl MigrationShell {
             .child(self.render_color_tag_picker(editor, cx))
             .child(labeled("Environment", environment, cx).w(tokens::dialog_environment_width()));
         let endpoint = match editor.template.driver {
-            UiDriver::Sqlite => div()
+            UiDriver::Sqlite | UiDriver::DuckDb => div()
                 .flex()
                 .flex_col()
                 .gap_2()
@@ -202,9 +202,10 @@ impl MigrationShell {
         card(cx)
             .child(name_row)
             .child(endpoint)
-            .when(editor.template.driver == UiDriver::Sqlite, |view| {
-                view.child(self.render_read_only(editor, cx))
-            })
+            .when(
+                matches!(editor.template.driver, UiDriver::Sqlite | UiDriver::DuckDb),
+                |view| view.child(self.render_read_only(editor, cx)),
+            )
             .into_any_element()
     }
 

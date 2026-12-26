@@ -57,7 +57,7 @@ fn apply_selected_path(
     };
     // The driver or tunnel toggle may have changed while the dialog was open.
     let applies = match key {
-        FieldKey::Database => editor.template.driver == UiDriver::Sqlite,
+        FieldKey::Database => matches!(editor.template.driver, UiDriver::Sqlite | UiDriver::DuckDb),
         key => connection_fields::field_visible(key, &editor.template),
     };
     if !applies {

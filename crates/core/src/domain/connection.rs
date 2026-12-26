@@ -478,7 +478,7 @@ impl ConnectionConfig {
             }
             return;
         }
-        if matches!(self.driver, DriverType::SQLite) {
+        if matches!(self.driver, DriverType::SQLite | DriverType::DuckDb) {
             return;
         }
         if self.host.trim().is_empty() {
