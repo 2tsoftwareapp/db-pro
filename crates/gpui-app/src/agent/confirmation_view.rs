@@ -62,11 +62,13 @@ impl AgentPanel {
             return;
         };
         query.update(cx, |workbench, cx| workbench.open_sql(&sql, window, cx));
+        self.error = None;
         self.notice = Some("Draft SQL inserted into a new query tab. Review it, then run it explicitly.".to_owned());
         self.confirm_action(false, window, cx);
     }
 
     pub(super) fn discard_patch_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.error = None;
         self.notice = Some("Draft discarded.".to_owned());
         self.confirm_action(false, window, cx);
     }
@@ -343,7 +345,13 @@ fn append_patch_summary(mut card: gpui_kit::Div, agent: &AgentPanel, cx: &Contex
     );
     card = match agent.patch_draft.as_ref() {
         Some(draft) => card.child(div().w_full().child(Textarea::new(draft))),
-        None => card.child(muted("Preparing the editable draft…".to_owned(), cx)),
+        None if matches!(pending.preview, Some(AgentToolOutput::PatchPreview { .. })) => {
+            card.child(muted("Preparing the editable draft…".to_owned(), cx))
+        }
+        None => card.child(muted(
+            "No editable draft is available for this proposal.".to_owned(),
+            cx,
+        )),
     };
     card.child(muted(
         "Drafts are never executed automatically. Insert into the editor and run it explicitly.".to_owned(),
