@@ -266,16 +266,30 @@ impl MonitoringPanel {
                 .map(|pid| pid.to_string())
                 .collect::<Vec<_>>()
                 .join(", ");
-            extra.push(
-                Alert::warning(
-                    "monitoring-preflight-blocking",
+            // pg_cancel_backend only interrupts the active query; it does not roll
+            // back an open transaction, so a blocker that is "idle in transaction"
+            // can keep holding its locks until the session itself terminates or
+            // rolls back — unlike Terminate, which always releases them.
+            let wording = match action {
+                BackendAction::Cancel => {
+                    format!(
+                        "{verb} will release locks waited on by {} other session(s) if the backend is not inside \
+                         an open transaction: PID {pids}. A blocked query does not roll back on cancel, so locks \
+                         held by an open transaction may remain until the session terminates or rolls back.",
+                        blocking.len()
+                    )
+                }
+                BackendAction::Terminate => {
                     format!(
                         "{verb} will release locks waited on by {} other session(s): PID {pids}.",
                         blocking.len()
-                    ),
-                )
-                .small()
-                .into_any_element(),
+                    )
+                }
+            };
+            extra.push(
+                Alert::warning("monitoring-preflight-blocking", wording)
+                    .small()
+                    .into_any_element(),
             );
         }
 

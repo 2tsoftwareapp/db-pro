@@ -61,6 +61,9 @@ struct CheckDraft {
     assertion_type: ParamType,
     assertion_condition: PassCondition,
     error: Option<String>,
+    /// The SQL text last reconciled by [`Self::sync_parameters`]; lets the render loop skip
+    /// rescanning when the editor text has not changed since the last redraw.
+    last_synced_sql: Option<String>,
 }
 
 impl CheckDraft {
@@ -115,6 +118,7 @@ impl CheckDraft {
             assertion_type: check.map_or(ParamType::Int64, |check| check.assertion.required_type),
             assertion_condition: check.map_or(PassCondition::Equals, |check| check.assertion.condition),
             error: None,
+            last_synced_sql: None,
         }
     }
 
@@ -122,6 +126,10 @@ impl CheckDraft {
     /// `parameter_inputs`, keeping an existing token's typed name entity and declared type.
     fn sync_parameters(&mut self, window: &mut Window, cx: &mut gpui_kit::App) {
         let sql = self.sql.read(cx).value().to_string();
+        if self.last_synced_sql.as_deref() == Some(sql.as_str()) {
+            return;
+        }
+        self.last_synced_sql = Some(sql.clone());
         let mut probe = TestCheck::new(String::new(), String::new());
         probe.sql = sql;
         probe.parameters = std::mem::take(&mut self.parameters);
@@ -156,6 +164,16 @@ impl CheckDraft {
         let expected_value = self.assertion_expected.read(cx).value().trim().to_owned();
         if expected_value.is_empty() {
             return Err("Enter the expected value.".to_owned());
+        }
+        self.assertion_type
+            .parse(&expected_value)
+            .map_err(|error| format!("Expected value: {error}"))?;
+        if matches!(
+            self.assertion_condition,
+            PassCondition::GreaterThan | PassCondition::LessThan
+        ) && matches!(self.assertion_type, ParamType::Bool)
+        {
+            return Err("\"greater than\" / \"less than\" cannot be used with a bool column.".to_owned());
         }
         let mut parameters = Vec::with_capacity(self.parameters.len());
         for parameter in &self.parameters {
@@ -207,7 +225,7 @@ pub(crate) struct TestCheckPanel {
     draft: Option<CheckDraft>,
     preflight: Option<PreflightState>,
     run_request: Option<RequestId>,
-    outcome: Option<(CheckRunOutcome, String)>,
+    outcome: Option<(CheckRunOutcome, String, String)>,
     evidence_sections: EvidenceSections,
     evidence_notice: Option<String>,
     evidence_error: Option<String>,
@@ -247,7 +265,13 @@ impl TestCheckPanel {
                 self.store = store;
                 self.store_path = Some(path);
             }
-            Err(error) => self.store_error = Some(error),
+            Err(error) => {
+                // Keep a path even on load failure (e.g. corrupt JSON) so a subsequent save
+                // can still persist instead of silently doing nothing for the rest of the
+                // session.
+                self.store_path = Some(storage::checks_file_path(&data_dir));
+                self.store_error = Some(error);
+            }
         }
         cx.notify();
     }
@@ -403,10 +427,9 @@ impl TestCheckPanel {
     }
 
     fn evidence_json(&self) -> Option<String> {
-        let (outcome, target_label) = self.outcome.as_ref()?;
+        let (outcome, target_label, executed_at) = self.outcome.as_ref()?;
         let check = self.selected_check()?;
-        let executed_at = Utc::now().to_rfc3339();
-        let value = evidence::build(check, outcome, target_label, &executed_at, self.evidence_sections);
+        let value = evidence::build(check, outcome, target_label, executed_at, self.evidence_sections);
         serde_json::to_string_pretty(&value).ok()
     }
 
@@ -443,7 +466,11 @@ impl TestCheckPanel {
     /// completed one, which reports `result.duration_ms`), so its outcome shows an elapsed time
     /// of 0 — documented in the module's scope-cut notes above.
     fn not_evaluated_outcome(&mut self, reason: impl Into<String>) {
-        self.outcome = Some((evaluate::not_evaluated(reason, 0), connection_label(&self.connection)));
+        self.outcome = Some((
+            evaluate::not_evaluated(reason, 0),
+            connection_label(&self.connection),
+            Utc::now().to_rfc3339(),
+        ));
         self.screen = Screen::Outcome;
     }
 
@@ -453,7 +480,7 @@ impl TestCheckPanel {
                 self.run_request = None;
                 if let Some(check) = self.selected_check() {
                     let outcome = evaluate::evaluate(&check.assertion, result, result.duration_ms);
-                    self.outcome = Some((outcome, connection_label(&self.connection)));
+                    self.outcome = Some((outcome, connection_label(&self.connection), Utc::now().to_rfc3339()));
                 }
                 self.screen = Screen::Outcome;
                 true

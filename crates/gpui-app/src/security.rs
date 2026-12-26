@@ -93,15 +93,15 @@ impl SecurityConfirmation {
         else {
             return None;
         };
+        let object_name_is_empty = object_name.trim().is_empty();
+        let schema = quote_preview_identifier(schema);
+        let object_name = quote_preview_identifier(object_name);
+        let role = quote_preview_identifier(role);
         let target = match object_kind {
             PrivilegeObjectKind::Table => format!("TABLE {schema}.{object_name}"),
             PrivilegeObjectKind::Sequence => format!("SEQUENCE {schema}.{object_name}"),
             PrivilegeObjectKind::Schema => {
-                let schema_name = if object_name.trim().is_empty() {
-                    schema
-                } else {
-                    object_name
-                };
+                let schema_name = if object_name_is_empty { &schema } else { &object_name };
                 format!("SCHEMA {schema_name}")
             }
             PrivilegeObjectKind::Database => format!("DATABASE {object_name}"),
@@ -109,6 +109,14 @@ impl SecurityConfirmation {
         let suffix = if *with_grant_option { " WITH GRANT OPTION" } else { "" };
         Some(format!("GRANT {privilege} ON {target} TO {role}{suffix};"))
     }
+}
+
+/// Quotes an identifier for display in the grant preview the same way
+/// `PostgresUserManager::grant_privilege` quotes it server-side (double quotes,
+/// doubling any embedded `"`), so the preview stays faithful for mixed-case or
+/// special-character identifiers.
+fn quote_preview_identifier(value: &str) -> String {
+    format!(r#""{}""#, value.replace('"', "\"\""))
 }
 
 fn privilege_target(privilege: &Privilege) -> String {

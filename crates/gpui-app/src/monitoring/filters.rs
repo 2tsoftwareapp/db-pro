@@ -72,21 +72,27 @@ pub(super) fn state_counts(sessions: &[MonitorSession], waiting_backend_ids: &Ha
 }
 
 /// If `backend_id` is itself waiting on a lock, the pid currently blocking it.
+/// `backend_id` can have more than one ungranted lock (waiting on several
+/// resources at once); `find_map` keeps looking past one whose `blocker_pid`
+/// is not yet known instead of letting it shadow a later lock that does know
+/// its blocker.
 pub(super) fn blocker_of(snapshot: &MonitoringSnapshot, backend_id: i64) -> Option<i64> {
     snapshot
         .locks
         .iter()
-        .find(|lock| lock.locked_pid == backend_id && !lock.granted)
-        .and_then(|lock| lock.blocker_pid)
+        .filter(|lock| lock.locked_pid == backend_id && !lock.granted)
+        .find_map(|lock| lock.blocker_pid)
 }
 
 /// Backend ids whose lock wait would be resolved by canceling/terminating `backend_id`.
 /// Sorted and deduplicated so the same pid is never listed twice for multiple locks.
+/// Only ungranted locks count — a *granted* lock's `blocker_pid` (if the field is ever
+/// populated for one) does not describe an active wait on `backend_id`.
 pub(super) fn blocked_by_backend(snapshot: &MonitoringSnapshot, backend_id: i64) -> Vec<i64> {
     let mut pids: Vec<i64> = snapshot
         .locks
         .iter()
-        .filter(|lock| lock.blocker_pid == Some(backend_id))
+        .filter(|lock| !lock.granted && lock.blocker_pid == Some(backend_id))
         .map(|lock| lock.locked_pid)
         .collect();
     pids.sort_unstable();
@@ -123,8 +129,10 @@ pub(super) fn blocking_chains(snapshot: &MonitoringSnapshot) -> Vec<BlockingChai
             let mut links = Vec::new();
             let mut visited = HashSet::new();
             let mut current = start;
+            let mut cyclic = false;
             loop {
                 if !visited.insert(current.locked_pid) {
+                    cyclic = true;
                     break;
                 }
                 let waiter = snapshot.sessions.iter().find(|s| s.backend_id == current.locked_pid);
@@ -134,7 +142,14 @@ pub(super) fn blocking_chains(snapshot: &MonitoringSnapshot) -> Vec<BlockingChai
                     None => break,
                 }
             }
-            let root_blocker_id = links.last().and_then(|link| link.lock.blocker_pid);
+            // On a cycle, the last link's blocker is itself waiting (it is already
+            // in `visited`), so it is not a root blocker — `None` matches the
+            // "not itself waiting" invariant documented on `BlockingChain`.
+            let root_blocker_id = if cyclic {
+                None
+            } else {
+                links.last().and_then(|link| link.lock.blocker_pid)
+            };
             BlockingChain { links, root_blocker_id }
         })
         .collect()
