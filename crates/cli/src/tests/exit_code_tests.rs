@@ -29,7 +29,12 @@ fn connection_failures_map_to_the_connection_exit_code() {
 
 #[test]
 fn sql_failures_map_to_the_sql_exit_code() {
-    for code in ["QUERY_SYNTAX_ERROR", "QUERY_PERMISSION_DENIED", "QUERY_TIMEOUT", "QUERY_FAILED"] {
+    for code in [
+        "QUERY_SYNTAX_ERROR",
+        "QUERY_PERMISSION_DENIED",
+        "QUERY_TIMEOUT",
+        "QUERY_FAILED",
+    ] {
         assert_eq!(exit_code_for(&dto(code)), CliExitCode::SqlError, "{code}");
     }
 }

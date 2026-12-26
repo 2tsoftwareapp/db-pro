@@ -166,7 +166,10 @@ fn a_non_ascii_table_name_before_the_key_columns_does_not_panic() {
         "CREATE UNIQUE INDEX items_order ON \"itëms\" (order_id)",
     ));
     assert_eq!(
-        object_summary(&shop, "PostgreSQL", ("public", "items")).unwrap().foreign_keys[0].cardinality,
+        object_summary(&shop, "PostgreSQL", ("public", "items"))
+            .unwrap()
+            .foreign_keys[0]
+            .cardinality,
         "1:1"
     );
 }

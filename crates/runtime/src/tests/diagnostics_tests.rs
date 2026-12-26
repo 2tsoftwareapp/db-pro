@@ -28,7 +28,14 @@ fn bundle_contains_metadata_and_every_log_file_but_nothing_else() {
     let mut archive = ZipArchive::new(file).expect("read bundle as zip");
 
     let mut names: Vec<String> = (0..archive.len())
-        .map(|index| archive.by_index(index).expect("zip entry").name().to_owned())
+        .map(|index| {
+            archive
+                .by_index(index)
+                .expect("zip entry")
+                .name()
+                .expect("zip entry name")
+                .into_owned()
+        })
         .collect();
     names.sort();
     assert_eq!(names, vec!["diagnostics.json", "logs/db-pro.log.2026-12-26"]);
