@@ -140,6 +140,8 @@ pub struct UiQueryHistoryEntry {
     pub affected_rows: Option<u64>,
     pub error_code: Option<String>,
     pub error_summary: Option<String>,
+    /// `None` when the entry predates the recorded source.
+    pub source: Option<db_pro_core::domain::history::QuerySource>,
 }
 
 /// Rows an export reads again from the database.

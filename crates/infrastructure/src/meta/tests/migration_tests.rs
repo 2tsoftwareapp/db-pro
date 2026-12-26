@@ -248,4 +248,6 @@ async fn migration_adds_history_status_columns_idempotently_600() {
         .collect();
     assert!(names.contains(&"success"), "columns: {names:?}");
     assert!(names.contains(&"error_message"), "columns: {names:?}");
+    assert!(names.contains(&"sqlstate"), "columns: {names:?}");
+    assert!(names.contains(&"source"), "columns: {names:?}");
 }

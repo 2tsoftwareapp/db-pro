@@ -265,6 +265,7 @@ pub enum UiCommand {
         schema: Option<String>,
         /// Query tab. Empty means this run does not join a tab transaction.
         session_id: Option<String>,
+        source: db_pro_core::domain::history::QuerySource,
     },
     RunQueryMulti {
         request_id: RequestId,
@@ -273,6 +274,7 @@ pub enum UiCommand {
         schema: Option<String>,
         /// Query tab. Empty means this script does not join a tab transaction.
         session_id: Option<String>,
+        source: db_pro_core::domain::history::QuerySource,
     },
     ExplainQuery {
         request_id: RequestId,

@@ -33,7 +33,11 @@ impl QueryWorkbench {
         for (key, label) in self.table_tab_order.iter().zip(labels) {
             children.push(build_table_tab_item(key.clone(), label, cx));
         }
+        if self.history.is_open() {
+            children.push(build_history_tab_item(&self.connection.name, cx));
+        }
         let click_order = order.clone();
+        let table_count = self.table_tab_order.len();
         let tab_bar = TabBar::new("query-document-tabs")
             .folder()
             .menu(true)
@@ -43,8 +47,10 @@ impl QueryWorkbench {
             .on_click(cx.listener(move |this, display_index: &usize, _, cx| {
                 if let Some(index) = click_order.get(*display_index) {
                     this.activate_query_tab(*index);
-                } else {
+                } else if *display_index < click_order.len() + table_count {
                     this.activate_table_tab_at(*display_index - click_order.len());
+                } else {
+                    this.open_history();
                 }
                 cx.notify();
             }))
@@ -60,8 +66,12 @@ impl QueryWorkbench {
             })
     }
 
-    /// Position of the active tab in the bar: query tabs in display order, then table tabs.
+    /// Position of the active tab in the bar: query tabs in display order, then table tabs,
+    /// then the history.
     fn active_display_index(&self, order: &[usize]) -> usize {
+        if self.shows_history() {
+            return order.len() + self.table_tab_order.len();
+        }
         let table_position = self
             .active_table_key()
             .and_then(|active| self.table_tab_order.iter().position(|key| *key == active));
@@ -137,6 +147,9 @@ impl QueryWorkbench {
             let rows = super::table_pages::grouped(preview.total_rows);
             let noun = if preview.total_rows == 1 { "row" } else { "rows" };
             return Some((format!("{rows} {noun}"), cx.theme().muted_foreground));
+        }
+        if self.shows_history() {
+            return Some(("User-run queries only".to_owned(), cx.theme().info));
         }
         let tab = self.active_tab();
         if let Some((index, total)) = tab.script_progress() {
@@ -346,6 +359,28 @@ fn build_table_tab_item(key: TableTabKey, label: String, cx: &mut Context<QueryW
                         .tooltip("Close table")
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.request_close_table_tab(&key, window, cx);
+                            cx.notify();
+                        })),
+                ),
+        )
+}
+
+fn build_history_tab_item(connection: &str, cx: &mut Context<QueryWorkbench>) -> Tab {
+    Tab::new()
+        .label(format!("Query History · {connection}"))
+        .prefix(Icon::new(LucideIcon::Clock).xsmall().text_color(cx.theme().info))
+        .suffix(
+            div()
+                .ml_1()
+                .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(
+                    Button::new("close-history-tab")
+                        .ghost()
+                        .small()
+                        .icon(LucideIcon::X)
+                        .tooltip("Close history")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.close_history();
                             cx.notify();
                         })),
                 ),

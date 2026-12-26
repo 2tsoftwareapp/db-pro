@@ -235,6 +235,8 @@ impl QueryService {
                         database: database.map(str::to_owned),
                         schema: schema.map(str::to_owned),
                         error_message: Some(error.to_string()),
+                        sqlstate: None,
+                        source: None,
                     })
                     .await;
                     return Err(DbError::QueryFailed(error));
@@ -247,14 +249,12 @@ impl QueryService {
                     connection_id,
                     sql,
                     result: Some(&failed),
-                    status: if matches!(&error, DbError::QueryCancelled) {
-                        QueryHistoryStatus::Cancelled
-                    } else {
-                        QueryHistoryStatus::Failed
-                    },
+                    status: failure_status(matches!(&error, DbError::QueryCancelled), false),
                     database: database.map(str::to_owned),
                     schema: schema.map(str::to_owned),
                     error_message: Some(error.to_string()),
+                    sqlstate: error.sqlstate().map(str::to_owned),
+                    source: None,
                 })
                 .await;
                 return Err(error);
@@ -269,6 +269,8 @@ impl QueryService {
             database: database.map(str::to_owned),
             schema: schema.map(str::to_owned),
             error_message: None,
+            sqlstate: None,
+            source: None,
         })
         .await;
 
@@ -399,14 +401,12 @@ impl QueryService {
                 connection_id,
                 sql,
                 result: Some(&failed),
-                status: if failure.was_cancelled {
-                    QueryHistoryStatus::Cancelled
-                } else {
-                    QueryHistoryStatus::Failed
-                },
+                status: failure_status(failure.was_cancelled, failure.final_outcome_unknown()),
                 database: database.map(str::to_owned),
                 schema: schema.map(str::to_owned),
                 error_message: Some(failure.message.clone()),
+                sqlstate: failure.sqlstate.clone(),
+                source: None,
             })
             .await;
             return Ok(result);
@@ -424,6 +424,8 @@ impl QueryService {
             database: database.map(str::to_owned),
             schema: schema.map(str::to_owned),
             error_message: None,
+            sqlstate: None,
+            source: None,
         })
         .await;
 
@@ -661,6 +663,8 @@ impl QueryService {
             database,
             schema,
             error_message,
+            sqlstate,
+            source,
         } = entry;
         let redacted_sql = history_sql(sql);
         let error_message = error_message.map(|message| crate::domain::audit::redact_secrets(&message).0);
@@ -672,10 +676,46 @@ impl QueryService {
             database,
             schema,
             error_message,
+            sqlstate,
+            source: source.or_else(|| super::active_query_run().map(|run| run.source())),
         };
         if let Err(error) = self.history.save(entry).await {
             tracing::warn!("failed to save query history: {error}");
         }
+    }
+
+    /// Record a statement the caller stopped waiting for after a cancel request.
+    pub async fn record_abandoned(
+        &self,
+        connection_id: &ConnectionId,
+        sql: &str,
+        schema: Option<&str>,
+        elapsed: std::time::Duration,
+    ) {
+        let result = failed_history_result(elapsed);
+        self.record_history(NewQueryHistory {
+            connection_id,
+            sql,
+            result: Some(&result),
+            status: QueryHistoryStatus::Cancelled,
+            database: None,
+            schema: schema.map(str::to_owned),
+            error_message: Some("The database did not confirm that the statement stopped.".to_owned()),
+            sqlstate: None,
+            source: None,
+        })
+        .await;
+    }
+}
+
+/// A failure counts as cancelled when the user asked to stop, however the engine worded it.
+/// An unknown commit outcome stays a failure, because it needs a check by the user.
+fn failure_status(was_cancelled: bool, outcome_unknown: bool) -> QueryHistoryStatus {
+    let cancel_requested = super::active_query_run().is_some_and(|run| run.is_cancel_requested());
+    if was_cancelled || (cancel_requested && !outcome_unknown) {
+        QueryHistoryStatus::Cancelled
+    } else {
+        QueryHistoryStatus::Failed
     }
 }
 

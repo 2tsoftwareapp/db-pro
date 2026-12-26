@@ -172,6 +172,17 @@ pub const GRID_BATCH_HEIGHT: f32 = 280.0;
 pub const GRID_PHRASE_WIDTH: f32 = 160.0;
 pub const GRID_JSON_HEIGHT: f32 = 192.0;
 
+// ── Query history ───────────────────────────────────────────────────────────
+
+pub const HISTORY_ROW_HEIGHT: f32 = 32.0;
+/// Fits a date with hours and minutes, for entries of another day.
+pub const HISTORY_TIME_WIDTH: f32 = 108.0;
+pub const HISTORY_OUTCOME_WIDTH: f32 = 176.0;
+pub const HISTORY_SEARCH_WIDTH: f32 = 224.0;
+pub const HISTORY_DETAILS_WIDTH: f32 = 320.0;
+pub const HISTORY_DETAILS_MIN_WIDTH: f32 = 260.0;
+pub const HISTORY_DETAILS_MAX_WIDTH: f32 = 640.0;
+
 // ── Table properties layout ─────────────────────────────────────────────────
 
 /// Below this window width the sections move from a side list to a row of tabs.

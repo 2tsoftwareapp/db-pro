@@ -817,6 +817,7 @@ fn map_query_exec_command(command: UiCommand) -> Option<RuntimeCommand> {
             max_rows,
             schema,
             session_id,
+            source,
         } => Some(RuntimeCommand::ExecuteQuery {
             request_id: runtime_request_id(request_id),
             connection_id,
@@ -825,6 +826,7 @@ fn map_query_exec_command(command: UiCommand) -> Option<RuntimeCommand> {
             max_rows,
             schema,
             session_id,
+            source,
         }),
         UiCommand::RunQueryMulti {
             request_id,
@@ -832,12 +834,14 @@ fn map_query_exec_command(command: UiCommand) -> Option<RuntimeCommand> {
             sql,
             schema,
             session_id,
+            source,
         } => Some(RuntimeCommand::ExecuteQueryMulti {
             request_id: runtime_request_id(request_id),
             connection_id,
             sql,
             schema,
             session_id,
+            source,
         }),
         UiCommand::ExplainQuery {
             request_id,

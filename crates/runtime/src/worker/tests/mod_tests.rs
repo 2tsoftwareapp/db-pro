@@ -332,6 +332,7 @@ async fn disconnect_closes_sqlite_memory_and_reconnect_opens_a_new_database() {
             max_rows: None,
             schema: None,
             session_id: None,
+            source: db_pro_core::domain::history::QuerySource::Editor,
         }
     };
 
@@ -510,6 +511,7 @@ async fn execute_query_returns_a_row_from_a_sqlite_file() {
                 max_rows: None,
                 schema: None,
                 session_id: None,
+                source: db_pro_core::domain::history::QuerySource::Editor,
             })
             .await
             .expect("statement should reach the worker");
@@ -529,6 +531,7 @@ async fn execute_query_returns_a_row_from_a_sqlite_file() {
             max_rows: None,
             schema: None,
             session_id: None,
+            source: db_pro_core::domain::history::QuerySource::Editor,
         })
         .await
         .expect("select should reach the worker");

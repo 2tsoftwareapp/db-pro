@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use db_pro_core::domain::{
     connection::DriverType,
+    history::QuerySource,
     query::QueryParam,
     safety::{
         classify_script_safety_for_driver, effective_statement_keyword, split_statements_for_driver,
@@ -10,8 +11,7 @@ use db_pro_core::domain::{
     transaction_control::transaction_control,
 };
 use db_pro_protocol::{
-    RequestId, TaskBridgeSender, UiCommand, UiConnectionSummary, UiEvent, UiQueryFolderSummary, UiQueryHistoryEntry,
-    UiSavedQuerySummary,
+    RequestId, TaskBridgeSender, UiCommand, UiConnectionSummary, UiEvent, UiQueryFolderSummary, UiSavedQuerySummary,
 };
 use gpui_kit::{
     component::{
@@ -255,11 +255,7 @@ pub(crate) struct QueryWorkbench {
     rename_saved_query_id: Option<String>,
     delete_saved_query_confirmation: Option<UiSavedQuerySummary>,
     saved_queries_error: Option<String>,
-    query_history: Option<Vec<UiQueryHistoryEntry>>,
-    query_history_request: Option<RequestId>,
-    query_history_error: Option<String>,
-    query_history_filter: Entity<InputState>,
-    query_history_expanded: bool,
+    history: history::QueryHistory,
     table_preview: Option<table_data_preview::TableDataPreview>,
     /// Open tables that are not on screen; see `table_tabs`.
     parked_previews: Vec<table_data_preview::TableDataPreview>,
@@ -364,11 +360,7 @@ impl QueryWorkbench {
             rename_saved_query_id: None,
             delete_saved_query_confirmation: None,
             saved_queries_error: None,
-            query_history: None,
-            query_history_request: None,
-            query_history_error: None,
-            query_history_filter: cx.new(|cx| InputState::new(window, cx).placeholder("Filter SQL history")),
-            query_history_expanded: false,
+            history: history::QueryHistory::new(window, cx),
             table_preview: None,
             parked_previews: Vec::new(),
             table_tab_order: Vec::new(),
@@ -470,6 +462,10 @@ impl QueryWorkbench {
 
     /// Runs the selection, or the statement under the cursor (DBeaver Ctrl+Enter).
     pub(crate) fn run(&mut self, cx: &App) {
+        // The shortcut must not run the editor hidden behind the history.
+        if self.shows_history() {
+            return;
+        }
         match self.origin_at_cursor(cx) {
             Ok(origin) => self.run_sql_text(origin, cx),
             Err(message) => {
@@ -513,6 +509,9 @@ impl QueryWorkbench {
     }
 
     pub(crate) fn run_script(&mut self, cx: &App) {
+        if self.shows_history() {
+            return;
+        }
         let buffer = self.active_tab().editor.read(cx).value().to_string();
         let origin = self.origin_of(&buffer, 0..buffer.len()).as_script();
         self.run_sql_text(origin, cx);
@@ -649,6 +648,7 @@ impl QueryWorkbench {
                 sql: query.sql,
                 schema: query.schema,
                 session_id: session_id.clone(),
+                source: QuerySource::Editor,
             }
         } else {
             UiCommand::RunQuery {
@@ -659,6 +659,7 @@ impl QueryWorkbench {
                 max_rows,
                 schema: query.schema,
                 session_id,
+                source: QuerySource::Editor,
             }
         };
         match self.bridge.send(command) {
@@ -848,6 +849,9 @@ impl QueryWorkbench {
     /// Returns a context-specific status summary when a non-SQL subview (Table Preview
     /// or ER Diagram) is active, or `None` when the SQL editor is active.
     pub(crate) fn subview_status_summary(&self) -> Option<String> {
+        if self.shows_history() {
+            return Some("User-run history · Not a server log".to_owned());
+        }
         if let Some(preview) = self
             .table_preview
             .as_ref()
@@ -1019,6 +1023,8 @@ impl QueryWorkbench {
     ) {
         match intent {
             WorkbenchIntent::ToggleSidebar => self.toggle_sidebar(cx),
+            WorkbenchIntent::FindInEditor if self.shows_history() => self.focus_history_search(window, cx),
+            _ if self.shows_history() && intent.needs_query_tab() => {}
             WorkbenchIntent::FindInEditor => self.find_in_active_editor(window, cx),
             WorkbenchIntent::SaveQueryAs => self.open_save_as_prompt(window, cx),
             WorkbenchIntent::FocusResults => self.focus_active_results(window, cx),

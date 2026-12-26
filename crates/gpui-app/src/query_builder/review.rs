@@ -5,6 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use db_pro_core::domain::history::QuerySource;
 use db_pro_core::domain::query::QueryParam;
 use db_pro_protocol::{UiCell, UiCommand, UiQueryResult};
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -113,6 +114,7 @@ impl QueryBuilderPanel {
             max_rows: self.draft.limit.or(Some(200)),
             schema: None,
             session_id: None,
+            source: QuerySource::DataTools,
         }) {
             Ok(()) => {
                 self.run_request = Some(request_id);

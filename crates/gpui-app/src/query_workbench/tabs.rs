@@ -31,6 +31,7 @@ impl QueryWorkbench {
             self.active_tab_mut().error = Some(format!("Close a query tab before opening more than {MAX_QUERY_TABS}."));
             return;
         }
+        self.history.step_back();
         let request_id = self.bridge.next_request_id();
         let tab = QueryTab::new(
             format!("query-{}", request_id.0),
@@ -50,6 +51,7 @@ impl QueryWorkbench {
 
     pub(super) fn select_query_tab(&mut self, index: usize) {
         if index < self.tabs.len() {
+            self.history.step_back();
             if self.active_tab_index != index {
                 self.record_inspector_row = None;
             }
@@ -125,8 +127,12 @@ impl QueryWorkbench {
         self.active_tab_index = previous_index;
     }
 
-    /// Closes the table on screen if there is one, otherwise the active query tab.
+    /// Closes the history or the table on screen if there is one, otherwise the active query tab.
     pub(crate) fn request_close_active_tab(&mut self, window: &mut gpui_kit::Window, cx: &mut gpui_kit::Context<Self>) {
+        if self.shows_history() {
+            self.close_history();
+            return;
+        }
         if let Some(table_key) = self.active_table_key() {
             self.request_close_table_tab(&table_key, window, cx);
             return;

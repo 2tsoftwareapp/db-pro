@@ -7,7 +7,7 @@ use super::QueryWorkbench;
 use crate::app::i18n::tr;
 use crate::app::notifications::FeedbackLevel;
 
-/// A drawer that opens above the SQL editor.
+/// The history tab, or the drawer of saved queries above the SQL editor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LibraryPanel {
     History,
@@ -27,22 +27,24 @@ impl QueryWorkbench {
         if self.schema_diagram_focus.is_some() {
             return WorkbenchSurface::Diagram;
         }
-        // The drawers belong to the SQL editor, which a table or the overview covers.
+        if self.shows_history() {
+            return WorkbenchSurface::Library(LibraryPanel::History);
+        }
+        // The drawer belongs to the SQL editor, which a table or the overview covers.
         if self.show_schema_overview || self.table_preview.is_some() {
             return WorkbenchSurface::Editor;
         }
-        if self.query_history_expanded {
-            WorkbenchSurface::Library(LibraryPanel::History)
-        } else if self.saved_queries_expanded {
+        if self.saved_queries_expanded {
             WorkbenchSurface::Library(LibraryPanel::SavedQueries)
         } else {
             WorkbenchSurface::Editor
         }
     }
 
-    /// Closes the drawers and the diagram; an open table stays open.
+    /// Leaves the history, the drawer and the diagram; an open table stays open.
     pub(crate) fn show_editor(&mut self, cx: &mut Context<Self>) {
-        self.close_library();
+        self.history.step_back();
+        self.saved_queries_expanded = false;
         self.schema_diagram_focus = None;
         self.show_schema_overview = false;
         cx.notify();
@@ -53,8 +55,15 @@ impl QueryWorkbench {
         cx.notify();
         if self.surface() == WorkbenchSurface::Library(panel) {
             if may_close {
-                self.close_library();
+                match panel {
+                    LibraryPanel::History => self.close_history(),
+                    LibraryPanel::SavedQueries => self.saved_queries_expanded = false,
+                }
             }
+            return;
+        }
+        if panel == LibraryPanel::History {
+            self.open_history();
             return;
         }
         self.schema_diagram_focus = None;
@@ -62,8 +71,8 @@ impl QueryWorkbench {
         self.close_table_preview();
         // A table with staged edits refuses to be hidden and explains why itself.
         if self.table_preview.is_none() {
-            self.query_history_expanded = panel == LibraryPanel::History;
-            self.saved_queries_expanded = panel == LibraryPanel::SavedQueries;
+            self.history.step_back();
+            self.saved_queries_expanded = true;
         }
     }
 
@@ -102,11 +111,6 @@ impl QueryWorkbench {
         (tab.sections.len() > 1)
             .then(|| tab.current_section(cx).map(|section| section.number))
             .flatten()
-    }
-
-    fn close_library(&mut self) {
-        self.query_history_expanded = false;
-        self.saved_queries_expanded = false;
     }
 
     /// `schema · N tables · N views · N functions` for the status bar, once introspected.

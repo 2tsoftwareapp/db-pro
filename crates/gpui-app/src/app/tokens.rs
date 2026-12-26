@@ -360,6 +360,34 @@ pub(crate) fn grid_column_width(chars: usize) -> Pixels {
     px(width.clamp(scale::GRID_COLUMN_MIN_WIDTH, scale::GRID_COLUMN_MAX_WIDTH))
 }
 
+pub(crate) fn history_row_height() -> Pixels {
+    px(scale::HISTORY_ROW_HEIGHT)
+}
+
+pub(crate) fn history_time_width() -> Pixels {
+    px(scale::HISTORY_TIME_WIDTH)
+}
+
+pub(crate) fn history_outcome_width() -> Pixels {
+    px(scale::HISTORY_OUTCOME_WIDTH)
+}
+
+pub(crate) fn history_search_width() -> Pixels {
+    px(scale::HISTORY_SEARCH_WIDTH)
+}
+
+pub(crate) fn history_details_width() -> Pixels {
+    px(scale::HISTORY_DETAILS_WIDTH)
+}
+
+pub(crate) fn history_details_min_width() -> Pixels {
+    px(scale::HISTORY_DETAILS_MIN_WIDTH)
+}
+
+pub(crate) fn history_details_max_width() -> Pixels {
+    px(scale::HISTORY_DETAILS_MAX_WIDTH)
+}
+
 pub(crate) fn import_target_width() -> Pixels {
     px(scale::IMPORT_TARGET_WIDTH)
 }

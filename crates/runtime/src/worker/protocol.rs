@@ -244,6 +244,7 @@ pub enum RuntimeCommand {
         schema: Option<String>,
         /// Query tab whose open transaction this statement joins.
         session_id: Option<String>,
+        source: db_pro_core::domain::history::QuerySource,
     },
     ExecuteQueryMulti {
         request_id: RuntimeRequestId,
@@ -252,6 +253,7 @@ pub enum RuntimeCommand {
         schema: Option<String>,
         /// Query tab whose open transaction this script joins.
         session_id: Option<String>,
+        source: db_pro_core::domain::history::QuerySource,
     },
     ExplainQuery {
         request_id: RuntimeRequestId,
