@@ -89,11 +89,11 @@ impl QueryWorkbench {
             }
             TablePreviewMode::Definition => {
                 let preview = self.table_preview.as_ref().expect("checked above");
-                render_view_definition_body(preview, header, cx)
+                render_view_definition_body(preview, header, read_only, cx)
             }
             TablePreviewMode::Refresh => {
                 let preview = self.table_preview.as_ref().expect("checked above");
-                render_matview_refresh_body(preview, header, cx)
+                render_matview_refresh_body(preview, header, read_only, cx)
             }
         };
         div()
