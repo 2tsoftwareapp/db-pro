@@ -120,6 +120,31 @@ fn merge_ancestor_grants_ors_grantable_across_equal_depth_rows() {
 }
 
 #[test]
+fn merge_ancestor_grants_ors_grantable_across_depths() {
+    // A direct grant without WITH GRANT OPTION, plus an inherited grant that
+    // does carry it: PostgreSQL still lets the role grant via the inherited
+    // membership, so the merged row (reporting the direct grant as its
+    // source) must still carry `grantable = true`, not silently drop it
+    // because the direct row replaced the deeper one.
+    let effective = merge_ancestor_grants(vec![
+        table_grant_with_option("qa_readonly", 0, "orders", "SELECT", false),
+        table_grant_with_option("qa_reporting_base", 1, "orders", "SELECT", true),
+    ]);
+    assert_eq!(effective.len(), 1);
+    assert_eq!(effective[0].source, PrivilegeSource::Direct);
+    assert!(effective[0].grantable);
+
+    // Same inputs in the other arrival order must agree.
+    let reversed = merge_ancestor_grants(vec![
+        table_grant_with_option("qa_reporting_base", 1, "orders", "SELECT", true),
+        table_grant_with_option("qa_readonly", 0, "orders", "SELECT", false),
+    ]);
+    assert_eq!(reversed.len(), 1);
+    assert_eq!(reversed[0].source, PrivilegeSource::Direct);
+    assert!(reversed[0].grantable);
+}
+
+#[test]
 fn merge_ancestor_grants_breaks_equal_depth_ties_deterministically() {
     // Two equally-distant inherited roles (both depth 1): regardless of
     // which arrives from SQL first, the lexicographically smaller via_role
