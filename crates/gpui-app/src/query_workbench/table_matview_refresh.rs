@@ -124,11 +124,13 @@ impl QueryWorkbench {
                         refresh.error = None;
                         refresh.last_refreshed_at = Some(std::time::Instant::now());
                     }
-                    // Row counts and index catalogs may have changed.
-                    preview.table_info_request = None;
                 }
                 self.push_toast(FeedbackLevel::Success, "Refreshed", format!("Refreshed {subject}."));
-                self.load_table_preview_page();
+                // Row counts and index catalogs may have changed; `table_info` stays
+                // populated with the pre-refresh snapshot until a fresh LoadTableInfo
+                // response actually arrives, so request one instead of just clearing
+                // the in-flight request id (which triggered no reload at all).
+                self.reload_table_preview();
                 true
             }
             UiEvent::QueryFailed {

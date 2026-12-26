@@ -114,7 +114,10 @@ fn included(flag: bool) -> &'static str {
 }
 
 fn escape_cell(value: &str) -> String {
-    value.replace('|', "\\|").replace('\n', " ")
+    value
+        .replace('|', "\\|")
+        .replace("\r\n", " ")
+        .replace(['\n', '\r'], " ")
 }
 
 fn build_json(include_matched: bool, context: &ReportContext<'_>) -> String {
