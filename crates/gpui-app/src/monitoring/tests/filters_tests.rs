@@ -166,5 +166,29 @@ fn blocking_chains_guards_against_a_cycle() {
     assert_eq!(chains.len(), 2);
     for chain in &chains {
         assert!(chain.links.len() <= 2);
+        // The cyclic pid is itself waiting (it has an ungranted lock), so it
+        // cannot be reported as a non-waiting root blocker.
+        assert_eq!(chain.root_blocker_id, None);
     }
+}
+
+#[test]
+fn blocker_of_skips_an_ungranted_lock_with_no_known_blocker_yet() {
+    // backend 1 has two ungranted locks: one whose blocker is not yet known
+    // (e.g. the catalog row arrived before the blocking session's), and one
+    // that does know its blocker. The unresolved lock must not shadow it.
+    let snap = snapshot(Vec::new(), vec![lock(1, None, false), lock(1, Some(9), false)]);
+    assert_eq!(blocker_of(&snap, 1), Some(9));
+}
+
+#[test]
+fn blocked_by_backend_ignores_a_granted_lock_naming_the_same_pid() {
+    let snap = snapshot(
+        Vec::new(),
+        vec![
+            lock(10, Some(5), false),
+            lock(11, Some(5), true), // granted: not an active wait on backend 5
+        ],
+    );
+    assert_eq!(blocked_by_backend(&snap, 5), vec![10]);
 }
