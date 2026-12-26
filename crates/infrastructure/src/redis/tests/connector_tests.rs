@@ -235,15 +235,17 @@ async fn scan_cancels_cleanly_when_the_future_is_dropped() {
     let handle = connector.connect(&config, "").await.expect("connect");
 
     let scanning = std::sync::Arc::clone(&connector);
-    let task = tokio::spawn(async move { scanning.scan(&handle, 0, "*", 10).await });
+    let handle_for_scan = handle.clone();
+    let task = tokio::spawn(async move { scanning.scan(&handle_for_scan, 0, "*", 10).await });
     task.abort();
     let outcome = task.await;
     assert!(outcome.is_err_and(|error| error.is_cancelled()));
 
-    // The connection must still be usable after an aborted call (#651:
-    // cancellation must not poison the shared multiplexed connection).
+    // The *same* handle's connection must still be usable after an aborted
+    // call (#651: cancellation must not poison the shared multiplexed
+    // connection) — a fresh test_connection would not prove that.
     connector
-        .test_connection(&config, "")
+        .scan(&handle, 0, "*", 10)
         .await
         .expect("connection still healthy");
 }

@@ -76,7 +76,33 @@ pub struct RedisScanPage {
 /// same confirm-or-block treatment other drivers give destructive SQL.
 /// Matched case-insensitively against the first word of a command line.
 const DESTRUCTIVE_REDIS_COMMANDS: &[&str] = &[
-    "DEL", "UNLINK", "FLUSHDB", "FLUSHALL", "CONFIG", "RENAME", "RENAMENX", "SHUTDOWN",
+    "DEL",
+    "UNLINK",
+    "FLUSHDB",
+    "FLUSHALL",
+    "CONFIG",
+    "RENAME",
+    "RENAMENX",
+    "SHUTDOWN",
+    "EVAL",
+    "EVALSHA",
+    "EVAL_RO",
+    "EVALSHA_RO",
+    "FCALL",
+    "FCALL_RO",
+    "FUNCTION",
+    "SCRIPT",
+    "SWAPDB",
+    "DEBUG",
+    "ACL",
+    "REPLICAOF",
+    "SLAVEOF",
+    "MIGRATE",
+    "RESTORE",
+    "MOVE",
+    "FAILOVER",
+    "CLUSTER",
+    "MODULE",
 ];
 
 pub fn is_destructive_redis_command(command: &str) -> bool {
@@ -96,6 +122,9 @@ pub fn authorize_redis_command(
     let Some(command) = args.first() else {
         return Err(DbError::Validation("Redis command is empty".into()));
     };
+    if command.trim().is_empty() {
+        return Err(DbError::Validation("Redis command is empty".into()));
+    }
     if !is_destructive_redis_command(command) {
         return Ok(());
     }

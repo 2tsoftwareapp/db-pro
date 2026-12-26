@@ -9,6 +9,7 @@ use db_pro_core::domain::error::DbError;
 use db_pro_core::ports::{
     authorize_redis_command, KeyValueConnector, RedisConnectionConfig, RedisKeyEntry, RedisScanPage, RedisValueType,
 };
+use futures_util::StreamExt;
 use redis::aio::MultiplexedConnection;
 use redis::{cmd, AsyncCommands, Client, ConnectionAddr, ConnectionInfo, RedisConnectionInfo};
 
@@ -104,11 +105,15 @@ impl RedisConnector {
     ) -> Result<String, DbError> {
         let preview = match value_type {
             RedisValueType::String => {
-                let value: Option<String> = connection
+                // Decode as `Vec<u8>`, not `String`: a non-UTF-8 binary payload
+                // would otherwise error GET outright instead of previewing.
+                let value: Option<Vec<u8>> = connection
                     .get(key)
                     .await
                     .map_err(|error| DbError::DataFailed(format!("GET failed: {error}")))?;
-                value.unwrap_or_default()
+                value
+                    .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+                    .unwrap_or_default()
             }
             RedisValueType::Hash => {
                 let fields: Vec<(String, String)> = connection
@@ -151,8 +156,12 @@ impl RedisConnector {
             }
         };
         Ok(if preview.len() > PREVIEW_MAX_LEN {
+            let boundary = (0..=PREVIEW_MAX_LEN)
+                .rev()
+                .find(|&i| preview.is_char_boundary(i))
+                .unwrap_or(0);
             let mut truncated = preview;
-            truncated.truncate(PREVIEW_MAX_LEN);
+            truncated.truncate(boundary);
             truncated.push('\u{2026}');
             truncated
         } else {
@@ -160,8 +169,6 @@ impl RedisConnector {
         })
     }
 }
-
-use futures_util::StreamExt;
 
 #[async_trait]
 impl KeyValueConnector for RedisConnector {
@@ -217,21 +224,29 @@ impl KeyValueConnector for RedisConnector {
 
         let mut entries = Vec::with_capacity(keys.len());
         for key in keys {
-            let type_reply: String = connection
-                .clone()
-                .key_type(&key)
-                .await
-                .map_err(|error| DbError::DataFailed(format!("TYPE failed: {error}")))?;
-            let value_type = RedisValueType::from_type_reply(&type_reply);
-            let ttl: i64 = connection
-                .clone()
-                .ttl(&key)
-                .await
-                .map_err(|error| DbError::DataFailed(format!("TTL failed: {error}")))?;
+            // TYPE and PTTL are pipelined into one round trip per key instead
+            // of two sequential ones, and the whole exchange is time-bounded
+            // like every other Redis call here.
+            let (type_reply, pttl): (String, i64) = tokio::time::timeout(
+                active.timeout,
+                redis::pipe()
+                    .cmd("TYPE")
+                    .arg(&key)
+                    .cmd("PTTL")
+                    .arg(&key)
+                    .query_async(&mut connection),
+            )
+            .await
+            .map_err(|_| DbError::ConnectionTimeout("Redis TYPE/PTTL timed out".into()))?
+            .map_err(|error| DbError::DataFailed(format!("TYPE/PTTL failed: {error}")))?;
+            if type_reply == "none" || pttl == -2 {
+                // The key expired or was deleted between SCAN and here; skip it.
+                continue;
+            }
             entries.push(RedisKeyEntry {
                 key,
-                value_type,
-                ttl_ms: (ttl >= 0).then_some(ttl * 1_000),
+                value_type: RedisValueType::from_type_reply(&type_reply),
+                ttl_ms: (pttl >= 0).then_some(pttl),
             });
         }
 
@@ -244,18 +259,16 @@ impl KeyValueConnector for RedisConnector {
     async fn ttl_ms(&self, handle: &ConnectionHandle, key: &str) -> Result<Option<i64>, DbError> {
         let active = self.client(handle)?;
         let mut connection = active.connection;
-        let exists: bool = tokio::time::timeout(active.timeout, connection.exists(key))
+        // A single PTTL avoids the EXISTS+TTL TOCTOU race (the key can expire
+        // between the two calls) and reports millisecond precision directly.
+        let pttl: i64 = tokio::time::timeout(active.timeout, connection.pttl(key))
             .await
-            .map_err(|_| DbError::ConnectionTimeout("Redis EXISTS timed out".into()))?
-            .map_err(|error| DbError::DataFailed(format!("EXISTS failed: {error}")))?;
-        if !exists {
+            .map_err(|_| DbError::ConnectionTimeout("Redis PTTL timed out".into()))?
+            .map_err(|error| DbError::DataFailed(format!("PTTL failed: {error}")))?;
+        if pttl == -2 {
             return Err(DbError::NotFound(format!("key not found: {key}")));
         }
-        let ttl: i64 = tokio::time::timeout(active.timeout, connection.ttl(key))
-            .await
-            .map_err(|_| DbError::ConnectionTimeout("Redis TTL timed out".into()))?
-            .map_err(|error| DbError::DataFailed(format!("TTL failed: {error}")))?;
-        Ok((ttl >= 0).then_some(ttl * 1_000))
+        Ok((pttl >= 0).then_some(pttl))
     }
 
     async fn preview_value(&self, handle: &ConnectionHandle, key: &str) -> Result<String, DbError> {
