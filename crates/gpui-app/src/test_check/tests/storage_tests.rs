@@ -55,19 +55,61 @@ fn save_then_load_round_trips() {
     assert_eq!(reloaded.checks[0].parameters[0].param_type, ParamType::DateTime);
 }
 
+/// Restores the previous working directory on drop, so a panic inside the guarded block can't
+/// leave the test process's cwd pointed at a temp directory that is about to be removed.
+struct CwdGuard(std::path::PathBuf);
+
+impl CwdGuard {
+    fn enter(dir: &Path) -> Self {
+        let previous = std::env::current_dir().expect("current dir");
+        std::env::set_current_dir(dir).expect("set current dir");
+        Self(previous)
+    }
+}
+
+impl Drop for CwdGuard {
+    fn drop(&mut self) {
+        let _ = std::env::set_current_dir(&self.0);
+    }
+}
+
 #[test]
 fn save_with_a_bare_relative_filename_does_not_fail_on_an_empty_parent() {
     // `Path::new(FILE_NAME).parent()` is `Some(Path::new(""))`, not `None`; `save` must not pass
     // that empty path to `create_dir_all`, which errors on it.
     static CWD_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _guard = CWD_LOCK.lock().expect("lock cwd");
+    let _lock = CWD_LOCK.lock().expect("lock cwd");
 
     let dir = TempDir::new("bare-filename");
-    let previous = std::env::current_dir().expect("current dir");
-    std::env::set_current_dir(&dir.0).expect("set current dir");
+    let guard = CwdGuard::enter(&dir.0);
     let result = save(Path::new(FILE_NAME), &TestCheckStore::new());
-    std::env::set_current_dir(previous).expect("restore current dir");
+    drop(guard);
+
     result.expect("save");
+    let (reloaded, _) = load(&dir.0).expect("reload");
+    assert!(reloaded.checks.is_empty());
+}
+
+#[test]
+fn backup_corrupt_copies_the_file_to_a_sibling_corrupt_path() {
+    let dir = TempDir::new("backup-corrupt");
+    let path = dir.0.join(FILE_NAME);
+    std::fs::write(&path, "not json").expect("write");
+
+    backup_corrupt(&path);
+
+    let backup = dir.0.join(format!("{FILE_NAME}.corrupt"));
+    assert_eq!(std::fs::read_to_string(backup).expect("read backup"), "not json");
+}
+
+#[test]
+fn backup_corrupt_is_a_no_op_when_the_source_file_is_missing() {
+    let dir = TempDir::new("backup-corrupt-missing");
+    let path = dir.0.join(FILE_NAME);
+
+    backup_corrupt(&path);
+
+    assert!(!dir.0.join(format!("{FILE_NAME}.corrupt")).exists());
 }
 
 #[test]
