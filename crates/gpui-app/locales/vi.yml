@@ -667,6 +667,7 @@ gpui:
   section_query: "Truy vấn"
   section_builder: "Tạo truy vấn"
   section_compare: "So sánh"
+  section_snapshots: "So sánh Snapshot"
   section_data: "Công cụ dữ liệu"
   section_files: "Tệp SQL"
   section_agent: "Trợ lý AI"

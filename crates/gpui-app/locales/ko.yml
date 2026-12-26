@@ -667,6 +667,7 @@ gpui:
   section_query: "쿼리"
   section_builder: "빌더"
   section_compare: "스키마 비교"
+  section_snapshots: "스냅샷 비교"
   section_data: "데이터 도구"
   section_files: "파일"
   section_agent: "AI 에이전트"

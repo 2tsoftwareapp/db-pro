@@ -17,6 +17,7 @@ mod schema_compare;
 mod security;
 mod server_admin;
 mod settings;
+mod snapshot_compare;
 mod table_copy_port;
 mod ui;
 

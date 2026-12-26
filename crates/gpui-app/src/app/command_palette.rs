@@ -376,6 +376,7 @@ impl MigrationShell {
             "section.query" => PaletteAction::Section(WorkspaceSection::Query),
             "section.builder" => PaletteAction::Section(WorkspaceSection::Builder),
             "section.compare" => PaletteAction::Section(WorkspaceSection::Compare),
+            "section.snapshots" => PaletteAction::Section(WorkspaceSection::Snapshots),
             "section.data" => PaletteAction::Section(WorkspaceSection::Data),
             "section.files" => PaletteAction::Section(WorkspaceSection::Files),
             "section.agent" => PaletteAction::Section(WorkspaceSection::Agent),
