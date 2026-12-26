@@ -58,6 +58,10 @@ mod result_sort;
 mod result_state;
 mod results_view;
 mod routine_debug;
+mod routine_run;
+mod routine_run_model;
+mod routines_browser;
+mod routines_browser_model;
 mod row_filter;
 mod row_filter_lexer;
 mod row_filter_list;
@@ -430,6 +434,9 @@ impl QueryWorkbench {
             return true;
         }
         if self.on_destroy_event(event) {
+            return true;
+        }
+        if self.on_routine_run_event(event) {
             return true;
         }
         if self.on_extras_event(event) {

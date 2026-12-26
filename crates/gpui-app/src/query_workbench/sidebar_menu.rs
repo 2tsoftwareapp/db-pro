@@ -25,8 +25,8 @@ use super::export_panel::ExportRequest;
 use super::export_rows::ExportScope;
 use super::sidebar_destroy_model::DestroyAction;
 use super::sidebar_menu_model::{
-    ask_agent_table_prompt, returns_trigger, select_rows_sql, sidebar_menu_entries, MenuTint, SidebarMenuAction,
-    SidebarMenuContext, SidebarMenuEntry, SidebarMenuItem, SidebarMenuTarget,
+    ask_agent_table_prompt, select_rows_sql, sidebar_menu_entries, MenuTint, SidebarMenuAction, SidebarMenuContext,
+    SidebarMenuEntry, SidebarMenuItem, SidebarMenuTarget,
 };
 use super::sidebar_model::table_id;
 use super::sidebar_nav::SidebarCursor;
@@ -218,7 +218,7 @@ fn menu_item(item: SidebarMenuItem, cx: &App) -> PopupMenuItem {
 }
 
 /// Arguments of a call to `function`, as the SQL generator expects them.
-fn routine_arguments(function: &UiFunctionSummary) -> Vec<RoutineArgument<'_>> {
+pub(super) fn routine_arguments(function: &UiFunctionSummary) -> Vec<RoutineArgument<'_>> {
     function
         .parameters
         .iter()
@@ -228,18 +228,6 @@ fn routine_arguments(function: &UiFunctionSummary) -> Vec<RoutineArgument<'_>> {
             has_default: parameter.has_default,
         })
         .collect()
-}
-
-/// Whether the generated call is complete, so it can run without the user filling anything in.
-pub(super) fn runs_without_input(function: &UiFunctionSummary) -> bool {
-    if returns_trigger(function) {
-        return false;
-    }
-    let known_arguments = !function.parameters.is_empty() || function.identity_arguments.trim().is_empty();
-    known_arguments
-        && function.parameters.iter().all(|parameter| {
-            parameter.has_default || matches!(parameter.mode.to_ascii_uppercase().as_str(), "OUT" | "TABLE")
-        })
 }
 
 impl QueryWorkbench {
@@ -540,13 +528,10 @@ impl QueryWorkbench {
             name: &function.name,
         };
         match action {
-            SidebarMenuAction::ExecuteRoutine | SidebarMenuAction::NewQuery => {
+            SidebarMenuAction::ExecuteRoutine => self.open_routine_run_dialog(function.clone(), window, cx),
+            SidebarMenuAction::NewQuery => {
                 let sql = call_routine_sql(object, &function.routine_type, &routine_arguments(function));
-                if action == SidebarMenuAction::ExecuteRoutine && runs_without_input(function) {
-                    self.open_and_run_sql(&sql, window, cx);
-                } else {
-                    self.open_sql(&sql, window, cx);
-                }
+                self.open_sql(&sql, window, cx);
             }
             SidebarMenuAction::DuplicateRoutine => {
                 self.open_generated_sql(duplicate_routine_sql(object, &function.definition), window, cx);
