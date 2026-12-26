@@ -48,7 +48,9 @@ pub(super) fn endpoint_label(host: &str, port: &str, database: &str) -> String {
 impl MigrationShell {
     pub(super) fn render_ssh_tls_tab(&self, editor: &ConnectionEditor, cx: &mut Context<Self>) -> AnyElement {
         let unsupported = match editor.template.driver {
-            UiDriver::Sqlite => Some("SQLite is a local database file; TLS and SSH tunneling do not apply."),
+            UiDriver::Sqlite | UiDriver::DuckDb => {
+                Some("This is a local database file; TLS and SSH tunneling do not apply.")
+            }
             UiDriver::MongoDb => Some("MongoDB TLS parameters are read directly from the connection URI."),
             _ => None,
         };

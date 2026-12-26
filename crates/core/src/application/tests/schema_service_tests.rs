@@ -786,9 +786,11 @@ async fn get_table_ddl_quotes_special_identifiers_for_each_provider() {
         let (table, order) = match driver {
             DriverType::Mysql => ("`select`", "`order`"),
             DriverType::SqlServer => ("[select]", "[order]"),
-            DriverType::Postgres | DriverType::SQLite | DriverType::Oracle | DriverType::MongoDb => {
-                ("\"select\"", "\"order\"")
-            }
+            DriverType::Postgres
+            | DriverType::SQLite
+            | DriverType::Oracle
+            | DriverType::MongoDb
+            | DriverType::DuckDb => ("\"select\"", "\"order\""),
         };
         let mut introspection = special_identifier_introspection();
         introspection.check_constraints[0].definition = format!("CHECK ({order} > 0 AND {column} > 0)");

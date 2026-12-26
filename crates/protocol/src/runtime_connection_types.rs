@@ -13,6 +13,7 @@ pub enum UiDriver {
     SqlServer,
     Oracle,
     MongoDb,
+    DuckDb,
 }
 
 impl UiDriver {

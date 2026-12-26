@@ -58,6 +58,11 @@ impl BackupService {
             DriverType::MongoDb => {
                 return Err(DbError::Unsupported("MongoDB backup/restore is not implemented".into()))
             }
+            DriverType::DuckDb => {
+                return Err(DbError::Unsupported(
+                    "DuckDB backup/restore is not implemented yet".into(),
+                ))
+            }
         };
 
         engine.backup(options, &password).await
@@ -98,6 +103,11 @@ impl BackupService {
             DriverType::Oracle => return Err(DbError::Unsupported("Oracle backup/restore is not implemented".into())),
             DriverType::MongoDb => {
                 return Err(DbError::Unsupported("MongoDB backup/restore is not implemented".into()))
+            }
+            DriverType::DuckDb => {
+                return Err(DbError::Unsupported(
+                    "DuckDB backup/restore is not implemented yet".into(),
+                ))
             }
         };
 

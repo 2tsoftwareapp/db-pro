@@ -638,6 +638,7 @@ fn draft_from_config(config: db_pro_core::domain::connection::ConnectionConfig) 
         DriverType::SqlServer => UiDriver::SqlServer,
         DriverType::Oracle => UiDriver::Oracle,
         DriverType::MongoDb => UiDriver::MongoDb,
+        DriverType::DuckDb => UiDriver::DuckDb,
     };
     let ssh_tunnel = config.ssh_tunnel;
     let ssh_profile_id = config.ssh_profile_id.unwrap_or_default();

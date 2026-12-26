@@ -6,7 +6,7 @@ pub fn quote_sql_identifier(driver: DriverType, identifier: &str) -> String {
     match driver {
         DriverType::Mysql => format!("`{}`", identifier.replace('`', "``")),
         DriverType::SqlServer => format!("[{}]", identifier.replace(']', "]]")),
-        DriverType::Postgres | DriverType::SQLite | DriverType::Oracle | DriverType::MongoDb => {
+        DriverType::Postgres | DriverType::SQLite | DriverType::Oracle | DriverType::MongoDb | DriverType::DuckDb => {
             format!("\"{}\"", identifier.replace('"', "\"\""))
         }
     }

@@ -23,6 +23,7 @@ pub(super) async fn execute(
         DriverType::SqlServer => unreachable!("port_for rejects sql server"),
         DriverType::Oracle => unreachable!("port_for rejects oracle"),
         DriverType::MongoDb => unreachable!("port_for rejects MongoDB"),
+        DriverType::DuckDb => unreachable!("port_for rejects DuckDB"),
     };
     let local = match driver {
         DriverType::SQLite => port.local_state(&handle).await?,
@@ -31,6 +32,7 @@ pub(super) async fn execute(
         DriverType::SqlServer => None,
         DriverType::Oracle => None,
         DriverType::MongoDb => None,
+        DriverType::DuckDb => None,
     };
     let (locks, lock_error, relation_sizes, server) = match driver {
         DriverType::Postgres => {
@@ -59,6 +61,7 @@ pub(super) async fn execute(
         DriverType::SqlServer => unreachable!("port_for rejects sql server"),
         DriverType::Oracle => unreachable!("port_for rejects oracle"),
         DriverType::MongoDb => unreachable!("port_for rejects MongoDB"),
+        DriverType::DuckDb => unreachable!("port_for rejects DuckDB"),
     };
 
     let workload = match driver {
@@ -76,6 +79,7 @@ pub(super) async fn execute(
         DriverType::SqlServer => None,
         DriverType::Oracle => None,
         DriverType::MongoDb => None,
+        DriverType::DuckDb => None,
     };
 
     let message = match driver {
@@ -100,6 +104,7 @@ pub(super) async fn execute(
         DriverType::SqlServer => "SQL Server session monitoring is not enabled yet".into(),
         DriverType::Oracle => "Oracle session monitoring is not enabled yet".into(),
         DriverType::MongoDb => "MongoDB session monitoring is not enabled yet".into(),
+        DriverType::DuckDb => "DuckDB session monitoring is not enabled yet".into(),
     };
 
     Ok(MonitoringSnapshot {

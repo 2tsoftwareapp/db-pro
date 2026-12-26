@@ -12,6 +12,7 @@ pub(crate) fn driver_from_ui(ui_driver: UiDriver) -> db_pro_core::domain::connec
         UiDriver::SqlServer => db_pro_core::domain::connection::DriverType::SqlServer,
         UiDriver::Oracle => db_pro_core::domain::connection::DriverType::Oracle,
         UiDriver::MongoDb => db_pro_core::domain::connection::DriverType::MongoDb,
+        UiDriver::DuckDb => db_pro_core::domain::connection::DriverType::DuckDb,
     }
 }
 

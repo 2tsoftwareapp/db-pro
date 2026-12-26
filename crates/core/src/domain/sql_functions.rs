@@ -463,7 +463,9 @@ pub fn sql_function_doc(driver: DriverType, name: &str) -> Option<&'static SqlFu
     let own = match driver {
         DriverType::Postgres => POSTGRES,
         DriverType::SQLite => SQLITE,
-        DriverType::Mysql | DriverType::SqlServer | DriverType::Oracle | DriverType::MongoDb => return None,
+        DriverType::Mysql | DriverType::SqlServer | DriverType::Oracle | DriverType::MongoDb | DriverType::DuckDb => {
+            return None
+        }
     };
     own.iter().chain(SHARED).find(|doc| doc.name.eq_ignore_ascii_case(name))
 }

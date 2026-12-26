@@ -77,6 +77,7 @@ impl AuditService {
             DriverType::SqlServer => "SQL Server",
             DriverType::Oracle => "Oracle",
             DriverType::MongoDb => "MongoDB",
+            DriverType::DuckDb => "DuckDB",
         };
         if driver != DriverType::Postgres {
             return Ok(AuditSourceStatus::unavailable(format!(
