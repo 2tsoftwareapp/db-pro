@@ -15,7 +15,7 @@ use gpui_kit::{div, px, AnyElement, Context, IntoElement as _, ParentElement as 
 
 use super::super::QueryWorkbench;
 use super::layout::DiagramLayout;
-use super::structured_list::edge_cardinality;
+use super::structured_list::{edge_cardinality, qualified_columns};
 
 impl QueryWorkbench {
     pub(super) fn render_relationship_inspector(
@@ -58,8 +58,12 @@ impl QueryWorkbench {
                             .text_size(tokens::text_caption())
                             .text_color(cx.theme().muted_foreground)
                             .child(
-                                Label::new(relationship_sentence(source.name.as_str(), &edge.target_table))
-                                    .text_color(cx.theme().muted_foreground),
+                                Label::new(relationship_sentence(
+                                    source.name.as_str(),
+                                    &edge.target_table,
+                                    cardinality,
+                                ))
+                                .text_color(cx.theme().muted_foreground),
                             ),
                     ),
             )
@@ -72,18 +76,13 @@ impl QueryWorkbench {
                     .child(endpoint_card(
                         "Source (child)",
                         "FK",
-                        &format!("{}.{}.{}", source.schema, source.name, edge.source_columns.join(", ")),
+                        &qualified_columns(&source.schema, &source.name, &edge.source_columns),
                         cx,
                     ))
                     .child(endpoint_card(
                         "Target (parent)",
                         "PK",
-                        &format!(
-                            "{}.{}.{}",
-                            edge.target_schema,
-                            edge.target_table,
-                            edge.target_columns.join(", ")
-                        ),
+                        &qualified_columns(&edge.target_schema, &edge.target_table, &edge.target_columns),
                         cx,
                     )),
             )
@@ -150,8 +149,12 @@ fn render_inspector_heading(cx: &Context<QueryWorkbench>) -> AnyElement {
         .into_any_element()
 }
 
-fn relationship_sentence(source_table: &str, target_table: &str) -> String {
-    format!("Many {source_table} rows can reference one {target_table} row.")
+fn relationship_sentence(source_table: &str, target_table: &str, cardinality: &str) -> String {
+    if cardinality == "1 : 1" {
+        format!("Each {source_table} row references at most one {target_table} row.")
+    } else {
+        format!("Many {source_table} rows can reference one {target_table} row.")
+    }
 }
 
 /// The provider leaves `ON UPDATE`/`ON DELETE` empty when it does not report a rule
