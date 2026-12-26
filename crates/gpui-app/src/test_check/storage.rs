@@ -57,8 +57,9 @@ pub(crate) fn load(data_dir: &Path) -> Result<(TestCheckStore, PathBuf), String>
 /// next save. Best-effort: a missing source file or a failed copy is not an error here, since
 /// the caller is reporting the original parse failure regardless.
 pub(crate) fn backup_corrupt(path: &Path) {
-    let backup = PathBuf::from(format!("{}.corrupt", path.display()));
-    let _ = std::fs::copy(path, backup);
+    let mut backup = path.as_os_str().to_os_string();
+    backup.push(".corrupt");
+    let _ = std::fs::copy(path, PathBuf::from(backup));
 }
 
 /// Writes beside the target and renames, so a crash cannot leave half a file.
