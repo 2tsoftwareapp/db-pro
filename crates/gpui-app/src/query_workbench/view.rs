@@ -186,6 +186,7 @@ impl Render for QueryWorkbench {
         let vgroup_dialog = self.render_vgroup_dialog_overlay(cx);
         let destroy_dialog = self.render_destroy_overlay(cx);
         let discard_dialog = self.render_table_discard_overlay(cx);
+        let properties_review = self.render_properties_review(cx);
         let go_to_line = self.render_go_to_line_overlay(cx);
         let rollback_dialog = super::recovery::render_rollback_dialog(self, cx);
         let routines_browser = self.render_routines_browser_overlay(cx);
@@ -202,6 +203,7 @@ impl Render for QueryWorkbench {
             .children(vgroup_dialog)
             .children(destroy_dialog)
             .children(discard_dialog)
+            .children(properties_review)
             .children(go_to_line)
             .children(rollback_dialog)
             .children(routines_browser)

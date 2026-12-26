@@ -4,7 +4,7 @@ use db_pro_core::application::sql_builder::{RowCondition, SortClause};
 use db_pro_core::application::{
     AuditService, BackupService, ConnectionRegistry, ConnectionService, DataDiffService, ExportService,
     MonitoringService, MutationStatementPreview, QueryService, RlsService, SchemaService, TableDataMutation,
-    TableDataService, UserService,
+    TableDataService, TableDesignService, UserService,
 };
 use db_pro_core::domain::backup::{BackupOptions, BackupResult, RestoreOptions};
 use db_pro_core::domain::connection::{Connection, ConnectionConfig, ConnectionId};
@@ -16,6 +16,8 @@ use db_pro_core::domain::query::{CellValue, QueryParam, QueryResult};
 use db_pro_core::domain::rls::TableRlsState;
 use db_pro_core::domain::run_config::RunConfig;
 use db_pro_core::domain::schema::IntrospectResult;
+use db_pro_core::domain::table_design::{DesignFailure, DesignPlan};
+use db_pro_core::domain::table_properties::TableProperties;
 use db_pro_core::domain::transaction_control::SessionTransaction;
 use db_pro_core::domain::user::{
     DatabaseUser, EffectivePrivilege, Privilege, PrivilegeObjectKind, RoleAttributes, RoleMembership,
@@ -1265,6 +1267,31 @@ impl RlsApi {
             .table_rls_state(&connection_id, schema, table)
             .await
             .map_err(Into::into)
+    }
+}
+
+#[derive(Clone)]
+pub struct TableDesignApi {
+    service: Arc<TableDesignService>,
+}
+
+impl TableDesignApi {
+    pub(crate) fn new(service: Arc<TableDesignService>) -> Self {
+        Self { service }
+    }
+
+    pub async fn load(&self, connection_id: &str, schema: &str, table: &str) -> Result<TableProperties, DbErrorDto> {
+        let connection_id = parse_connection_id(connection_id)?;
+        self.service
+            .load(&connection_id, schema, table)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn apply(&self, connection_id: &str, plan: &DesignPlan) -> Result<(), DesignFailure> {
+        let connection_id =
+            parse_connection_id(connection_id).map_err(|error| DesignFailure::nothing_applied(&error.message))?;
+        self.service.apply(&connection_id, plan).await
     }
 }
 

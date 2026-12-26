@@ -24,7 +24,10 @@ pub(super) enum TablePreviewMode {
     #[default]
     Data,
     Record,
+    /// Read-only, for a view or materialized view, which `Properties` does not cover.
     Structure,
+    /// Base table only: edit columns, constraints, keys, indexes, triggers and privileges.
+    Properties,
     /// View / materialized view only: edit the SQL body.
     Definition,
     /// Materialized view only: refresh it.
@@ -41,6 +44,7 @@ impl TablePreviewMode {
             Self::Ddl => "DDL",
             Self::Profile => "Profile",
             Self::Structure => "Structure",
+            Self::Properties => "Properties",
             Self::Definition => "Definition",
             Self::Refresh => "Refresh",
         }
@@ -73,6 +77,7 @@ pub(super) struct TableDataPreview {
     pub(super) mode: TablePreviewMode,
     pub(super) record_view_row: usize,
     pub(super) edit: super::table_data_edit::TableDataEdit,
+    pub(super) properties: super::table_properties::TablePropertiesState,
     pub(super) selection: GridSelection,
     grid: Option<(Entity<TableState<TableDataRows>>, Subscription)>,
     /// Another page was asked for since the grid last changed its rows.
@@ -124,6 +129,7 @@ impl TableDataPreview {
             mode: TablePreviewMode::Data,
             record_view_row: 0,
             edit: super::table_data_edit::TableDataEdit::new(),
+            properties: super::table_properties::TablePropertiesState::default(),
             selection: GridSelection::default(),
             grid: None,
             grid_shows_old_page: false,
@@ -342,6 +348,7 @@ impl QueryWorkbench {
         if should_load_ddl {
             self.load_active_table_preview_ddl();
         }
+        self.ensure_table_properties();
     }
 
     pub(super) fn sync_table_preview_quick_filter(&mut self, cx: &mut Context<Self>) {
@@ -528,15 +535,21 @@ impl QueryWorkbench {
         }
     }
 
-    pub(super) fn on_active_table_preview_event(&mut self, event: &UiEvent) -> bool {
-        if self.handle_table_changes_applied(event)
+    /// Routes to the handlers that own a whole side-view of the table (edits, staged SQL,
+    /// view/materialized-view definitions, properties), ahead of the plain data-grid events.
+    fn on_table_preview_side_view_event(&mut self, event: &UiEvent) -> bool {
+        self.handle_table_changes_applied(event)
             || self.handle_table_changes_failed(event)
             || self.handle_staged_sql_event(event)
             || self.handle_table_fill_event(event)
             || self.handle_conflicting_row_event(event)
             || self.on_view_definition_event(event)
             || self.on_matview_refresh_event(event)
-        {
+            || self.on_table_properties_event(event)
+    }
+
+    pub(super) fn on_active_table_preview_event(&mut self, event: &UiEvent) -> bool {
+        if self.on_table_preview_side_view_event(event) {
             return true;
         }
         let mut reload_clamped_page = false;

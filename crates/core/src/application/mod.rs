@@ -32,6 +32,8 @@ mod sql_policy;
 pub mod subset_clone_service;
 pub mod table_copy;
 pub mod table_data_service;
+pub mod table_design;
+pub mod table_design_service;
 pub mod table_sql_templates;
 pub mod transfer_service;
 pub mod user_service;
@@ -70,6 +72,7 @@ pub use schema_service::SchemaService;
 pub use sql_policy::placeholder_remains;
 pub use table_copy::{copy_tables, CopyFormat, TableCopyConnector, TableCopyOutput, TableCopyRequest};
 pub use table_data_service::{MutationStatementPreview, TableDataMutation, TableDataService};
+pub use table_design_service::TableDesignService;
 pub use table_sql_templates::{
     format_table_structure_markdown, format_table_structure_tsv, generate_drop_index_sql,
     generate_table_maintenance_sql, generate_table_sql, table_mutation_capabilities, TableMaintenanceKind,

@@ -21,6 +21,7 @@ mod query;
 mod saved_queries;
 mod schema;
 mod security;
+mod table_design;
 mod table_fill;
 
 use agent_lifecycle::{AgentCancellationMap, AgentProviderCallMap, AgentRunMap, AgentTargetGenerationMap};
@@ -796,6 +797,17 @@ impl Worker {
                 schema,
                 table,
             } => self.list_table_rls(request_id, connection_id, schema, table),
+            RuntimeCommand::LoadTableProperties {
+                request_id,
+                connection_id,
+                schema,
+                table,
+            } => self.load_table_properties(request_id, connection_id, schema, table),
+            RuntimeCommand::ApplyTableDesign {
+                request_id,
+                connection_id,
+                plan,
+            } => self.apply_table_design(request_id, connection_id, plan),
             RuntimeCommand::AlterRole {
                 request_id,
                 connection_id,

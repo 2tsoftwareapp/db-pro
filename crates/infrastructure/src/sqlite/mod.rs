@@ -6,3 +6,4 @@ pub(crate) mod journal;
 pub mod monitoring;
 pub mod query_mapper;
 pub mod subset_clone;
+pub mod table_properties;

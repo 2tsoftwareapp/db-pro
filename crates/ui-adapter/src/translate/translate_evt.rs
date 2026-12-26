@@ -248,6 +248,22 @@ pub fn translate_event(event: RuntimeEvent) -> Option<UiEvent> {
             member,
             memberships,
         }),
+        RuntimeEvent::TablePropertiesLoaded {
+            request_id,
+            connection_id,
+            properties,
+        } => Some(UiEvent::TablePropertiesLoaded {
+            request_id: ui_request_id(request_id),
+            connection_id,
+            properties,
+        }),
+        RuntimeEvent::TableDesignApplied { request_id } => Some(UiEvent::TableDesignApplied {
+            request_id: ui_request_id(request_id),
+        }),
+        RuntimeEvent::TableDesignFailed { request_id, failure } => Some(UiEvent::TableDesignFailed {
+            request_id: ui_request_id(request_id),
+            failure,
+        }),
         RuntimeEvent::TableRlsLoaded {
             request_id,
             connection_id,

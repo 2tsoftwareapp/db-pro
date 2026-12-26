@@ -172,6 +172,20 @@ pub const GRID_BATCH_HEIGHT: f32 = 280.0;
 pub const GRID_PHRASE_WIDTH: f32 = 160.0;
 pub const GRID_JSON_HEIGHT: f32 = 192.0;
 
+// ── Table properties layout ─────────────────────────────────────────────────
+
+/// Below this window width the sections move from a side list to a row of tabs.
+pub const PROPERTIES_WIDE_WINDOW: f32 = 1360.0;
+pub const PROPERTIES_NAV_WIDTH: f32 = 160.0;
+pub const PROPERTIES_INSPECTOR_WIDTH: f32 = 288.0;
+pub const PROPERTIES_FILTER_WIDTH: f32 = 168.0;
+pub const PROPERTIES_ROW_HEIGHT: f32 = 30.0;
+pub const PROPERTIES_NUMBER_WIDTH: f32 = 36.0;
+pub const PROPERTIES_CODE_HEIGHT: f32 = 64.0;
+pub const PROPERTIES_BAR_HEIGHT: f32 = 4.0;
+pub const PROPERTIES_REVIEW_WIDTH: f32 = 640.0;
+pub const PROPERTIES_REVIEW_SQL_HEIGHT: f32 = 320.0;
+
 // ── Onboarding layout ───────────────────────────────────────────────────────
 
 pub const WELCOME_CONTENT_WIDTH: f32 = 896.0;

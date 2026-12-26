@@ -8,14 +8,25 @@ fn every_table_has_a_tab_and_data_comes_first() {
     assert_eq!(labels[0], "Data");
     for mode in [
         TablePreviewMode::Record,
-        TablePreviewMode::Structure,
+        TablePreviewMode::Properties,
         TablePreviewMode::Ddl,
         TablePreviewMode::Profile,
     ] {
         assert!(labels.contains(&mode.label()), "{} has no tab", mode.label());
     }
+    assert!(!labels.contains(&TablePreviewMode::Structure.label()));
     assert!(!labels.contains(&TablePreviewMode::Definition.label()));
     assert!(!labels.contains(&TablePreviewMode::Refresh.label()));
+}
+
+#[test]
+fn a_view_gets_a_structure_tab_instead_of_properties() {
+    let labels: Vec<_> = view_tabs(Some(RelationKind::View))
+        .iter()
+        .map(|tab| tab.label())
+        .collect();
+    assert!(labels.contains(&TablePreviewMode::Structure.label()));
+    assert!(!labels.contains(&TablePreviewMode::Properties.label()));
 }
 
 #[test]

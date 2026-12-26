@@ -457,6 +457,18 @@ pub enum UiCommand {
         schema: String,
         table: String,
     },
+    LoadTableProperties {
+        request_id: RequestId,
+        connection_id: String,
+        schema: String,
+        table: String,
+    },
+    /// Runs reviewed table changes: one transaction, then the statements that cannot be in one.
+    ApplyTableDesign {
+        request_id: RequestId,
+        connection_id: String,
+        plan: db_pro_core::domain::table_design::DesignPlan,
+    },
     AlterRole {
         request_id: RequestId,
         connection_id: String,
@@ -742,6 +754,18 @@ pub enum UiEvent {
         connection_id: String,
         member: String,
         memberships: Vec<db_pro_core::domain::user::RoleMembership>,
+    },
+    TablePropertiesLoaded {
+        request_id: RequestId,
+        connection_id: String,
+        properties: Box<db_pro_core::domain::table_properties::TableProperties>,
+    },
+    TableDesignApplied {
+        request_id: RequestId,
+    },
+    TableDesignFailed {
+        request_id: RequestId,
+        failure: db_pro_core::domain::table_design::DesignFailure,
     },
     TableRlsLoaded {
         request_id: RequestId,
