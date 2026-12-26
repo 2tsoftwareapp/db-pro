@@ -3,6 +3,7 @@ use db_pro_core::domain::monitoring::MonitoringSnapshot;
 use gpui_kit::component::{label::Label, ActiveTheme as _};
 use gpui_kit::{div, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
 
+use super::filters::{blocking_chains, BlockingChain};
 use super::MonitoringPanel;
 
 pub(super) fn render_server(snapshot: &MonitoringSnapshot, cx: &Context<MonitoringPanel>) -> AnyElement {
@@ -65,6 +66,45 @@ pub(super) fn render_locks(snapshot: &MonitoringSnapshot, cx: &Context<Monitorin
             ))
         }))
         .into_any_element()
+}
+
+/// "Blocking Lock Chain" (Stitch screen 68): walks each waiting lock up through
+/// every backend it is transitively blocked by, to the one holding it outright.
+pub(super) fn render_blocking_chains(snapshot: &MonitoringSnapshot, cx: &Context<MonitoringPanel>) -> AnyElement {
+    let chains = blocking_chains(snapshot);
+    let section = section(format!("Blocking chains · {}", chains.len()));
+    if chains.is_empty() {
+        return section
+            .child(muted("No session is currently waiting on a lock.".to_owned(), cx))
+            .into_any_element();
+    }
+    section
+        .children(chains.iter().map(|chain| render_blocking_chain(chain, cx)))
+        .into_any_element()
+}
+
+fn render_blocking_chain(chain: &BlockingChain<'_>, _cx: &Context<MonitoringPanel>) -> AnyElement {
+    let mut parts = Vec::new();
+    for link in &chain.links {
+        let waiter = match link.waiter {
+            Some(session) => format!(
+                "PID {} ({} · {})",
+                link.lock.locked_pid,
+                or_dash(&session.username),
+                session.state.as_deref().unwrap_or("—"),
+            ),
+            None => format!("PID {}", link.lock.locked_pid),
+        };
+        parts.push(format!(
+            "{waiter} waiting {} on {}",
+            or_dash(&link.lock.mode),
+            or_dash(&link.lock.relation),
+        ));
+    }
+    if let Some(root) = chain.root_blocker_id {
+        parts.push(format!("blocked by PID {root}"));
+    }
+    Label::new(parts.join(" → ")).into_any_element()
 }
 
 pub(super) fn render_relations(snapshot: &MonitoringSnapshot, cx: &Context<MonitoringPanel>) -> AnyElement {

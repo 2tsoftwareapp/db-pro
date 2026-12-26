@@ -1,5 +1,7 @@
 //! Per-connection monitoring: sessions, maintenance and statement workload.
 
+use std::collections::HashSet;
+
 use db_pro_core::domain::monitoring::{
     MaintenanceAction, MonitorSession, MonitoringSnapshot, StatStatementSort, StatStatementsSnapshot,
 };
@@ -8,10 +10,13 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Window};
 
 mod actions;
+mod filters;
 mod maintenance_view;
 mod sections;
 mod view;
 mod workload_view;
+
+use filters::SessionStateFilter;
 
 const CHANNEL_CLOSED: &str = "Runtime command channel is closed";
 
@@ -45,7 +50,7 @@ pub(crate) struct MonitoringPanel {
     workload_request: Option<RequestId>,
     action_request: Option<RequestId>,
     confirmation: Option<MonitoringConfirmation>,
-    active_only: bool,
+    session_filter: SessionStateFilter,
     stat_sort: StatStatementSort,
     maintenance_schema: Option<Entity<InputState>>,
     maintenance_table: Option<Entity<InputState>>,
@@ -67,7 +72,7 @@ impl MonitoringPanel {
             workload_request: None,
             action_request: None,
             confirmation: None,
-            active_only: true,
+            session_filter: SessionStateFilter::default(),
             stat_sort: StatStatementSort::TotalTime,
             maintenance_schema: None,
             maintenance_table: None,
@@ -169,6 +174,14 @@ impl MonitoringPanel {
     /// Cancel and terminate exist only for PostgreSQL backends.
     fn supports_backend_actions(&self) -> bool {
         self.connection.driver == "PostgreSQL"
+    }
+
+    /// Backend ids currently waiting on a lock in the latest snapshot.
+    pub(super) fn waiting_backend_ids(&self) -> HashSet<i64> {
+        self.snapshot
+            .as_ref()
+            .map(|snapshot| filters::waiting_backend_ids(&snapshot.locks))
+            .unwrap_or_default()
     }
 
     fn supports_maintenance(&self) -> bool {
