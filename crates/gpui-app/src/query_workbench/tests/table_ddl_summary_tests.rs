@@ -142,6 +142,17 @@ fn only_a_full_unique_index_makes_a_key_one_to_one() {
     assert_eq!(cardinality(partial), "N:1");
     let expression = "CREATE UNIQUE INDEX items_order ON items (order_id, lower(sku))";
     assert_eq!(cardinality(expression), "N:1");
+    // An INCLUDE or WITH clause sits outside the key-column list and must not be mistaken for
+    // an expression index.
+    let with_include = "CREATE UNIQUE INDEX items_order ON items (order_id) INCLUDE (sku)";
+    assert_eq!(cardinality(with_include), "1:1");
+    let with_storage_params = "CREATE UNIQUE INDEX items_order ON items (order_id) WITH (fillfactor = 70)";
+    assert_eq!(cardinality(with_storage_params), "1:1");
+    // A quoted identifier or a line comment that happens to spell "where" is not the keyword.
+    let quoted_identifier = r#"CREATE UNIQUE INDEX items_order ON items (order_id, "where")"#;
+    assert_eq!(cardinality(quoted_identifier), "1:1");
+    let commented = "CREATE UNIQUE INDEX items_order ON items (order_id) -- applies where needed";
+    assert_eq!(cardinality(commented), "1:1");
 }
 
 #[test]

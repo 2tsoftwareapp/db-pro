@@ -138,10 +138,63 @@ fn is_one_to_one(summary: &UiSchemaSummary, table: &UiTableSummary, key: &UiSche
 /// Partial and expression indexes do not make their columns unique across the table. A constraint's
 /// own index may come without a definition and is always plain.
 fn covers_plain_columns(definition: &str) -> bool {
-    let is_partial = definition
+    let scrubbed = strip_quoted_and_commented(definition);
+    let Some(key_columns) = key_column_list(&scrubbed) else {
+        // No definition (e.g. a constraint's own index) is always plain.
+        return true;
+    };
+    // A plain key column list has no parentheses of its own; a function call does, e.g.
+    // `(order_id, lower(sku))`. `INCLUDE (...)` and `WITH (...)` clauses sit outside this list
+    // and so cannot be mistaken for one.
+    let is_expression = key_columns.contains('(');
+    let is_partial = scrubbed
         .split_whitespace()
         .any(|word| word.eq_ignore_ascii_case("where"));
-    !is_partial && definition.matches('(').count() <= 1
+    !is_expression && !is_partial
+}
+
+/// Blanks out quoted identifiers, string literals, and `--` line comments, so a standalone
+/// `where` inside one of those cannot be mistaken for the keyword.
+fn strip_quoted_and_commented(definition: &str) -> String {
+    let mut out = String::with_capacity(definition.len());
+    let mut chars = definition.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\'' | '"' => {
+                out.push(' ');
+                for inner in chars.by_ref() {
+                    if inner == ch {
+                        break;
+                    }
+                }
+            }
+            '-' if chars.peek() == Some(&'-') => break,
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// The parenthesized key-column list right after `ON <table>`, ignoring any `INCLUDE (...)` or
+/// `WITH (...)` clause that follows it.
+fn key_column_list(definition: &str) -> Option<&str> {
+    let lower = definition.to_ascii_lowercase();
+    let after_on = &definition[lower.find(" on ")? + 4..];
+    let open = after_on.find('(')?;
+    let mut depth = 0usize;
+    for (index, ch) in after_on.char_indices().skip(open) {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(&after_on[open + 1..index]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 fn column_list(columns: &[String]) -> String {
