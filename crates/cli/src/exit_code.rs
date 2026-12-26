@@ -31,15 +31,23 @@ impl From<CliExitCode> for std::process::ExitCode {
 /// about what kind of failure happened.
 pub fn exit_code_for(error: &DbErrorDto) -> CliExitCode {
     match error.code.as_str() {
-        "DB_AUTH_FAILED" | "DB_CONNECTION_REFUSED" | "DB_CONNECTION_FAILED" | "DB_CONNECTION_LOST"
-        | "DB_CONNECTION_LOST_IN_FLIGHT" | "DB_CONNECTION_TIMEOUT" | "DB_DATABASE_NOT_FOUND" | "DB_SSL_ERROR" => {
-            CliExitCode::ConnectionError
-        }
-        "QUERY_SYNTAX_ERROR" | "QUERY_PERMISSION_DENIED" | "QUERY_TIMEOUT" | "QUERY_FAILED"
-        | "CONSTRAINT_VIOLATION" | "DATA_FAILED" | "SCHEMA_FAILED" | "INTROSPECTION_FAILED" => CliExitCode::SqlError,
-        "VALIDATION_ERROR" | "READ_ONLY_VIOLATION" | "CONFLICT" | "OPERATION_UNSUPPORTED" => {
-            CliExitCode::PolicyBlocked
-        }
+        "DB_AUTH_FAILED"
+        | "DB_CONNECTION_REFUSED"
+        | "DB_CONNECTION_FAILED"
+        | "DB_CONNECTION_LOST"
+        | "DB_CONNECTION_LOST_IN_FLIGHT"
+        | "DB_CONNECTION_TIMEOUT"
+        | "DB_DATABASE_NOT_FOUND"
+        | "DB_SSL_ERROR" => CliExitCode::ConnectionError,
+        "QUERY_SYNTAX_ERROR"
+        | "QUERY_PERMISSION_DENIED"
+        | "QUERY_TIMEOUT"
+        | "QUERY_FAILED"
+        | "CONSTRAINT_VIOLATION"
+        | "DATA_FAILED"
+        | "SCHEMA_FAILED"
+        | "INTROSPECTION_FAILED" => CliExitCode::SqlError,
+        "VALIDATION_ERROR" | "READ_ONLY_VIOLATION" | "CONFLICT" | "OPERATION_UNSUPPORTED" => CliExitCode::PolicyBlocked,
         "NOT_FOUND" => CliExitCode::Usage,
         _ => CliExitCode::Internal,
     }

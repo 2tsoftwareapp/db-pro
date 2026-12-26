@@ -10,10 +10,12 @@ name = "db-pro"
 path = "src/main.rs"
 
 [dependencies]
+chrono.workspace = true
 clap.workspace = true
 csv.workspace = true
 db-pro-core = { path = "../core" }
 db-pro-runtime = { path = "../runtime" }
+serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 
