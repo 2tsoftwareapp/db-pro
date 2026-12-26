@@ -1,5 +1,6 @@
 use db_pro_core::domain::{
     connection::DriverType,
+    history::QuerySource,
     safety::{classify_statement_safety_for_driver, split_statements_for_driver, StatementSafety},
 };
 use db_pro_protocol::UiCommand;
@@ -102,6 +103,8 @@ impl super::QueryWorkbench {
             max_rows,
             schema: query.schema.clone(),
             session_id: Some(tab_id.clone()),
+            // The statement is in history already; this only reads further into it.
+            source: QuerySource::App,
         };
         if self.bridge.send(command).is_err() {
             return;

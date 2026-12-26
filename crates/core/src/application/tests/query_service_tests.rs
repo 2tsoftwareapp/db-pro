@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::domain::connection::ConnectionHandle;
+use crate::domain::history::QuerySource;
 use crate::domain::query::{CellValue, ColumnMeta, Row};
 use crate::domain::safety::effective_statement_keyword;
 use crate::ports::{
@@ -1072,4 +1073,57 @@ fn review_r1_result_routing_is_case_insensitive() {
         classify_statement("update t set id=1", DriverType::Postgres),
         StatementClass::Write
     ));
+}
+
+/// Runs one failing statement and returns how history recorded it.
+async fn recorded_failure(cancel_requested: bool) -> (QueryHistoryStatus, Option<String>, Option<QuerySource>) {
+    let conn_id = ConnectionId::new();
+    let registry = Arc::new(ConnectionRegistry::new());
+    registry.register(conn_id, ConnectionHandle(1));
+    let mut connector = MockDbConnector::new();
+    connector.expect_query_page().returning(|_, _, _, _| {
+        page(Err(DbError::QueryFailedReported(Box::new(
+            crate::domain::error::StatementErrorDetails {
+                message: "canceling statement due to user request".to_owned(),
+                sqlstate: Some("57014".to_owned()),
+                ..Default::default()
+            },
+        ))))
+    });
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let mut history = MockQueryHistoryRepository::new();
+    history.expect_save().times(1).returning(move |entry| {
+        sender.send((entry.status, entry.sqlstate, entry.source)).unwrap();
+        Ok(())
+    });
+    let svc = QueryService::new(
+        Box::new(connector),
+        Box::new(history),
+        Box::new(MockSavedQueryRepository::new()),
+        Box::new(MockRunConfigRepository::new()),
+        registry,
+        Box::new(mock_connections_full_access()),
+    );
+    let run = crate::application::QueryRun::new(QuerySource::Editor);
+    if cancel_requested {
+        run.request_cancel();
+    }
+    let result = crate::application::with_query_run(run, svc.execute(&conn_id, "SELECT 1", &[], None, None)).await;
+    assert!(result.is_err());
+    receiver.recv().unwrap()
+}
+
+#[tokio::test]
+async fn a_statement_the_user_stopped_is_recorded_as_cancelled() {
+    let source = Some(QuerySource::Editor);
+    let code = Some("57014".to_owned());
+    assert_eq!(
+        recorded_failure(true).await,
+        (QueryHistoryStatus::Cancelled, code.clone(), source)
+    );
+    // The same error without a request, for example a timeout, stays a failure.
+    assert_eq!(
+        recorded_failure(false).await,
+        (QueryHistoryStatus::Failed, code, source)
+    );
 }

@@ -19,7 +19,7 @@ pub struct Migration {
 /// 2. Increment `LATEST_VERSION`.
 /// 3. Write the SQL as `ALTER TABLE` / `CREATE TABLE IF NOT EXISTS` etc.
 /// 4. Never modify an already-applied migration — only add new ones.
-pub const LATEST_VERSION: u32 = 6;
+pub const LATEST_VERSION: u32 = 7;
 
 pub static MIGRATIONS: &[Migration] = &[
     // v1 is the baseline schema created by `SCHEMA` constant.
@@ -59,6 +59,11 @@ pub static MIGRATIONS: &[Migration] = &[
             "updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, ",
             "PRIMARY KEY (connection_id, schema_name, focus_table))",
         ),
+    },
+    Migration {
+        version: 7,
+        description: "record the source and SQLSTATE of query history",
+        sql: "ALTER TABLE query_history ADD COLUMN sqlstate TEXT; ALTER TABLE query_history ADD COLUMN source TEXT;",
     },
 ];
 
@@ -109,10 +114,33 @@ async fn migrate_query_history_status(handle: &SqliteHandle, table_info: &[Vec<S
     Ok(())
 }
 
+/// Adds the `query_history` columns that belong to a version. Each column is checked on its own,
+/// because an interrupted migration can leave only some of them.
+async fn migrate_query_history_columns(handle: &SqliteHandle, version: u32) -> Result<(), DbError> {
+    let table_info = handle
+        .raw_query("PRAGMA table_info(query_history)".into(), vec![])
+        .await?;
+    add_column_if_missing(handle, &table_info, "database", "TEXT").await?;
+    add_column_if_missing(handle, &table_info, "schema", "TEXT").await?;
+    if version >= 3 {
+        add_column_if_missing(handle, &table_info, "success", "INTEGER NOT NULL DEFAULT 1").await?;
+    }
+    if version >= 4 {
+        add_column_if_missing(handle, &table_info, "error_message", "TEXT").await?;
+    }
+    if version >= 5 {
+        migrate_query_history_status(handle, &table_info).await?;
+    }
+    if version >= 7 {
+        add_column_if_missing(handle, &table_info, "sqlstate", "TEXT").await?;
+        add_column_if_missing(handle, &table_info, "source", "TEXT").await?;
+    }
+    Ok(())
+}
+
 /// Apply all pending migrations to bring the schema up to `LATEST_VERSION`.
 ///
 /// This is idempotent: already-applied versions are skipped.
-// cc-scan:allow COMPLEXITY,HARD_COMPLEXITY,LONG_FUNCTION — per-version ladder, one branch per column
 pub async fn migrate(handle: &SqliteHandle) -> Result<u32, DbError> {
     let current = current_version(handle).await?;
     if current > LATEST_VERSION {
@@ -128,38 +156,8 @@ pub async fn migrate(handle: &SqliteHandle) -> Result<u32, DbError> {
 
         // Execute migration SQL if non-empty.
         if !migration.sql.is_empty() {
-            if matches!(migration.version, 2..=5) {
-                // To avoid duplicate column errors, check each column individually
-                // and only add missing ones. This handles partially applied v2 migrations.
-                let table_info = handle
-                    .raw_query("PRAGMA table_info(query_history)".into(), vec![])
-                    .await?;
-                let has_database = table_info
-                    .iter()
-                    .any(|col| col.get(1).map(|name| name.as_str()) == Some("database"));
-                let has_schema = table_info
-                    .iter()
-                    .any(|col| col.get(1).map(|name| name.as_str()) == Some("schema"));
-
-                if !has_database {
-                    handle
-                        .execute_statement("ALTER TABLE query_history ADD COLUMN database TEXT".into())
-                        .await?;
-                }
-                if !has_schema {
-                    handle
-                        .execute_statement("ALTER TABLE query_history ADD COLUMN schema TEXT".into())
-                        .await?;
-                }
-                if migration.version >= 3 {
-                    add_column_if_missing(handle, &table_info, "success", "INTEGER NOT NULL DEFAULT 1").await?;
-                }
-                if migration.version >= 4 {
-                    add_column_if_missing(handle, &table_info, "error_message", "TEXT").await?;
-                }
-                if migration.version >= 5 {
-                    migrate_query_history_status(handle, &table_info).await?;
-                }
+            if matches!(migration.version, 2..=5 | 7) {
+                migrate_query_history_columns(handle, migration.version).await?;
             } else {
                 handle.execute_statement(migration.sql.into()).await?;
             }

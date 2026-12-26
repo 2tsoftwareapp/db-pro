@@ -164,6 +164,9 @@ impl QueryWorkbench {
     }
 
     pub(crate) fn save_current_query(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.shows_history() {
+            return;
+        }
         if self.active_tab().file_binding.path.is_some() {
             self.save_sql_file(window, cx);
         } else {

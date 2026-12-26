@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use db_pro_core::domain::history::QuerySource;
 use db_pro_core::domain::query::QueryParam;
 use db_pro_protocol::{RequestId, UiCell, UiCommand, UiEvent, UiFunctionSummary};
 use gpui_kit::component::{
@@ -131,6 +132,7 @@ impl QueryWorkbench {
             max_rows: fetchable.then_some(200),
             schema: None,
             session_id: None,
+            source: QuerySource::DataTools,
         });
         let Some(dialog) = &mut self.sidebar.routine_run_dialog else {
             return;

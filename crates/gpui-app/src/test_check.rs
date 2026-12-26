@@ -16,6 +16,7 @@
 use std::collections::HashMap;
 
 use chrono::Utc;
+use db_pro_core::domain::history::QuerySource;
 use db_pro_protocol::{RequestId, TaskBridgeSender, UiCommand, UiConnectionSummary, UiEvent};
 use gpui_kit::component::input::{InputState, TextareaState};
 use gpui_kit::{AppContext as _, Context, Entity, Window};
@@ -376,6 +377,7 @@ impl TestCheckPanel {
             max_rows: Some(2),
             schema: None,
             session_id: None,
+            source: QuerySource::DataTools,
         }) {
             Ok(()) => self.run_request = Some(request_id),
             Err(_) => {

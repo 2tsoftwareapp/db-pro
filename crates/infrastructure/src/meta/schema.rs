@@ -35,7 +35,10 @@ CREATE TABLE IF NOT EXISTS query_history (
     -- #600: failed statements are recorded too, with their redacted error text.
     success INTEGER NOT NULL DEFAULT 1,
     error_message TEXT,
-    status TEXT NOT NULL DEFAULT 'success'
+    status TEXT NOT NULL DEFAULT 'success',
+    sqlstate TEXT,
+    -- Part of the app that ran the statement; NULL when it was not recorded.
+    source TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_query_history_conn

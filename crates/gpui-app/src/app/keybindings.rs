@@ -272,6 +272,28 @@ pub(crate) enum WorkbenchIntent {
     OpenWorkspaceFile(String),
 }
 
+impl WorkbenchIntent {
+    /// Whether the intent acts on the query tab in front, rather than opening something else.
+    pub(crate) fn needs_query_tab(&self) -> bool {
+        match self {
+            Self::FindInEditor
+            | Self::SaveQueryAs
+            | Self::FocusResults
+            | Self::ToggleComment
+            | Self::ToggleBlockComment
+            | Self::Duplicate
+            | Self::MoveLineUp
+            | Self::MoveLineDown
+            | Self::GoToLine
+            | Self::Uppercase
+            | Self::Lowercase => true,
+            Self::ToggleSidebar | Self::OpenTable { .. } | Self::OpenColumn { .. } | Self::OpenWorkspaceFile(_) => {
+                false
+            }
+        }
+    }
+}
+
 pub(crate) fn default_keybinding_catalog() -> &'static [KeybindingCommand] {
     &CATALOG
 }
