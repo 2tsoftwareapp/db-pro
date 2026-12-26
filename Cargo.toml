@@ -8,6 +8,7 @@ members = [
     "crates/design-tokens",
     "crates/ui-adapter",
     "crates/gpui-app",
+    "crates/cli",
 ]
 
 # target/debug/deps grew past 100 GB: every source hash leaves a stale rlib
@@ -58,6 +59,7 @@ rand = "0.10.4"
 futures-util = "0.3"
 mockall = "0.15.0"
 csv = "1"
+clap = { version = "4", features = ["derive"] }
 rust_xlsxwriter = "0.105"
 sha2 = "0.11"
 hex = "0.4"
