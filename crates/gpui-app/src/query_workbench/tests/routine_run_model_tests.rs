@@ -100,6 +100,21 @@ fn bind_key_falls_back_to_positional_arg_for_unnamed_parameters() {
 }
 
 #[test]
+fn bind_key_falls_back_to_positional_arg_for_non_identifier_names() {
+    // A digit-led name or one containing punctuation/spaces isn't a valid bind identifier, so
+    // it must fall back to the positional :arg{index + 1}, same as an empty name.
+    let mut routine = function("public", "weird", "integer");
+    routine.identity_arguments = "integer, text".to_owned();
+    routine.parameters = vec![
+        parameter("1st", "integer", "IN", false),
+        parameter("has space", "text", "IN", false),
+    ];
+    let args = call_args(&routine);
+    assert_eq!(args[0].bind_key(), ":arg1");
+    assert_eq!(args[1].bind_key(), ":arg2");
+}
+
+#[test]
 fn generated_call_sql_matches_bind_key_placeholders_for_unnamed_parameters() {
     let function = function_with_unnamed_parameters();
     let sql = generated_call_sql("PostgreSQL", &function);
