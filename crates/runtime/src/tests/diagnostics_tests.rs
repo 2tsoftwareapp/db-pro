@@ -1,0 +1,68 @@
+use std::fs;
+use std::io::Read;
+
+use zip::ZipArchive;
+
+use super::build_diagnostics_bundle;
+
+fn temp_dir(label: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("db-pro-diagnostics-test-{label}-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&dir).expect("create temp dir");
+    dir
+}
+
+#[test]
+fn bundle_contains_metadata_and_every_log_file_but_nothing_else() {
+    let data_dir = temp_dir("bundle");
+    let log_dir = data_dir.join("logs");
+    fs::create_dir_all(&log_dir).expect("create logs dir");
+    fs::write(log_dir.join("db-pro.log.2026-12-26"), b"hello from today's log").expect("write log");
+    let secrets_dir = data_dir.join("secrets");
+    fs::create_dir_all(&secrets_dir).expect("create secrets dir");
+    fs::write(secrets_dir.join("vault.key"), b"super-secret-key-material").expect("write secret");
+
+    let bundle_path = data_dir.join("bundle.zip");
+    build_diagnostics_bundle(&data_dir, &bundle_path, "9.9.9").expect("build bundle");
+
+    let file = fs::File::open(&bundle_path).expect("open bundle");
+    let mut archive = ZipArchive::new(file).expect("read bundle as zip");
+
+    let mut names: Vec<String> = (0..archive.len())
+        .map(|index| archive.by_index(index).expect("zip entry").name().to_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, vec!["diagnostics.json", "logs/db-pro.log.2026-12-26"]);
+
+    let mut metadata = String::new();
+    archive
+        .by_name("diagnostics.json")
+        .expect("diagnostics.json entry")
+        .read_to_string(&mut metadata)
+        .expect("read diagnostics.json");
+    assert!(metadata.contains("\"app_version\": \"9.9.9\""));
+    assert!(metadata.contains(std::env::consts::OS));
+
+    let mut log_contents = String::new();
+    archive
+        .by_name("logs/db-pro.log.2026-12-26")
+        .expect("log entry")
+        .read_to_string(&mut log_contents)
+        .expect("read log entry");
+    assert_eq!(log_contents, "hello from today's log");
+
+    let _ = fs::remove_dir_all(&data_dir);
+}
+
+#[test]
+fn bundle_has_only_metadata_when_there_are_no_logs_yet() {
+    let data_dir = temp_dir("no-logs");
+    let bundle_path = data_dir.join("bundle.zip");
+
+    build_diagnostics_bundle(&data_dir, &bundle_path, "1.0.0").expect("build bundle");
+
+    let file = fs::File::open(&bundle_path).expect("open bundle");
+    let archive = ZipArchive::new(file).expect("read bundle as zip");
+    assert_eq!(archive.len(), 1);
+
+    let _ = fs::remove_dir_all(&data_dir);
+}
