@@ -1,5 +1,5 @@
 use super::super::layout::{test_fixture_schema, DiagramLayout};
-use super::{edge_cardinality, matching_edge_indices, matching_node_indices};
+use super::{edge_cardinality, matching_edge_indices, matching_node_indices, qualified_columns};
 
 #[test]
 fn empty_query_matches_every_edge_and_node() {
@@ -15,7 +15,7 @@ fn query_matches_constraint_name_case_insensitively() {
     let summary = test_fixture_schema();
     let layout = DiagramLayout::build(&summary, "public", "orders").expect("layout");
 
-    let matches = matching_edge_indices(&summary, &layout, "fk_orders_reviewer");
+    let matches = matching_edge_indices(&summary, &layout, "FK_Orders_Reviewer");
     assert_eq!(matches.len(), 1);
     assert_eq!(layout.edges[matches[0]].name, "fk_orders_reviewer");
 }
@@ -49,6 +49,32 @@ fn node_query_matches_schema_and_table_name() {
     assert_eq!(
         matching_node_indices(&summary, &layout, "public").len(),
         layout.nodes.len()
+    );
+}
+
+#[test]
+fn edge_query_also_matches_source_and_target_schema_name() {
+    let summary = test_fixture_schema();
+    let layout = DiagramLayout::build(&summary, "public", "orders").expect("layout");
+
+    // Every table in this fixture is in `public`, and no edge/table/column name
+    // itself contains "public" — only the schema-name check can match this.
+    assert_eq!(
+        matching_edge_indices(&summary, &layout, "public").len(),
+        layout.edges.len(),
+        "filtering Relationships by schema name must not return 0 while Entities matches by schema fine"
+    );
+}
+
+#[test]
+fn qualified_columns_parenthesizes_a_composite_key_but_not_a_single_column() {
+    assert_eq!(
+        qualified_columns("public", "orders", &["id".to_owned()]),
+        "public.orders.id"
+    );
+    assert_eq!(
+        qualified_columns("public", "order_items", &["order_id".to_owned(), "line_no".to_owned()]),
+        "public.order_items (order_id, line_no)"
     );
 }
 
