@@ -46,6 +46,8 @@ pub enum DriverType {
     Oracle,
     #[serde(rename = "mongodb")]
     MongoDb,
+    #[serde(rename = "duckdb")]
+    DuckDb,
 }
 
 impl DriverType {
@@ -57,6 +59,7 @@ impl DriverType {
             "sql server" | "sqlserver" | "mssql" => Some(Self::SqlServer),
             "oracle" => Some(Self::Oracle),
             "mongodb" | "mongo" => Some(Self::MongoDb),
+            "duckdb" => Some(Self::DuckDb),
             _ => None,
         }
     }
@@ -77,6 +80,7 @@ impl DriverType {
             Self::SqlServer => ("SQL Server", "MSSQL"),
             Self::Oracle => ("Oracle", "ORA"),
             Self::MongoDb => ("MongoDB", "MONGO"),
+            Self::DuckDb => ("DuckDB", "DUCKDB"),
         }
     }
 }
@@ -507,6 +511,7 @@ impl ConnectionConfig {
             DriverType::SqlServer => Some("SQL Server SSH tunneling is not implemented by the provider yet"),
             DriverType::Oracle => Some("Oracle SSH tunneling is not implemented by the provider yet"),
             DriverType::MongoDb => Some("MongoDB SSH tunneling is not implemented by the provider yet"),
+            DriverType::DuckDb => Some("DuckDB is an embedded/file engine and has no SSH tunnel to establish"),
             DriverType::Postgres | DriverType::Mysql => None,
         };
         if let Some(message) = message {

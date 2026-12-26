@@ -99,7 +99,7 @@ pub(super) fn open_button_label(pending_connect_id: Option<&str>, row_id: &str, 
 /// comes from the parsed driver type, never from the label.
 pub(super) fn connection_uri(summary: &UiConnectionSummary) -> String {
     let scheme = match DriverType::from_name(&summary.driver) {
-        Some(DriverType::SQLite) => return summary.database.clone(),
+        Some(DriverType::SQLite | DriverType::DuckDb) => return summary.database.clone(),
         Some(DriverType::Postgres) => "postgres",
         Some(DriverType::Mysql) => "mysql",
         Some(DriverType::SqlServer) => "sqlserver",

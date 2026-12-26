@@ -8,6 +8,15 @@ pub(super) fn reason(driver: DriverType, feature: CapabilityFeature) -> &'static
         DriverType::SqlServer => sql_server_reason(feature),
         DriverType::Oracle => oracle_reason(feature),
         DriverType::MongoDb => "MongoDB uses document operations; this SQL/table capability is unavailable",
+        DriverType::DuckDb => duckdb_reason(feature),
+    }
+}
+
+fn duckdb_reason(feature: CapabilityFeature) -> &'static str {
+    match feature {
+        CapabilityFeature::SshTunnel => "DuckDB is an embedded/file engine and has no SSH tunnel to establish",
+        CapabilityFeature::Backup => "DuckDB backup/restore is not implemented by this connector",
+        _ => "this DuckDB operation is not implemented by the DB Pro provider yet",
     }
 }
 

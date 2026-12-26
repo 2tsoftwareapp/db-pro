@@ -294,8 +294,10 @@ fn fixture_target() -> Option<FixtureTarget> {
     let (binary_column, binary_hex) = match driver {
         DriverType::Postgres => ("blob", "deadbeef"),
         DriverType::Mysql => ("blob_data", "ff00fe01"),
-        // SQLite has no fixture server; SQL Server is handled by `sqlserver_target` above.
-        DriverType::SQLite | DriverType::SqlServer | DriverType::Oracle | DriverType::MongoDb => return None,
+        // SQLite and DuckDB have no fixture server; SQL Server is handled by `sqlserver_target` above.
+        DriverType::SQLite | DriverType::DuckDb | DriverType::SqlServer | DriverType::Oracle | DriverType::MongoDb => {
+            return None
+        }
     };
 
     let (without_query, _query) = rest.split_once('?').unwrap_or((rest, ""));

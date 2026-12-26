@@ -566,6 +566,13 @@ pub(crate) fn format_connection_url_preview(draft: &UiConnectionDraft) -> String
                 format!("sqlite://{db}")
             }
         }
+        UiDriver::DuckDb => {
+            if db.is_empty() {
+                "duckdb:///path/to/database.duckdb".to_owned()
+            } else {
+                format!("duckdb://{db}")
+            }
+        }
         UiDriver::MongoDb => {
             if draft.mongo_uri.trim().is_empty() {
                 "mongodb://localhost:27017/".to_owned()
@@ -579,7 +586,7 @@ pub(crate) fn format_connection_url_preview(draft: &UiConnectionDraft) -> String
                 UiDriver::Mysql => "mysql",
                 UiDriver::SqlServer => "sqlserver",
                 UiDriver::Oracle => "oracle",
-                UiDriver::Sqlite | UiDriver::MongoDb => unreachable!(),
+                UiDriver::Sqlite | UiDriver::MongoDb | UiDriver::DuckDb => unreachable!(),
             };
             let host = if draft.host.trim().is_empty() {
                 "localhost"
@@ -614,6 +621,7 @@ pub(crate) fn default_port_for_driver(driver: UiDriver) -> &'static str {
         UiDriver::Oracle => "1521",
         UiDriver::Sqlite => "",
         UiDriver::MongoDb => "",
+        UiDriver::DuckDb => "",
     }
 }
 
@@ -684,6 +692,7 @@ fn map_driver_type(driver: DriverType) -> UiDriver {
         DriverType::SqlServer => UiDriver::SqlServer,
         DriverType::Oracle => UiDriver::Oracle,
         DriverType::MongoDb => UiDriver::MongoDb,
+        DriverType::DuckDb => UiDriver::DuckDb,
     }
 }
 

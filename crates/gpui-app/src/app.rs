@@ -304,8 +304,9 @@ impl MigrationShell {
             db_pro_protocol::UiDriver::Oracle => "1521".to_owned(),
             db_pro_protocol::UiDriver::Sqlite => String::new(),
             db_pro_protocol::UiDriver::MongoDb => "27017".to_owned(),
+            db_pro_protocol::UiDriver::DuckDb => String::new(),
         };
-        if driver == db_pro_protocol::UiDriver::Sqlite {
+        if matches!(driver, db_pro_protocol::UiDriver::Sqlite | db_pro_protocol::UiDriver::DuckDb) {
             draft.ssl_mode = db_pro_protocol::UiSslMode::Disable;
             draft.create_if_missing = true;
         } else {
@@ -332,6 +333,7 @@ impl MigrationShell {
             db_pro_protocol::UiDriver::Oracle => DriverType::Oracle,
             db_pro_protocol::UiDriver::Sqlite => DriverType::SQLite,
             db_pro_protocol::UiDriver::MongoDb => DriverType::MongoDb,
+            db_pro_protocol::UiDriver::DuckDb => DriverType::DuckDb,
         };
         let mut draft = UiConnectionDraft {
             name: provider.label().to_owned(),

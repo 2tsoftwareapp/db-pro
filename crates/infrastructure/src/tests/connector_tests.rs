@@ -13,6 +13,7 @@ fn dialect_for(driver: DriverType) -> Box<dyn SqlDialect> {
         DriverType::Mysql => super::MySqlConnector::new().dialect(&handle).unwrap(),
         DriverType::SqlServer => super::SqlServerConnector::new().dialect(&handle).unwrap(),
         DriverType::Oracle => super::OracleConnector::new().dialect(&handle).unwrap(),
+        DriverType::DuckDb => super::DuckDbConnector::new().dialect(&handle).unwrap(),
         DriverType::MongoDb => panic!("MongoDB has no SQL dialect"),
     }
 }
