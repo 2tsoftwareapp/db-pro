@@ -19,13 +19,14 @@ pub(crate) enum WorkspaceSection {
     Objects,
     Backup,
     Compare,
+    Snapshots,
     Data,
     Tasks,
     Settings,
 }
 
 impl WorkspaceSection {
-    pub(crate) const ALL: [Self; 13] = [
+    pub(crate) const ALL: [Self; 14] = [
         Self::Query,
         Self::Builder,
         Self::Files,
@@ -36,6 +37,7 @@ impl WorkspaceSection {
         Self::Objects,
         Self::Backup,
         Self::Compare,
+        Self::Snapshots,
         Self::Data,
         Self::Tasks,
         Self::Settings,
@@ -53,6 +55,7 @@ impl WorkspaceSection {
             Self::Objects => tr("gpui.section_objects"),
             Self::Backup => tr("gpui.section_backup"),
             Self::Compare => tr("gpui.section_compare"),
+            Self::Snapshots => tr("gpui.section_snapshots"),
             Self::Data => tr("gpui.section_data"),
             Self::Tasks => tr("gpui.section_tasks"),
             Self::Settings => tr("gpui.section_settings"),
@@ -99,6 +102,7 @@ impl MigrationShell {
             WorkspaceSection::Objects => workspace.objects.update(cx, |panel, cx| panel.ensure_loaded(cx)),
             WorkspaceSection::Backup => workspace.backup.update(cx, |panel, cx| panel.ensure_loaded(cx)),
             WorkspaceSection::Compare => workspace.compare.update(cx, |panel, cx| panel.ensure_loaded(cx)),
+            WorkspaceSection::Snapshots => workspace.snapshots.update(cx, |panel, cx| panel.ensure_loaded(cx)),
             WorkspaceSection::Data => workspace.data.update(cx, |panel, cx| panel.ensure_loaded(cx)),
         }
         cx.notify();
@@ -155,6 +159,7 @@ pub(super) fn render_section_body(workspace: &ConnectionWorkspace) -> AnyElement
         WorkspaceSection::Objects => body.child(workspace.objects.clone()).into_any_element(),
         WorkspaceSection::Backup => body.child(workspace.backup.clone()).into_any_element(),
         WorkspaceSection::Compare => body.child(workspace.compare.clone()).into_any_element(),
+        WorkspaceSection::Snapshots => body.child(workspace.snapshots.clone()).into_any_element(),
         WorkspaceSection::Data => body.child(workspace.data.clone()).into_any_element(),
         WorkspaceSection::Tasks => body.child(workspace.tasks.clone()).into_any_element(),
     }

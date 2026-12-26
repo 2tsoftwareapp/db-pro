@@ -667,6 +667,7 @@ gpui:
   section_query: "Query"
   section_builder: "Builder"
   section_compare: "Compare"
+  section_snapshots: "Snapshot Compare"
   section_data: "Data Tools"
   section_files: "Files"
   section_agent: "AI Agent"

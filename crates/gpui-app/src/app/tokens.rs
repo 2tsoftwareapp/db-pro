@@ -364,6 +364,12 @@ pub(crate) fn import_target_width() -> Pixels {
     px(scale::IMPORT_TARGET_WIDTH)
 }
 
+/// `min_w(zero())` / `min_h(zero())` let a flex child shrink below its content size
+/// instead of forcing the row or column to overflow — the standard GPUI Kit idiom.
+pub(crate) fn zero() -> Pixels {
+    px(0.)
+}
+
 pub(crate) fn import_csv_height() -> Pixels {
     px(scale::IMPORT_CSV_HEIGHT)
 }

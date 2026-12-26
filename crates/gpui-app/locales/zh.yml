@@ -667,6 +667,7 @@ gpui:
   section_query: "查询"
   section_builder: "查询构建器"
   section_compare: "结构对比"
+  section_snapshots: "快照对比"
   section_data: "数据工具"
   section_files: "SQL 文件"
   section_agent: "AI 助手"
