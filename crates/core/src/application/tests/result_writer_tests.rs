@@ -129,3 +129,23 @@ fn non_finite_floats_export_as_quoted_text_not_a_bare_json_or_sql_number() {
         );
     }
 }
+
+#[test]
+fn ndjson_writes_one_compact_object_per_line_and_nothing_else() {
+    let rows = [
+        vec![ExportCell::Number("1"), ExportCell::Null],
+        vec![ExportCell::Number("2"), ExportCell::Text("hi")],
+    ];
+    let text = render(&rows, settings(ExportFormat::Ndjson));
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0], r#"{"id":1,"note":null}"#);
+    assert_eq!(lines[1], r#"{"id":2,"note":"hi"}"#);
+    assert_eq!(ExportFormat::Ndjson.extension(), "ndjson");
+}
+
+#[test]
+fn ndjson_of_zero_rows_is_an_empty_file() {
+    let rows: [Vec<ExportCell<'static>>; 0] = [];
+    assert_eq!(render(&rows, settings(ExportFormat::Ndjson)), "");
+}

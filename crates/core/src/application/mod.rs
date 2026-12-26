@@ -16,6 +16,7 @@ pub mod migration_planner;
 pub mod monitoring_service;
 pub mod object_mutation_service;
 pub mod object_sql_templates;
+pub mod parquet_sink;
 pub mod query_progress;
 pub mod query_run;
 pub mod query_schema;

@@ -120,7 +120,7 @@ pub(super) fn preview_lines(format: ExportFormat) -> usize {
 
 /// The first lines of the file, or `None` for a format without readable text.
 pub(super) fn preview_text(rows: &ExportRows<'_>, scope: ExportScope, settings: &ExportSettings) -> Option<String> {
-    if settings.format == ExportFormat::Excel {
+    if matches!(settings.format, ExportFormat::Excel | ExportFormat::Parquet) {
         return None;
     }
     let lines = preview_lines(settings.format);
