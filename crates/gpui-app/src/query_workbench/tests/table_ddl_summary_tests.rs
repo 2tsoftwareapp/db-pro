@@ -142,6 +142,53 @@ fn only_a_full_unique_index_makes_a_key_one_to_one() {
     assert_eq!(cardinality(partial), "N:1");
     let expression = "CREATE UNIQUE INDEX items_order ON items (order_id, lower(sku))";
     assert_eq!(cardinality(expression), "N:1");
+    // An INCLUDE or WITH clause sits outside the key-column list and must not be mistaken for
+    // an expression index.
+    let with_include = "CREATE UNIQUE INDEX items_order ON items (order_id) INCLUDE (sku)";
+    assert_eq!(cardinality(with_include), "1:1");
+    let with_storage_params = "CREATE UNIQUE INDEX items_order ON items (order_id) WITH (fillfactor = 70)";
+    assert_eq!(cardinality(with_storage_params), "1:1");
+    // A quoted identifier or a line comment that happens to spell "where" is not the keyword.
+    let quoted_identifier = r#"CREATE UNIQUE INDEX items_order ON items (order_id, "where")"#;
+    assert_eq!(cardinality(quoted_identifier), "1:1");
+    let commented = "CREATE UNIQUE INDEX items_order ON items (order_id) -- applies where needed";
+    assert_eq!(cardinality(commented), "1:1");
+}
+
+#[test]
+fn a_non_ascii_table_name_before_the_key_columns_does_not_panic() {
+    let mut shop = shop();
+    shop.indexes.push(index(
+        "items",
+        "items_order",
+        &["order_id"],
+        false,
+        "CREATE UNIQUE INDEX items_order ON \"itëms\" (order_id)",
+    ));
+    assert_eq!(
+        object_summary(&shop, "PostgreSQL", ("public", "items")).unwrap().foreign_keys[0].cardinality,
+        "1:1"
+    );
+}
+
+#[test]
+fn a_comment_only_eats_its_own_line_and_a_newline_before_on_is_still_recognized() {
+    let cardinality = |definition: &str| {
+        let mut shop = shop();
+        shop.indexes
+            .push(index("items", "items_order", &["order_id"], false, definition));
+        object_summary(&shop, "PostgreSQL", ("public", "items"))
+            .unwrap()
+            .foreign_keys[0]
+            .cardinality
+    };
+    // A `--` comment on its own line must not swallow the key-column list that follows it.
+    let commented_then_columns = "CREATE UNIQUE INDEX items_order -- note\nON items (order_id)";
+    assert_eq!(cardinality(commented_then_columns), "1:1");
+    // A newline (not just a space) around ON must still be matched, and a WHERE clause that
+    // follows must still be seen (not silently skipped by a None short-circuit to "plain").
+    let newline_on_partial = "CREATE UNIQUE INDEX items_order\nON items\n(order_id)\nWHERE active";
+    assert_eq!(cardinality(newline_on_partial), "N:1");
 }
 
 #[test]
