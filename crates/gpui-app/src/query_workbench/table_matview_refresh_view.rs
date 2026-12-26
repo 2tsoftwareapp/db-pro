@@ -9,6 +9,7 @@ use gpui_kit::component::{
     spinner::Spinner,
     ActiveTheme as _, Disableable as _, Sizable as _,
 };
+use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{div, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
 
 use super::table_data_preview::TableDataPreview;
@@ -19,6 +20,7 @@ use crate::app::tokens;
 pub(super) fn render_matview_refresh_body(
     preview: &TableDataPreview,
     header: AnyElement,
+    read_only: bool,
     cx: &mut Context<QueryWorkbench>,
 ) -> AnyElement {
     let Some(refresh) = &preview.matview_refresh else {
@@ -42,6 +44,7 @@ pub(super) fn render_matview_refresh_body(
             refresh.concurrently,
             qualifies_for_concurrent,
             running,
+            read_only,
             cx,
         ))
         .child(render_status(preview, refresh, running, cx))
@@ -53,6 +56,7 @@ fn render_mode_choice(
     concurrently: bool,
     qualifies_for_concurrent: bool,
     running: bool,
+    read_only: bool,
     cx: &mut Context<QueryWorkbench>,
 ) -> AnyElement {
     div()
@@ -92,7 +96,8 @@ fn render_mode_choice(
                 .small()
                 .icon(LucideIcon::RefreshCw)
                 .label(if running { "Refreshing…" } else { "Refresh" })
-                .disabled(running)
+                .disabled(running || read_only)
+                .when(read_only, |button| button.tooltip("Read-only connection"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.start_matview_refresh();
                     cx.notify();

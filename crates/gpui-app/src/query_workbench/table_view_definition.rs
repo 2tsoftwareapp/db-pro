@@ -20,6 +20,9 @@ pub(super) struct ViewDefinitionEditor {
     loaded_sql: String,
     /// Generated DDL for the text currently in `editor`, from "Preview Changes".
     pub(super) plan: Option<Result<String, String>>,
+    /// The editor text `plan` was generated from, so a later edit can be
+    /// detected and the stale plan/confirmation invalidated before Apply.
+    planned_source_sql: Option<String>,
     pub(super) confirmed: bool,
     pub(super) apply_request: Option<RequestId>,
     pub(super) apply_error: Option<String>,
@@ -40,6 +43,7 @@ impl ViewDefinitionEditor {
             materialized,
             loaded_sql: sql.to_owned(),
             plan: None,
+            planned_source_sql: None,
             confirmed: false,
             apply_request: None,
             apply_error: None,
@@ -143,16 +147,18 @@ impl QueryWorkbench {
         let Some(editor) = &preview.view_definition else {
             return;
         };
+        let source_sql = editor.sql(cx);
         let plan = plan_view_definition(ViewDefinitionPlanRequest {
             schema: &preview.schema,
             name: &preview.table,
-            select_sql: &editor.sql(cx),
+            select_sql: &source_sql,
             materialized: editor.materialized,
             driver: &self.connection.driver,
         });
         if let Some(preview) = &mut self.table_preview {
             if let Some(editor) = &mut preview.view_definition {
                 editor.plan = Some(plan);
+                editor.planned_source_sql = Some(source_sql);
                 editor.confirmed = false;
             }
         }
@@ -168,8 +174,10 @@ impl QueryWorkbench {
 
     /// Sends the previewed statements. Requires an explicit confirmation
     /// first — this can drop and recreate the object (materialized views, or
-    /// a plain view when its column set changed).
-    pub(super) fn apply_view_definition_change(&mut self) {
+    /// a plain view when its column set changed). If the editor text changed
+    /// since "Preview Changes" built `plan`, the plan is stale: refuse to
+    /// apply it and ask for a fresh preview instead.
+    pub(super) fn apply_view_definition_change(&mut self, cx: &App) {
         if self.connection.readonly {
             return;
         }
@@ -180,6 +188,18 @@ impl QueryWorkbench {
             return;
         };
         if !editor.confirmed || editor.apply_request.is_some() {
+            return;
+        }
+        if editor.planned_source_sql.as_deref() != Some(editor.sql(cx).as_str()) {
+            if let Some(preview) = &mut self.table_preview {
+                if let Some(editor) = &mut preview.view_definition {
+                    editor.plan = None;
+                    editor.planned_source_sql = None;
+                    editor.confirmed = false;
+                    editor.apply_error =
+                        Some("The SQL changed since Preview Changes. Preview the new statement again.".to_owned());
+                }
+            }
             return;
         }
         let Some(Ok(sql)) = editor.plan.clone() else {
@@ -245,9 +265,19 @@ impl QueryWorkbench {
                 editor.apply_error = error.clone();
             }
             if error.is_none() {
-                // The applied text is now the database's own; drop the editor so the
-                // next visit re-seeds it, and force the read-only DDL tab to refetch.
-                preview.view_definition = None;
+                // The applied text is now the database's own. Update `loaded_sql` in
+                // place instead of dropping the editor: `reload_all_schemas` below is
+                // async, so dropping it here would let the very next render frame
+                // re-seed the editor from the not-yet-refreshed schema summary and
+                // revert the just-applied edit. The old plan/confirmation no longer
+                // describe the (now matching) editor text, so clear both.
+                if let Some(editor) = &mut preview.view_definition {
+                    if let Some(applied_sql) = editor.planned_source_sql.take() {
+                        editor.loaded_sql = applied_sql;
+                    }
+                    editor.plan = None;
+                    editor.confirmed = false;
+                }
                 preview.ddl.mark_stale();
             }
         }
@@ -263,10 +293,20 @@ impl QueryWorkbench {
     }
 }
 
+/// Matches `view_plan::strip_trailing_semicolon`'s behavior: the view body
+/// (loaded from `pg_get_viewdef`, or hand-typed) commonly ends with `;`,
+/// which would otherwise land inside the wrapping derived-table SQL below.
+fn strip_trailing_semicolon(select_sql: &str) -> &str {
+    select_sql.strip_suffix(';').map_or(select_sql, str::trim_end)
+}
+
 /// `SELECT * FROM (<body>) LIMIT 50`, aliased so every dialect accepts the
 /// derived table.
 fn wrap_preview_sql(sql: &str) -> String {
-    format!("SELECT * FROM (\n{sql}\n) AS view_preview LIMIT 50")
+    format!(
+        "SELECT * FROM (\n{}\n) AS view_preview LIMIT 50",
+        strip_trailing_semicolon(sql.trim())
+    )
 }
 
 #[cfg(test)]

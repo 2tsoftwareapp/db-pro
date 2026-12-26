@@ -51,7 +51,16 @@ impl QueryWorkbench {
         })
     }
 
+    /// A row panel and the Export panel both show beside the grid; opening one closes the other
+    /// so they never stack side by side.
+    fn close_export_panel_for_row_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.export_panel_visible() {
+            self.close_export_panel(window, cx);
+        }
+    }
+
     pub(super) fn begin_table_preview_insert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_export_panel_for_row_panel(window, cx);
         let Some(preview) = self.preview_for_new_form() else {
             return;
         };
@@ -63,6 +72,7 @@ impl QueryWorkbench {
     }
 
     pub(super) fn begin_batch_insert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_export_panel_for_row_panel(window, cx);
         let Some(preview) = self.preview_for_new_form() else {
             return;
         };
@@ -74,6 +84,7 @@ impl QueryWorkbench {
     }
 
     pub(super) fn begin_rows_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_export_panel_for_row_panel(window, cx);
         let Some(preview) = self.preview_for_new_form() else {
             return;
         };

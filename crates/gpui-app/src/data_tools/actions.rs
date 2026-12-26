@@ -201,6 +201,11 @@ impl DataToolsPanel {
 
     pub(super) fn cancel_write(&mut self, cx: &mut Context<Self>) {
         self.pending_write = None;
+        // `prepare_apply_import` sets this before the confirmation card is even
+        // shown; if the user cancels here and later runs an unrelated write
+        // (e.g. a synthetic seed), `handle_write_completed` would otherwise
+        // still see this as an import and incorrectly reset the import wizard.
+        self.import_write_pending = false;
         self.notice = Some("Write cancelled — nothing was executed".to_owned());
         cx.notify();
     }

@@ -110,3 +110,22 @@ fn database_values_keep_their_full_text() {
     let bytes = CellValue::Bytes(vec![0, 255]);
     assert_eq!(ExportValue::from(&bytes).as_cell(), ExportCell::Bytes("\\x00ff"));
 }
+
+#[test]
+fn non_finite_floats_export_as_quoted_text_not_a_bare_json_or_sql_number() {
+    use crate::application::result_export::{cell_to_json_value, format_cell_sql_literal};
+
+    for float in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let cell_value = CellValue::Float64(float);
+        let value = ExportValue::from(&cell_value);
+        let cell = value.as_cell();
+        // Neither token is a valid bare JSON number; both must come back as a string.
+        assert_eq!(cell_to_json_value(&cell), serde_json::Value::String(float.to_string()));
+        // A bare NaN/inf token is not a valid SQL numeric literal either; quoting it lets the
+        // destination column's own cast (e.g. Postgres `'NaN'::float8`) parse it back.
+        assert_eq!(
+            format_cell_sql_literal(&cell, DriverType::Postgres),
+            format!("'{float}'")
+        );
+    }
+}

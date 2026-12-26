@@ -41,7 +41,9 @@ pub(super) fn matching_edge_indices(summary: &UiSchemaSummary, layout: &DiagramL
 fn edge_matches(summary: &UiSchemaSummary, edge: &RelationEdge, query: &str) -> bool {
     let source = &summary.table_details[edge.source_index];
     contains_ci(&edge.name, query)
+        || contains_ci(&source.schema, query)
         || contains_ci(&source.name, query)
+        || contains_ci(&edge.target_schema, query)
         || contains_ci(&edge.target_table, query)
         || edge.source_columns.iter().any(|column| contains_ci(column, query))
         || edge.target_columns.iter().any(|column| contains_ci(column, query))
@@ -71,8 +73,23 @@ fn node_matches(table: &UiTableSummary, query: &str) -> bool {
             .any(|key| contains_ci(&key.name, query) || contains_ci(&key.to_table, query))
 }
 
+/// Case-insensitive substring match. Does not assume `query` is already
+/// lowercased — `render_structured_list` happens to lowercase it first, but
+/// `matching_edge_indices`/`matching_node_indices` are also called directly
+/// from tests with arbitrary-case input.
+/// `schema.table.col` for a single column, `schema.table (col1, col2)` for a
+/// composite key — the bare dot-joined form reads ambiguously once there is
+/// more than one column (`schema.table.col1, col2` looks like the comma
+/// starts a second, unrelated value rather than naming one composite key).
+pub(super) fn qualified_columns(schema: &str, table: &str, columns: &[String]) -> String {
+    match columns {
+        [single] => format!("{schema}.{table}.{single}"),
+        _ => format!("{schema}.{table} ({})", columns.join(", ")),
+    }
+}
+
 fn contains_ci(value: &str, query: &str) -> bool {
-    value.to_ascii_lowercase().contains(query)
+    value.to_ascii_lowercase().contains(&query.to_ascii_lowercase())
 }
 
 /// `1 : 1` when the source FK columns are exactly the source table's primary key,
@@ -187,8 +204,25 @@ impl QueryWorkbench {
         indices: &[usize],
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let omitted_notice = (layout.omitted_edges > 0).then(|| {
+            div()
+                .px_2()
+                .py_1()
+                .text_size(tokens::text_caption())
+                .text_color(cx.theme().muted_foreground)
+                .child(format!(
+                    "{} relationship(s) omitted from the canvas layout — this list only shows the capped set.",
+                    layout.omitted_edges
+                ))
+                .into_any_element()
+        });
         if indices.is_empty() {
-            return empty_list_row("No relationships match this filter.", cx);
+            return div()
+                .flex()
+                .flex_col()
+                .children(omitted_notice)
+                .child(empty_list_row("No relationships match this filter.", cx))
+                .into_any_element();
         }
         let header = table_row(["Constraint", "Source (FK)", "Target (PK)", "Cardinality"], false, cx);
         let rows = indices.iter().map(|&edge_index| {
@@ -199,13 +233,8 @@ impl QueryWorkbench {
             table_row(
                 [
                     edge.name.clone(),
-                    format!("{}.{}.{}", source.schema, source.name, edge.source_columns.join(", ")),
-                    format!(
-                        "{}.{}.{}",
-                        edge.target_schema,
-                        edge.target_table,
-                        edge.target_columns.join(", ")
-                    ),
+                    qualified_columns(&source.schema, &source.name, &edge.source_columns),
+                    qualified_columns(&edge.target_schema, &edge.target_table, &edge.target_columns),
                     cardinality.to_owned(),
                 ],
                 is_selected,
@@ -219,7 +248,13 @@ impl QueryWorkbench {
             }))
             .into_any_element()
         });
-        div().flex().flex_col().child(header).children(rows).into_any_element()
+        div()
+            .flex()
+            .flex_col()
+            .children(omitted_notice)
+            .child(header)
+            .children(rows)
+            .into_any_element()
     }
 }
 

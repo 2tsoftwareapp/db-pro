@@ -149,7 +149,10 @@ impl QueryBuilderPanel {
     /// alone — only the matching plain selection is toggled.
     pub(super) fn toggle_column_tick(&mut self, table_alias: String, column: String, cx: &mut Context<Self>) {
         let existing = self.draft.columns.iter().position(|selected| {
-            selected.table_alias == table_alias && selected.column == column && selected.aggregate.is_none()
+            selected.table_alias == table_alias
+                && selected.column == column
+                && selected.aggregate.is_none()
+                && selected.alias.is_none()
         });
         match existing {
             Some(index) => {

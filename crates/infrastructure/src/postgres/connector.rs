@@ -1388,6 +1388,10 @@ impl DbConnector for PostgresConnector {
             tokio::time::timeout(TRANSACTION_PROBE_TIMEOUT, sqlx::query("SELECT 1").execute(&mut *conn)).await
         };
         let Ok(probe) = probe else {
+            // Dropping the `SELECT 1` future mid-flight can leave the connection's
+            // protocol stream desynchronized; never hand a wedged connection back
+            // to the held session.
+            lease.discard_if_abandoned();
             return Ok(SessionTransaction::Unknown);
         };
         let state = match probe {

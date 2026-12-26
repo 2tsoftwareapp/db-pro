@@ -112,12 +112,7 @@ impl GridSelection {
 
     /// The rows a bulk action is about: the ticked ones, otherwise those with a selected cell.
     pub(super) fn target_rows(&self) -> Vec<usize> {
-        if !self.checked.is_empty() {
-            return self.checked.iter().copied().collect();
-        }
-        let of_cells = self.cells.iter().map(|(row, _)| *row);
-        let rows: BTreeSet<usize> = self.rows.iter().copied().chain(of_cells).collect();
-        rows.into_iter().collect()
+        self.picked_rows().into_iter().collect()
     }
 
     pub(super) fn rows(&self) -> &BTreeSet<usize> {

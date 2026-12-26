@@ -410,7 +410,12 @@ fn view_objects(baseline: &UiSchemaSummary, current: &UiSchemaSummary, included:
                 ObjectCategory::Views,
                 included,
                 found,
-                |b, c| vec![row("Definition", b.definition.clone(), c.definition.clone())],
+                |b, c| {
+                    vec![
+                        row("Kind", format!("{:?}", b.kind), format!("{:?}", c.kind)),
+                        row("Definition", b.definition.clone(), c.definition.clone()),
+                    ]
+                },
                 |v| format!("{:?}", v.kind),
             )
         })
@@ -599,7 +604,7 @@ fn function_objects(baseline: &UiSchemaSummary, current: &UiSchemaSummary, inclu
             }
             build_object_diff(
                 object,
-                "Function",
+                k.2.clone(),
                 ObjectCategory::TriggersFunctions,
                 true,
                 found,
@@ -631,13 +636,14 @@ fn function_attribute_rows(
 /// presence — scope exclusion must never be read as a match or an absence.
 fn build_object_diff<T>(
     object: String,
-    kind: &'static str,
+    kind: impl Into<String>,
     category: ObjectCategory,
     included: bool,
     found: (Option<&T>, Option<&T>),
     attributes: impl FnOnce(&T, &T) -> Vec<AttributeRow>,
     summary: impl Fn(&T) -> String,
 ) -> ObjectDiff {
+    let kind = kind.into();
     if !included {
         return unknown_object(object, kind, category, found.0.is_some(), found.1.is_some());
     }
@@ -646,7 +652,7 @@ fn build_object_diff<T>(
             let rows = attributes(b, c);
             ObjectDiff {
                 object,
-                kind: kind.to_owned(),
+                kind,
                 category,
                 state: state_from_rows(&rows),
                 baseline: summary(b),
@@ -656,7 +662,7 @@ fn build_object_diff<T>(
         }
         (Some(b), None) => ObjectDiff {
             object,
-            kind: kind.to_owned(),
+            kind,
             category,
             state: DiffState::OnlyBaseline,
             baseline: summary(b),
@@ -665,7 +671,7 @@ fn build_object_diff<T>(
         },
         (None, Some(c)) => ObjectDiff {
             object,
-            kind: kind.to_owned(),
+            kind,
             category,
             state: DiffState::OnlyCandidate,
             baseline: "—".to_owned(),
