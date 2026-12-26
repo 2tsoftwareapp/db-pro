@@ -188,6 +188,8 @@ impl Render for QueryWorkbench {
         let discard_dialog = self.render_table_discard_overlay(cx);
         let go_to_line = self.render_go_to_line_overlay(cx);
         let rollback_dialog = super::recovery::render_rollback_dialog(self, cx);
+        let routines_browser = self.render_routines_browser_overlay(cx);
+        let routine_run_dialog = self.render_routine_run_overlay(cx);
 
         div()
             .relative()
@@ -202,6 +204,8 @@ impl Render for QueryWorkbench {
             .children(discard_dialog)
             .children(go_to_line)
             .children(rollback_dialog)
+            .children(routines_browser)
+            .children(routine_run_dialog)
     }
 }
 

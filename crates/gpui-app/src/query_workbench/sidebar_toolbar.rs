@@ -140,6 +140,12 @@ impl QueryWorkbench {
                     |this, window, cx| this.open_persistent_filter_patterns(window, cx),
                 ))
                 .separator()
+                .item(item(
+                    "Browse Routines…",
+                    LucideIcon::SquareFunction,
+                    |this, window, cx| this.open_routines_browser(window, cx),
+                ))
+                .separator()
                 .item(item("Schema Overview", LucideIcon::Network, |this, _, _| {
                     this.show_schema_overview = this.active_tab().query_schema.summary.is_some();
                 }))

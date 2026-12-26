@@ -121,6 +121,17 @@ pub const EXPLORER_MENU_WIDTH: f32 = 236.0;
 pub const EXPLORER_DIALOG_WIDTH: f32 = 480.0;
 pub const EXPLORER_DIALOG_SQL_HEIGHT: f32 = 160.0;
 
+// ── Routines (functions and procedures) ─────────────────────────────────────
+
+pub const ROUTINE_RUN_DIALOG_MAX_HEIGHT: f32 = 620.0;
+pub const ROUTINE_ARG_LABEL_WIDTH: f32 = 160.0;
+pub const ROUTINE_ARG_INPUT_WIDTH: f32 = 260.0;
+pub const ROUTINE_ARGS_LIST_MAX_HEIGHT: f32 = 220.0;
+pub const ROUTINE_RESULT_MAX_HEIGHT: f32 = 220.0;
+pub const ROUTINES_BROWSER_DIALOG_MAX_HEIGHT: f32 = 560.0;
+pub const ROUTINES_BROWSER_LIST_MIN_HEIGHT: f32 = 120.0;
+pub const ROUTINES_BROWSER_LIST_MAX_HEIGHT: f32 = 320.0;
+
 // ── Query editor layout ─────────────────────────────────────────────────────
 
 pub const QUERY_LIMIT_WIDTH: f32 = 116.0;

@@ -148,6 +148,42 @@ pub(crate) fn explorer_dialog_sql_height() -> Pixels {
     px(scale::EXPLORER_DIALOG_SQL_HEIGHT)
 }
 
+pub(crate) fn routine_run_dialog_max_height() -> Pixels {
+    px(scale::ROUTINE_RUN_DIALOG_MAX_HEIGHT)
+}
+
+pub(crate) fn routine_arg_label_width() -> Pixels {
+    px(scale::ROUTINE_ARG_LABEL_WIDTH)
+}
+
+pub(crate) fn routine_arg_input_width() -> Pixels {
+    px(scale::ROUTINE_ARG_INPUT_WIDTH)
+}
+
+pub(crate) fn routine_args_list_max_height() -> Pixels {
+    px(scale::ROUTINE_ARGS_LIST_MAX_HEIGHT)
+}
+
+pub(crate) fn routine_result_max_height() -> Pixels {
+    px(scale::ROUTINE_RESULT_MAX_HEIGHT)
+}
+
+pub(crate) fn routine_result_column_min_width() -> Pixels {
+    px(scale::QUERY_COLUMN_WIDTH)
+}
+
+pub(crate) fn routines_browser_dialog_max_height() -> Pixels {
+    px(scale::ROUTINES_BROWSER_DIALOG_MAX_HEIGHT)
+}
+
+pub(crate) fn routines_browser_list_min_height() -> Pixels {
+    px(scale::ROUTINES_BROWSER_LIST_MIN_HEIGHT)
+}
+
+pub(crate) fn routines_browser_list_max_height() -> Pixels {
+    px(scale::ROUTINES_BROWSER_LIST_MAX_HEIGHT)
+}
+
 pub(crate) fn radius_md() -> Pixels {
     px(scale::RADIUS_MD)
 }
