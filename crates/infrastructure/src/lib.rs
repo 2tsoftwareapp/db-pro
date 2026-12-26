@@ -7,6 +7,7 @@ pub mod mongodb;
 pub mod mysql;
 pub mod oracle;
 pub mod postgres;
+pub mod redis;
 pub mod secret;
 pub mod sqlite;
 pub mod sqlserver;
