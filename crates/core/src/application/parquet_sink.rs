@@ -19,7 +19,7 @@ use parquet::arrow::ArrowWriter;
 use parquet::basic::Compression;
 use parquet::file::properties::WriterProperties;
 
-use super::result_export::{ExportCell, ExportColumn};
+use super::result_export::{unique_json_keys, ExportCell, ExportColumn};
 use crate::domain::error::DbError;
 
 /// Rows buffered before a row group is flushed to the sink.
@@ -33,6 +33,24 @@ enum ColumnKind {
     Float64,
     Binary,
     Utf8,
+}
+
+/// Arrays, ranges and other composites arrive as text such as `{1,2,3}` or `[1,10)`, even though
+/// their type names contain `int`, `float`, `bool` or `bytea`.
+fn is_composite_type(lower: &str) -> bool {
+    lower.starts_with('_')
+        || ["[", "array", "range", "map(", "tuple(", "enum("]
+            .iter()
+            .any(|token| lower.contains(token))
+}
+
+/// Integers whose values can exceed `i64::MAX`.
+fn is_wide_int_type(lower: &str) -> bool {
+    let unsigned_big = lower.contains("unsigned") && (lower.contains("big") || lower.contains("int8"));
+    unsigned_big
+        || ["uint64", "ubigint", "int128", "hugeint", "int256"]
+            .iter()
+            .any(|token| lower.contains(token))
 }
 
 fn is_binary_type(lower: &str) -> bool {
@@ -52,6 +70,9 @@ impl ColumnKind {
     /// always safe since every cell this writer sees already has a canonical text form.
     fn infer(data_type: &str) -> Self {
         let lower = data_type.to_ascii_lowercase();
+        if is_composite_type(&lower) || is_wide_int_type(&lower) {
+            return Self::Utf8;
+        }
         if lower.contains("bool") {
             return Self::Bool;
         }
@@ -169,10 +190,10 @@ impl<W: Write + Send> ParquetSink<W> {
         // Always nullable, regardless of what the driver reports: a cell that doesn't fit the
         // column's locked type becomes NULL (see `ColumnBuilder::append`), which would violate
         // a non-nullable field even for a column the source database declares NOT NULL.
-        let fields: Vec<Field> = columns
-            .iter()
+        let fields: Vec<Field> = unique_json_keys(columns)
+            .into_iter()
             .zip(&kinds)
-            .map(|(column, kind)| Field::new(column.name, kind.arrow_type(), true))
+            .map(|(name, kind)| Field::new(name, kind.arrow_type(), true))
             .collect();
         let schema: SchemaRef = Arc::new(Schema::new(fields));
         let props = WriterProperties::builder().set_compression(Compression::SNAPPY).build();

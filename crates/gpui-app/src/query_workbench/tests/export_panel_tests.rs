@@ -187,3 +187,13 @@ fn a_complete_table_export_waits_for_an_open_transaction() {
     assert!(outside_transaction(source.clone(), false).is_ok());
     assert_eq!(outside_transaction(source, true).err(), Some(OPEN_TRANSACTION));
 }
+
+#[test]
+fn parquet_is_offered_but_has_no_text_preview() {
+    use super::super::export::WORKBENCH_EXPORT_FORMATS;
+
+    assert_eq!(preview(ExportFormat::Parquet), None);
+    for format in [ExportFormat::Ndjson, ExportFormat::Parquet] {
+        assert!(WORKBENCH_EXPORT_FORMATS.contains(&format), "{format:?}");
+    }
+}

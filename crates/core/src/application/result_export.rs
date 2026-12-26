@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::HashSet;
 
 use crate::application::delimited_transfer::{guard_csv_field_with, DelimitedSafety};
 use crate::application::driver_dialect::{driver_type_from_name, DriverDialect};
@@ -314,17 +314,17 @@ fn write_excel_number(
 }
 
 pub fn unique_json_keys(columns: &[ExportColumn<'_>]) -> Vec<String> {
-    let mut seen: HashMap<&str, usize> = HashMap::new();
+    let mut used: HashSet<String> = HashSet::new();
     columns
         .iter()
         .map(|column| {
-            let count = seen.entry(column.name).or_insert(0);
-            *count += 1;
-            if *count == 1 {
-                column.name.to_owned()
-            } else {
-                format!("{}_{}", column.name, count)
+            let mut key = column.name.to_owned();
+            let mut suffix = 1;
+            while !used.insert(key.clone()) {
+                suffix += 1;
+                key = format!("{}_{}", column.name, suffix);
             }
+            key
         })
         .collect()
 }
