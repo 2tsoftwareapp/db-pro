@@ -171,6 +171,35 @@ fn sqlite_does_not_require_host_port_username() {
 }
 
 #[test]
+fn duckdb_does_not_require_host_port_username() {
+    let config = ConnectionConfig {
+        name: "local-duckdb".into(),
+        host: "".into(),
+        port: 0,
+        database: "/tmp/test.duckdb".into(),
+        username: "".into(),
+        driver: DriverType::DuckDb,
+        ssl_mode: SslMode::Disable,
+        ssh_tunnel: None,
+        ssh_profile_id: None,
+        ssl_root_cert_path: None,
+        ssl_client_cert_path: None,
+        ssl_client_key_path: None,
+        query_timeout_ms: 30_000,
+        max_rows: 500,
+        color: None,
+        tags: vec![],
+        group: None,
+        favorite: false,
+        environment: Default::default(),
+        readonly: false,
+        create_if_missing: false,
+        mongo: None,
+    };
+    assert!(config.validate().is_ok());
+}
+
+#[test]
 fn sqlite_rejects_ssh_tunnel_configuration() {
     let mut config = ConnectionConfig {
         name: "local-db".into(),

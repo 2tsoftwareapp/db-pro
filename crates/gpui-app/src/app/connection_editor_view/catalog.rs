@@ -17,17 +17,18 @@ use crate::connection_editor::{ConnectionEditor, DriverGroup};
 
 use super::parts::{tile, TileKind};
 
-pub(super) const DIALOG_DRIVERS: [(&str, UiDriver); 6] = [
+pub(super) const DIALOG_DRIVERS: [(&str, UiDriver); 7] = [
     ("PostgreSQL", UiDriver::Postgres),
     ("MySQL / MariaDB", UiDriver::Mysql),
     ("SQLite", UiDriver::Sqlite),
     ("Microsoft SQL Server", UiDriver::SqlServer),
     ("Oracle", UiDriver::Oracle),
     ("MongoDB", UiDriver::MongoDb),
+    ("DuckDB", UiDriver::DuckDb),
 ];
 
 const GROUPS: [(DriverGroup, &str); 3] = [
-    (DriverGroup::All, "All 6"),
+    (DriverGroup::All, "All 7"),
     (DriverGroup::Sql, "SQL"),
     (DriverGroup::NoSql, "NoSQL"),
 ];
@@ -40,6 +41,7 @@ pub(super) fn driver_key(driver: UiDriver) -> &'static str {
         UiDriver::Sqlite => "sqlite",
         UiDriver::Oracle => "oracle",
         UiDriver::MongoDb => "mongodb",
+        UiDriver::DuckDb => "duckdb",
     }
 }
 
@@ -203,7 +205,7 @@ pub(super) fn driver_icon(driver: UiDriver) -> LucideIcon {
     match driver {
         UiDriver::Postgres => LucideIcon::Rows3,
         UiDriver::Mysql | UiDriver::SqlServer => LucideIcon::Server,
-        UiDriver::Sqlite | UiDriver::Oracle => LucideIcon::Database,
+        UiDriver::Sqlite | UiDriver::Oracle | UiDriver::DuckDb => LucideIcon::Database,
         UiDriver::MongoDb => LucideIcon::Leaf,
     }
 }

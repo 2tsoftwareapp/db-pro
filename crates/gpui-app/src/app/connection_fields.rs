@@ -15,17 +15,20 @@ pub(super) fn field_visible(key: FieldKey, draft: &UiConnectionDraft) -> bool {
     match key {
         FieldKey::Name | FieldKey::Database | FieldKey::Group | FieldKey::Tags => true,
         FieldKey::MongoUri => draft.driver == UiDriver::MongoDb,
-        FieldKey::Host | FieldKey::Port => !matches!(draft.driver, UiDriver::Sqlite | UiDriver::MongoDb),
-        FieldKey::Username | FieldKey::Password => draft.driver != UiDriver::Sqlite,
+        FieldKey::Host | FieldKey::Port => {
+            !matches!(draft.driver, UiDriver::Sqlite | UiDriver::DuckDb | UiDriver::MongoDb)
+        }
+        FieldKey::Username | FieldKey::Password => !matches!(draft.driver, UiDriver::Sqlite | UiDriver::DuckDb),
         FieldKey::SshHost
         | FieldKey::SshPort
         | FieldKey::SshUser
         | FieldKey::SshPrivateKey
         | FieldKey::SshProfileId => {
-            !matches!(draft.driver, UiDriver::Sqlite | UiDriver::MongoDb) && draft.ssh_tunnel_enabled
+            !matches!(draft.driver, UiDriver::Sqlite | UiDriver::DuckDb | UiDriver::MongoDb) && draft.ssh_tunnel_enabled
         }
         FieldKey::SslRootCertPath | FieldKey::SslClientCertPath | FieldKey::SslClientKeyPath => {
-            !matches!(draft.driver, UiDriver::Sqlite | UiDriver::MongoDb) && draft.ssl_mode != UiSslMode::Disable
+            !matches!(draft.driver, UiDriver::Sqlite | UiDriver::DuckDb | UiDriver::MongoDb)
+                && draft.ssl_mode != UiSslMode::Disable
         }
         FieldKey::CloudPreset | FieldKey::CloudSnippet | FieldKey::CloudGuidance => {
             matches!(draft.driver, UiDriver::Postgres | UiDriver::Mysql)
@@ -133,7 +136,7 @@ pub(super) fn validate_connection_draft(draft: &UiConnectionDraft) -> Result<(),
             return Err("MongoDB URI credentials differ from the separate fields".into());
         }
     }
-    if !matches!(draft.driver, UiDriver::Sqlite | UiDriver::MongoDb) {
+    if !matches!(draft.driver, UiDriver::Sqlite | UiDriver::DuckDb | UiDriver::MongoDb) {
         if draft.host.trim().is_empty() {
             return Err("Host is required".to_owned());
         }

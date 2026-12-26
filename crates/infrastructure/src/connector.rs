@@ -11,6 +11,7 @@ use db_pro_core::ports::{
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::duckdb::connector::DuckDbConnector;
 use crate::mongodb::connector::MongoDbConnector;
 use crate::mysql::connector::MySqlConnector;
 use crate::oracle::connector::OracleConnector;
@@ -63,6 +64,26 @@ impl ProviderFactory for SqliteFactory {
 
     async fn test_connection(&self, config: &ConnectionConfig, password: &str) -> Result<(), DbError> {
         SQLiteConnector::new().test_connection(config, password).await
+    }
+}
+
+struct DuckDbFactory;
+#[async_trait]
+impl ProviderFactory for DuckDbFactory {
+    fn driver(&self) -> db_pro_core::domain::connection::DriverType {
+        db_pro_core::domain::connection::DriverType::DuckDb
+    }
+
+    fn capabilities(&self, _config: &ConnectionConfig) -> DatabaseCapabilities {
+        DatabaseCapabilities::duckdb()
+    }
+
+    fn build(&self) -> Box<dyn DbConnector> {
+        Box::new(DuckDbConnector::new())
+    }
+
+    async fn test_connection(&self, config: &ConnectionConfig, password: &str) -> Result<(), DbError> {
+        DuckDbConnector::new().test_connection(config, password).await
     }
 }
 
@@ -187,6 +208,10 @@ impl CompositeConnector {
         factories.insert(
             db_pro_core::domain::connection::DriverType::Oracle,
             Box::new(OracleFactory),
+        );
+        factories.insert(
+            db_pro_core::domain::connection::DriverType::DuckDb,
+            Box::new(DuckDbFactory),
         );
 
         Self {
@@ -339,7 +364,7 @@ impl DbConnector for CompositeConnector {
         if config.is_production()
             && !matches!(
                 config.driver,
-                DriverType::Postgres | DriverType::Mysql | DriverType::SQLite
+                DriverType::Postgres | DriverType::Mysql | DriverType::SQLite | DriverType::DuckDb
             )
         {
             return Err(DbError::Unsupported(

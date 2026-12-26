@@ -11,6 +11,81 @@ impl DatabaseCapabilities {
             DriverType::SqlServer => Self::sql_server(),
             DriverType::Oracle => Self::oracle(),
             DriverType::MongoDb => Self::mongodb(),
+            DriverType::DuckDb => Self::duckdb(),
+        }
+    }
+
+    /// DuckDB (embedded/file analytics engine).
+    pub fn duckdb() -> Self {
+        Self {
+            driver: DriverType::DuckDb,
+            query: Self::duckdb_query(),
+            schema: Self::duckdb_schema(),
+            data: Self::duckdb_data(),
+            features: Self::duckdb_features(),
+        }
+    }
+
+    fn duckdb_query() -> QueryCapabilities {
+        QueryCapabilities {
+            multi_statement: true,
+            explain: true,
+            cancel: true,
+            parameters: true,
+            numbered_parameters: false,
+            positional_parameters: true,
+            ilike: true,
+            glob: true,
+            max_rows_limit: None,
+        }
+    }
+
+    fn duckdb_schema() -> SchemaCapabilities {
+        SchemaCapabilities {
+            schemas: true,
+            alter_column_type: false,
+            add_column: true,
+            drop_column: true,
+            rename_column: true,
+            transactional_ddl: true,
+            foreign_keys: true,
+            indexes: true,
+            triggers: false,
+            trigger_enable_disable: false,
+            views: true,
+            functions: false,
+            sequences: true,
+            enum_types: true,
+            rename_objects: false,
+            routine_debug: false,
+        }
+    }
+
+    fn duckdb_data() -> DataCapabilities {
+        DataCapabilities {
+            insert: true,
+            update: true,
+            delete: true,
+            composite_pk: true,
+            no_pk_tables: true,
+            json_type: true,
+            uuid_type: true,
+            blob_type: true,
+            array_types: true,
+            generated_columns: true,
+        }
+    }
+
+    fn duckdb_features() -> FeatureCapabilities {
+        FeatureCapabilities {
+            server_sessions: false,
+            partitions: false,
+            tablespaces: false,
+            object_dependencies: false,
+            ssh_tunnel: false,
+            backup: false,
+            schema_diff: false,
+            data_diff: false,
         }
     }
 

@@ -101,7 +101,10 @@ pub(super) fn field(
     }
     let driver = editor.template.driver;
     let browsable = match key {
-        FieldKey::Database => driver == db_pro_protocol::UiDriver::Sqlite,
+        FieldKey::Database => matches!(
+            driver,
+            db_pro_protocol::UiDriver::Sqlite | db_pro_protocol::UiDriver::DuckDb
+        ),
         FieldKey::SshPrivateKey
         | FieldKey::SslRootCertPath
         | FieldKey::SslClientCertPath

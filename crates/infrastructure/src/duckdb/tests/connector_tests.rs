@@ -1,0 +1,228 @@
+use super::*;
+use db_pro_core::domain::connection::{ConnectionConfig, DriverType};
+use db_pro_core::domain::query::QueryParam;
+
+fn memory_config() -> ConnectionConfig {
+    ConnectionConfig {
+        driver: DriverType::DuckDb,
+        database: ":memory:".to_owned(),
+        ..ConnectionConfig::default()
+    }
+}
+
+#[tokio::test]
+async fn connect_runs_a_query_and_disconnects_cleanly() {
+    let connector = DuckDbConnector::new();
+    let handle = connector.connect(&memory_config(), "").await.expect("connect");
+
+    let result = connector
+        .query(&handle, "SELECT 1 AS n, 'hi' AS s", &[])
+        .await
+        .expect("query");
+    assert_eq!(result.row_count, 1);
+    assert_eq!(result.columns.len(), 2);
+    assert_eq!(result.rows[0].0[0], CellValue::Int64(1));
+    assert_eq!(result.rows[0].0[1], CellValue::Text("hi".to_owned()));
+
+    connector.disconnect(&handle).await.expect("disconnect");
+    let error = connector
+        .query(&handle, "SELECT 1", &[])
+        .await
+        .expect_err("handle is gone");
+    assert!(matches!(error, DbError::ConnectionFailed(_)));
+}
+
+#[tokio::test]
+async fn test_connection_never_leaves_a_handle_behind() {
+    let connector = DuckDbConnector::new();
+    connector
+        .test_connection(&memory_config(), "")
+        .await
+        .expect("ping succeeds");
+}
+
+#[tokio::test]
+async fn test_connection_rejects_an_empty_database() {
+    let connector = DuckDbConnector::new();
+    let mut config = memory_config();
+    config.database = "  ".to_owned();
+    let error = connector
+        .test_connection(&config, "")
+        .await
+        .expect_err("empty path rejected");
+    assert!(matches!(error, DbError::ConnectionFailed(_)));
+}
+
+#[tokio::test]
+async fn execute_bound_params_round_trips_through_query() {
+    let connector = DuckDbConnector::new();
+    let handle = connector.connect(&memory_config(), "").await.expect("connect");
+
+    connector
+        .execute(&handle, "CREATE TABLE widgets (id BIGINT, name TEXT)", &[])
+        .await
+        .expect("create table");
+    let affected = connector
+        .execute(
+            &handle,
+            "INSERT INTO widgets VALUES (?, ?)",
+            &[QueryParam::Int64(1), QueryParam::Text("gizmo".to_owned())],
+        )
+        .await
+        .expect("insert");
+    assert_eq!(affected, 1);
+
+    let result = connector
+        .query(
+            &handle,
+            "SELECT id, name FROM widgets WHERE id = ?",
+            &[QueryParam::Int64(1)],
+        )
+        .await
+        .expect("select");
+    assert_eq!(result.row_count, 1);
+    assert_eq!(result.rows[0].0[0], CellValue::Int64(1));
+    assert_eq!(result.rows[0].0[1], CellValue::Text("gizmo".to_owned()));
+}
+
+#[tokio::test]
+async fn execute_batch_rolls_back_atomically_on_a_later_failure() {
+    let connector = DuckDbConnector::new();
+    let handle = connector.connect(&memory_config(), "").await.expect("connect");
+    connector
+        .execute(&handle, "CREATE TABLE widgets (id BIGINT PRIMARY KEY)", &[])
+        .await
+        .expect("create table");
+
+    let statements = vec![
+        "INSERT INTO widgets VALUES (1)".to_owned(),
+        "INSERT INTO widgets VALUES (1)".to_owned(), // duplicate PK fails
+    ];
+    connector
+        .execute_batch(&handle, &statements)
+        .await
+        .expect_err("second statement violates the primary key");
+
+    let result = connector
+        .query(&handle, "SELECT COUNT(*) FROM widgets", &[])
+        .await
+        .expect("count");
+    assert_eq!(
+        result.rows[0].0[0],
+        CellValue::Int64(0),
+        "the whole batch must be rolled back"
+    );
+}
+
+#[tokio::test]
+async fn execute_transaction_mixes_reads_and_writes_and_commits() {
+    let connector = DuckDbConnector::new();
+    let handle = connector.connect(&memory_config(), "").await.expect("connect");
+    connector
+        .execute(&handle, "CREATE TABLE widgets (id BIGINT)", &[])
+        .await
+        .expect("create table");
+
+    let statements = vec![
+        "INSERT INTO widgets VALUES (1)".to_owned(),
+        "SELECT COUNT(*) FROM widgets".to_owned(),
+    ];
+    let results = connector
+        .execute_transaction(&handle, &statements, &[false, true])
+        .await
+        .expect("transaction succeeds");
+
+    assert_eq!(results.len(), 2);
+    match &results[1] {
+        TransactionStatementResult::Query(result) => {
+            assert_eq!(result.rows[0].0[0], CellValue::Int64(1));
+        }
+        other => panic!("expected a query result, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn introspect_reports_tables_columns_and_primary_keys() {
+    let connector = DuckDbConnector::new();
+    let handle = connector.connect(&memory_config(), "").await.expect("connect");
+    connector
+        .execute(
+            &handle,
+            "CREATE TABLE widgets (id BIGINT PRIMARY KEY, name TEXT NOT NULL)",
+            &[],
+        )
+        .await
+        .expect("create table");
+
+    let introspected = connector.introspect(&handle).await.expect("introspect");
+    assert!(introspected.tables.iter().any(|t| t.name == "widgets"));
+    let columns: Vec<_> = introspected
+        .columns
+        .iter()
+        .filter(|c| c.name == "id" || c.name == "name")
+        .collect();
+    assert_eq!(columns.len(), 2);
+    assert!(columns.iter().all(|c| c.table_name == "widgets" && c.schema == "main"));
+    assert!(introspected
+        .primary_keys
+        .iter()
+        .any(|pk| pk.table_name == "widgets" && pk.columns == ["id"]));
+}
+
+#[tokio::test]
+async fn explain_returns_a_plan_without_running_the_query() {
+    let connector = DuckDbConnector::new();
+    let handle = connector.connect(&memory_config(), "").await.expect("connect");
+    connector
+        .execute(&handle, "CREATE TABLE widgets (id BIGINT)", &[])
+        .await
+        .expect("create table");
+
+    let plan = connector
+        .explain(&handle, "SELECT * FROM widgets", &[], false)
+        .await
+        .expect("explain");
+    let lines = plan["plan"].as_array().expect("plan array");
+    assert!(!lines.is_empty());
+
+    let count = connector
+        .query(&handle, "SELECT COUNT(*) FROM widgets", &[])
+        .await
+        .expect("count");
+    assert_eq!(
+        count.rows[0].0[0],
+        CellValue::Int64(0),
+        "EXPLAIN must not have run the query"
+    );
+}
+
+#[tokio::test]
+async fn cancel_interrupts_a_long_running_query_on_another_task() {
+    let connector = std::sync::Arc::new(DuckDbConnector::new());
+    let handle = connector.connect(&memory_config(), "").await.expect("connect");
+
+    let running = std::sync::Arc::clone(&connector);
+    let running_handle = handle;
+    let task = tokio::spawn(async move {
+        running
+            .query(
+                &running_handle,
+                "SELECT count(*) FROM range(100000000) t1, range(100) t2",
+                &[],
+            )
+            .await
+    });
+
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    connector.cancel(&handle).await.expect("cancel");
+
+    let outcome = task.await.expect("join");
+    assert!(outcome.is_err(), "the interrupted query must fail, not succeed");
+
+    // The same connection must still be usable after an interrupted query.
+    let result = connector
+        .query(&handle, "SELECT 1", &[])
+        .await
+        .expect("connection survives an interrupt");
+    assert_eq!(result.rows[0].0[0], CellValue::Int64(1));
+}

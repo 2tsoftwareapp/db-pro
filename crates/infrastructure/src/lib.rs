@@ -1,5 +1,6 @@
 pub mod backup;
 pub mod connector;
+pub mod duckdb;
 pub mod error;
 pub mod meta;
 pub mod mongodb;

@@ -543,6 +543,7 @@ fn map_core_driver(driver: DriverType) -> UiDriver {
         DriverType::Oracle => UiDriver::Oracle,
         DriverType::SQLite => UiDriver::Sqlite,
         DriverType::MongoDb => UiDriver::MongoDb,
+        DriverType::DuckDb => UiDriver::DuckDb,
     }
 }
 
@@ -554,5 +555,6 @@ fn driver_name_for_ui(driver: UiDriver) -> &'static str {
         UiDriver::Oracle => "Oracle",
         UiDriver::Sqlite => "SQLite",
         UiDriver::MongoDb => "MongoDB",
+        UiDriver::DuckDb => "DuckDB",
     }
 }

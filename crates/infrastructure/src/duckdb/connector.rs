@@ -1,0 +1,477 @@
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
+use db_pro_core::domain::connection::{ConnectionConfig, ConnectionHandle};
+use db_pro_core::domain::error::DbError;
+use db_pro_core::domain::query::{CellValue, ColumnMeta, QueryParam, QueryResult, Row};
+use db_pro_core::domain::schema::{Column as SchemaColumn, IntrospectResult, PrimaryKey, Schema, Table, View};
+use db_pro_core::ports::{
+    DbConnector, SqlDialect, TransactionFailure, TransactionFailureOutcome, TransactionFailurePhase,
+    TransactionStatementResult,
+};
+use duckdb::types::Value as DuckValue;
+use duckdb::{params_from_iter, Connection};
+
+pub(super) struct DuckDbDialect;
+impl SqlDialect for DuckDbDialect {
+    fn placeholder(&self, _index: usize) -> String {
+        "?".to_owned()
+    }
+    fn quote_identifier(&self, name: &str) -> String {
+        format!("\"{}\"", name.replace('"', "\"\""))
+    }
+}
+
+struct ActiveConnection {
+    conn: Arc<Mutex<Connection>>,
+    interrupt: Arc<duckdb::InterruptHandle>,
+}
+
+pub struct DuckDbConnector {
+    connections: std::sync::RwLock<HashMap<u64, ActiveConnection>>,
+    next_id: AtomicU64,
+}
+
+impl Default for DuckDbConnector {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl DuckDbConnector {
+    pub fn new() -> Self {
+        Self {
+            connections: std::sync::RwLock::new(HashMap::new()),
+            next_id: AtomicU64::new(1),
+        }
+    }
+
+    fn get(&self, handle: &ConnectionHandle) -> Result<Arc<Mutex<Connection>>, DbError> {
+        self.connections
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&handle.0)
+            .map(|active| active.conn.clone())
+            .ok_or_else(|| DbError::ConnectionFailed(format!("unknown DuckDB connection handle {}", handle.0)))
+    }
+
+    fn get_interrupt(&self, handle: &ConnectionHandle) -> Result<Arc<duckdb::InterruptHandle>, DbError> {
+        self.connections
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&handle.0)
+            .map(|active| active.interrupt.clone())
+            .ok_or_else(|| DbError::ConnectionFailed(format!("unknown DuckDB connection handle {}", handle.0)))
+    }
+
+    /// Runs a blocking DuckDB operation off the async runtime's worker threads.
+    async fn with_conn<F, T>(&self, handle: &ConnectionHandle, f: F) -> Result<T, DbError>
+    where
+        F: FnOnce(&Connection) -> Result<T, DbError> + Send + 'static,
+        T: Send + 'static,
+    {
+        let conn = self.get(handle)?;
+        tokio::task::spawn_blocking(move || {
+            let guard = conn.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            f(&guard)
+        })
+        .await
+        .map_err(|error| DbError::ConnectionFailed(format!("DuckDB task panicked: {error}")))?
+    }
+}
+
+/// `":memory:"`/`"memory:"` opens an in-memory session; anything else is a file path.
+fn open_connection(database: &str) -> Result<Connection, DbError> {
+    let database = database.trim();
+    if database.is_empty() {
+        return Err(DbError::ConnectionFailed(
+            "DuckDB database path is empty; choose a file or select in-memory explicitly".into(),
+        ));
+    }
+    if database.eq_ignore_ascii_case(":memory:") || database.eq_ignore_ascii_case("memory:") {
+        return Connection::open_in_memory().map_err(|error| DbError::ConnectionFailed(format!("{error}")));
+    }
+    Connection::open(database).map_err(|error| DbError::ConnectionFailed(format!("{error}")))
+}
+
+fn query_param_to_value(param: &QueryParam) -> DuckValue {
+    match param {
+        QueryParam::Null => DuckValue::Null,
+        QueryParam::Bool(value) => DuckValue::Boolean(*value),
+        QueryParam::Int64(value) => DuckValue::BigInt(*value),
+        QueryParam::Float64(value) => DuckValue::Double(*value),
+        QueryParam::Decimal(value)
+        | QueryParam::Text(value)
+        | QueryParam::Uuid(value)
+        | QueryParam::DateTime(value)
+        | QueryParam::Time(value)
+        | QueryParam::Interval(value)
+        | QueryParam::Inet(value) => DuckValue::Text(value.clone()),
+        QueryParam::Bytes(value) => DuckValue::Blob(value.clone()),
+        QueryParam::Json(value) => DuckValue::Text(value.to_string()),
+    }
+}
+
+fn duck_value_to_cell(value: DuckValue) -> CellValue {
+    match value {
+        DuckValue::Null => CellValue::Null,
+        DuckValue::Boolean(value) => CellValue::Bool(value),
+        DuckValue::TinyInt(v) => CellValue::Int64(v.into()),
+        DuckValue::SmallInt(v) => CellValue::Int64(v.into()),
+        DuckValue::Int(v) => CellValue::Int64(v.into()),
+        DuckValue::BigInt(v) => CellValue::Int64(v),
+        DuckValue::HugeInt(v) => CellValue::Text(v.to_string()),
+        DuckValue::UTinyInt(v) => CellValue::Int64(v.into()),
+        DuckValue::USmallInt(v) => CellValue::Int64(v.into()),
+        DuckValue::UInt(v) => CellValue::Int64(v.into()),
+        DuckValue::UBigInt(v) => i64::try_from(v)
+            .map(CellValue::Int64)
+            .unwrap_or_else(|_| CellValue::Text(v.to_string())),
+        DuckValue::UHugeInt(v) => CellValue::Text(v.to_string()),
+        DuckValue::Float(v) => CellValue::Float64(v.into()),
+        DuckValue::Double(v) => CellValue::Float64(v),
+        DuckValue::Decimal(v) => CellValue::Decimal(v.to_string()),
+        DuckValue::Timestamp(_, _) => CellValue::Timestamp(format!("{value:?}")),
+        DuckValue::Text(v) => CellValue::Text(v),
+        DuckValue::Blob(v) => CellValue::Bytes(v),
+        DuckValue::Geometry(v) => CellValue::Bytes(v),
+        DuckValue::Date32(_) => CellValue::Date(format!("{value:?}")),
+        DuckValue::Time64(_, _) => CellValue::Time(format!("{value:?}")),
+        DuckValue::Interval { .. } => CellValue::Interval(format!("{value:?}")),
+        DuckValue::List(_)
+        | DuckValue::Enum(_)
+        | DuckValue::Struct(_)
+        | DuckValue::Array(_)
+        | DuckValue::Map(_)
+        | DuckValue::Union(_) => CellValue::Text(format!("{value:?}")),
+        // `duckdb::types::Value` is `#[non_exhaustive]`; any future variant falls back to Text.
+        _ => CellValue::Text(format!("{value:?}")),
+    }
+}
+
+fn run_query(conn: &Connection, sql: &str, params: &[QueryParam]) -> Result<QueryResult, DbError> {
+    let started = std::time::Instant::now();
+    let mut statement = conn
+        .prepare(sql)
+        .map_err(|error| DbError::QuerySyntax(format!("{error}")))?;
+    let bind_values: Vec<DuckValue> = params.iter().map(query_param_to_value).collect();
+    let mut rows_handle = statement
+        .query(params_from_iter(bind_values))
+        .map_err(|error| DbError::QueryFailed(format!("{error}")))?;
+    let column_names = rows_handle.as_ref().map(|stmt| stmt.column_names()).unwrap_or_default();
+
+    let mut rows = Vec::new();
+    while let Some(row) = rows_handle
+        .next()
+        .map_err(|error| DbError::QueryFailed(format!("{error}")))?
+    {
+        let mut cells = Vec::with_capacity(column_names.len());
+        for index in 0..column_names.len() {
+            let value: DuckValue = row
+                .get(index)
+                .map_err(|error| DbError::QueryFailed(format!("{error}")))?;
+            cells.push(duck_value_to_cell(value));
+        }
+        rows.push(Row(cells));
+    }
+
+    let columns = column_names
+        .into_iter()
+        .map(|name| ColumnMeta {
+            name,
+            data_type: String::new(),
+            nullable: true,
+        })
+        .collect();
+    let row_count = rows.len() as u64;
+    Ok(QueryResult {
+        columns,
+        rows,
+        row_count,
+        duration_ms: started.elapsed().as_millis() as u64,
+    })
+}
+
+fn introspect_schemas(conn: &Connection) -> Result<Vec<Schema>, DbError> {
+    let mut stmt = conn
+        .prepare("SELECT schema_name FROM duckdb_schemas() WHERE NOT internal AND schema_name != 'pg_catalog'")
+        .map_err(|error| DbError::IntrospectionFailed(format!("{error}")))?;
+    Ok(stmt
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(|error| DbError::IntrospectionFailed(format!("{error}")))?
+        .filter_map(|r| r.ok())
+        .map(|name| Schema { name })
+        .collect())
+}
+
+fn introspect_tables(conn: &Connection) -> Result<Vec<Table>, DbError> {
+    let mut stmt = conn
+        .prepare("SELECT schema_name, table_name, estimated_size FROM duckdb_tables() WHERE NOT internal")
+        .map_err(|error| DbError::IntrospectionFailed(format!("{error}")))?;
+    Ok(stmt
+        .query_map([], |row| {
+            Ok(Table {
+                schema: row.get::<_, String>(0)?,
+                name: row.get::<_, String>(1)?,
+                row_count: row.get::<_, Option<i64>>(2)?.map(|n| n.max(0) as u64),
+            })
+        })
+        .map_err(|error| DbError::IntrospectionFailed(format!("{error}")))?
+        .filter_map(|r| r.ok())
+        .collect())
+}
+
+fn introspect_views(conn: &Connection) -> Result<Vec<View>, DbError> {
+    let mut stmt = conn
+        .prepare("SELECT schema_name, view_name, sql FROM duckdb_views() WHERE NOT internal")
+        .map_err(|error| DbError::IntrospectionFailed(format!("{error}")))?;
+    Ok(stmt
+        .query_map([], |row| {
+            Ok(View {
+                schema: row.get::<_, String>(0)?,
+                name: row.get::<_, String>(1)?,
+                definition: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                kind: Default::default(),
+            })
+        })
+        .map_err(|error| DbError::IntrospectionFailed(format!("{error}")))?
+        .filter_map(|r| r.ok())
+        .collect())
+}
+
+fn introspect_columns(conn: &Connection) -> Result<Vec<SchemaColumn>, DbError> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT schema_name, table_name, column_name, column_index, data_type, is_nullable, column_default \
+             FROM duckdb_columns() WHERE NOT internal ORDER BY table_name, column_index",
+        )
+        .map_err(|error| DbError::IntrospectionFailed(format!("{error}")))?;
+    Ok(stmt
+        .query_map([], |row| {
+            Ok(SchemaColumn {
+                schema: row.get(0)?,
+                table_name: row.get(1)?,
+                name: row.get(2)?,
+                ordinal: row.get::<_, i64>(3)? as usize,
+                data_type: row.get(4)?,
+                nullable: row.get(5)?,
+                default: row.get(6)?,
+                is_primary_key: false,
+                is_unique: false,
+                ..Default::default()
+            })
+        })
+        .map_err(|error| DbError::IntrospectionFailed(format!("{error}")))?
+        .filter_map(|r| r.ok())
+        .collect())
+}
+
+fn introspect_primary_keys(conn: &Connection) -> Result<Vec<PrimaryKey>, DbError> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT schema_name, table_name, constraint_name, array_to_string(constraint_column_names, ',') \
+             FROM duckdb_constraints() WHERE constraint_type = 'PRIMARY KEY'",
+        )
+        .map_err(|error| DbError::IntrospectionFailed(format!("{error}")))?;
+    Ok(stmt
+        .query_map([], |row| {
+            let joined_columns: String = row.get::<_, Option<String>>(3)?.unwrap_or_default();
+            Ok(PrimaryKey {
+                schema: row.get::<_, String>(0)?,
+                table_name: row.get::<_, String>(1)?,
+                constraint_name: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                columns: joined_columns
+                    .split(',')
+                    .filter(|c| !c.is_empty())
+                    .map(str::to_owned)
+                    .collect(),
+            })
+        })
+        .map_err(|error| DbError::IntrospectionFailed(format!("{error}")))?
+        .filter_map(|r| r.ok())
+        .collect())
+}
+
+#[async_trait]
+impl DbConnector for DuckDbConnector {
+    async fn connect(&self, config: &ConnectionConfig, _password: &str) -> Result<ConnectionHandle, DbError> {
+        let database = config.database.clone();
+        let conn = tokio::task::spawn_blocking(move || open_connection(&database))
+            .await
+            .map_err(|error| DbError::ConnectionFailed(format!("DuckDB task panicked: {error}")))??;
+        let interrupt = conn.interrupt_handle();
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst);
+        self.connections
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(
+                id,
+                ActiveConnection {
+                    conn: Arc::new(Mutex::new(conn)),
+                    interrupt,
+                },
+            );
+        Ok(ConnectionHandle::new(id))
+    }
+
+    async fn disconnect(&self, handle: &ConnectionHandle) -> Result<(), DbError> {
+        self.connections
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&handle.0);
+        Ok(())
+    }
+
+    async fn test_connection(&self, config: &ConnectionConfig, _password: &str) -> Result<(), DbError> {
+        let database = config.database.clone();
+        tokio::task::spawn_blocking(move || {
+            let conn = open_connection(&database)?;
+            conn.execute("SELECT 1", [])
+                .map_err(|error| DbError::ConnectionFailed(format!("{error}")))?;
+            Ok(())
+        })
+        .await
+        .map_err(|error| DbError::ConnectionFailed(format!("DuckDB task panicked: {error}")))?
+    }
+
+    async fn query(&self, handle: &ConnectionHandle, sql: &str, params: &[QueryParam]) -> Result<QueryResult, DbError> {
+        let sql = sql.to_owned();
+        let params = params.to_vec();
+        self.with_conn(handle, move |conn| run_query(conn, &sql, &params)).await
+    }
+
+    async fn execute(&self, handle: &ConnectionHandle, sql: &str, params: &[QueryParam]) -> Result<u64, DbError> {
+        let sql = sql.to_owned();
+        let bind_values: Vec<DuckValue> = params.iter().map(query_param_to_value).collect();
+        self.with_conn(handle, move |conn| {
+            conn.execute(&sql, params_from_iter(bind_values))
+                .map(|affected| affected as u64)
+                .map_err(|error| DbError::DataFailed(format!("{error}")))
+        })
+        .await
+    }
+
+    async fn cancel(&self, handle: &ConnectionHandle) -> Result<(), DbError> {
+        self.get_interrupt(handle)?.interrupt();
+        Ok(())
+    }
+
+    async fn execute_batch(&self, handle: &ConnectionHandle, statements: &[String]) -> Result<u64, DbError> {
+        let statements = statements.to_vec();
+        self.with_conn(handle, move |conn| {
+            let mut affected = 0u64;
+            conn.execute_batch("BEGIN TRANSACTION")
+                .map_err(|error| DbError::DataFailed(format!("{error}")))?;
+            for statement in &statements {
+                match conn.execute(statement, []) {
+                    Ok(rows) => affected += rows as u64,
+                    Err(error) => {
+                        let _ = conn.execute_batch("ROLLBACK");
+                        return Err(DbError::DataFailed(format!("{error}")));
+                    }
+                }
+            }
+            conn.execute_batch("COMMIT")
+                .map_err(|error| DbError::DataFailed(format!("{error}")))?;
+            Ok(affected)
+        })
+        .await
+    }
+
+    async fn execute_transaction(
+        &self,
+        handle: &ConnectionHandle,
+        statements: &[String],
+        read_statements: &[bool],
+    ) -> Result<Vec<TransactionStatementResult>, TransactionFailure> {
+        let statements = statements.to_vec();
+        let read_statements = read_statements.to_vec();
+        self.with_conn(handle, move |conn| {
+            conn.execute_batch("BEGIN TRANSACTION")
+                .map_err(|error| DbError::DataFailed(format!("{error}")))?;
+            let mut results = Vec::with_capacity(statements.len());
+            for (index, sql) in statements.iter().enumerate() {
+                let is_read = read_statements.get(index).copied().unwrap_or(false);
+                let outcome = if is_read {
+                    run_query(conn, sql, &[]).map(TransactionStatementResult::Query)
+                } else {
+                    let started = std::time::Instant::now();
+                    conn.execute(sql, [])
+                        .map(|affected| TransactionStatementResult::Affected {
+                            row_count: affected as u64,
+                            duration_ms: started.elapsed().as_millis() as u64,
+                        })
+                        .map_err(|error| DbError::DataFailed(format!("{error}")))
+                };
+                match outcome {
+                    Ok(result) => results.push(result),
+                    Err(error) => {
+                        let rolled_back = conn.execute_batch("ROLLBACK").is_ok();
+                        return Err(DbError::DataFailed(format!(
+                            "statement {index} failed (rolled back: {rolled_back}): {error}"
+                        )));
+                    }
+                }
+            }
+            conn.execute_batch("COMMIT")
+                .map_err(|error| DbError::DataFailed(format!("{error}")))?;
+            Ok(results)
+        })
+        .await
+        .map_err(|error| TransactionFailure {
+            phase: TransactionFailurePhase::Statement,
+            statement_index: 0,
+            outcome: TransactionFailureOutcome::RolledBack,
+            results: Vec::new(),
+            error,
+        })
+    }
+
+    async fn introspect(&self, handle: &ConnectionHandle) -> Result<IntrospectResult, DbError> {
+        self.with_conn(handle, |conn| {
+            let mut result = IntrospectResult::empty();
+            result.schemas = introspect_schemas(conn)?;
+            result.tables = introspect_tables(conn)?;
+            result.views = introspect_views(conn)?;
+            result.columns = introspect_columns(conn)?;
+            result.primary_keys = introspect_primary_keys(conn)?;
+            Ok(result)
+        })
+        .await
+    }
+
+    async fn explain(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        params: &[QueryParam],
+        analyze: bool,
+    ) -> Result<serde_json::Value, DbError> {
+        let prefix = if analyze { "EXPLAIN ANALYZE " } else { "EXPLAIN " };
+        let explain_sql = format!("{prefix}{sql}");
+        let params = params.to_vec();
+        let result = self
+            .with_conn(handle, move |conn| run_query(conn, &explain_sql, &params))
+            .await?;
+        let lines: Vec<String> = result
+            .rows
+            .iter()
+            .filter_map(|row| row.0.last())
+            .map(|cell| match cell {
+                CellValue::Text(text) => text.clone(),
+                other => format!("{other:?}"),
+            })
+            .collect();
+        Ok(serde_json::json!({ "plan": lines }))
+    }
+
+    fn dialect(&self, _handle: &ConnectionHandle) -> Result<Box<dyn SqlDialect>, DbError> {
+        Ok(Box::new(DuckDbDialect))
+    }
+}
+
+#[cfg(test)]
+#[path = "tests/connector_tests.rs"]
+mod tests;

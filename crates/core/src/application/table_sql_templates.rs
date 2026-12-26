@@ -31,7 +31,7 @@ pub fn table_mutation_capabilities(driver: &str) -> TableMutationCapabilities {
             optimize: false,
             auto_increment: false,
         },
-        Some(DriverType::SQLite | DriverType::MongoDb) => TableMutationCapabilities {
+        Some(DriverType::SQLite | DriverType::MongoDb | DriverType::DuckDb) => TableMutationCapabilities {
             truncate: false,
             cascade: false,
             vacuum: true,

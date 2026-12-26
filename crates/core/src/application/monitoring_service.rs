@@ -47,6 +47,9 @@ impl MonitoringService {
             DriverType::MongoDb => Err(DbError::Unsupported(
                 "MongoDB session monitoring is not implemented".into(),
             )),
+            DriverType::DuckDb => Err(DbError::Unsupported(
+                "DuckDB session monitoring is not implemented".into(),
+            )),
         }
     }
 
