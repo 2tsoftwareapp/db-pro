@@ -21,6 +21,9 @@ pub(super) struct RoutineCallArg {
     /// 0-based position in the routine's own declaration order — matches the `index` that
     /// `object_sql_templates::call_value` falls back to when it names the `:argN` placeholder.
     pub(super) index: usize,
+    /// The `:placeholder` this argument's value is bound under, from `routine_bind_key` so it
+    /// can't drift from the generated call.
+    bind_key: String,
 }
 
 impl RoutineCallArg {
@@ -30,15 +33,18 @@ impl RoutineCallArg {
         !self.has_default && !matches!(self.mode.as_str(), "OUT" | "TABLE")
     }
 
-    /// The key this argument's value is bound under. Shares `call_value`'s placeholder choice
-    /// via `routine_bind_key` so the two can never drift apart.
     pub(super) fn bind_key(&self) -> String {
-        routine_bind_key(&self.name, self.index)
+        self.bind_key.clone()
     }
 }
 
 /// Call arguments in declaration order, for display.
 pub(super) fn call_args(function: &UiFunctionSummary) -> Vec<RoutineCallArg> {
+    let names: Vec<&str> = function
+        .parameters
+        .iter()
+        .map(|parameter| parameter.name.as_str())
+        .collect();
     function
         .parameters
         .iter()
@@ -50,6 +56,7 @@ pub(super) fn call_args(function: &UiFunctionSummary) -> Vec<RoutineCallArg> {
             has_default: parameter.has_default,
             default_expr: parameter.default_expr.clone(),
             index,
+            bind_key: routine_bind_key(&names, index),
         })
         .collect()
 }

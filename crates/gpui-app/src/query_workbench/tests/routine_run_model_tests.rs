@@ -123,3 +123,19 @@ fn generated_call_sql_matches_bind_key_placeholders_for_unnamed_parameters() {
     assert!(sql.contains(&args[0].bind_key()));
     assert!(sql.contains(&args[1].bind_key()));
 }
+
+#[test]
+fn positional_fallback_does_not_reuse_an_explicit_parameter_name() {
+    let mut routine = function("public", "f", "integer");
+    routine.identity_arguments = "integer, text, text".to_owned();
+    routine.parameters = vec![
+        parameter("", "integer", "IN", false),
+        parameter("arg1", "text", "IN", false),
+        parameter("arg1_", "text", "IN", false),
+    ];
+    let args = call_args(&routine);
+    let keys: Vec<String> = args.iter().map(RoutineCallArg::bind_key).collect();
+    assert_eq!(keys, [":arg1__", ":arg1", ":arg1_"]);
+    let sql = generated_call_sql("PostgreSQL", &routine);
+    assert!(sql.contains("(:arg1__, :arg1, :arg1_)"), "{sql}");
+}
