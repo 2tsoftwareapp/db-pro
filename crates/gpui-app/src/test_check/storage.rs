@@ -52,9 +52,18 @@ pub(crate) fn load(data_dir: &Path) -> Result<(TestCheckStore, PathBuf), String>
     Ok((store, path))
 }
 
+/// Copies an unparseable `test-checks.json` to a sibling `.corrupt` file before anything can
+/// overwrite it, so a hand-edited or otherwise unrecoverable file isn't silently lost on the
+/// next save. Best-effort: a missing source file or a failed copy is not an error here, since
+/// the caller is reporting the original parse failure regardless.
+pub(crate) fn backup_corrupt(path: &Path) {
+    let backup = PathBuf::from(format!("{}.corrupt", path.display()));
+    let _ = std::fs::copy(path, backup);
+}
+
 /// Writes beside the target and renames, so a crash cannot leave half a file.
 pub(crate) fn save(path: &Path, store: &TestCheckStore) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
+    if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent).map_err(|error| format!("create {}: {error}", parent.display()))?;
     }
     let mut store = store.clone();

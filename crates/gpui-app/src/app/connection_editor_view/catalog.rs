@@ -51,8 +51,8 @@ pub(super) fn matching_drivers(group: DriverGroup, query: &str) -> Vec<(&'static
         .filter(|(label, driver)| {
             let in_group = match group {
                 DriverGroup::All => true,
-                DriverGroup::Sql => *driver != UiDriver::MongoDb,
-                DriverGroup::NoSql => *driver == UiDriver::MongoDb,
+                DriverGroup::Sql => !driver.is_nosql(),
+                DriverGroup::NoSql => driver.is_nosql(),
             };
             in_group && label.to_ascii_lowercase().contains(&query)
         })
@@ -66,7 +66,7 @@ pub(super) fn matching_drivers(group: DriverGroup, query: &str) -> Vec<(&'static
 pub(super) fn grouped_matching_drivers(group: DriverGroup, query: &str) -> Vec<(&'static str, UiDriver)> {
     let (mut sql, nosql): (Vec<_>, Vec<_>) = matching_drivers(group, query)
         .into_iter()
-        .partition(|(_, driver)| *driver != UiDriver::MongoDb);
+        .partition(|(_, driver)| !driver.is_nosql());
     sql.extend(nosql);
     sql
 }
@@ -219,7 +219,7 @@ fn render_driver_groups(
     cursor: Option<usize>,
     cx: &mut Context<MigrationShell>,
 ) -> AnyElement {
-    let (sql, nosql): (Vec<_>, Vec<_>) = drivers.into_iter().partition(|(_, d)| *d != UiDriver::MongoDb);
+    let (sql, nosql): (Vec<_>, Vec<_>) = drivers.into_iter().partition(|(_, d)| !d.is_nosql());
     let mut list = div().flex().flex_col().gap_4().px_4().pt_2().pb_4();
     let mut row_index = 0usize;
     for (title, rows) in [("SQL DATABASES", sql), ("DOCUMENT & NOSQL", nosql)] {
