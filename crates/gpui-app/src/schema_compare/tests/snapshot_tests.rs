@@ -1,3 +1,4 @@
+use db_pro_core::domain::schema::RelationKind;
 use db_pro_protocol::{
     UiFunctionSummary, UiSchemaColumn, UiSchemaForeignKey, UiSchemaIndex, UiSchemaSummary, UiTableSummary,
     UiTriggerSummary, UiViewSummary,
@@ -246,8 +247,8 @@ fn fk_and_index_and_trigger_function_drift_are_detected() {
     let function = comparison
         .objects
         .iter()
-        .find(|o| o.kind == "Function")
-        .expect("a function diff");
+        .find(|o| o.kind == "FUNCTION")
+        .expect("a function diff, now labeled with the routine_type consistently with the excluded-scope path");
     assert_eq!(function.state, DiffState::Changed);
 
     let trigger = comparison
@@ -256,4 +257,23 @@ fn fk_and_index_and_trigger_function_drift_are_detected() {
         .find(|o| o.kind == "Trigger")
         .expect("a trigger diff");
     assert_eq!(trigger.state, DiffState::Matched);
+}
+
+#[test]
+fn view_switching_to_a_materialized_view_with_the_same_definition_is_reported_as_changed() {
+    let baseline = baseline_schema();
+    let mut candidate = baseline.clone();
+    candidate.views[0].kind = RelationKind::MaterializedView;
+
+    let comparison = SchemaSnapshot::new(&baseline).compare(&candidate, CompareScope::default());
+    let view = comparison
+        .objects
+        .iter()
+        .find(|o| o.kind == "View")
+        .expect("a view diff");
+    assert_eq!(
+        view.state,
+        DiffState::Changed,
+        "an unchanged definition must not hide a kind change"
+    );
 }

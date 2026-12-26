@@ -1,12 +1,18 @@
 use crate::{DbErrorDto, QueryApi};
 use db_pro_core::application::{with_query_progress, with_query_run, with_query_session, QueryRun};
-use db_pro_core::domain::error::DbError;
+use db_pro_core::domain::error::{DbError, CONNECTION_LOST_CODE, CONNECTION_LOST_IN_FLIGHT_CODE};
 use db_pro_core::domain::history::QuerySource;
 use db_pro_core::domain::transaction_control::SessionTransaction;
 
 use super::*;
 
 const TRANSACTION_STATE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// A query already classified as connection loss has no transaction left to probe
+/// (the connection itself is gone), so paying the probe's timeout only adds latency.
+fn is_connection_loss(code: &str) -> bool {
+    code == CONNECTION_LOST_CODE || code == CONNECTION_LOST_IN_FLIGHT_CODE
+}
 
 pub(super) struct QueryCancellation {
     sender: oneshot::Sender<()>,
@@ -74,7 +80,14 @@ async fn run_until_cancelled<T>(
     tokio::pin!(run);
     tokio::select! {
         result = &mut run => return Some(result),
-        _ = cancelled => {}
+        signal = cancelled => {
+            if signal.is_err() {
+                // The driver rejected the cancel, or the sender was dropped without ever
+                // confirming one: the statement is still running normally, so keep waiting
+                // for it instead of entering the short post-cancel grace period below.
+                return Some(run.await);
+            }
+        }
     }
     tokio::time::timeout(CANCEL_SETTLE_TIME, run).await.ok()
 }
@@ -171,7 +184,7 @@ impl Worker {
                     Err(DbError::QueryCancelled.into())
                 }
             };
-            if result.is_err() {
+            if matches!(&result, Err(error) if !is_connection_loss(&error.code)) {
                 report_session_transaction(request_id, &query_api, &connection_id, session_id.as_deref(), &event_tx)
                     .await;
             }
@@ -229,7 +242,14 @@ impl Worker {
                     Err(DbError::QueryCancelled.into())
                 }
             };
-            if !matches!(&result, Ok(output) if output.error.is_none()) {
+            let needs_transaction_probe = match &result {
+                Ok(output) => output
+                    .error
+                    .as_ref()
+                    .is_some_and(|(_, error)| !is_connection_loss(&error.code)),
+                Err(error) => !is_connection_loss(&error.code),
+            };
+            if needs_transaction_probe {
                 report_session_transaction(request_id, &query_api, &connection_id, session_id.as_deref(), &event_tx)
                     .await;
             }

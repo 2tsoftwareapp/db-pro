@@ -29,6 +29,19 @@ async fn a_cancelled_run_gets_time_to_report_how_it_ended() {
     assert_eq!(run_until_cancelled(std::future::pending::<()>(), cancelled).await, None);
 }
 
+#[tokio::test]
+async fn a_failed_cancel_keeps_waiting_for_the_run_instead_of_giving_up_early() {
+    // The sender is dropped without sending, as `cancel_query` does when the driver rejects
+    // the cancel: the run must not be cut short by `CANCEL_SETTLE_TIME` just because of that.
+    let (cancel, cancelled) = oneshot::channel();
+    drop(cancel);
+    let run = async {
+        tokio::time::sleep(CANCEL_SETTLE_TIME * 2).await;
+        "finished late"
+    };
+    assert_eq!(run_until_cancelled(run, cancelled).await, Some("finished late"));
+}
+
 /// Waits for the first event that `pick` accepts.
 async fn next<T>(events: &mut mpsc::Receiver<RuntimeEvent>, mut pick: impl FnMut(RuntimeEvent) -> Option<T>) -> T {
     let wait = async {
@@ -161,4 +174,12 @@ async fn history_keeps_a_stopped_query_and_leaves_out_the_apps_own() {
 
 fn temp_data_dir() -> std::path::PathBuf {
     std::env::temp_dir().join(format!("db-pro-history-{}", uuid::Uuid::new_v4()))
+}
+
+#[test]
+fn connection_loss_codes_are_recognized_regardless_of_whether_they_were_in_flight() {
+    assert!(is_connection_loss("DB_CONNECTION_LOST"));
+    assert!(is_connection_loss("DB_CONNECTION_LOST_IN_FLIGHT"));
+    assert!(!is_connection_loss("DB_QUERY_SYNTAX_ERROR"));
+    assert!(!is_connection_loss(""));
 }
