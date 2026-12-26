@@ -51,6 +51,7 @@ impl AgentPanel {
     fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ensure_prompt_and_key_inputs(window, cx);
         self.ensure_destructive_input(window, cx);
+        self.ensure_patch_draft(window, cx);
     }
 
     fn ensure_prompt_and_key_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -106,6 +106,7 @@ pub(crate) enum CaptureState {
     Files,
     Services,
     Agent,
+    AgentPatchDraft,
     SchemaCompare,
     TablePreview,
     TableDdl,
@@ -148,6 +149,7 @@ impl CaptureState {
             "files" => Some(Self::Files),
             "services" => Some(Self::Services),
             "agent" => Some(Self::Agent),
+            "agent_patch_draft" | "agent-patch-draft" => Some(Self::AgentPatchDraft),
             "schema_compare" | "schema-compare" => Some(Self::SchemaCompare),
             "table_preview" | "table-preview" => Some(Self::TablePreview),
             "table_ddl" | "table-ddl" => Some(Self::TableDdl),
@@ -689,6 +691,13 @@ impl MigrationShell {
             CaptureState::Files => self.workspace_files_open = true,
             CaptureState::Services => self.services_open = true,
             CaptureState::Agent => self.show_section(WorkspaceSection::Agent, cx),
+            CaptureState::AgentPatchDraft => {
+                self.show_section(WorkspaceSection::Agent, cx);
+                if let Some(ws) = self.active_workspace() {
+                    let agent = ws.agent.clone();
+                    agent.update(cx, |agent, cx| agent.seed_capture_patch_draft(window, cx));
+                }
+            }
             CaptureState::SchemaCompare => self.show_section(WorkspaceSection::Compare, cx),
             CaptureState::QueryBuilder => self.step_query_builder_capture(cx),
             CaptureState::SavedTasks => self.show_section(WorkspaceSection::Tasks, cx),

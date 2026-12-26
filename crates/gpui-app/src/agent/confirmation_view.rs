@@ -5,16 +5,60 @@ use gpui_kit::component::{
     alert::Alert,
     button::{Button, ButtonVariants},
     checkbox::Checkbox,
-    input::Input,
+    input::{Input, Textarea},
     label::Label,
     scroll::ScrollableElement as _,
     tag::Tag,
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _,
 };
-use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
+use gpui_kit::{div, px, AnyElement, AppContext as _, Context, IntoElement, ParentElement as _, Styled as _, Window};
 
 use super::model::AgentPendingConfirmation;
-use super::{view::muted, AgentPanel};
+use super::{view::muted, AgentPanel, TextareaState};
+
+impl AgentPanel {
+    /// (Re)seeds the editable SQL draft whenever a new `ApplyPatch` proposal arrives, so a draft
+    /// never carries edits left over from an earlier, unrelated proposal.
+    pub(super) fn ensure_patch_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pending) = self.pending_confirmation.clone() else {
+            return;
+        };
+        if pending.kind != AgentConfirmationKind::ApplyPatch {
+            return;
+        }
+        if self.patch_draft.is_some() && self.patch_draft_run_id == Some(pending.run_id) {
+            return;
+        }
+        let Some(AgentToolOutput::PatchPreview { proposed, .. }) = pending.preview.as_ref() else {
+            return;
+        };
+        let draft = cx.new(|cx| TextareaState::new(window, cx).rows(10).default_value(proposed.clone()));
+        self.patch_draft = Some(draft);
+        self.patch_draft_run_id = Some(pending.run_id);
+    }
+
+    /// Opens the (possibly user-edited) draft SQL as a new query tab, never the active one, and
+    /// otherwise never auto-runs it; the Agent tool call itself is reported as not applied.
+    pub(super) fn insert_patch_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(sql) = self
+            .patch_draft
+            .as_ref()
+            .map(|draft| draft.read(cx).value().to_string())
+        else {
+            return;
+        };
+        if let Some(query) = self.query.clone() {
+            query.update(cx, |workbench, cx| workbench.open_sql(&sql, window, cx));
+        }
+        self.notice = Some("Draft SQL inserted into a new query tab. Review it, then run it explicitly.".to_owned());
+        self.confirm_action(false, window, cx);
+    }
+
+    pub(super) fn discard_patch_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.notice = Some("Draft discarded.".to_owned());
+        self.confirm_action(false, window, cx);
+    }
+}
 
 impl AgentPanel {
     pub(super) fn render_confirmation(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -60,6 +104,27 @@ impl AgentPanel {
         destructive: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if pending.kind == AgentConfirmationKind::ApplyPatch {
+            return div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .flex_wrap()
+                .child(
+                    Button::new("agent-insert-draft")
+                        .primary()
+                        .label("Insert into editor")
+                        .disabled(self.patch_draft.is_none())
+                        .on_click(cx.listener(|this, _, window, cx| this.insert_patch_draft(window, cx))),
+                )
+                .child(
+                    Button::new("agent-discard-draft")
+                        .secondary()
+                        .label("Discard")
+                        .on_click(cx.listener(|this, _, window, cx| this.discard_patch_draft(window, cx))),
+                )
+                .into_any_element();
+        }
         let confirm_button = Button::new("agent-confirm-action").label(confirmation_action_label(pending.kind));
         let confirm_button = if destructive {
             confirm_button.danger()
@@ -118,7 +183,7 @@ impl AgentPanel {
                 );
             }
             AgentConfirmationKind::ApplyPatch => {
-                card = append_patch_summary(card, pending, cx);
+                card = append_patch_summary(card, self, cx);
             }
         }
         card
@@ -169,7 +234,9 @@ impl AgentPanel {
 }
 
 fn confirmation_header(pending: &AgentPendingConfirmation, destructive: bool) -> AnyElement {
-    let badge = if destructive {
+    let badge = if pending.kind == AgentConfirmationKind::ApplyPatch {
+        Tag::warning().outline().xsmall().child("Unexecuted AI draft")
+    } else if destructive {
         Tag::danger().outline().xsmall().child("Destructive")
     } else {
         Tag::warning().outline().xsmall().child("Approval required")
@@ -230,44 +297,46 @@ fn append_sql_and_patch_previews(
     ) {
         card = card.child(muted("No SQL text was supplied for this proposal.".to_owned(), cx));
     }
-    if let Some(AgentToolOutput::PatchPreview { original, proposed, .. }) = pending.preview.as_ref() {
-        card = card
-            .child(muted("Current SQL".to_owned(), cx))
-            .child(code_preview(original, px(132.), cx))
-            .child(muted("Proposed SQL".to_owned(), cx))
-            .child(code_preview(proposed, px(132.), cx));
+    if pending.kind != AgentConfirmationKind::ApplyPatch {
+        if let Some(AgentToolOutput::PatchPreview { original, proposed, .. }) = pending.preview.as_ref() {
+            card = card
+                .child(muted("Current SQL".to_owned(), cx))
+                .child(code_preview(original, px(132.), cx))
+                .child(muted("Proposed SQL".to_owned(), cx))
+                .child(code_preview(proposed, px(132.), cx));
+        }
     }
     card
 }
 
-fn append_patch_summary(
-    mut card: gpui_kit::Div,
-    pending: &AgentPendingConfirmation,
-    cx: &Context<AgentPanel>,
-) -> gpui_kit::Div {
-    if let Some(AgentToolOutput::PatchPreview { original, proposed, .. }) = &pending.preview {
-        let replaced = if original.is_empty() {
-            "(insertion)"
-        } else {
-            original.as_str()
-        };
-        card = card
-            .child(muted("Replaces".to_owned(), cx))
-            .child(
-                div()
-                    .font_family("monospace")
-                    .text_size(tokens::text_caption())
-                    .child(Label::new(replaced.to_owned()).text_color(cx.theme().danger)),
-            )
-            .child(muted("With".to_owned(), cx))
-            .child(
-                div()
-                    .font_family("monospace")
-                    .text_size(tokens::text_caption())
-                    .child(Label::new(proposed.clone()).text_color(cx.theme().success)),
-            );
+fn append_patch_summary(mut card: gpui_kit::Div, agent: &AgentPanel, cx: &Context<AgentPanel>) -> gpui_kit::Div {
+    let Some(pending) = agent.pending_confirmation.as_ref() else {
+        return card;
+    };
+    if let Some(AgentToolOutput::PatchPreview { original, .. }) = &pending.preview {
+        if !original.trim().is_empty() {
+            card = card
+                .child(muted("Original query".to_owned(), cx))
+                .child(code_preview(original, px(96.), cx));
+        }
     }
-    card
+    card = card.child(
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(muted("AI-generated SQL draft (editable · not executed)".to_owned(), cx))
+            .child(Tag::warning().outline().xsmall().child("Not run")),
+    );
+    card = match agent.patch_draft.as_ref() {
+        Some(draft) => card.child(div().w_full().child(Textarea::new(draft))),
+        None => card.child(muted("Preparing the editable draft…".to_owned(), cx)),
+    };
+    card.child(muted(
+        "Drafts are never executed automatically. Insert into the editor and run it explicitly.".to_owned(),
+        cx,
+    ))
 }
 
 fn code_preview(text: &str, max_height: gpui_kit::Pixels, cx: &Context<AgentPanel>) -> AnyElement {
@@ -288,7 +357,7 @@ fn code_preview(text: &str, max_height: gpui_kit::Pixels, cx: &Context<AgentPane
 
 fn confirmation_title(kind: AgentConfirmationKind) -> &'static str {
     match kind {
-        AgentConfirmationKind::ApplyPatch => "Apply Agent change?",
+        AgentConfirmationKind::ApplyPatch => "NL-to-SQL draft review",
         AgentConfirmationKind::RunReadOnly => "Run read-only query?",
         AgentConfirmationKind::RunMutation => "Run mutation?",
         AgentConfirmationKind::RunDestructive => "Execute destructive query?",
