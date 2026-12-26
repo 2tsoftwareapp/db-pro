@@ -124,6 +124,24 @@ impl GridSelection {
         &self.rows
     }
 
+    /// Rows with at least one selected cell.
+    pub(super) fn touched_rows(&self) -> BTreeSet<usize> {
+        self.rows
+            .iter()
+            .copied()
+            .chain(self.cells.iter().map(|(row, _)| *row))
+            .collect()
+    }
+
+    /// The rows an export of "Selected rows" is about: the ticked ones, otherwise those with a
+    /// selected cell. Mirrors `target_rows`, as a set for callers that need one.
+    pub(super) fn picked_rows(&self) -> BTreeSet<usize> {
+        if !self.checked.is_empty() {
+            return self.checked.clone();
+        }
+        self.touched_rows()
+    }
+
     pub(super) fn coordinates(&self, column_count: usize) -> Vec<(usize, usize)> {
         let mut cells = self.cells.clone();
         for row in &self.rows {

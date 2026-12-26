@@ -75,7 +75,7 @@ impl QueryWorkbench {
     /// The statement runs on its own session, so open transactions and running queries on this
     /// connection could block it on their locks, and staged edits would lose their table.
     fn destroy_blocker(&self, plan: &DestroyPlan) -> Option<&'static str> {
-        if self.sidebar.destroy_run.is_some() {
+        if self.sidebar.destroy_run.is_some() || self.is_table_design_running() {
             return Some("Another schema change is still running on this connection.");
         }
         if self
@@ -422,7 +422,7 @@ fn render_destroy_sql(dialog: &DestroyDialog, cx: &Context<QueryWorkbench>) -> A
         .into_any_element()
 }
 
-fn notice(message: String, color: Hsla) -> AnyElement {
+pub(super) fn notice(message: String, color: Hsla) -> AnyElement {
     div()
         .flex()
         .items_start()

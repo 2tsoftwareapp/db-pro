@@ -327,6 +327,7 @@ pub(super) enum SidebarMenuAction {
     InsertName,
     JumpToTable,
     EditView,
+    RefreshMaterializedView,
     OpenDefinition,
     ExecuteRoutine,
     DuplicateRoutine,
@@ -781,24 +782,44 @@ fn view_entries(target: &SidebarMenuTarget, ctx: SidebarMenuContext<'_>) -> Vec<
         name,
     };
     let edit_block = edit_view_sql(object, *kind, definition).err().map(|_| NO_DEFINITION);
-    vec![
+    let is_materialized_view = *kind == RelationKind::MaterializedView;
+    let edit_label = if is_materialized_view {
+        "Edit Materialized View Definition"
+    } else {
+        "Edit View Definition"
+    };
+    let mut entries = vec![
         open_data("Query View Data", ObjectKindToken::View).into(),
         new_query("New Query with View").into(),
         item(
             SidebarMenuAction::EditView,
-            "Edit View Definition",
+            edit_label,
             IconName::Code,
             MenuTint::Kind(ObjectKindToken::Table),
         )
         .blocked(edit_block)
         .into(),
+    ];
+    if is_materialized_view {
+        entries.push(
+            item(
+                SidebarMenuAction::RefreshMaterializedView,
+                "Refresh Materialized View…",
+                IconName::RefreshCw,
+                MenuTint::Kind(ObjectKindToken::Table),
+            )
+            .into(),
+        );
+    }
+    entries.extend([
         SidebarMenuEntry::Separator,
         copy_qualified_name().into(),
         export_submenu("Export View Data"),
         SidebarMenuEntry::Separator,
         refresh("Refresh").into(),
         drop_item(target, "Drop View…", ctx).into(),
-    ]
+    ]);
+    entries
 }
 
 fn function_entries(

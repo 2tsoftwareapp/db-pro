@@ -1,6 +1,29 @@
 use db_pro_protocol::{UiConnectionDraft, UiDriver, UiSslMode};
 
-use super::{apply_parsed_uri_to_draft, default_port_for_driver, format_connection_url_preview, parse_connection_uri};
+use super::{
+    apply_parsed_uri_to_draft, clamp_catalog_cursor, default_port_for_driver, format_connection_url_preview,
+    parse_connection_uri,
+};
+
+#[test]
+fn catalog_cursor_moves_within_bounds_and_saturates() {
+    // Normal movement inside a 6-row list.
+    assert_eq!(clamp_catalog_cursor(0, 1, 6), 1);
+    assert_eq!(clamp_catalog_cursor(2, -1, 6), 1);
+    // Saturates at both ends instead of wrapping.
+    assert_eq!(clamp_catalog_cursor(0, -1, 6), 0);
+    assert_eq!(clamp_catalog_cursor(5, 1, 6), 5);
+    // An empty filtered list (no driver name matches the search) always yields 0.
+    assert_eq!(clamp_catalog_cursor(3, 1, 0), 0);
+}
+
+#[test]
+fn catalog_cursor_pulled_back_into_a_narrowed_list() {
+    // Cursor was on the last row of a 6-row list; after search narrows the list
+    // to 2 rows, a move clamps the stale position into the new bounds first.
+    assert_eq!(clamp_catalog_cursor(5, 0, 2), 1);
+    assert_eq!(clamp_catalog_cursor(5, -1, 2), 0);
+}
 
 #[test]
 fn default_ports_cover_all_supported_drivers() {

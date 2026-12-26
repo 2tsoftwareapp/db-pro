@@ -130,15 +130,25 @@ impl QueryWorkbench {
 
     fn main_pane_width(&self, window: &Window, cx: &gpui_kit::App) -> f32 {
         let sidebar = if self.sidebar_collapsed { 0. } else { self.sidebar_width };
-        f32::from(window.viewport_size().width - tokens::shell_rail_width(cx)) - sidebar
+        let panel = if self.export_panel_visible() {
+            f32::from(tokens::export_panel_width())
+        } else {
+            0.
+        };
+        f32::from(window.viewport_size().width - tokens::shell_rail_width(cx)) - sidebar - panel
     }
 
     fn render_run_all_action(&self, hint: bool, cx: &mut Context<Self>) -> Button {
+        let blocked = self.recovery_run_blocker().is_some();
         Button::new("run-all-statements")
             .primary()
             .small()
             .icon(LucideIcon::Play)
             .label("Run All")
+            .disabled(blocked)
+            .when(blocked, |button| {
+                button.tooltip("Run disabled until the failed transaction is rolled back.")
+            })
             .when(hint, |button| {
                 button.child(
                     div()
@@ -156,11 +166,13 @@ impl QueryWorkbench {
     }
 
     fn render_run_current_action(&self, hint: bool, cx: &mut Context<Self>) -> Button {
+        let blocked = self.recovery_run_blocker().is_some();
         Button::new("run-query")
             .outline()
             .small()
             .icon(Icon::new(LucideIcon::CirclePlay).text_color(cx.theme().blue))
             .label("Run Current")
+            .disabled(blocked)
             .when(hint, |button| {
                 button.child(
                     div()
@@ -305,31 +317,53 @@ impl QueryWorkbench {
                 )
             })
             .when(in_transaction, |row| {
-                row.child(
-                    Button::new("query-commit")
-                        .primary()
-                        .small()
-                        .label("Commit")
-                        .disabled(busy)
-                        .tooltip("Commit the open transaction")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.run_transaction_control("COMMIT");
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    Button::new("query-rollback")
-                        .secondary()
-                        .small()
-                        .label("Rollback")
-                        .disabled(busy)
-                        .tooltip("Roll back the open transaction")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.run_transaction_control("ROLLBACK");
-                            cx.notify();
-                        })),
-                )
+                row.children(self.render_commit_rollback(busy, cx))
             })
+    }
+
+    /// Commit, plus either Rollback or, once the transaction has failed, Review rollback.
+    fn render_commit_rollback(&self, busy: bool, cx: &mut Context<Self>) -> [Button; 2] {
+        let failed = self.active_tab().tx_ledger.has_failed();
+        let commit = Button::new("query-commit")
+            .primary()
+            .small()
+            .label("Commit")
+            .disabled(busy || failed)
+            .tooltip(if failed {
+                "Commit disabled until the failed transaction is rolled back."
+            } else {
+                "Commit the open transaction"
+            })
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.run_transaction_control("COMMIT");
+                cx.notify();
+            }));
+        let second = if failed {
+            Button::new("query-review-rollback")
+                .danger()
+                .outline()
+                .small()
+                .icon(LucideIcon::Undo2)
+                .label("Review rollback")
+                .disabled(busy)
+                .tooltip("Transaction failed · see what ROLLBACK discards")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.open_rollback_review();
+                    cx.notify();
+                }))
+        } else {
+            Button::new("query-rollback")
+                .secondary()
+                .small()
+                .label("Rollback")
+                .disabled(busy)
+                .tooltip("Roll back the open transaction")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.run_transaction_control("ROLLBACK");
+                    cx.notify();
+                }))
+        };
+        [commit, second]
     }
 
     /// Menu entry that switches the commit mode, with the reason when it cannot.

@@ -223,6 +223,9 @@ impl AgentPanel {
         self.cancel_request_id = None;
         self.workflow_request_ids.clear();
         self.pending_confirmation = None;
+        self.patch_draft = None;
+        self.patch_draft_run_id = None;
+        self.patch_draft_request_hash = None;
         self.destructive_acknowledged = false;
         self.destructive_typed_hash = None;
     }

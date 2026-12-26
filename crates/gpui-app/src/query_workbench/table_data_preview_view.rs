@@ -16,6 +16,8 @@ use gpui_kit::{
 use super::table_data_ddl_view::render_table_ddl_body;
 use super::table_data_preview::{TableDataPreview, TablePreviewMode};
 use super::table_data_profile_view::render_table_profile_view;
+use super::table_matview_refresh_view::render_matview_refresh_body;
+use super::table_view_definition_view::render_view_definition_body;
 use super::{
     table_data_edit_view::{prepare_editor, render_controls},
     table_data_filter_view::render_table_data_filter,
@@ -31,6 +33,7 @@ impl QueryWorkbench {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         self.sync_staged_sql_preview();
+        self.refresh_stale_grid(window, cx);
         let read_only = self.connection.readonly;
         let Some(preview) = self.table_preview.as_mut() else {
             return centered_message("No table selected.", cx.theme().muted_foreground).into_any_element();
@@ -38,19 +41,60 @@ impl QueryWorkbench {
         preview.sync_filter_columns(cx);
         prepare_editor(preview, window, cx);
         table_data_preview::ensure_table_state(preview, read_only, window, cx);
+        if matches!(
+            self.table_preview.as_ref().map(|preview| preview.mode),
+            Some(TablePreviewMode::Definition)
+        ) {
+            self.ensure_view_definition_editor(window, cx);
+        }
+        if matches!(
+            self.table_preview.as_ref().map(|preview| preview.mode),
+            Some(TablePreviewMode::Refresh)
+        ) {
+            self.ensure_matview_refresh(window, cx);
+        }
 
-        let Some(preview) = self.table_preview.as_ref() else {
-            return div().into_any_element();
+        let mode = self.table_preview.as_ref().map_or(TablePreviewMode::Data, |p| p.mode);
+        let header = {
+            let preview = self.table_preview.as_ref().expect("checked above");
+            self.render_table_view_tabs(preview, cx)
         };
-        let header = self.render_table_view_tabs(preview, cx);
-        let body = match preview.mode {
-            TablePreviewMode::Profile => mode_body(
-                header,
-                render_table_profile_view(preview.result.as_ref(), preview.profile_table.as_ref(), cx),
-            ),
-            TablePreviewMode::Ddl => render_table_ddl_body(preview, &self.connection.driver, header, cx),
-            TablePreviewMode::Structure => mode_body(header, render_table_structure(preview, cx)),
-            TablePreviewMode::Data | TablePreviewMode::Record => self.render_preview_data_body(preview, header, cx),
+        let body = match mode {
+            TablePreviewMode::Profile => {
+                let preview = self.table_preview.as_ref().expect("checked above");
+                mode_body(
+                    header,
+                    render_table_profile_view(preview.result.as_ref(), preview.profile_table.as_ref(), cx),
+                )
+            }
+            TablePreviewMode::Ddl => {
+                let preview = self.table_preview.as_ref().expect("checked above");
+                render_table_ddl_body(preview, &self.connection.driver, header, cx)
+            }
+            TablePreviewMode::Structure => {
+                let preview = self.table_preview.as_ref().expect("checked above");
+                mode_body(header, render_table_structure(preview, cx))
+            }
+            TablePreviewMode::Properties => div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .child(header)
+                .child(self.render_table_properties(window, cx))
+                .into_any_element(),
+            TablePreviewMode::Data | TablePreviewMode::Record => {
+                let preview = self.table_preview.as_ref().expect("checked above");
+                self.render_preview_data_body(preview, header, cx)
+            }
+            TablePreviewMode::Definition => {
+                let preview = self.table_preview.as_ref().expect("checked above");
+                render_view_definition_body(preview, header, cx)
+            }
+            TablePreviewMode::Refresh => {
+                let preview = self.table_preview.as_ref().expect("checked above");
+                render_matview_refresh_body(preview, header, cx)
+            }
         };
         div()
             .flex()
@@ -109,8 +153,7 @@ impl QueryWorkbench {
             .child(self.render_table_footer(preview, cx));
         let side = match preview.edit.panel() {
             Some(panel) => Some(self.render_row_panel(preview, panel, cx)),
-            None => self
-                .table_inspector_open
+            None => (self.table_inspector_open && !self.export_panel_visible())
                 .then(|| self.render_table_inspector(preview, cx)),
         };
         div()

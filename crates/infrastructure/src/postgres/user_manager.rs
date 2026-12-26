@@ -4,7 +4,11 @@ use async_trait::async_trait;
 use db_pro_core::domain::connection::ConnectionHandle;
 use db_pro_core::domain::error::DbError;
 use db_pro_core::domain::query::{CellValue, QueryParam};
-use db_pro_core::domain::user::{DatabaseUser, Privilege, PrivilegeObjectKind, RoleAttributes, RoleMembership};
+use std::collections::HashMap;
+
+use db_pro_core::domain::user::{
+    DatabaseUser, EffectivePrivilege, Privilege, PrivilegeObjectKind, PrivilegeSource, RoleAttributes, RoleMembership,
+};
 use db_pro_core::ports::{DbConnector, UserManager};
 use uuid::Uuid;
 
@@ -58,6 +62,14 @@ fn quote_sequence_privilege(value: &str) -> Result<&'static str, DbError> {
         "SELECT" => Ok("SELECT"),
         "UPDATE" => Ok("UPDATE"),
         _ => Err(DbError::Unsupported(format!("unsupported sequence privilege: {value}"))),
+    }
+}
+
+fn grant_option_clause(with_grant_option: bool) -> &'static str {
+    if with_grant_option {
+        " WITH GRANT OPTION"
+    } else {
+        ""
     }
 }
 
@@ -205,6 +217,225 @@ fn cell_bool(cell: &CellValue) -> bool {
     matches!(cell, CellValue::Bool(true)) || matches!(cell, CellValue::Text(s) if s == "t" || s == "true")
 }
 
+fn cell_i64(cell: &CellValue) -> Option<i64> {
+    match cell {
+        CellValue::Int64(n) => Some(*n),
+        CellValue::Text(s) => s.parse().ok(),
+        _ => None,
+    }
+}
+
+/// One row of a `role_table_grants`/`role_usage_grants` scan joined against
+/// the role-membership ancestor closure: who holds the grant (`via_role`,
+/// `PUBLIC` for the pseudo-grantee) and how far it is from the inspected role
+/// (`0` = the role itself, `999` = `PUBLIC`).
+struct AncestorGrant {
+    privilege: Privilege,
+    via_role: String,
+    depth: i64,
+    grantor: Option<String>,
+    grantable: bool,
+}
+
+/// Recursive membership closure (every role the target role is directly or
+/// transitively a member of, plus the target role itself at depth 0) joined
+/// against `PUBLIC`. Shared by the two effective-grant queries below.
+///
+/// Known limitation: this walks `pg_auth_members` membership edges
+/// regardless of `rolinherit`/PostgreSQL 16's per-membership `INHERIT`
+/// option, so a `NOINHERIT` role (or a membership granted `WITH INHERIT
+/// FALSE`) is still reported as inheriting — effective access through such a
+/// role actually requires an explicit `SET ROLE`.
+/// Excludes PostgreSQL's built-in catalog/information schemas, matching the
+/// filter `introspect.rs` already applies to the explorer. Without it, a
+/// `PUBLIC` role (every role) resolves hundreds of `information_schema`
+/// view grants that have nothing to do with the user's own objects.
+fn user_schema_filter(schema_column: &str) -> String {
+    format!(
+        "{schema_column} NOT IN ('pg_catalog', 'information_schema', 'pg_toast') \
+         AND {schema_column} !~ '^pg_(toast_)?temp'"
+    )
+}
+
+const ANCESTOR_GRANTS_CTE: &str = "WITH RECURSIVE ancestor_roles AS ( \
+     SELECT oid, rolname, 0 AS depth FROM pg_catalog.pg_roles WHERE rolname = $1 \
+     UNION \
+     SELECT parent.oid, parent.rolname, a.depth + 1 \
+     FROM ancestor_roles a \
+     JOIN pg_catalog.pg_auth_members am ON am.member = a.oid \
+     JOIN pg_catalog.pg_roles parent ON parent.oid = am.roleid \
+     WHERE a.depth < 16 \
+ )";
+
+impl PostgresUserManager {
+    async fn ancestor_table_grants(
+        &self,
+        handle: &ConnectionHandle,
+        role_name: &str,
+    ) -> Result<Vec<AncestorGrant>, DbError> {
+        let schema_filter = user_schema_filter("g.table_schema");
+        let sql = format!(
+            "{ANCESTOR_GRANTS_CTE} \
+             SELECT ancestor_roles.rolname, ancestor_roles.depth, \
+                    g.table_schema, g.table_name, g.privilege_type, g.grantor, \
+                    (g.is_grantable = 'YES') \
+             FROM ancestor_roles \
+             JOIN information_schema.role_table_grants g ON g.grantee = ancestor_roles.rolname \
+             WHERE {schema_filter} \
+             UNION ALL \
+             SELECT 'PUBLIC', 999, g.table_schema, g.table_name, g.privilege_type, g.grantor, \
+                    (g.is_grantable = 'YES') \
+             FROM information_schema.role_table_grants g \
+             WHERE g.grantee = 'PUBLIC' AND {schema_filter}"
+        );
+        let result = self
+            .connector
+            .query(handle, &sql, &[QueryParam::Text(role_name.to_owned())])
+            .await?;
+        Ok(result
+            .rows
+            .into_iter()
+            .filter_map(|row| {
+                let cells = &row.0;
+                Some(AncestorGrant {
+                    via_role: cells.first().and_then(cell_text)?,
+                    depth: cells.get(1).and_then(cell_i64)?,
+                    privilege: Privilege {
+                        object_kind: PrivilegeObjectKind::Table,
+                        schema: cells.get(2).and_then(cell_text)?,
+                        object_name: cells.get(3).and_then(cell_text)?,
+                        privilege_type: cells.get(4).and_then(cell_text)?,
+                    },
+                    grantor: cells.get(5).and_then(cell_text),
+                    grantable: cells.get(6).map(cell_bool).unwrap_or(false),
+                })
+            })
+            .collect())
+    }
+
+    async fn ancestor_usage_grants(
+        &self,
+        handle: &ConnectionHandle,
+        role_name: &str,
+    ) -> Result<Vec<AncestorGrant>, DbError> {
+        let schema_filter = user_schema_filter("g.object_schema");
+        let sql = format!(
+            "{ANCESTOR_GRANTS_CTE} \
+             SELECT ancestor_roles.rolname, ancestor_roles.depth, \
+                    g.object_schema, g.object_name, g.object_type, g.privilege_type, g.grantor, \
+                    (g.is_grantable = 'YES') \
+             FROM ancestor_roles \
+             JOIN information_schema.usage_privileges g ON g.grantee = ancestor_roles.rolname \
+             WHERE {schema_filter} \
+             UNION ALL \
+             SELECT 'PUBLIC', 999, g.object_schema, g.object_name, g.object_type, g.privilege_type, g.grantor, \
+                    (g.is_grantable = 'YES') \
+             FROM information_schema.usage_privileges g \
+             WHERE g.grantee = 'PUBLIC' AND {schema_filter}"
+        );
+        let result = self
+            .connector
+            .query(handle, &sql, &[QueryParam::Text(role_name.to_owned())])
+            .await?;
+        Ok(result
+            .rows
+            .into_iter()
+            .filter_map(|row| {
+                let cells = &row.0;
+                let via_role = cells.first().and_then(cell_text)?;
+                let depth = cells.get(1).and_then(cell_i64)?;
+                let object_type = cells.get(4).and_then(cell_text).unwrap_or_default();
+                let kind = match object_type.as_str() {
+                    "SCHEMA" => PrivilegeObjectKind::Schema,
+                    "SEQUENCE" => PrivilegeObjectKind::Sequence,
+                    _ => return None,
+                };
+                let schema = cells.get(2).and_then(cell_text).unwrap_or_default();
+                let object_name = if kind == PrivilegeObjectKind::Schema {
+                    schema.clone()
+                } else {
+                    cells.get(3).and_then(cell_text).unwrap_or_default()
+                };
+                Some(AncestorGrant {
+                    via_role,
+                    depth,
+                    privilege: Privilege {
+                        object_kind: kind,
+                        schema,
+                        object_name,
+                        privilege_type: cells.get(5).and_then(cell_text)?,
+                    },
+                    grantor: cells.get(6).and_then(cell_text),
+                    grantable: cells.get(7).map(cell_bool).unwrap_or(false),
+                })
+            })
+            .collect())
+    }
+}
+
+/// Key identifying a distinct (object, privilege) pair, independent of source.
+type PrivilegeKey = (&'static str, String, String, String);
+
+fn privilege_key(privilege: &Privilege) -> PrivilegeKey {
+    (
+        privilege.object_kind.as_label(),
+        privilege.schema.clone(),
+        privilege.object_name.clone(),
+        privilege.privilege_type.clone(),
+    )
+}
+
+/// Keeps, for each distinct (object, privilege) pair, only the
+/// closest-to-direct grant: direct (depth 0) beats inherited (depth 1..998)
+/// beats `PUBLIC` (depth 999).
+fn merge_ancestor_grants(grants: Vec<AncestorGrant>) -> Vec<EffectivePrivilege> {
+    let mut best: HashMap<PrivilegeKey, AncestorGrant> = HashMap::new();
+    for grant in grants {
+        let key = privilege_key(&grant.privilege);
+        match best.entry(key) {
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                let existing = entry.get_mut();
+                if grant.depth < existing.depth {
+                    *existing = grant;
+                } else if grant.depth == existing.depth {
+                    // Same depth: two grantors (or two equally-distant ancestor
+                    // roles) for the same object/privilege. Keep the grant
+                    // option if either row carries it, and break the tie on
+                    // via_role so the chosen grantor/via_role is deterministic
+                    // rather than depending on SQL row order.
+                    existing.grantable = existing.grantable || grant.grantable;
+                    if grant.via_role < existing.via_role {
+                        existing.via_role = grant.via_role;
+                        existing.grantor = grant.grantor;
+                    }
+                }
+            }
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                entry.insert(grant);
+            }
+        }
+    }
+    let mut effective: Vec<EffectivePrivilege> = best
+        .into_values()
+        .map(|grant| {
+            let source = match grant.depth {
+                0 => PrivilegeSource::Direct,
+                999 => PrivilegeSource::Public,
+                _ => PrivilegeSource::Inherited,
+            };
+            EffectivePrivilege {
+                via_role: matches!(source, PrivilegeSource::Inherited).then_some(grant.via_role),
+                privilege: grant.privilege,
+                source,
+                grantor: grant.grantor,
+                grantable: grant.grantable,
+            }
+        })
+        .collect();
+    effective.sort_by_key(|entry| privilege_key(&entry.privilege));
+    effective
+}
+
 #[async_trait]
 impl UserManager for PostgresUserManager {
     async fn list_users(&self, handle: &ConnectionHandle) -> Result<Vec<DatabaseUser>, DbError> {
@@ -338,6 +569,16 @@ impl UserManager for PostgresUserManager {
         Ok(privileges)
     }
 
+    async fn list_effective_privileges(
+        &self,
+        handle: &ConnectionHandle,
+        role_name: &str,
+    ) -> Result<Vec<EffectivePrivilege>, DbError> {
+        let mut grants = self.ancestor_table_grants(handle, role_name).await?;
+        grants.extend(self.ancestor_usage_grants(handle, role_name).await?);
+        Ok(merge_ancestor_grants(grants))
+    }
+
     async fn grant_privilege(
         &self,
         handle: &ConnectionHandle,
@@ -346,14 +587,16 @@ impl UserManager for PostgresUserManager {
         schema: &str,
         object_name: &str,
         privilege: &str,
+        with_grant_option: bool,
     ) -> Result<(), DbError> {
         let privilege = quote_privilege_for_kind(object_kind, privilege)?;
         let role = quote_identifier(role_name, "role name")?;
+        let grant_option_clause = grant_option_clause(with_grant_option);
         let sql = match object_kind {
             PrivilegeObjectKind::Table => {
                 let schema = quote_identifier(schema, "schema")?;
                 let table = quote_identifier(object_name, "table")?;
-                format!("GRANT {privilege} ON TABLE {schema}.{table} TO {role}")
+                format!("GRANT {privilege} ON TABLE {schema}.{table} TO {role}{grant_option_clause}")
             }
             PrivilegeObjectKind::Schema => {
                 let schema = quote_identifier(
@@ -364,16 +607,16 @@ impl UserManager for PostgresUserManager {
                     },
                     "schema",
                 )?;
-                format!("GRANT {privilege} ON SCHEMA {schema} TO {role}")
+                format!("GRANT {privilege} ON SCHEMA {schema} TO {role}{grant_option_clause}")
             }
             PrivilegeObjectKind::Database => {
                 let database = quote_identifier(object_name, "database")?;
-                format!("GRANT {privilege} ON DATABASE {database} TO {role}")
+                format!("GRANT {privilege} ON DATABASE {database} TO {role}{grant_option_clause}")
             }
             PrivilegeObjectKind::Sequence => {
                 let schema = quote_identifier(schema, "schema")?;
                 let sequence = quote_identifier(object_name, "sequence")?;
-                format!("GRANT {privilege} ON SEQUENCE {schema}.{sequence} TO {role}")
+                format!("GRANT {privilege} ON SEQUENCE {schema}.{sequence} TO {role}{grant_option_clause}")
             }
         };
         self.connector.execute(handle, &sql, &[]).await?;

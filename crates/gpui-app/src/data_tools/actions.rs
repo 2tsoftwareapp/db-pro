@@ -8,10 +8,10 @@ use db_pro_protocol::UiCommand;
 use gpui_kit::Context;
 
 use super::plan;
-use super::{DataToolsPanel, ImportPreview, PendingWrite, MAX_WRITE_ROWS};
+use super::{DataToolsPanel, PendingWrite};
 
 impl DataToolsPanel {
-    fn table_details(&self) -> &[db_pro_protocol::UiTableSummary] {
+    pub(super) fn table_details(&self) -> &[db_pro_protocol::UiTableSummary] {
         self.schema
             .as_ref()
             .map(|schema| schema.table_details.as_slice())
@@ -110,71 +110,6 @@ impl DataToolsPanel {
         cx.notify();
     }
 
-    pub(super) fn preview_import(&mut self, cx: &mut Context<Self>) {
-        let target = Self::input_value(&self.import_table, cx);
-        let (schema, table) = plan::split_qualified(&target);
-        if table.is_empty() {
-            self.import_error = Some("enter a target table".to_owned());
-            self.import_preview = None;
-            cx.notify();
-            return;
-        }
-        let csv_text = Self::textarea_value(&self.import_csv, cx);
-        match plan::parse_csv(&csv_text).and_then(|rows| {
-            let (columns, skip) =
-                plan::resolve_import_columns(self.import_header, &rows, &schema, &table, self.table_details())?;
-            if rows.len().saturating_sub(skip) > MAX_WRITE_ROWS {
-                return Err(format!("import is limited to {MAX_WRITE_ROWS} rows per batch"));
-            }
-            let data_rows = rows.into_iter().skip(skip).collect::<Vec<_>>();
-            Ok((columns, data_rows))
-        }) {
-            Ok((columns, data_rows)) => {
-                if data_rows.is_empty() {
-                    self.import_error = Some("no data rows to import".to_owned());
-                    self.import_preview = None;
-                } else if let Err(error) = validate_widths(&columns, &data_rows) {
-                    self.import_error = Some(error);
-                    self.import_preview = None;
-                } else {
-                    self.import_preview = Some(ImportPreview {
-                        columns,
-                        rows: data_rows,
-                        target: target.trim().to_owned(),
-                    });
-                    self.import_error = None;
-                }
-            }
-            Err(error) => {
-                self.import_error = Some(error);
-                self.import_preview = None;
-            }
-        }
-        cx.notify();
-    }
-
-    pub(super) fn prepare_apply_import(&mut self, cx: &mut Context<Self>) {
-        let Some(preview) = &self.import_preview else {
-            self.import_error = Some("Preview the import first".to_owned());
-            cx.notify();
-            return;
-        };
-        let (schema, table) = plan::split_qualified(&preview.target);
-        match plan::build_import_insert_sql(&schema, &table, &preview.columns, &preview.rows) {
-            Ok(sql) => {
-                self.pending_write = Some(PendingWrite {
-                    kind_label: "CSV import INSERT",
-                    target_label: self.target_label(&schema, &table),
-                    row_count: preview.rows.len(),
-                    sql,
-                });
-                self.import_error = None;
-            }
-            Err(error) => self.import_error = Some(error),
-        }
-        cx.notify();
-    }
-
     /// Runs the export query through the runtime. Read-only is a hard gate:
     /// an export must never mutate the database (#147 script classification).
     pub(super) fn run_export(&mut self, cx: &mut Context<Self>) {
@@ -269,14 +204,4 @@ impl DataToolsPanel {
         self.notice = Some("Write cancelled — nothing was executed".to_owned());
         cx.notify();
     }
-}
-
-fn validate_widths(columns: &[String], rows: &[Vec<String>]) -> Result<(), String> {
-    let width = columns.len();
-    for (index, row) in rows.iter().enumerate() {
-        if row.len() != width {
-            return Err(format!("row {} has {} cells, expected {width}", index + 1, row.len()));
-        }
-    }
-    Ok(())
 }

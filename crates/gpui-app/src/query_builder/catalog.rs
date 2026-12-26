@@ -1,4 +1,4 @@
-use db_pro_protocol::UiSchemaSummary;
+use db_pro_protocol::{UiSchemaColumn, UiSchemaSummary};
 use gpui_kit::component::{searchable_list::SearchableVec, select::SelectState, IndexPath};
 use gpui_kit::{App, AppContext as _, Context, Entity, Window};
 
@@ -57,4 +57,20 @@ fn qualify(schema: &str, name: &str) -> String {
     } else {
         format!("{schema}.{name}")
     }
+}
+
+/// Columns of the table or view at `table_schema.table_name`, for the
+/// tick-to-select list on its table card. Empty when introspection has not
+/// reported that relation (e.g. a view without column metadata).
+pub(super) fn columns_for<'schema>(
+    schema: &'schema UiSchemaSummary,
+    table_schema: &str,
+    table_name: &str,
+) -> &'schema [UiSchemaColumn] {
+    schema
+        .table_details
+        .iter()
+        .find(|table| table.name == table_name && (table_schema.is_empty() || table.schema == table_schema))
+        .map(|table| table.columns.as_slice())
+        .unwrap_or(&[])
 }

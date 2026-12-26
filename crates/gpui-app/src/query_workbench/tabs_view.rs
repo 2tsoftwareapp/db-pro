@@ -402,8 +402,12 @@ fn tab_status_prefix(tab: &QueryTab, cx: &App) -> Option<AnyElement> {
             .gap_1()
             .child(Icon::new(LucideIcon::FileCode).xsmall().text_color(color))
             .when(tab.pinned, |row| row.child(Icon::new(LucideIcon::Pin).xsmall()))
-            .when(tab.in_transaction || tab.pending_transaction.is_some(), |row| {
-                row.child(Tag::warning().outline().xsmall().child("TX"))
+            .when(
+                (tab.in_transaction || tab.pending_transaction.is_some()) && !tab.tx_ledger.has_failed(),
+                |row| row.child(Tag::warning().outline().xsmall().child("TX")),
+            )
+            .when(tab.tx_ledger.has_failed(), |row| {
+                row.child(Tag::danger().outline().xsmall().child("TX failed"))
             })
             .into_any_element(),
     )

@@ -35,6 +35,7 @@ pub fn from_sqlx(err: sqlx::Error) -> DbError {
                             table: db_err.table().unwrap_or_default().to_string(),
                             column: None,
                             message,
+                            sqlstate: Some(code_str.to_owned()),
                         }),
                     };
                 }
@@ -49,6 +50,55 @@ pub fn from_sqlx(err: sqlx::Error) -> DbError {
         sqlx::Error::RowNotFound => DbError::NotFound("row not found".into()),
         other => DbError::Internal(other.to_string()),
     }
+}
+
+/// Whether the session behind this error is gone, rather than one statement refused.
+pub(crate) fn is_session_loss(error: &sqlx::Error) -> bool {
+    match error {
+        sqlx::Error::Io(_) | sqlx::Error::WorkerCrashed => true,
+        sqlx::Error::Database(error) => {
+            // MySQL reports a closed session as a plain error number: 1053 is a
+            // server shutdown, 1927 a killed connection, 3169 and 4031 a session the
+            // server ended.
+            if let Some(error) = error.try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>() {
+                return matches!(error.number(), 1053 | 1927 | 3169 | 4031);
+            }
+            error.code().is_some_and(|code| {
+                // Class 08 is a connection exception; 57P01 to 57P03 are shutdowns.
+                code.starts_with("08") || matches!(code.as_ref(), "57P01" | "57P02" | "57P03")
+            })
+        }
+        _ => false,
+    }
+}
+
+/// Error of a statement the server may have finished even though its session ended.
+pub(crate) fn from_in_flight(error: sqlx::Error) -> DbError {
+    if is_session_loss(&error) {
+        DbError::ConnectionLostInFlight(error.to_string())
+    } else {
+        from_sqlx(error)
+    }
+}
+
+/// Error of work the database cannot have kept: it was never sent, or it ran in a
+/// transaction whose `COMMIT` was never sent.
+pub(crate) fn from_uncommitted(error: sqlx::Error) -> DbError {
+    if is_session_loss(&error) {
+        DbError::ConnectionLost(error.to_string())
+    } else {
+        from_sqlx(error)
+    }
+}
+
+/// Error of taking a pooled connection. A pool that times out while it has room
+/// could not reach the server; a full pool is only busy.
+pub(crate) fn from_acquire<DB: sqlx::Database>(pool: &sqlx::Pool<DB>, error: sqlx::Error) -> DbError {
+    let is_full = pool.size() >= pool.options().get_max_connections();
+    if matches!(error, sqlx::Error::PoolTimedOut) && !is_full {
+        return DbError::ConnectionLost("the server did not accept a new connection".into());
+    }
+    from_uncommitted(error)
 }
 
 fn statement_details(error: &dyn sqlx::error::DatabaseError) -> StatementErrorDetails {
@@ -127,6 +177,7 @@ pub fn from_rusqlite(err: rusqlite::Error) -> DbError {
                             table: String::new(),
                             column: None,
                             message,
+                            sqlstate: None,
                         }),
                     }
                 }

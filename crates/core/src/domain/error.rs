@@ -65,6 +65,8 @@ pub struct ConstraintViolationDetails {
     pub table: String,
     pub column: Option<String>,
     pub message: String,
+    /// Five-character SQLSTATE, when the engine has one.
+    pub sqlstate: Option<String>,
 }
 
 /// Owned payload of a failure the database reported for one statement.
@@ -81,6 +83,11 @@ pub struct StatementErrorDetails {
     /// The engine's own suggestion. Never filled with text DB Pro made up.
     pub hint: Option<String>,
 }
+
+/// Code of [`DbError::ConnectionLost`].
+pub const CONNECTION_LOST_CODE: &str = "DB_CONNECTION_LOST";
+/// Code of [`DbError::ConnectionLostInFlight`].
+pub const CONNECTION_LOST_IN_FLIGHT_CODE: &str = "DB_CONNECTION_LOST_IN_FLIGHT";
 
 /// Unified error taxonomy for the entire application.
 ///
@@ -99,8 +106,15 @@ pub enum DbError {
     #[error("connection failed: {0}")]
     ConnectionFailed(String),
 
+    /// The session ended and the database cannot have kept the statement: it was
+    /// never sent, or its transaction was never committed.
     #[error("connection lost: {0}")]
     ConnectionLost(String),
+
+    /// The session ended while a statement was in flight. The server may have
+    /// finished it, so this must never be retried or reported as undone.
+    #[error("connection lost before the server answered: {0}")]
+    ConnectionLostInFlight(String),
 
     #[error("connection timeout: {0}")]
     ConnectionTimeout(String),
@@ -188,7 +202,8 @@ impl DbError {
             Self::AuthFailed(_) => "DB_AUTH_FAILED",
             Self::ConnectionRefused(_) => "DB_CONNECTION_REFUSED",
             Self::ConnectionFailed(_) => "DB_CONNECTION_FAILED",
-            Self::ConnectionLost(_) => "DB_CONNECTION_LOST",
+            Self::ConnectionLost(_) => CONNECTION_LOST_CODE,
+            Self::ConnectionLostInFlight(_) => CONNECTION_LOST_IN_FLIGHT_CODE,
             Self::ConnectionTimeout(_) => "DB_CONNECTION_TIMEOUT",
             Self::DatabaseNotFound(_) => "DB_DATABASE_NOT_FOUND",
             Self::SslError(_) => "DB_SSL_ERROR",
@@ -219,6 +234,7 @@ impl DbError {
             Self::ConnectionRefused(_) => "error.db.connection_refused",
             Self::ConnectionFailed(_) => "error.db.connection_failed",
             Self::ConnectionLost(_) => "error.db.connection_lost",
+            Self::ConnectionLostInFlight(_) => "error.db.connection_lost_in_flight",
             Self::ConnectionTimeout(_) => "error.db.connection_timeout",
             Self::DatabaseNotFound(_) => "error.db.database_not_found",
             Self::SslError(_) => "error.db.ssl_error",
@@ -262,6 +278,7 @@ impl DbError {
             | Self::ConnectionRefused(_)
             | Self::ConnectionFailed(_)
             | Self::ConnectionLost(_)
+            | Self::ConnectionLostInFlight(_)
             | Self::ConnectionTimeout(_)
             | Self::DatabaseNotFound(_)
             | Self::SslError(_) => ErrorCategory::Connection,
@@ -300,7 +317,15 @@ impl DbError {
     }
 
     pub fn sqlstate(&self) -> Option<&str> {
-        self.statement_details().and_then(|details| details.sqlstate.as_deref())
+        match self {
+            Self::ConstraintViolation { details } => details.sqlstate.as_deref(),
+            _ => self.statement_details().and_then(|details| details.sqlstate.as_deref()),
+        }
+    }
+
+    /// The session behind this error is gone and cannot run anything else.
+    pub fn is_connection_lost(&self) -> bool {
+        matches!(self, Self::ConnectionLost(_) | Self::ConnectionLostInFlight(_))
     }
 
     pub fn hint(&self) -> Option<&str> {

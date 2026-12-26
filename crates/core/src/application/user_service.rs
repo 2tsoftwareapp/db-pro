@@ -2,7 +2,9 @@ use std::sync::Arc;
 
 use crate::domain::connection::{ConnectionConfig, ConnectionId, DriverType};
 use crate::domain::error::DbError;
-use crate::domain::user::{DatabaseUser, Privilege, PrivilegeObjectKind, RoleAttributes, RoleMembership};
+use crate::domain::user::{
+    DatabaseUser, EffectivePrivilege, Privilege, PrivilegeObjectKind, RoleAttributes, RoleMembership,
+};
 use crate::ports::{ConnectionRepository, UserManager};
 
 use super::registry::ConnectionRegistry;
@@ -142,6 +144,17 @@ impl UserService {
         self.manager.list_privileges(&handle, role_name).await
     }
 
+    pub async fn list_effective_privileges(
+        &self,
+        connection_id: &ConnectionId,
+        role_name: &str,
+    ) -> Result<Vec<EffectivePrivilege>, DbError> {
+        self.ensure_server_sessions(connection_id).await?;
+        let handle = self.active_handle(connection_id).await?;
+        self.manager.list_effective_privileges(&handle, role_name).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub async fn grant_privilege(
         &self,
         connection_id: &ConnectionId,
@@ -150,11 +163,20 @@ impl UserService {
         schema: &str,
         object_name: &str,
         privilege: &str,
+        with_grant_option: bool,
     ) -> Result<(), DbError> {
         self.ensure_writable(connection_id).await?;
         let handle = self.active_handle(connection_id).await?;
         self.manager
-            .grant_privilege(&handle, role_name, object_kind, schema, object_name, privilege)
+            .grant_privilege(
+                &handle,
+                role_name,
+                object_kind,
+                schema,
+                object_name,
+                privilege,
+                with_grant_option,
+            )
             .await
     }
 

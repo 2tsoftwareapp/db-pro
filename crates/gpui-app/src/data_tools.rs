@@ -18,12 +18,23 @@ mod actions;
 mod copy;
 mod events;
 mod file_load;
+mod import_wizard;
 mod inputs;
 mod masking;
 mod plan;
 mod transfer_view;
 mod view;
 mod write_view;
+
+/// The import wizard's three steps, left to right like the Stitch design
+/// (Source File → Mapping & Validation → Review & Run).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum ImportStep {
+    #[default]
+    Source,
+    Mapping,
+    Review,
+}
 
 const CHANNEL_CLOSED: &str = "Runtime command channel is closed";
 /// Synthetic seeds and CSV imports build one multi-statement INSERT script;
@@ -40,14 +51,6 @@ pub(super) struct PendingWrite {
     pub(super) target_label: String,
     pub(super) row_count: usize,
     pub(super) sql: String,
-}
-
-/// Client-side parse result for the CSV import preview.
-#[derive(Debug, Clone)]
-pub(super) struct ImportPreview {
-    pub(super) columns: Vec<String>,
-    pub(super) rows: Vec<Vec<String>>,
-    pub(super) target: String,
 }
 
 pub(crate) struct DataToolsPanel {
@@ -78,8 +81,20 @@ pub(crate) struct DataToolsPanel {
     synth_live_confirm: bool,
     synth_production_confirm: bool,
     import_header: bool,
-    import_preview: Option<ImportPreview>,
     import_error: Option<String>,
+    import_step: ImportStep,
+    /// Parsed source columns (header names, or synthetic `col N` names) for
+    /// the current staged CSV — the mapping step's left-hand list.
+    import_columns: Vec<String>,
+    /// Data rows (header row already removed when present).
+    import_data_rows: Vec<Vec<String>>,
+    import_mapping: Vec<plan::MappingEntry>,
+    /// `schema.table` captured when the source was parsed, independent of
+    /// whatever the target input holds by the time the wizard reaches Review.
+    import_target: String,
+    /// Set while a confirmed write came from this wizard, so a successful
+    /// write resets the wizard instead of leaving stale mapping state around.
+    import_write_pending: bool,
     export_format_csv: bool,
     mask_choice: masking::MaskChoice,
     mask_columns: Option<Entity<InputState>>,
@@ -123,8 +138,13 @@ impl DataToolsPanel {
             synth_live_confirm: false,
             synth_production_confirm: false,
             import_header: true,
-            import_preview: None,
             import_error: None,
+            import_step: ImportStep::Source,
+            import_columns: Vec::new(),
+            import_data_rows: Vec::new(),
+            import_mapping: Vec::new(),
+            import_target: String::new(),
+            import_write_pending: false,
             export_format_csv: true,
             mask_choice: masking::MaskChoice::Off,
             mask_columns: None,

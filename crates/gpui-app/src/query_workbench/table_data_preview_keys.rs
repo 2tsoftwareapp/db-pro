@@ -57,6 +57,14 @@ impl QueryWorkbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        // The grid is hidden behind the properties, so its shortcuts must not reach it.
+        if self
+            .table_preview
+            .as_ref()
+            .is_some_and(|preview| preview.mode == TablePreviewMode::Properties)
+        {
+            return false;
+        }
         let key = event.keystroke.key.to_ascii_lowercase();
         let modifiers = &event.keystroke.modifiers;
         if self

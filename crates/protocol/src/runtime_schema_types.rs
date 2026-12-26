@@ -66,6 +66,10 @@ pub struct UiSchemaForeignKey {
     pub to_schema: String,
     pub to_table: String,
     pub to_columns: Vec<String>,
+    /// `ON UPDATE` action reported by the provider; empty when not reported (e.g. unset default).
+    pub on_update: String,
+    /// `ON DELETE` action reported by the provider; empty when not reported (e.g. unset default).
+    pub on_delete: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

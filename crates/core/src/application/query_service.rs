@@ -1,13 +1,14 @@
 use std::sync::Arc;
 
 use crate::domain::connection::{ConnectionHandle, ConnectionId, DriverType};
-use crate::domain::error::DbError;
+use crate::domain::error::{DbError, CONNECTION_LOST_IN_FLIGHT_CODE};
 use crate::domain::history::{QueryHistory, QueryHistoryStatus, SavedQuery, SavedQueryFolder};
 use crate::domain::query::{QueryParam, QueryResult, QueryResultPage};
 use crate::domain::run_config::RunConfig;
 use crate::domain::safety::{
     classify_statement_safety_for_driver, validate_against_policy_for_driver, ConnectionSafetyPolicy, StatementSafety,
 };
+use crate::domain::transaction_control::SessionTransaction;
 use crate::ports::{
     ConnectionRepository, DbConnector, ExecutionRevocation, IntrospectionCache, NewQueryHistory,
     QueryHistoryRepository, RunConfigRepository, SavedQueryRepository, TransactionFailureOutcome,
@@ -56,7 +57,7 @@ impl MultiQueryError {
 
     /// Whether the database could not prove commit or rollback for this failure.
     pub fn final_outcome_unknown(&self) -> bool {
-        self.code == "TRANSACTION_FINAL_OUTCOME_UNKNOWN"
+        self.code == "TRANSACTION_FINAL_OUTCOME_UNKNOWN" || self.code == CONNECTION_LOST_IN_FLIGHT_CODE
     }
 }
 
@@ -283,6 +284,15 @@ impl QueryService {
             .get(connection_id)
             .ok_or_else(|| DbError::ConnectionFailed(format!("connection {connection_id} is not active")))?;
         self.connector.cancel(&handle).await
+    }
+
+    /// State of the transaction the active query session holds.
+    pub async fn session_transaction(&self, connection_id: &ConnectionId) -> Result<SessionTransaction, DbError> {
+        let handle = self
+            .registry
+            .get(connection_id)
+            .ok_or_else(|| DbError::ConnectionFailed(format!("connection {connection_id} is not active")))?;
+        self.connector.session_transaction(&handle).await
     }
 
     /// Cancel only caller-owned revocable backends when the provider can
@@ -594,6 +604,9 @@ fn format_transaction_failure(
     error: &DbError,
 ) -> String {
     match (phase, outcome) {
+        (_, TransactionFailureOutcome::RolledBack) if error.is_connection_lost() => {
+            format!("the session ended before COMMIT, so the database kept nothing: {error}")
+        }
         (TransactionFailurePhase::Statement, TransactionFailureOutcome::RolledBack) => {
             format!("transaction rolled back: {error}")
         }

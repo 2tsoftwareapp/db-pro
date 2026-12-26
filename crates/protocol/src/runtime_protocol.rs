@@ -1,6 +1,7 @@
 //! Typed UI command/event protocol.
 
 use super::*;
+use db_pro_core::domain::transaction_control::SessionTransaction;
 
 impl UiCommand {
     pub fn index_advisor(
@@ -202,6 +203,11 @@ pub enum UiCommand {
         connection_id: String,
     },
     Disconnect {
+        request_id: RequestId,
+        connection_id: String,
+    },
+    /// Replace a session the server ended with a new one. Nothing is sent again.
+    Reconnect {
         request_id: RequestId,
         connection_id: String,
     },
@@ -442,11 +448,28 @@ pub enum UiCommand {
         connection_id: String,
         role_name: String,
     },
+    ListEffectivePrivileges {
+        request_id: RequestId,
+        connection_id: String,
+        role_name: String,
+    },
     ListTableRls {
         request_id: RequestId,
         connection_id: String,
         schema: String,
         table: String,
+    },
+    LoadTableProperties {
+        request_id: RequestId,
+        connection_id: String,
+        schema: String,
+        table: String,
+    },
+    /// Runs reviewed table changes: one transaction, then the statements that cannot be in one.
+    ApplyTableDesign {
+        request_id: RequestId,
+        connection_id: String,
+        plan: db_pro_core::domain::table_design::DesignPlan,
     },
     AlterRole {
         request_id: RequestId,
@@ -485,6 +508,7 @@ pub enum UiCommand {
         schema: String,
         object_name: String,
         privilege: String,
+        with_grant_option: bool,
     },
     RevokePrivilege {
         request_id: RequestId,
@@ -505,6 +529,19 @@ pub enum UiCommand {
         sample_limit: Option<u64>,
     },
     CancelQuery {
+        request_id: RequestId,
+    },
+    /// Reads every row again and writes them to `path`.
+    ExportRows {
+        request_id: RequestId,
+        connection_id: String,
+        source: UiExportSource,
+        settings: Box<db_pro_core::application::result_writer::ExportSettings>,
+        path: std::path::PathBuf,
+        /// Whether the user agreed to replace an existing file.
+        replace: bool,
+    },
+    CancelExport {
         request_id: RequestId,
     },
     RequestSqlPrediction {
@@ -609,6 +646,22 @@ pub enum UiEvent {
         operation: String,
         status: String,
     },
+    ExportProgress {
+        request_id: RequestId,
+        rows: u64,
+    },
+    ExportCompleted {
+        request_id: RequestId,
+        rows: u64,
+        bytes: u64,
+    },
+    ExportFailed {
+        request_id: RequestId,
+        message: String,
+    },
+    ExportCancelled {
+        request_id: RequestId,
+    },
     BackupCompleted {
         request_id: RequestId,
         output_path: String,
@@ -692,11 +745,29 @@ pub enum UiEvent {
         role_name: String,
         privileges: Vec<db_pro_core::domain::user::Privilege>,
     },
+    EffectivePrivilegesLoaded {
+        request_id: RequestId,
+        connection_id: String,
+        role_name: String,
+        privileges: Vec<db_pro_core::domain::user::EffectivePrivilege>,
+    },
     MembershipsLoaded {
         request_id: RequestId,
         connection_id: String,
         member: String,
         memberships: Vec<db_pro_core::domain::user::RoleMembership>,
+    },
+    TablePropertiesLoaded {
+        request_id: RequestId,
+        connection_id: String,
+        properties: Box<db_pro_core::domain::table_properties::TableProperties>,
+    },
+    TableDesignApplied {
+        request_id: RequestId,
+    },
+    TableDesignFailed {
+        request_id: RequestId,
+        failure: db_pro_core::domain::table_design::DesignFailure,
     },
     TableRlsLoaded {
         request_id: RequestId,
@@ -773,6 +844,20 @@ pub enum UiEvent {
         request_id: RequestId,
     },
     QueryFailed {
+        request_id: RequestId,
+        message: String,
+    },
+    /// Transaction state of the tab's session after a run that did not succeed.
+    /// Arrives before the event that reports the run itself.
+    SessionTransaction {
+        request_id: RequestId,
+        state: SessionTransaction,
+    },
+    Reconnected {
+        request_id: RequestId,
+        connection_id: String,
+    },
+    ReconnectFailed {
         request_id: RequestId,
         message: String,
     },

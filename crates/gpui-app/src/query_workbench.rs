@@ -31,6 +31,11 @@ mod editor_actions;
 mod execution_events;
 mod explain_view;
 pub(crate) mod export;
+mod export_panel;
+mod export_panel_view;
+mod export_path;
+mod export_rows;
+mod export_run;
 mod extras;
 mod fetch;
 mod formatting;
@@ -46,16 +51,22 @@ mod prediction;
 mod query_failure;
 mod query_origin;
 mod query_toolbar;
+mod recovery;
 mod result_chart;
 mod result_pager;
 mod result_sort;
 mod result_state;
 mod results_view;
 mod routine_debug;
+mod routine_run;
+mod routine_run_model;
+mod routines_browser;
+mod routines_browser_model;
 mod row_filter;
 mod row_filter_lexer;
 mod row_filter_list;
 mod row_filter_suggest;
+mod row_selection;
 mod run_state;
 mod saved_queries;
 mod schema;
@@ -112,11 +123,16 @@ mod table_fill;
 mod table_grid_menu;
 mod table_inspector_view;
 mod table_links;
+mod table_matview_refresh;
+mod table_matview_refresh_view;
 mod table_pages;
+mod table_properties;
 mod table_review_actions;
 mod table_row_panel;
 mod table_row_panel_view;
 mod table_tabs;
+mod table_view_definition;
+mod table_view_definition_view;
 mod tabs;
 mod tabs_view;
 mod view;
@@ -266,6 +282,8 @@ pub(crate) struct QueryWorkbench {
     elapsed_ticker: Option<gpui_kit::Task<()>>,
     value_inspector: Option<cell_inspector_view::ValueInspectorState>,
     record_inspector_row: Option<usize>,
+    export_panel: Option<export_panel::ExportPanel>,
+    export_run: Option<export_run::ExportRun>,
     save_as_open: bool,
     lint_popover_open: bool,
     pending_notifications: Vec<(FeedbackLevel, String, String)>,
@@ -279,9 +297,14 @@ pub(crate) struct QueryWorkbench {
     schema_diagram_error: Option<String>,
     schema_diagram_show_minimap: bool,
     schema_diagram_expanded_tables: HashSet<String>,
+    schema_diagram_filter: Entity<InputState>,
+    schema_diagram_list_tab: schema_diagram_view::structured_list::StructuredListTab,
+    schema_diagram_selected_edge: Option<usize>,
+    schema_diagram_show_list: bool,
     go_to_line_input: Option<Entity<InputState>>,
     go_to_line_error: Option<String>,
     _go_to_line_subscription: Option<Subscription>,
+    pub(super) session_lost: Option<recovery::LostSession>,
 }
 
 impl QueryWorkbench {
@@ -359,6 +382,8 @@ impl QueryWorkbench {
             elapsed_ticker: None,
             value_inspector: None,
             record_inspector_row: None,
+            export_panel: None,
+            export_run: None,
             save_as_open: false,
             lint_popover_open: false,
             pending_notifications: Vec::new(),
@@ -374,9 +399,14 @@ impl QueryWorkbench {
             schema_diagram_error: None,
             schema_diagram_show_minimap: true,
             schema_diagram_expanded_tables: HashSet::new(),
+            schema_diagram_filter: cx.new(|cx| InputState::new(window, cx).placeholder("Filter entities or keys…")),
+            schema_diagram_list_tab: schema_diagram_view::structured_list::StructuredListTab::Relationships,
+            schema_diagram_selected_edge: None,
+            schema_diagram_show_list: true,
             go_to_line_input: None,
             go_to_line_error: None,
             _go_to_line_subscription: None,
+            session_lost: None,
         };
         if workbench.connection.driver != "MongoDB" {
             workbench.reload_saved_queries();
@@ -399,7 +429,13 @@ impl QueryWorkbench {
         if self.on_destroy_event(event) {
             return true;
         }
+        if self.on_routine_run_event(event) {
+            return true;
+        }
         if self.on_extras_event(event) {
+            return true;
+        }
+        if self.on_export_event(event) {
             return true;
         }
         if self.on_schema_diagram_layout_event(event) {
@@ -416,6 +452,9 @@ impl QueryWorkbench {
             return true;
         }
         if self.on_query_history_event(event) {
+            return true;
+        }
+        if self.on_recovery_event(event) {
             return true;
         }
         self.on_execution_event(event)
@@ -707,6 +746,12 @@ impl QueryWorkbench {
         if self.active_tab().running_request.is_some() {
             return false;
         }
+        if let Some(message) = self.recovery_run_blocker() {
+            let tab = self.active_tab_mut();
+            tab.error = Some(message.to_owned());
+            tab.status = "Query not run".to_owned();
+            return false;
+        }
         if self.tabs.iter().enumerate().any(|(index, tab)| {
             index != self.active_tab_index && (tab.in_transaction || tab.pending_transaction.is_some())
         }) {
@@ -812,6 +857,9 @@ impl QueryWorkbench {
             .as_ref()
             .filter(|_| self.schema_diagram_focus.is_none())
         {
+            if let Some(staged) = preview.properties.status_summary() {
+                return Some(format!("{}.{} · {staged}", preview.schema, preview.table));
+            }
             return Some(table_status_summary(preview));
         }
         if self.schema_diagram_focus.is_some() {

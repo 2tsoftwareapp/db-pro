@@ -36,6 +36,11 @@ pub(crate) struct AgentPanel {
     pub(in crate::agent) workflow_request_ids: Vec<RequestId>,
     pub(in crate::agent) configure_request: Option<RequestId>,
     pub(in crate::agent) pending_confirmation: Option<AgentPendingConfirmation>,
+    /// The editable SQL draft shown for an `ApplyPatch` confirmation; reseeded whenever a new
+    /// patch proposal arrives so edits never leak across unrelated proposals.
+    pub(in crate::agent) patch_draft: Option<Entity<TextareaState>>,
+    pub(in crate::agent) patch_draft_run_id: Option<db_pro_core::domain::agent::AgentRunId>,
+    pub(in crate::agent) patch_draft_request_hash: Option<String>,
     pub(in crate::agent) prompt: Option<Entity<TextareaState>>,
     /// Text another surface asked to put in the prompt; applied once the prompt input exists.
     pub(in crate::agent) pending_prompt: Option<String>,
@@ -84,6 +89,9 @@ impl AgentPanel {
             workflow_request_ids: Vec::new(),
             configure_request: None,
             pending_confirmation: None,
+            patch_draft: None,
+            patch_draft_run_id: None,
+            patch_draft_request_hash: None,
             prompt: None,
             pending_prompt: None,
             api_key: None,

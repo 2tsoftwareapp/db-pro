@@ -1,5 +1,6 @@
 //! Query/result-facing UI runtime models.
 
+use crate::{UiRowCondition, UiTableDataSort};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,6 +142,22 @@ pub struct UiQueryHistoryEntry {
     pub error_summary: Option<String>,
     /// `None` when the entry predates the recorded source.
     pub source: Option<db_pro_core::domain::history::QuerySource>,
+}
+
+/// Rows an export reads again from the database.
+#[derive(Debug, Clone, PartialEq)]
+pub enum UiExportSource {
+    Query {
+        sql: String,
+        params: Vec<db_pro_core::domain::query::QueryParam>,
+        schema: Option<String>,
+    },
+    Table {
+        schema: String,
+        table: String,
+        condition: Option<UiRowCondition>,
+        sorts: Vec<UiTableDataSort>,
+    },
 }
 
 #[cfg(test)]

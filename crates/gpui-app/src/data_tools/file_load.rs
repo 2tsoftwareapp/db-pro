@@ -30,9 +30,8 @@ impl DataToolsPanel {
                 match (content, &this.import_csv) {
                     (Ok(text), Some(input)) => {
                         input.update(cx, |input, cx| input.set_value(text, window, cx));
-                        // A preview of the previous text must not stay applicable.
-                        this.import_preview = None;
-                        this.import_error = None;
+                        // A parse of the previous text must not stay applicable.
+                        this.invalidate_import_parse();
                     }
                     (Err(error), _) => this.import_error = Some(error),
                     (Ok(_), None) => {}

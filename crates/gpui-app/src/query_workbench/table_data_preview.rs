@@ -9,6 +9,7 @@ use gpui_kit::{App, AppContext as _, ClipboardItem, Context, Entity, Focusable a
 
 use super::cell_inspector_view::ValueInspectorState;
 use super::results_view::row_matches_filter;
+use super::row_selection::RowClick;
 use super::table_columns::HiddenColumns;
 use super::table_data_cells::InlineEditor;
 use super::table_data_grid::GridSelection;
@@ -23,7 +24,14 @@ pub(super) enum TablePreviewMode {
     #[default]
     Data,
     Record,
+    /// Read-only, for a view or materialized view, which `Properties` does not cover.
     Structure,
+    /// Base table only: edit columns, constraints, keys, indexes, triggers and privileges.
+    Properties,
+    /// View / materialized view only: edit the SQL body.
+    Definition,
+    /// Materialized view only: refresh it.
+    Refresh,
     Ddl,
     Profile,
 }
@@ -36,6 +44,9 @@ impl TablePreviewMode {
             Self::Ddl => "DDL",
             Self::Profile => "Profile",
             Self::Structure => "Structure",
+            Self::Properties => "Properties",
+            Self::Definition => "Definition",
+            Self::Refresh => "Refresh",
         }
     }
 }
@@ -61,9 +72,12 @@ pub(super) struct TableDataPreview {
     pub(super) ddl_request: Option<RequestId>,
     pub(super) ddl_sql: Option<String>,
     pub(super) ddl_error: Option<String>,
+    pub(super) view_definition: Option<super::table_view_definition::ViewDefinitionEditor>,
+    pub(super) matview_refresh: Option<super::table_matview_refresh::MatviewRefresh>,
     pub(super) mode: TablePreviewMode,
     pub(super) record_view_row: usize,
     pub(super) edit: super::table_data_edit::TableDataEdit,
+    pub(super) properties: super::table_properties::TablePropertiesState,
     pub(super) selection: GridSelection,
     grid: Option<(Entity<TableState<TableDataRows>>, Subscription)>,
     /// Another page was asked for since the grid last changed its rows.
@@ -110,9 +124,12 @@ impl TableDataPreview {
             ddl_request: None,
             ddl_sql: None,
             ddl_error: None,
+            view_definition: None,
+            matview_refresh: None,
             mode: TablePreviewMode::Data,
             record_view_row: 0,
             edit: super::table_data_edit::TableDataEdit::new(),
+            properties: super::table_properties::TablePropertiesState::default(),
             selection: GridSelection::default(),
             grid: None,
             grid_shows_old_page: false,
@@ -331,6 +348,7 @@ impl QueryWorkbench {
         if should_load_ddl {
             self.load_active_table_preview_ddl();
         }
+        self.ensure_table_properties();
     }
 
     pub(super) fn sync_table_preview_quick_filter(&mut self, cx: &mut Context<Self>) {
@@ -517,13 +535,21 @@ impl QueryWorkbench {
         }
     }
 
-    pub(super) fn on_active_table_preview_event(&mut self, event: &UiEvent) -> bool {
-        if self.handle_table_changes_applied(event)
+    /// Routes to the handlers that own a whole side-view of the table (edits, staged SQL,
+    /// view/materialized-view definitions, properties), ahead of the plain data-grid events.
+    fn on_table_preview_side_view_event(&mut self, event: &UiEvent) -> bool {
+        self.handle_table_changes_applied(event)
             || self.handle_table_changes_failed(event)
             || self.handle_staged_sql_event(event)
             || self.handle_table_fill_event(event)
             || self.handle_conflicting_row_event(event)
-        {
+            || self.on_view_definition_event(event)
+            || self.on_matview_refresh_event(event)
+            || self.on_table_properties_event(event)
+    }
+
+    pub(super) fn on_active_table_preview_event(&mut self, event: &UiEvent) -> bool {
+        if self.on_table_preview_side_view_event(event) {
             return true;
         }
         let mut reload_clamped_page = false;
@@ -769,12 +795,13 @@ fn create_grid(
             .col_resizable(true)
     });
     let workbench = cx.weak_entity();
-    let subscription = cx.subscribe(&table, move |this, table, event, cx| {
+    let subscription = cx.subscribe_in(&table, window, move |this, table, event, window, cx| {
         if let (TableEvent::ColumnWidthsChanged(widths), Some(preview)) = (event, &mut this.table_preview) {
             let resized = table.read(cx).delegate().named_widths(widths);
             preview.column_widths.extend(resized);
         }
-        handle_preview_table_event(event, &table, &workbench, cx);
+        let click = RowClick::from_modifiers(window.modifiers(), cx);
+        handle_preview_table_event(event, click, table, &workbench, cx);
     });
     preview.grid = Some((table.clone(), subscription));
     table
@@ -840,6 +867,7 @@ fn event_target(event: &TableEvent, rows: &TableDataRows) -> Option<(usize, Opti
 
 fn handle_preview_table_event(
     event: &TableEvent,
+    click: RowClick,
     table: &Entity<TableState<TableDataRows>>,
     workbench: &gpui_kit::WeakEntity<QueryWorkbench>,
     cx: &mut App,
@@ -848,6 +876,7 @@ fn handle_preview_table_event(
         return;
     };
     let edits = matches!(event, TableEvent::DoubleClickedCell(..));
+    let clicked = matches!(event, TableEvent::SelectCell(..) | TableEvent::SelectRow(_));
     let workbench = workbench.clone();
     cx.defer(move |cx| {
         let _ = workbench.update(cx, |workbench, cx| match column {
@@ -855,6 +884,7 @@ fn handle_preview_table_event(
                 workbench.begin_table_preview_cell_edit_at(row, column);
                 cx.notify();
             }
+            None if clicked => workbench.click_table_row(row, click, cx),
             _ => workbench.select_grid_target(row, column, cx),
         });
     });

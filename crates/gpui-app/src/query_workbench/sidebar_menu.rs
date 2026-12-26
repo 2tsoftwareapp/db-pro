@@ -3,8 +3,8 @@
 use std::collections::HashSet;
 
 use db_pro_core::application::object_sql_templates::{
-    alter_column_sql, call_routine_sql, column_stats_sql, create_index_sql, duplicate_routine_sql, edit_view_sql,
-    new_function_sql, new_table_sql, new_view_sql, RoutineArgument, SqlObjectRef,
+    alter_column_sql, call_routine_sql, column_stats_sql, create_index_sql, duplicate_routine_sql, new_function_sql,
+    new_table_sql, new_view_sql, RoutineArgument, SqlObjectRef,
 };
 use db_pro_core::application::result_export::ExportFormat;
 use db_pro_core::application::table_sql_templates::{
@@ -21,10 +21,12 @@ use gpui_kit::{
     ParentElement as _, Styled as _, WeakEntity, Window,
 };
 
+use super::export_panel::ExportRequest;
+use super::export_rows::ExportScope;
 use super::sidebar_destroy_model::DestroyAction;
 use super::sidebar_menu_model::{
-    ask_agent_table_prompt, returns_trigger, select_rows_sql, sidebar_menu_entries, MenuTint, SidebarMenuAction,
-    SidebarMenuContext, SidebarMenuEntry, SidebarMenuItem, SidebarMenuTarget,
+    ask_agent_table_prompt, select_rows_sql, sidebar_menu_entries, MenuTint, SidebarMenuAction, SidebarMenuContext,
+    SidebarMenuEntry, SidebarMenuItem, SidebarMenuTarget,
 };
 use super::sidebar_model::table_id;
 use super::sidebar_nav::SidebarCursor;
@@ -216,7 +218,7 @@ fn menu_item(item: SidebarMenuItem, cx: &App) -> PopupMenuItem {
 }
 
 /// Arguments of a call to `function`, as the SQL generator expects them.
-fn routine_arguments(function: &UiFunctionSummary) -> Vec<RoutineArgument<'_>> {
+pub(super) fn routine_arguments(function: &UiFunctionSummary) -> Vec<RoutineArgument<'_>> {
     function
         .parameters
         .iter()
@@ -226,18 +228,6 @@ fn routine_arguments(function: &UiFunctionSummary) -> Vec<RoutineArgument<'_>> {
             has_default: parameter.has_default,
         })
         .collect()
-}
-
-/// Whether the generated call is complete, so it can run without the user filling anything in.
-pub(super) fn runs_without_input(function: &UiFunctionSummary) -> bool {
-    if returns_trigger(function) {
-        return false;
-    }
-    let known_arguments = !function.parameters.is_empty() || function.identity_arguments.trim().is_empty();
-    known_arguments
-        && function.parameters.iter().all(|parameter| {
-            parameter.has_default || matches!(parameter.mode.to_ascii_uppercase().as_str(), "OUT" | "TABLE")
-        })
 }
 
 impl QueryWorkbench {
@@ -306,23 +296,18 @@ impl QueryWorkbench {
                 SidebarMenuTarget::Table { schema, name } => {
                     self.run_relation_action(action, (schema, name), window, cx);
                 }
-                SidebarMenuTarget::View {
-                    schema,
-                    name,
-                    kind,
-                    definition,
-                } => {
-                    if action == SidebarMenuAction::EditView {
-                        let object = SqlObjectRef {
-                            driver: &self.connection.driver,
-                            schema,
-                            name,
-                        };
-                        let sql = edit_view_sql(object, *kind, definition);
-                        self.open_generated_sql(sql, window, cx);
-                    } else {
-                        self.run_relation_action(action, (schema, name), window, cx);
-                    }
+                SidebarMenuTarget::View { schema, name, .. } if action == SidebarMenuAction::EditView => {
+                    self.open_table_preview(schema.clone(), name.clone(), window, cx);
+                    self.set_table_preview_mode(TablePreviewMode::Definition);
+                }
+                SidebarMenuTarget::View { schema, name, .. }
+                    if action == SidebarMenuAction::RefreshMaterializedView =>
+                {
+                    self.open_table_preview(schema.clone(), name.clone(), window, cx);
+                    self.set_table_preview_mode(TablePreviewMode::Refresh);
+                }
+                SidebarMenuTarget::View { schema, name, .. } => {
+                    self.run_relation_action(action, (schema, name), window, cx);
                 }
                 SidebarMenuTarget::Column { .. } => self.run_column_action(action, target, window, cx),
                 SidebarMenuTarget::Function(function) => self.run_routine_action(action, function, window, cx),
@@ -543,13 +528,10 @@ impl QueryWorkbench {
             name: &function.name,
         };
         match action {
-            SidebarMenuAction::ExecuteRoutine | SidebarMenuAction::NewQuery => {
+            SidebarMenuAction::ExecuteRoutine => self.open_routine_run_dialog(function.clone(), window, cx),
+            SidebarMenuAction::NewQuery => {
                 let sql = call_routine_sql(object, &function.routine_type, &routine_arguments(function));
-                if action == SidebarMenuAction::ExecuteRoutine && runs_without_input(function) {
-                    self.open_and_run_sql(&sql, window, cx);
-                } else {
-                    self.open_sql(&sql, window, cx);
-                }
+                self.open_sql(&sql, window, cx);
             }
             SidebarMenuAction::DuplicateRoutine => {
                 self.open_generated_sql(duplicate_routine_sql(object, &function.definition), window, cx);
@@ -573,37 +555,31 @@ impl QueryWorkbench {
         }
     }
 
-    /// Runs the export chosen in the explorer once its rows are on screen.
-    pub(super) fn run_pending_export(&mut self, cx: &mut Context<Self>) {
+    /// Opens the export chosen in the explorer once the rows of its table are on screen.
+    pub(super) fn run_pending_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(pending) = &self.sidebar.pending_export else {
             return;
         };
-        let Some(preview) = self
+        let shown = self
             .table_preview
             .as_ref()
-            .filter(|_| self.active_table_key().as_ref() == Some(&pending.table))
-        else {
-            self.sidebar.pending_export = None;
-            return;
-        };
-        if preview.request_id.is_some() {
+            .filter(|_| self.active_table_key().as_ref() == Some(&pending.table));
+        if shown.is_some_and(|preview| preview.request_id.is_some()) {
             return;
         }
+        let loaded = shown.is_some_and(|preview| preview.result.is_some());
         let format = pending.format;
-        let loaded = preview.result.as_ref().map(|result| result.rows.len() as u64);
-        let total = preview.total_rows;
         self.sidebar.pending_export = None;
-        let Some(loaded) = loaded else {
-            return;
-        };
-        if loaded < total {
-            self.push_toast(
-                FeedbackLevel::Warning,
-                "Exporting loaded rows only",
-                format!("{loaded} of {total} rows are loaded. Raise the page size in Settings to export more."),
-            );
+        if loaded {
+            let request = ExportRequest {
+                format: Some(format),
+                scope: Some(ExportScope::Complete),
+            };
+            // Changes made while drawing do not reach the status bar.
+            cx.defer_in(window, move |this, window, cx| {
+                this.open_export_panel(request, window, cx)
+            });
         }
-        self.export_table_preview_as(format, cx);
     }
 
     pub(super) fn effective_sidebar_targets(&self, fallback_id: &str, cx: &Context<Self>) -> Vec<(String, String)> {

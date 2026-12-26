@@ -244,7 +244,7 @@ fn is_custom_dump_path(path: &str) -> bool {
     path.ends_with(".dump") || path.ends_with(".backup")
 }
 
-fn format_bytes(value: u64) -> String {
+pub(crate) fn format_bytes(value: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
     let mut size = value as f64;
     let mut unit = 0;

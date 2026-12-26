@@ -5,13 +5,12 @@ use gpui_kit::component::{
     alert::Alert,
     button::{Button, ButtonVariants},
     label::Label,
-    scroll::ScrollableElement as _,
     tag::Tag,
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _,
 };
 use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
 
-use super::view::muted;
+use super::view::{muted, sql_preview_box};
 use super::DataToolsPanel;
 
 impl DataToolsPanel {
@@ -47,7 +46,7 @@ impl DataToolsPanel {
                 format!("Target: {} · {} rows", pending.target_label, pending.row_count),
                 cx,
             ))
-            .child(write_sql_preview(&pending.sql, cx))
+            .child(sql_preview_box(&pending.sql, px(160.), cx))
             .child(Alert::warning("dt-write-warning", warn).small())
             .child(self.render_write_confirmation_actions(cx))
             .into_any_element()
@@ -74,20 +73,4 @@ impl DataToolsPanel {
             )
             .into_any_element()
     }
-}
-
-fn write_sql_preview(sql: &str, cx: &Context<DataToolsPanel>) -> AnyElement {
-    div()
-        .max_h(px(160.))
-        .w_full()
-        .p_2()
-        .rounded(cx.theme().radius)
-        .bg(cx.theme().secondary)
-        .border_1()
-        .border_color(cx.theme().border)
-        .overflow_y_scrollbar()
-        .font_family("monospace")
-        .text_size(tokens::text_caption())
-        .child(Label::new(sql.to_owned()).text_color(cx.theme().foreground))
-        .into_any_element()
 }

@@ -112,6 +112,11 @@ impl TableDataRows {
         (row < self.visible_rows_count()).then_some((row, column + STATE_COLUMNS))
     }
 
+    /// Loaded rows that match the search, or `None` without one.
+    pub(super) fn matching_rows(&self) -> Option<&[usize]> {
+        self.visible_indices.as_deref()
+    }
+
     pub(super) fn total_rows_count(&self) -> usize {
         self.data.result.rows.len()
     }
