@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::app::tokens;
 use db_pro_core::domain::monitoring::MonitorSession;
 use gpui_kit::assets::IconName as LucideIcon;
@@ -9,13 +11,15 @@ use gpui_kit::component::{
     label::Label,
     scroll::ScrollableElement as _,
     spinner::Spinner,
+    tab::{Tab, TabBar},
     tag::Tag,
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Render, Styled as _, Window};
 
-use super::sections::{muted, or_dash, render_locks, render_relations, render_server};
+use super::filters::{self, SESSION_STATE_FILTERS};
+use super::sections::{muted, or_dash, render_blocking_chains, render_locks, render_relations, render_server};
 use super::{maintenance_target_label, BackendAction, MonitoringConfirmation, MonitoringPanel};
 
 impl Render for MonitoringPanel {
@@ -63,11 +67,6 @@ impl MonitoringPanel {
 
     fn render_header_actions(&self, cx: &mut Context<Self>) -> AnyElement {
         let loading = self.snapshot_request.is_some();
-        let filter_label = if self.active_only {
-            "Show all sessions"
-        } else {
-            "Show active only"
-        };
         let can_filter = self.snapshot.as_ref().is_some_and(|s| s.local.is_none());
         div()
             .flex()
@@ -77,18 +76,7 @@ impl MonitoringPanel {
             .when(loading, |row| {
                 row.child(Spinner::new().xsmall().color(cx.theme().primary))
             })
-            .when(can_filter, |actions| {
-                actions.child(
-                    Button::new("monitoring-filter")
-                        .secondary()
-                        .small()
-                        .label(filter_label)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.active_only = !this.active_only;
-                            cx.notify();
-                        })),
-                )
-            })
+            .when(can_filter, |actions| actions.child(self.render_session_filter_bar(cx)))
             .child(
                 Button::new("monitoring-refresh")
                     .secondary()
@@ -97,6 +85,34 @@ impl MonitoringPanel {
                     .disabled(loading)
                     .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
             )
+            .into_any_element()
+    }
+
+    /// Segmented "Backend States" filter (Stitch screen 68): All / Active /
+    /// Idle in transaction / Waiting on lock, each labeled with a live count.
+    fn render_session_filter_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let sessions = self.snapshot.as_ref().map(|s| s.sessions.as_slice()).unwrap_or(&[]);
+        let waiting = self.waiting_backend_ids();
+        let counts = filters::state_counts(sessions, &waiting);
+        let selected = SESSION_STATE_FILTERS
+            .iter()
+            .position(|filter| *filter == self.session_filter)
+            .unwrap_or(0);
+        TabBar::new("monitoring-session-filter")
+            .segmented()
+            .selected_index(selected)
+            .children(
+                SESSION_STATE_FILTERS
+                    .iter()
+                    .zip(counts)
+                    .map(|(filter, count)| Tab::new().label(format!("{} · {count}", filter.as_label()))),
+            )
+            .on_click(cx.listener(|this, index: &usize, _, cx| {
+                if let Some(filter) = SESSION_STATE_FILTERS.get(*index) {
+                    this.session_filter = *filter;
+                    cx.notify();
+                }
+            }))
             .into_any_element()
     }
 
@@ -153,47 +169,145 @@ impl MonitoringPanel {
     }
 
     fn render_confirmation(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(pending) = &self.confirmation else {
+        let Some(pending) = self.confirmation.clone() else {
             return div().into_any_element();
         };
-        let (summary, detail, label) = match pending {
-            MonitoringConfirmation::Backend { action, session } => {
-                let (verb, effect) = match action {
-                    BackendAction::Cancel => ("Cancel query", "stops its running query"),
-                    BackendAction::Terminate => {
-                        ("Terminate session", "closes the session and rolls back its transaction")
-                    }
-                };
-                let summary = format!(
-                    "{verb} on backend {} ({} · {})? This {effect}.",
-                    session.backend_id,
-                    or_dash(&session.username),
-                    or_dash(&session.database),
-                );
-                (summary, Some(query_preview(session)), verb.to_owned())
-            }
+        match pending {
+            MonitoringConfirmation::Backend { action, session } => self.render_backend_preflight(action, &session, cx),
             MonitoringConfirmation::Maintenance { action, schema, table } => {
-                let target = maintenance_target_label(schema, table);
+                let target = maintenance_target_label(&schema, &table);
                 let detail = "Long-running VACUUM can take locks. SQL is built with quoted identifiers.";
-                (
+                self.confirmation_frame(
                     format!("Run {} on {target}?", action.as_label()),
-                    Some(detail.to_owned()),
+                    vec![muted(detail.to_owned(), cx)],
                     action.as_label().to_owned(),
+                    cx,
                 )
             }
-            MonitoringConfirmation::ResetStatements => (
-                format!("Reset all pg_stat_statements statistics on `{}`?", self.connection.name,),
-                Some("This clears all accumulated statement statistics and cannot be undone.".to_owned()),
+            MonitoringConfirmation::ResetStatements => self.confirmation_frame(
+                format!("Reset all pg_stat_statements statistics on `{}`?", self.connection.name),
+                vec![muted(
+                    "This clears all accumulated statement statistics and cannot be undone.".to_owned(),
+                    cx,
+                )],
                 "Reset statistics".to_owned(),
+                cx,
+            ),
+        }
+    }
+
+    /// Full preflight for a Cancel/Terminate signal (Stitch screen 69): what the
+    /// signal does, the statement it runs, and the lock impact of sending it.
+    fn render_backend_preflight(
+        &self,
+        action: BackendAction,
+        session: &MonitorSession,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (verb, signal, function_name, effect) = match action {
+            BackendAction::Cancel => (
+                "Cancel query",
+                "SIGINT",
+                "pg_cancel_backend",
+                "Stops the waiting/running query. Keeps the session open.",
+            ),
+            BackendAction::Terminate => (
+                "Terminate session",
+                "SIGTERM",
+                "pg_terminate_backend",
+                "Closes the client connection immediately and rolls back any uncommitted transaction.",
             ),
         };
-        self.confirmation_frame(summary, detail, label, cx)
+        let statement = format!("SELECT {function_name}({});", session.backend_id);
+        let blocked_by = self
+            .snapshot
+            .as_ref()
+            .and_then(|s| filters::blocker_of(s, session.backend_id));
+        let blocking = self
+            .snapshot
+            .as_ref()
+            .map(|s| filters::blocked_by_backend(s, session.backend_id))
+            .unwrap_or_default();
+
+        let mut extra = vec![
+            muted(format!("Signal {signal} · {function_name}(backend id) · {effect}"), cx),
+            div()
+                .font_family("monospace")
+                .child(muted(format!("Statement preview: {statement}"), cx))
+                .into_any_element(),
+            muted(
+                format!(
+                    "Application {} · Client {}",
+                    or_dash(&session.application_name),
+                    or_dash(&session.client_addr),
+                ),
+                cx,
+            ),
+            div()
+                .truncate()
+                .font_family("monospace")
+                .child(muted(query_preview(session), cx))
+                .into_any_element(),
+        ];
+        if let Some(blocker_pid) = blocked_by {
+            let blocker = self.session_label(blocker_pid);
+            extra.push(
+                Alert::info(
+                    "monitoring-preflight-blocked-by",
+                    format!("Backend {} is itself waiting on {blocker}.", session.backend_id),
+                )
+                .small()
+                .into_any_element(),
+            );
+        }
+        if !blocking.is_empty() {
+            let pids = blocking
+                .iter()
+                .map(|pid| pid.to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            extra.push(
+                Alert::warning(
+                    "monitoring-preflight-blocking",
+                    format!(
+                        "{verb} will release locks waited on by {} other session(s): PID {pids}.",
+                        blocking.len()
+                    ),
+                )
+                .small()
+                .into_any_element(),
+            );
+        }
+
+        let summary = format!(
+            "{verb} on backend {} ({} · {})?",
+            session.backend_id,
+            or_dash(&session.username),
+            or_dash(&session.database),
+        );
+        self.confirmation_frame(summary, extra, verb.to_owned(), cx)
+    }
+
+    /// Looks up a backend by pid in the current snapshot for a short display label.
+    fn session_label(&self, backend_id: i64) -> String {
+        let session = self
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.sessions.iter().find(|s| s.backend_id == backend_id));
+        match session {
+            Some(session) => format!(
+                "PID {backend_id} ({} · {})",
+                or_dash(&session.username),
+                session.state.as_deref().unwrap_or("—"),
+            ),
+            None => format!("PID {backend_id}"),
+        }
     }
 
     fn confirmation_frame(
         &self,
         summary: String,
-        detail: Option<String>,
+        details: Vec<AnyElement>,
         confirm_label: String,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -207,8 +321,8 @@ impl MonitoringPanel {
             .border_color(cx.theme().warning)
             .bg(cx.theme().colors.table)
             .child(Label::new(summary).text_color(cx.theme().warning));
-        if let Some(detail) = detail {
-            frame = frame.child(muted(detail, cx));
+        for detail in details {
+            frame = frame.child(detail);
         }
         frame
             .child(
@@ -240,7 +354,8 @@ impl MonitoringPanel {
             if snapshot.local.is_none() {
                 body = body
                     .child(self.render_sessions(&snapshot.sessions, cx))
-                    .child(GroupBox::new().outline().child(render_locks(snapshot, cx)));
+                    .child(GroupBox::new().outline().child(render_locks(snapshot, cx)))
+                    .child(GroupBox::new().outline().child(render_blocking_chains(snapshot, cx)));
             }
             body = body.child(GroupBox::new().outline().child(render_relations(snapshot, cx)));
         } else if self.snapshot_request.is_some() {
@@ -290,27 +405,29 @@ impl MonitoringPanel {
     }
 
     fn render_sessions(&self, sessions: &[MonitorSession], cx: &mut Context<Self>) -> AnyElement {
+        let waiting = self.waiting_backend_ids();
         let visible = sessions
             .iter()
-            .filter(|session| {
-                !self.active_only || session.state.as_deref() == Some("active") || session.idle_in_transaction
-            })
+            .filter(|session| self.session_filter.matches(session, &waiting))
             .collect::<Vec<_>>();
-        let mut group = GroupBox::new()
-            .outline()
-            .title(format!("Sessions · {} of {}", visible.len(), sessions.len()));
+        let mut group = GroupBox::new().outline().title(format!(
+            "Sessions · {} of {} · {}",
+            visible.len(),
+            sessions.len(),
+            self.session_filter.as_label(),
+        ));
         if visible.is_empty() {
             return group
-                .child(muted("No matching sessions.".to_owned(), cx))
+                .child(muted("No sessions match this filter.".to_owned(), cx))
                 .into_any_element();
         }
         for session in visible {
-            group = group.child(self.render_session(session, cx));
+            group = group.child(self.render_session(session, &waiting, cx));
         }
         group.into_any_element()
     }
 
-    fn render_session(&self, session: &MonitorSession, cx: &mut Context<Self>) -> AnyElement {
+    fn render_session(&self, session: &MonitorSession, waiting: &HashSet<i64>, cx: &mut Context<Self>) -> AnyElement {
         let mut row = div()
             .flex()
             .flex_wrap()
@@ -320,24 +437,36 @@ impl MonitoringPanel {
             .py_2()
             .border_b_1()
             .border_color(cx.theme().table_row_border)
-            .child(self.render_session_info(session, cx));
+            .child(self.render_session_info(session, waiting, cx));
         if self.supports_backend_actions() && !session.is_current && session.backend_start.is_some() {
             row = row.child(self.render_session_actions(session, cx));
         }
         row.into_any_element()
     }
 
-    fn render_session_info(&self, session: &MonitorSession, cx: &Context<Self>) -> AnyElement {
+    fn render_session_info(&self, session: &MonitorSession, waiting: &HashSet<i64>, cx: &Context<Self>) -> AnyElement {
         let duration = session
             .query_duration_ms
             .map(|ms| format!("{:.1} s", ms as f64 / 1000.))
             .unwrap_or_else(|| "—".to_owned());
+        let is_waiting = waiting.contains(&session.backend_id);
         let state = session.state.as_deref().unwrap_or("—");
-        let state_tag = match state {
-            "active" => Tag::success().outline().xsmall().child(state.to_owned()),
-            _ if session.idle_in_transaction => Tag::warning().outline().xsmall().child(state.to_owned()),
-            _ => Tag::secondary().outline().xsmall().child(state.to_owned()),
+        let state_tag = if is_waiting {
+            Tag::danger().outline().xsmall().child("blocked")
+        } else {
+            match state {
+                "active" => Tag::success().outline().xsmall().child(state.to_owned()),
+                _ if session.idle_in_transaction => Tag::warning().outline().xsmall().child(state.to_owned()),
+                _ => Tag::secondary().outline().xsmall().child(state.to_owned()),
+            }
         };
+        let blocked_by = is_waiting
+            .then(|| {
+                self.snapshot
+                    .as_ref()
+                    .and_then(|s| filters::blocker_of(s, session.backend_id))
+            })
+            .flatten();
         let meta = format!(
             "PID {} · {} · {} · {duration}",
             session.backend_id,
@@ -360,7 +489,10 @@ impl MonitoringPanel {
                     .when(session.is_current, |row| {
                         row.child(Tag::info().outline().xsmall().child("This monitor"))
                     })
-                    .child(Label::new(meta)),
+                    .child(Label::new(meta))
+                    .when_some(blocked_by, |row, blocker_pid| {
+                        row.child(muted(format!("waiting on PID {blocker_pid}"), cx))
+                    }),
             )
             .child(
                 div()
