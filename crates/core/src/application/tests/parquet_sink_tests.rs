@@ -149,3 +149,50 @@ fn many_rows_flush_across_more_than_one_batch_and_still_round_trip() {
     let ids = batch.column(0).as_any().downcast_ref::<Int64Array>().unwrap();
     assert!((0..rows.len()).all(|index| ids.value(index) == 7));
 }
+
+#[test]
+fn composite_and_wide_integer_types_stay_text() {
+    for data_type in [
+        "INT4[]",
+        "bigint[]",
+        "FLOAT8[]",
+        "BOOL[]",
+        "BYTEA[]",
+        "_int4",
+        "int4range",
+        "int4multirange",
+        "Array(Int64)",
+        "BIGINT UNSIGNED",
+        "UNSIGNED BIG INT",
+        "UInt64",
+        "UBIGINT",
+        "HUGEINT",
+        "Int128",
+    ] {
+        assert_eq!(ColumnKind::infer(data_type), ColumnKind::Utf8, "{data_type}");
+    }
+    for data_type in ["int8", "INT UNSIGNED", "uint32", "Nullable(Int64)", "tinyint(4)"] {
+        assert_eq!(ColumnKind::infer(data_type), ColumnKind::Int64, "{data_type}");
+    }
+}
+
+#[test]
+fn duplicate_column_names_get_distinct_fields() {
+    let column = |name| ExportColumn {
+        name,
+        data_type: "int8",
+        nullable: true,
+    };
+    let columns = [column("id"), column("id"), column("id_2")];
+    let mut sink = ParquetSink::begin(Vec::new(), &columns).expect("begin");
+    sink.row(&[
+        ExportCell::Number("1"),
+        ExportCell::Number("2"),
+        ExportCell::Number("3"),
+    ])
+    .expect("row");
+    let batch = read_back(sink.finish().expect("finish"));
+    let schema = batch.schema();
+    let names: Vec<&str> = schema.fields().iter().map(|field| field.name().as_str()).collect();
+    assert_eq!(names, ["id", "id_2", "id_2_2"]);
+}
