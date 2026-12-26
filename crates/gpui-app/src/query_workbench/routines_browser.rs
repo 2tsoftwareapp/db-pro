@@ -210,14 +210,15 @@ fn render_routine_matches(
         .min_h(tokens::routines_browser_list_min_height())
         .max_h(tokens::routines_browser_list_max_height())
         .overflow_y_scrollbar();
-    for function in matches {
+    for (row_index, function) in matches.iter().enumerate() {
         let function = (*function).clone();
         let procedure = is_routine_procedure(&function);
+        // `identity_arguments` (not just its length) tells overloads apart; the row index is
+        // still mixed in as a defensive tie-breaker for a catalog that ever reports two
+        // identical signatures.
         let row_id = format!(
-            "routine-{}-{}-{}",
-            function.schema,
-            function.name,
-            function.identity_arguments.len()
+            "routine-{}-{}-{}-{row_index}",
+            function.schema, function.name, function.identity_arguments
         );
         let row = div()
             .id(row_id)
@@ -242,7 +243,7 @@ fn render_routine_matches(
                     ))),
             )
             .child(
-                Button::new("routine-run")
+                Button::new(("routine-run", row_index))
                     .ghost()
                     .small()
                     .icon(Icon::new(gpui_kit::assets::IconName::Play))

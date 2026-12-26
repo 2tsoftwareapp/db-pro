@@ -18,6 +18,9 @@ pub(super) struct RoutineCallArg {
     pub(super) data_type: String,
     pub(super) has_default: bool,
     pub(super) default_expr: String,
+    /// 0-based position in the routine's own declaration order — matches the `index` that
+    /// `object_sql_templates::call_value` falls back to when it names the `:argN` placeholder.
+    pub(super) index: usize,
 }
 
 impl RoutineCallArg {
@@ -27,10 +30,20 @@ impl RoutineCallArg {
         !self.has_default && !matches!(self.mode.as_str(), "OUT" | "TABLE")
     }
 
-    /// The key this argument's value is bound under: the `:name` placeholder `call_routine_sql`
-    /// writes into the generated call for a plain argument name (every real catalog name is one).
+    /// The key this argument's value is bound under. Mirrors `call_value`'s placeholder choice
+    /// exactly: a plain identifier name gets `:name`, otherwise (empty, digit-led, or containing
+    /// characters other than ASCII alphanumerics/`_` — common for PostgreSQL routines with
+    /// unnamed parameters) it falls back to the positional `:arg{index + 1}`, so two unnamed
+    /// arguments can never collide on the same `":"` key.
     pub(super) fn bind_key(&self) -> String {
-        format!(":{}", self.name)
+        let is_plain = !self.name.is_empty()
+            && !self.name.starts_with(|ch: char| ch.is_ascii_digit())
+            && self.name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+        if is_plain {
+            format!(":{}", self.name)
+        } else {
+            format!(":arg{}", self.index + 1)
+        }
     }
 }
 
@@ -39,12 +52,14 @@ pub(super) fn call_args(function: &UiFunctionSummary) -> Vec<RoutineCallArg> {
     function
         .parameters
         .iter()
-        .map(|parameter| RoutineCallArg {
+        .enumerate()
+        .map(|(index, parameter)| RoutineCallArg {
             name: parameter.name.clone(),
             mode: normalized_mode(&parameter.mode),
             data_type: parameter.data_type.clone(),
             has_default: parameter.has_default,
             default_expr: parameter.default_expr.clone(),
+            index,
         })
         .collect()
 }

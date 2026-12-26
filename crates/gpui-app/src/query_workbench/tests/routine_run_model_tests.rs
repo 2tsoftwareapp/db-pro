@@ -78,3 +78,33 @@ fn prepare_call_reports_a_missing_value_by_name() {
     let error = prepare_call("PostgreSQL", &procedure_with_out(), &HashMap::new()).unwrap_err();
     assert_eq!(error, "Enter a value for :p_id before running.");
 }
+
+fn function_with_unnamed_parameters() -> db_pro_protocol::UiFunctionSummary {
+    let mut routine = function("public", "add", "integer");
+    routine.identity_arguments = "integer, text".to_owned();
+    routine.parameters = vec![
+        parameter("", "integer", "IN", false),
+        parameter("", "text", "IN", false),
+    ];
+    routine
+}
+
+#[test]
+fn bind_key_falls_back_to_positional_arg_for_unnamed_parameters() {
+    // Two unnamed PostgreSQL parameters (e.g. `CREATE FUNCTION add(integer, text)`) must not
+    // collide on the same ":" key — call_value's fallback is :arg{index + 1}.
+    let args = call_args(&function_with_unnamed_parameters());
+    assert_eq!(args[0].bind_key(), ":arg1");
+    assert_eq!(args[1].bind_key(), ":arg2");
+    assert_ne!(args[0].bind_key(), args[1].bind_key());
+}
+
+#[test]
+fn generated_call_sql_matches_bind_key_placeholders_for_unnamed_parameters() {
+    let function = function_with_unnamed_parameters();
+    let sql = generated_call_sql("PostgreSQL", &function);
+    assert_eq!(sql, "SELECT * FROM \"public\".\"add\"(:arg1, :arg2);");
+    let args = call_args(&function);
+    assert!(sql.contains(&args[0].bind_key()));
+    assert!(sql.contains(&args[1].bind_key()));
+}

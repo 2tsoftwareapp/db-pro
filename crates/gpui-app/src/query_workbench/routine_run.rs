@@ -84,6 +84,14 @@ impl QueryWorkbench {
     }
 
     fn close_routine_run_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(request_id) = self
+            .sidebar
+            .routine_run_dialog
+            .as_ref()
+            .and_then(|dialog| dialog.request)
+        {
+            let _ = self.bridge.send(UiCommand::CancelQuery { request_id });
+        }
         self.sidebar.routine_run_dialog = None;
         self.sidebar.tree_focus.focus(window, cx);
         cx.notify();
@@ -277,10 +285,17 @@ impl QueryWorkbench {
 
     fn render_routine_run_buttons(&self, dialog: &RoutineRunDialog, cx: &mut Context<Self>) -> AnyElement {
         let running = dialog.request.is_some();
+        let colors = cx.theme().colors;
         div()
             .flex()
             .items_center()
             .gap_2()
+            .children(self.connection.readonly.then(|| {
+                div()
+                    .text_size(tokens::text_caption())
+                    .text_color(colors.muted_foreground)
+                    .child("Read-only connection — Run/Call is disabled.")
+            }))
             .child(
                 Button::new("routine-run-open-editor")
                     .ghost()
@@ -500,7 +515,7 @@ fn render_routine_result_table(
         .flex()
         .flex_col()
         .max_h(tokens::routine_result_max_height())
-        .overflow_y_scrollbar();
+        .overflow_scrollbar();
     if !columns.is_empty() {
         table = table.child(
             div()
