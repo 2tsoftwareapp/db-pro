@@ -672,6 +672,7 @@ gpui:
   section_files: "Tệp SQL"
   section_agent: "Trợ lý AI"
   section_tasks: "Tác vụ đã lưu"
+  section_test_check: "Kiểm tra"
   section_monitoring: "Giám sát"
   section_security: "Bảo mật"
   section_server: "Quản trị máy chủ"

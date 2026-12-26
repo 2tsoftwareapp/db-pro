@@ -15,6 +15,7 @@ use crate::security::SecurityPanel;
 use crate::server_admin::ServerAdminPanel;
 use crate::settings::{SettingsEvent, SettingsPanel};
 use crate::snapshot_compare::SnapshotComparePanel;
+use crate::test_check::TestCheckPanel;
 
 use super::keybindings::WorkbenchIntent;
 use super::preferences::AppSettings;
@@ -41,6 +42,7 @@ pub(super) struct ConnectionWorkspace {
     pub(super) snapshots: Entity<SnapshotComparePanel>,
     pub(super) data: Entity<DataToolsPanel>,
     pub(super) tasks: Entity<TasksPanel>,
+    pub(super) test_check: Entity<TestCheckPanel>,
     pub(super) section: WorkspaceSection,
     pub(super) sidebar_collapsed: bool,
     pub(super) pending_workbench_intents: Vec<WorkbenchIntent>,
@@ -138,6 +140,7 @@ impl MigrationShell {
         let snapshots = cx.new(|_| SnapshotComparePanel::new());
         let data = cx.new(|_| DataToolsPanel::new(self.bridge.sender(), connection.clone()));
         let tasks = cx.new(|cx| TasksPanel::new(self.saved_tasks.clone(), query.clone(), connection.clone(), cx));
+        let test_check = cx.new(|_| TestCheckPanel::new(self.bridge.sender(), connection.clone()));
 
         let section = saved
             .as_ref()
@@ -146,6 +149,7 @@ impl MigrationShell {
 
         self.workspaces.push(ConnectionWorkspace {
             tasks,
+            test_check,
             connection,
             query,
             mongodb,

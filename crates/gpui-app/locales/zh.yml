@@ -672,6 +672,7 @@ gpui:
   section_files: "SQL 文件"
   section_agent: "AI 助手"
   section_tasks: "已保存任务"
+  section_test_check: "测试检查"
   section_monitoring: "监控"
   section_security: "安全"
   section_server: "服务器管理"

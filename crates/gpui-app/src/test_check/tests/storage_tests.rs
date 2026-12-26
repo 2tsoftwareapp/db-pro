@@ -1,0 +1,64 @@
+use super::*;
+use crate::test_check::model::{Assertion, CheckParameter, ParamType, PassCondition, TestCheck};
+
+struct TempDir(std::path::PathBuf);
+
+impl TempDir {
+    fn new(label: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("dbpro-test-check-{label}-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        Self(dir)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn load_missing_file_returns_empty_store() {
+    let dir = TempDir::new("missing");
+    let (store, path) = load(&dir.0).expect("load");
+    assert!(store.checks.is_empty());
+    assert_eq!(path, dir.0.join(FILE_NAME));
+}
+
+#[test]
+fn save_then_load_round_trips() {
+    let dir = TempDir::new("roundtrip");
+    let (mut store, path) = load(&dir.0).expect("load");
+    store.checks.push(TestCheck {
+        id: "1".to_owned(),
+        name: "orders_null_status_check".to_owned(),
+        sql: "SELECT COUNT(*) AS invalid_count FROM orders WHERE batch_date = $1".to_owned(),
+        parameters: vec![CheckParameter {
+            token: "$1".to_owned(),
+            name: "batch_date".to_owned(),
+            param_type: ParamType::DateTime,
+        }],
+        assertion: Assertion {
+            expected_column: "invalid_count".to_owned(),
+            required_type: ParamType::Int64,
+            condition: PassCondition::Equals,
+            expected_value: "0".to_owned(),
+        },
+        created_at: "2026-12-21T00:00:00Z".to_owned(),
+        updated_at: "2026-12-21T00:00:00Z".to_owned(),
+    });
+    save(&path, &store).expect("save");
+
+    let (reloaded, _) = load(&dir.0).expect("reload");
+    assert_eq!(reloaded.checks.len(), 1);
+    assert_eq!(reloaded.checks[0].name, "orders_null_status_check");
+    assert_eq!(reloaded.checks[0].parameters[0].param_type, ParamType::DateTime);
+}
+
+#[test]
+fn newer_version_is_rejected() {
+    let dir = TempDir::new("newer-version");
+    let path = dir.0.join(FILE_NAME);
+    std::fs::write(&path, r#"{"version":999,"checks":[]}"#).expect("write");
+    assert!(load(&dir.0).is_err());
+}

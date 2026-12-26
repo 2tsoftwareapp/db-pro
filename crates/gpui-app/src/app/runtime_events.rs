@@ -94,13 +94,14 @@ impl MigrationShell {
             (ws.agent.clone(), ws.builder.clone(), ws.monitoring.clone()),
             // kept local to release borrow on self
         ];
-        let (security, server, objects, backup, compare, data) = (
+        let (security, server, objects, backup, compare, data, test_check) = (
             ws.security.clone(),
             ws.server.clone(),
             ws.objects.clone(),
             ws.backup.clone(),
             ws.compare.clone(),
             ws.data.clone(),
+            ws.test_check.clone(),
         );
         let (agent, builder, monitoring) = &panels[0];
         let mut changed = agent.update(cx, |panel, cx| panel.on_event(event, cx));
@@ -110,6 +111,7 @@ impl MigrationShell {
         changed |= server.update(cx, |panel, cx| panel.on_event(event, cx));
         changed |= objects.update(cx, |panel, cx| panel.on_event(event, cx));
         changed |= compare.update(cx, |panel, cx| panel.on_event(event, cx));
+        changed |= test_check.update(cx, |panel, cx| panel.on_event(event, cx));
 
         let backup_was_busy = backup.read(cx).is_busy();
         changed |= backup.update(cx, |panel, cx| panel.on_event(event, cx));

@@ -85,7 +85,7 @@ const TOOL_ITEMS: [RailSpec; 6] = [
     ),
 ];
 
-const ADMIN_ITEMS: [RailSpec; 5] = [
+const ADMIN_ITEMS: [RailSpec; 6] = [
     (
         RailTarget::Section(WorkspaceSection::Monitoring),
         IconName::Activity,
@@ -114,6 +114,12 @@ const ADMIN_ITEMS: [RailSpec; 5] = [
         RailTarget::Section(WorkspaceSection::Backup),
         IconName::Archive,
         "gpui.section_backup",
+        None,
+    ),
+    (
+        RailTarget::Section(WorkspaceSection::TestCheck),
+        IconName::ListChecks,
+        "gpui.section_test_check",
         None,
     ),
 ];

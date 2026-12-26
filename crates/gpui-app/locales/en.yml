@@ -672,6 +672,7 @@ gpui:
   section_files: "Files"
   section_agent: "AI Agent"
   section_tasks: "Saved Tasks"
+  section_test_check: "Test Check"
   section_monitoring: "Monitoring"
   section_security: "Security"
   section_server: "Server Admin"
