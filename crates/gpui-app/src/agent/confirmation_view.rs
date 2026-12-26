@@ -26,7 +26,10 @@ impl AgentPanel {
         if pending.kind != AgentConfirmationKind::ApplyPatch {
             return;
         }
-        if self.patch_draft.is_some() && self.patch_draft_run_id == Some(pending.run_id) {
+        if self.patch_draft.is_some()
+            && self.patch_draft_run_id == Some(pending.run_id)
+            && self.patch_draft_request_hash.as_deref() == Some(pending.request_hash.as_str())
+        {
             return;
         }
         let Some(AgentToolOutput::PatchPreview { proposed, .. }) = pending.preview.as_ref() else {
@@ -35,21 +38,30 @@ impl AgentPanel {
         let draft = cx.new(|cx| TextareaState::new(window, cx).rows(10).default_value(proposed.clone()));
         self.patch_draft = Some(draft);
         self.patch_draft_run_id = Some(pending.run_id);
+        self.patch_draft_request_hash = Some(pending.request_hash.clone());
     }
 
     /// Opens the (possibly user-edited) draft SQL as a new query tab, never the active one, and
     /// otherwise never auto-runs it; the Agent tool call itself is reported as not applied.
+    /// Leaves the confirmation (and the user's edits) in place if there is nowhere to open the
+    /// draft, or nothing worth opening, instead of silently discarding it.
     pub(super) fn insert_patch_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(sql) = self
             .patch_draft
             .as_ref()
             .map(|draft| draft.read(cx).value().to_string())
+            .filter(|sql| !sql.trim().is_empty())
         else {
+            self.error = Some("The draft is empty. Add some SQL before inserting it.".to_owned());
+            cx.notify();
             return;
         };
-        if let Some(query) = self.query.clone() {
-            query.update(cx, |workbench, cx| workbench.open_sql(&sql, window, cx));
-        }
+        let Some(query) = self.query.clone() else {
+            self.error = Some("No query editor is attached to insert the draft into.".to_owned());
+            cx.notify();
+            return;
+        };
+        query.update(cx, |workbench, cx| workbench.open_sql(&sql, window, cx));
         self.notice = Some("Draft SQL inserted into a new query tab. Review it, then run it explicitly.".to_owned());
         self.confirm_action(false, window, cx);
     }

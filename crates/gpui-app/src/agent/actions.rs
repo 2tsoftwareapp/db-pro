@@ -167,6 +167,7 @@ impl AgentPanel {
         self.pending_confirmation = None;
         self.patch_draft = None;
         self.patch_draft_run_id = None;
+        self.patch_draft_request_hash = None;
         self.notice = None;
     }
 
@@ -268,6 +269,7 @@ impl AgentPanel {
         self.pending_confirmation = None;
         self.patch_draft = None;
         self.patch_draft_run_id = None;
+        self.patch_draft_request_hash = None;
         self.destructive_acknowledged = false;
         self.active_request_id = Some(request_id);
         self.workflow_request_ids.push(request_id);

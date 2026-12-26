@@ -133,5 +133,6 @@ impl AgentPanel {
         self.session_state = AgentSessionState::AwaitingConfirmation;
         self.patch_draft = Some(cx.new(|cx| TextareaState::new(window, cx).rows(10).default_value(proposed)));
         self.patch_draft_run_id = Some(run_id);
+        self.patch_draft_request_hash = Some("capture-preview".to_owned());
     }
 }
