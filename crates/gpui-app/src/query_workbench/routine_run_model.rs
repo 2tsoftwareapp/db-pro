@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use db_pro_core::application::object_sql_templates::{call_routine_sql, is_procedure, SqlObjectRef};
+use db_pro_core::application::object_sql_templates::{call_routine_sql, is_procedure, routine_bind_key, SqlObjectRef};
 use db_pro_core::domain::query::sql_parameters::{placeholder_style_for_driver, prepare_bound_sql, PreparedSql};
 use db_pro_protocol::UiFunctionSummary;
 
@@ -30,20 +30,10 @@ impl RoutineCallArg {
         !self.has_default && !matches!(self.mode.as_str(), "OUT" | "TABLE")
     }
 
-    /// The key this argument's value is bound under. Mirrors `call_value`'s placeholder choice
-    /// exactly: a plain identifier name gets `:name`, otherwise (empty, digit-led, or containing
-    /// characters other than ASCII alphanumerics/`_` — common for PostgreSQL routines with
-    /// unnamed parameters) it falls back to the positional `:arg{index + 1}`, so two unnamed
-    /// arguments can never collide on the same `":"` key.
+    /// The key this argument's value is bound under. Shares `call_value`'s placeholder choice
+    /// via `routine_bind_key` so the two can never drift apart.
     pub(super) fn bind_key(&self) -> String {
-        let is_plain = !self.name.is_empty()
-            && !self.name.starts_with(|ch: char| ch.is_ascii_digit())
-            && self.name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
-        if is_plain {
-            format!(":{}", self.name)
-        } else {
-            format!(":arg{}", self.index + 1)
-        }
+        routine_bind_key(&self.name, self.index)
     }
 }
 

@@ -15,6 +15,15 @@ pub enum UiDriver {
     MongoDb,
 }
 
+impl UiDriver {
+    /// `true` for a NoSQL driver (currently just MongoDB). Callers that split drivers into
+    /// SQL/NoSQL groups should use this rather than comparing against `MongoDb` directly, so
+    /// adding another NoSQL driver cannot desync one call site from another.
+    pub fn is_nosql(self) -> bool {
+        matches!(self, Self::MongoDb)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiSslMode {
     Disable,

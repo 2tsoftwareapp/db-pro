@@ -1,4 +1,6 @@
-//! GPUI Kit visual SELECT builder. SQL is returned to the caller and is never executed here.
+//! GPUI Kit visual SELECT builder. Generated SQL is normally just handed back
+//! to the caller, but the Review step can also run it once directly (typed
+//! placeholder values bound for that single run, nothing auto-executed).
 
 use db_pro_core::application::DriverDialect;
 use db_pro_protocol::{
@@ -183,6 +185,7 @@ impl QueryBuilderPanel {
     /// draft with ticked columns, a typed WHERE filter, and the review step
     /// open, so a screenshot shows every new builder control at once.
     pub(crate) fn seed_capture(&mut self, cx: &mut Context<Self>) {
+        self.draft = model::QueryDraft::default();
         self.draft.table = Some(model::BuilderTable {
             schema: "main".to_owned(),
             name: "orders".to_owned(),
