@@ -89,11 +89,11 @@ impl QueryWorkbench {
             }
             TablePreviewMode::Definition => {
                 let preview = self.table_preview.as_ref().expect("checked above");
-                render_view_definition_body(preview, header, cx)
+                render_view_definition_body(preview, header, read_only, cx)
             }
             TablePreviewMode::Refresh => {
                 let preview = self.table_preview.as_ref().expect("checked above");
-                render_matview_refresh_body(preview, header, cx)
+                render_matview_refresh_body(preview, header, read_only, cx)
             }
         };
         div()
@@ -151,10 +151,15 @@ impl QueryWorkbench {
                 cx,
             ))
             .child(self.render_table_footer(preview, cx));
-        let side = match preview.edit.panel() {
-            Some(panel) => Some(self.render_row_panel(preview, panel, cx)),
-            None => (self.table_inspector_open && !self.export_panel_visible())
-                .then(|| self.render_table_inspector(preview, cx)),
+        let side = if self.export_panel_visible() {
+            None
+        } else {
+            match preview.edit.panel() {
+                Some(panel) => Some(self.render_row_panel(preview, panel, cx)),
+                None => self
+                    .table_inspector_open
+                    .then(|| self.render_table_inspector(preview, cx)),
+            }
         };
         div()
             .flex()

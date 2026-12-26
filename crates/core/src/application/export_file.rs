@@ -63,6 +63,11 @@ impl ExportFile {
         if !self.replace && self.destination.exists() {
             return Err(already_exists(&self.destination));
         }
+        // On Windows `rename` fails rather than overwrite an existing destination, even when
+        // the caller already agreed to replace it; Unix's rename already does this atomically.
+        if self.replace && cfg!(windows) && self.destination.exists() {
+            fs::remove_file(&self.destination).map_err(|error| file_error(&self.destination, &error))?;
+        }
         fs::rename(&self.partial, &self.destination).map_err(|error| file_error(&self.destination, &error))?;
         Ok(self.bytes)
     }

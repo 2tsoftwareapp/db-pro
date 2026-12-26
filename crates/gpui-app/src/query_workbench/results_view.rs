@@ -698,6 +698,7 @@ impl QueryResultTable {
             order: self.order.as_deref(),
             matching: self.visible_indices.as_deref(),
             selected: in_screen_order(self.selection.rows(), self.shown_order(), result.rows.len()),
+            explicit: false,
             total,
             complete,
         })

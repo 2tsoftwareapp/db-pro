@@ -19,6 +19,7 @@ use crate::app::tokens;
 pub(super) fn render_view_definition_body(
     preview: &TableDataPreview,
     header: AnyElement,
+    read_only: bool,
     cx: &mut Context<QueryWorkbench>,
 ) -> AnyElement {
     let Some(editor) = &preview.view_definition else {
@@ -57,7 +58,7 @@ pub(super) fn render_view_definition_body(
                         .aria_label("View definition SQL"),
                 ),
         )
-        .child(render_generated_ddl_section(preview, cx))
+        .child(render_generated_ddl_section(preview, read_only, cx))
         .into_any_element()
 }
 
@@ -141,7 +142,11 @@ fn render_actions_row_buttons(cx: &mut Context<QueryWorkbench>) -> AnyElement {
         .into_any_element()
 }
 
-fn render_generated_ddl_section(preview: &TableDataPreview, cx: &mut Context<QueryWorkbench>) -> AnyElement {
+fn render_generated_ddl_section(
+    preview: &TableDataPreview,
+    read_only: bool,
+    cx: &mut Context<QueryWorkbench>,
+) -> AnyElement {
     let Some(editor) = &preview.view_definition else {
         return div().into_any_element();
     };
@@ -152,13 +157,14 @@ fn render_generated_ddl_section(preview: &TableDataPreview, cx: &mut Context<Que
         Err(reason) => Alert::error("view-definition-plan-error", reason.clone())
             .title("Cannot redefine this object")
             .into_any_element(),
-        Ok(sql) => render_generated_ddl_ready(editor, sql, cx),
+        Ok(sql) => render_generated_ddl_ready(editor, sql, read_only, cx),
     }
 }
 
 fn render_generated_ddl_ready(
     editor: &super::table_view_definition::ViewDefinitionEditor,
     sql: &str,
+    read_only: bool,
     cx: &mut Context<QueryWorkbench>,
 ) -> AnyElement {
     let apply_sql = sql.to_owned();
@@ -212,12 +218,16 @@ fn render_generated_ddl_ready(
                 } else {
                     "Review & Apply"
                 })
-                .disabled(!editor.confirmed || editor.apply_request.is_some())
+                .disabled(read_only || !editor.confirmed || editor.apply_request.is_some())
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.apply_view_definition_change();
+                    this.apply_view_definition_change(cx);
                     cx.notify();
                 }))
-                .tooltip(apply_sql),
+                .tooltip(if read_only {
+                    "Read-only connection".to_owned()
+                } else {
+                    apply_sql
+                }),
         )
         .into_any_element()
 }

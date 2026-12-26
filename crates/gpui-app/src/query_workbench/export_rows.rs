@@ -22,6 +22,9 @@ pub(super) struct ExportRows<'a> {
     /// Rows that match the quick filter, in the order on screen; `None` without a filter.
     pub(super) matching: Option<&'a [usize]>,
     pub(super) selected: Vec<usize>,
+    /// `true` when `selected` comes from rows the user explicitly ticked, rather than merely
+    /// having a cell focused there; even one ticked row is then a deliberate choice to export.
+    pub(super) explicit: bool,
     /// Rows the database holds, when that is known.
     pub(super) total: Option<u64>,
     /// How to read every row, or why that cannot be done now.
