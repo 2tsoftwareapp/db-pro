@@ -251,6 +251,10 @@ impl ConnectionColorTag {
 pub(crate) struct ConnectionEditor {
     pub(crate) template: UiConnectionDraft,
     pub(crate) driver_group: DriverGroup,
+    /// Index into the currently filtered driver list that Up/Down/Enter in the
+    /// catalog search operate on; clamped to bounds on every keypress rather
+    /// than reset on every keystroke, so it is not tied to the exact query text.
+    pub(crate) catalog_cursor: usize,
     pub(crate) active_tab: ConnectionEditorTab,
     pub(crate) url_only_mode: bool,
     pub(crate) save_password_mode: SavePasswordMode,
@@ -293,6 +297,7 @@ impl ConnectionEditor {
         Self {
             template: draft.clone(),
             driver_group: DriverGroup::All,
+            catalog_cursor: 0,
             active_tab: ConnectionEditorTab::General,
             url_only_mode: false,
             save_password_mode: SavePasswordMode::Forever,
@@ -389,6 +394,8 @@ impl ConnectionEditor {
         self.uri_error = None;
         self.url_only_mode = false;
         self.active_tab = ConnectionEditorTab::General;
+        self.driver_group = DriverGroup::All;
+        self.catalog_cursor = 0;
         self.template = draft.clone();
         self.baseline = draft;
         self.editing_id = editing_id;
@@ -437,6 +444,13 @@ impl ConnectionEditor {
         self.test_valid = false;
         self.tested_draft = None;
         self.error = None;
+    }
+
+    /// Moves the catalog's keyboard cursor by `delta` rows, clamped to `len` (the
+    /// current filtered driver count). Clamping here, rather than resetting on
+    /// every keystroke, keeps the cursor valid after the list is narrowed.
+    pub(crate) fn move_catalog_cursor(&mut self, delta: isize, len: usize) {
+        self.catalog_cursor = clamp_catalog_cursor(self.catalog_cursor, delta, len);
     }
 
     pub(crate) fn apply_uri_input<T: 'static>(
@@ -605,6 +619,17 @@ pub(crate) fn default_port_for_driver(driver: UiDriver) -> &'static str {
 
 fn is_known_default_port(port: &str) -> bool {
     matches!(port, "5432" | "3306" | "1433" | "1521")
+}
+
+/// Pure cursor arithmetic for the driver catalog's Up/Down navigation: moves
+/// `current` by `delta` rows and clamps the result to `0..len`. Returns 0 when
+/// the list is empty.
+fn clamp_catalog_cursor(current: usize, delta: isize, len: usize) -> usize {
+    if len == 0 {
+        return 0;
+    }
+    let current = current.min(len - 1) as isize;
+    (current + delta).clamp(0, len as isize - 1) as usize
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

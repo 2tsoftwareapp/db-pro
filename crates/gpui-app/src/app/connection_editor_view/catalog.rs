@@ -7,7 +7,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    div, AnyElement, Context, InteractiveElement as _, IntoElement as _, KeyDownEvent, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _,
 };
 
@@ -62,24 +62,15 @@ pub(super) fn matching_drivers(group: DriverGroup, query: &str) -> Vec<(&'static
 impl MigrationShell {
     pub(super) fn render_driver_catalog(&self, editor: &ConnectionEditor, cx: &mut Context<Self>) -> AnyElement {
         let query = editor.driver_filter_input.read(cx).value().to_string();
+        // Cursor position is measured over this same flat order, so it lines up
+        // with the rows rendered below (SQL rows happen to precede the single
+        // NoSQL row already, so partitioning below does not reorder anything).
         let drivers = matching_drivers(editor.driver_group, &query);
-        let (sql, nosql): (Vec<_>, Vec<_>) = drivers.into_iter().partition(|(_, d)| *d != UiDriver::MongoDb);
-        let mut list = div().flex().flex_col().gap_4().px_4().pt_2().pb_4();
-        for (title, rows) in [("SQL DATABASES", sql), ("DOCUMENT & NOSQL", nosql)] {
-            if rows.is_empty() {
-                continue;
-            }
-            let mut group = div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(group_heading(title, rows.len(), cx));
-            for (label, driver) in rows {
-                group = group.child(driver_row(label, driver, editor.template.driver == driver, cx));
-            }
-            list = list.child(group);
-        }
+        let driver_count = drivers.len();
+        let cursor = (driver_count > 0).then(|| editor.catalog_cursor.min(driver_count - 1));
+        let list = render_driver_groups(drivers, editor.template.driver, cursor, cx);
         div()
+            .id("driver-catalog")
             .w(tokens::dialog_catalog_width())
             .flex_shrink_0()
             .h_full()
@@ -89,9 +80,47 @@ impl MigrationShell {
             .bg(surface_lowest(cx.theme()))
             .border_r_1()
             .border_color(cx.theme().border)
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                this.handle_catalog_key(event, driver_count, window, cx);
+            }))
             .child(self.render_catalog_search(editor, cx))
             .child(div().flex_1().min_h_0().overflow_y_scrollbar().child(list))
             .into_any_element()
+    }
+
+    /// Up/Down moves the highlighted catalog row, Enter switches to it — the
+    /// same keys the command palette's search uses to pick a result.
+    fn handle_catalog_key(
+        &mut self,
+        event: &KeyDownEvent,
+        driver_count: usize,
+        window: &mut gpui_kit::Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = event.keystroke.key.as_str();
+        let Some(editor) = &mut self.editor else {
+            return;
+        };
+        match key {
+            "down" => {
+                editor.move_catalog_cursor(1, driver_count);
+                cx.notify();
+            }
+            "up" => {
+                editor.move_catalog_cursor(-1, driver_count);
+                cx.notify();
+            }
+            "enter" => {
+                let query = editor.driver_filter_input.read(cx).value().to_string();
+                let drivers = matching_drivers(editor.driver_group, &query);
+                if let Some(&(_, driver)) = drivers.get(editor.catalog_cursor) {
+                    editor.switch_driver(driver, window, cx);
+                    cx.notify();
+                }
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
     }
 
     fn render_catalog_search(&self, editor: &ConnectionEditor, cx: &mut Context<Self>) -> AnyElement {
@@ -146,6 +175,7 @@ fn group_chip(group: DriverGroup, label: &'static str, active: bool, cx: &mut Co
         .on_click(cx.listener(move |this, _, _, cx| {
             if let Some(editor) = &mut this.editor {
                 editor.driver_group = group;
+                editor.catalog_cursor = 0;
             }
             cx.notify();
         }))
@@ -162,6 +192,37 @@ pub(super) fn driver_icon(driver: UiDriver) -> LucideIcon {
     }
 }
 
+/// Builds the SQL/NoSQL sections of the catalog list, numbering rows in the
+/// same flat order `handle_catalog_key` uses so the keyboard cursor lines up
+/// with whatever is actually rendered.
+fn render_driver_groups(
+    drivers: Vec<(&'static str, UiDriver)>,
+    active_driver: UiDriver,
+    cursor: Option<usize>,
+    cx: &mut Context<MigrationShell>,
+) -> AnyElement {
+    let (sql, nosql): (Vec<_>, Vec<_>) = drivers.into_iter().partition(|(_, d)| *d != UiDriver::MongoDb);
+    let mut list = div().flex().flex_col().gap_4().px_4().pt_2().pb_4();
+    let mut row_index = 0usize;
+    for (title, rows) in [("SQL DATABASES", sql), ("DOCUMENT & NOSQL", nosql)] {
+        if rows.is_empty() {
+            continue;
+        }
+        let mut group = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(group_heading(title, rows.len(), cx));
+        for (label, driver) in rows {
+            let highlighted = cursor == Some(row_index);
+            group = group.child(driver_row(label, driver, active_driver == driver, highlighted, cx));
+            row_index += 1;
+        }
+        list = list.child(group);
+    }
+    list.into_any_element()
+}
+
 fn group_heading(title: &'static str, count: usize, cx: &Context<MigrationShell>) -> AnyElement {
     div()
         .flex()
@@ -175,7 +236,13 @@ fn group_heading(title: &'static str, count: usize, cx: &Context<MigrationShell>
         .into_any_element()
 }
 
-fn driver_row(label: &'static str, driver: UiDriver, selected: bool, cx: &mut Context<MigrationShell>) -> AnyElement {
+fn driver_row(
+    label: &'static str,
+    driver: UiDriver,
+    selected: bool,
+    highlighted: bool,
+    cx: &mut Context<MigrationShell>,
+) -> AnyElement {
     let accent = driver_accent_color(driver_key(driver), cx.theme());
     div()
         .id(driver_key(driver))
@@ -197,6 +264,11 @@ fn driver_row(label: &'static str, driver: UiDriver, selected: bool, cx: &mut Co
             row.py_1p5()
                 .text_color(cx.theme().muted_foreground)
                 .hover(|row| row.bg(cx.theme().secondary))
+        })
+        // The keyboard cursor gets its own faint ring so it reads as "where Enter
+        // will go" without being confused with the actually selected driver.
+        .when(highlighted && !selected, |row| {
+            row.border_1().border_color(cx.theme().muted_foreground.opacity(0.4))
         })
         .on_click(cx.listener(move |this, _, window, cx| {
             if let Some(editor) = &mut this.editor {
