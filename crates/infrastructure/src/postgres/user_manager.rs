@@ -277,12 +277,14 @@ impl PostgresUserManager {
         let sql = format!(
             "{ANCESTOR_GRANTS_CTE} \
              SELECT ancestor_roles.rolname, ancestor_roles.depth, \
-                    g.table_schema, g.table_name, g.privilege_type, g.grantor, g.is_grantable \
+                    g.table_schema, g.table_name, g.privilege_type, g.grantor, \
+                    (g.is_grantable = 'YES') \
              FROM ancestor_roles \
              JOIN information_schema.role_table_grants g ON g.grantee = ancestor_roles.rolname \
              WHERE {schema_filter} \
              UNION ALL \
-             SELECT 'PUBLIC', 999, g.table_schema, g.table_name, g.privilege_type, g.grantor, g.is_grantable \
+             SELECT 'PUBLIC', 999, g.table_schema, g.table_name, g.privilege_type, g.grantor, \
+                    (g.is_grantable = 'YES') \
              FROM information_schema.role_table_grants g \
              WHERE g.grantee = 'PUBLIC' AND {schema_filter}"
         );
@@ -320,13 +322,14 @@ impl PostgresUserManager {
         let sql = format!(
             "{ANCESTOR_GRANTS_CTE} \
              SELECT ancestor_roles.rolname, ancestor_roles.depth, \
-                    g.object_schema, g.object_name, g.object_type, g.privilege_type, g.grantor, g.is_grantable \
+                    g.object_schema, g.object_name, g.object_type, g.privilege_type, g.grantor, \
+                    (g.is_grantable = 'YES') \
              FROM ancestor_roles \
              JOIN information_schema.usage_privileges g ON g.grantee = ancestor_roles.rolname \
              WHERE {schema_filter} \
              UNION ALL \
              SELECT 'PUBLIC', 999, g.object_schema, g.object_name, g.object_type, g.privilege_type, g.grantor, \
-                    g.is_grantable \
+                    (g.is_grantable = 'YES') \
              FROM information_schema.usage_privileges g \
              WHERE g.grantee = 'PUBLIC' AND {schema_filter}"
         );
@@ -389,10 +392,26 @@ fn merge_ancestor_grants(grants: Vec<AncestorGrant>) -> Vec<EffectivePrivilege> 
     let mut best: HashMap<PrivilegeKey, AncestorGrant> = HashMap::new();
     for grant in grants {
         let key = privilege_key(&grant.privilege);
-        match best.get(&key) {
-            Some(existing) if existing.depth <= grant.depth => {}
-            _ => {
-                best.insert(key, grant);
+        match best.entry(key) {
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                let existing = entry.get_mut();
+                if grant.depth < existing.depth {
+                    *existing = grant;
+                } else if grant.depth == existing.depth {
+                    // Same depth: two grantors (or two equally-distant ancestor
+                    // roles) for the same object/privilege. Keep the grant
+                    // option if either row carries it, and break the tie on
+                    // via_role so the chosen grantor/via_role is deterministic
+                    // rather than depending on SQL row order.
+                    existing.grantable = existing.grantable || grant.grantable;
+                    if grant.via_role < existing.via_role {
+                        existing.via_role = grant.via_role;
+                        existing.grantor = grant.grantor;
+                    }
+                }
+            }
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                entry.insert(grant);
             }
         }
     }

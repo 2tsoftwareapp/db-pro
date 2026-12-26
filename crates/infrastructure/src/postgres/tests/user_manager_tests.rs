@@ -93,6 +93,49 @@ fn merge_ancestor_grants_keeps_distinct_privileges_on_the_same_object() {
     assert_eq!(effective.len(), 2);
 }
 
+fn table_grant_with_option(
+    via_role: &str,
+    depth: i64,
+    object_name: &str,
+    privilege_type: &str,
+    grantable: bool,
+) -> AncestorGrant {
+    AncestorGrant {
+        grantable,
+        ..table_grant(via_role, depth, object_name, privilege_type)
+    }
+}
+
+#[test]
+fn merge_ancestor_grants_ors_grantable_across_equal_depth_rows() {
+    // Two grantors at the same depth for the same object/privilege: one
+    // without WITH GRANT OPTION, one with it. The merged row must keep the
+    // grant option rather than silently dropping it depending on row order.
+    let effective = merge_ancestor_grants(vec![
+        table_grant_with_option("qa_readonly", 0, "orders", "SELECT", false),
+        table_grant_with_option("qa_readonly", 0, "orders", "SELECT", true),
+    ]);
+    assert_eq!(effective.len(), 1);
+    assert!(effective[0].grantable);
+}
+
+#[test]
+fn merge_ancestor_grants_breaks_equal_depth_ties_deterministically() {
+    // Two equally-distant inherited roles (both depth 1): regardless of
+    // which arrives from SQL first, the lexicographically smaller via_role
+    // wins, so the result does not depend on row order.
+    let forward = merge_ancestor_grants(vec![
+        table_grant("qa_zeta_readers", 1, "order_items", "SELECT"),
+        table_grant("qa_audit_readers", 1, "order_items", "SELECT"),
+    ]);
+    let reversed = merge_ancestor_grants(vec![
+        table_grant("qa_audit_readers", 1, "order_items", "SELECT"),
+        table_grant("qa_zeta_readers", 1, "order_items", "SELECT"),
+    ]);
+    assert_eq!(forward[0].via_role.as_deref(), Some("qa_audit_readers"));
+    assert_eq!(forward[0].via_role, reversed[0].via_role);
+}
+
 #[test]
 fn grant_option_clause_is_empty_unless_requested() {
     assert_eq!(grant_option_clause(false), "");
