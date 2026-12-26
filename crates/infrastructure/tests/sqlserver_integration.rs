@@ -224,7 +224,7 @@ async fn sqlserver_foreign_key_actions_round_trip_through_schema_service() {
         Box::new(store),
     );
     for (child, _) in &children {
-        let ddl = service.get_table_ddl(&connection.id, "dbo", child).await.unwrap();
+        let ddl = service.get_table_ddl(&connection.id, "dbo", child).await.unwrap().sql;
         connector
             .execute(&handle, &format!("DROP TABLE dbo.[{child}]"), &[])
             .await

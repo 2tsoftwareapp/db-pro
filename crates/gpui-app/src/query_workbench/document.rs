@@ -39,8 +39,8 @@ impl QueryWorkbench {
     pub(crate) fn agent_selected_table_context(&self, cx: &App) -> Option<(String, String)> {
         if let Some(preview) = &self.table_preview {
             let label = format!("DDL: {}.{}", preview.schema, preview.table);
-            if let Some(ddl) = &preview.ddl_sql {
-                return Some((label, ddl.clone()));
+            if let Some(ddl) = &preview.ddl.loaded {
+                return Some((label, ddl.sql.clone()));
             }
         }
         let table = self

@@ -286,6 +286,10 @@ pub(crate) fn query_temporal_column_width() -> Pixels {
     px(scale::QUERY_TEMPORAL_COLUMN_WIDTH)
 }
 
+pub(crate) fn ddl_summary_width() -> Pixels {
+    px(scale::DDL_SUMMARY_WIDTH)
+}
+
 pub(crate) fn query_plan_messages_width() -> Pixels {
     px(scale::QUERY_PLAN_MESSAGES_WIDTH)
 }

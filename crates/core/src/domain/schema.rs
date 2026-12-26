@@ -276,6 +276,23 @@ impl IntrospectResult {
     }
 }
 
+/// Where the text of a relation's DDL comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DdlSource {
+    /// The database keeps the `CREATE` statement and returned it.
+    Stored,
+    /// Rebuilt from catalog metadata, so it can miss what the metadata does not carry.
+    Reconstructed,
+}
+
+/// The statements that recreate one table or view.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RelationDdl {
+    pub sql: String,
+    pub source: DdlSource,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DependencyDirection {
     DependsOn,

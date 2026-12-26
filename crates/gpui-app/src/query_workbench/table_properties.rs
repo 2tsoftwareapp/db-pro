@@ -245,9 +245,9 @@ impl QueryWorkbench {
             state.notice = notice;
             state.review = None;
             state.grid_stale = true;
-            preview.ddl_sql = None;
-            preview.ddl_error = None;
+            preview.ddl.mark_stale();
         }
+        self.ensure_table_ddl();
         self.load_table_properties();
         self.reload_all_schemas();
     }

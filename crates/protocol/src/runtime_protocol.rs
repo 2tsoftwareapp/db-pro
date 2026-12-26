@@ -52,7 +52,7 @@ pub enum UiCommand {
         schema: String,
         table: String,
     },
-    /// Build one script that recreates every object of a schema. Answers with `TableDdlLoaded`.
+    /// Build one script that recreates every object of a schema. Answers with `SchemaDdlLoaded`.
     LoadSchemaDdl {
         request_id: RequestId,
         connection_id: String,
@@ -620,6 +620,10 @@ pub enum UiEvent {
         table_info: UiTableInfo,
     },
     TableDdlLoaded {
+        request_id: RequestId,
+        ddl: db_pro_core::domain::schema::RelationDdl,
+    },
+    SchemaDdlLoaded {
         request_id: RequestId,
         sql: String,
     },

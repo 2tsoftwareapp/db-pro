@@ -4,7 +4,7 @@ use crate::domain::connection::{ConnectionConfig, ConnectionId, DriverType};
 use crate::domain::error::DbError;
 use crate::domain::routine_debug::{RoutineDebugProbe, DEBUG_CAPABILITY_PROBE_SQL};
 use crate::domain::safety::{validate_against_policy_for_driver, ConnectionSafetyPolicy};
-use crate::domain::schema::{IntrospectResult, TableInfo};
+use crate::domain::schema::{IntrospectResult, RelationDdl, TableInfo};
 use crate::ports::{ConnectionRepository, DbConnector, IntrospectionCache};
 
 use super::registry::ConnectionRegistry;
@@ -169,7 +169,7 @@ impl SchemaService {
         connection_id: &ConnectionId,
         schema: &str,
         table: &str,
-    ) -> Result<String, DbError> {
+    ) -> Result<RelationDdl, DbError> {
         let introspect = self.introspect(connection_id, false).await?;
 
         let driver = self.connection_config(connection_id).await?.driver;

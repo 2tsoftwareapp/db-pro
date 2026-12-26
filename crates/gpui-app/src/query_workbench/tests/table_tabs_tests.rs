@@ -34,7 +34,10 @@ fn only_preview_events_carry_a_routable_request_id() {
     assert_eq!(
         table_event_request_id(&UiEvent::TableDdlLoaded {
             request_id: id,
-            sql: "CREATE TABLE t (id INT);".into()
+            ddl: db_pro_core::domain::schema::RelationDdl {
+                sql: "CREATE TABLE t (id INT);".into(),
+                source: db_pro_core::domain::schema::DdlSource::Stored,
+            },
         }),
         Some(id)
     );

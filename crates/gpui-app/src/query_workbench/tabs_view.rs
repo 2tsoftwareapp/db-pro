@@ -31,7 +31,7 @@ impl QueryWorkbench {
             .collect::<Vec<_>>();
         let labels = table_tab_labels(&self.table_tab_order);
         for (key, label) in self.table_tab_order.iter().zip(labels) {
-            children.push(build_table_tab_item(key.clone(), label, cx));
+            children.push(build_table_tab_item(key.clone(), label, self.shows_ddl(key), cx));
         }
         if self.history.is_open() {
             children.push(build_history_tab_item(&self.connection.name, cx));
@@ -338,15 +338,16 @@ fn build_query_tab_item(index: usize, tab: &QueryTab, allow_close: bool, cx: &mu
     item
 }
 
-fn build_table_tab_item(key: TableTabKey, label: String, cx: &mut Context<QueryWorkbench>) -> Tab {
+fn build_table_tab_item(key: TableTabKey, label: String, shows_ddl: bool, cx: &mut Context<QueryWorkbench>) -> Tab {
+    let (icon, label) = if shows_ddl {
+        (LucideIcon::Code, format!("{label} · DDL"))
+    } else {
+        (LucideIcon::Table, label)
+    };
     let close_id = format!("close-table-tab-{}.{}", key.0, key.1);
     Tab::new()
         .label(label)
-        .prefix(
-            Icon::new(LucideIcon::Table)
-                .xsmall()
-                .text_color(cx.theme().muted_foreground),
-        )
+        .prefix(Icon::new(icon).xsmall().text_color(cx.theme().muted_foreground))
         .suffix(
             div()
                 .ml_1()

@@ -118,6 +118,9 @@ mod table_data_record_view;
 mod table_data_structure_view;
 mod table_data_table;
 mod table_data_toolbar;
+mod table_ddl;
+mod table_ddl_summary;
+mod table_ddl_summary_view;
 mod table_discard_dialog;
 mod table_fill;
 mod table_grid_menu;
@@ -196,6 +199,9 @@ enum OutputTab {
 
 /// `2 staged · Not submitted · Row 3, Col 4 (status)`
 fn table_status_summary(preview: &table_data_preview::TableDataPreview) -> String {
+    if preview.mode == table_data_preview::TablePreviewMode::Ddl {
+        return format!("{}.{} · DDL · Read-only", preview.schema, preview.table);
+    }
     let mut parts = Vec::new();
     let staged = preview.edit.staged_count();
     if preview.edit.conflict().is_some() {
@@ -261,6 +267,7 @@ pub(crate) struct QueryWorkbench {
     parked_previews: Vec<table_data_preview::TableDataPreview>,
     /// Left-to-right order of every open table tab (visible and parked).
     table_tab_order: Vec<table_tabs::TableTabKey>,
+    ddl_summary_hidden: bool,
     table_inspector_open: bool,
     table_discard_dialog: Option<table_discard_dialog::TableDiscardDialog>,
     show_schema_overview: bool,
@@ -364,6 +371,7 @@ impl QueryWorkbench {
             table_preview: None,
             parked_previews: Vec::new(),
             table_tab_order: Vec::new(),
+            ddl_summary_hidden: false,
             table_inspector_open: true,
             table_discard_dialog: None,
             show_schema_overview: false,
@@ -446,6 +454,9 @@ impl QueryWorkbench {
         }
         if self.tabs.iter_mut().any(|tab| tab.query_schema.on_event(event)) {
             self.forget_shifted_cursor(event);
+            if matches!(event, UiEvent::SchemaLoaded { .. }) {
+                self.on_schema_replaced();
+            }
             return true;
         }
         if self.on_saved_query_event(event) {
@@ -1180,7 +1191,6 @@ impl QueryWorkbench {
         self.open_table_preview(schema.to_owned(), table.to_owned(), window, cx);
         if self.active_table_key().as_ref() == Some(&(schema.to_owned(), table.to_owned())) {
             self.set_table_preview_mode(table_data_preview::TablePreviewMode::Ddl);
-            self.load_active_table_preview_ddl();
         }
         cx.notify();
     }

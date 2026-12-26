@@ -87,7 +87,7 @@ impl Worker {
             .table_ddl(&connection_id, &schema, &table)
             .await
         {
-            Ok(sql) => RuntimeEvent::TableDdlLoaded { request_id, sql },
+            Ok(ddl) => RuntimeEvent::TableDdlLoaded { request_id, ddl },
             Err(error) => RuntimeEvent::Failed {
                 request_id,
                 message: error.message,
@@ -98,7 +98,7 @@ impl Worker {
 
     pub(super) async fn load_schema_ddl(&self, request_id: RuntimeRequestId, connection_id: String, schema: String) {
         let event = match self.runtime.schema_api().schema_ddl(&connection_id, &schema).await {
-            Ok(sql) => RuntimeEvent::TableDdlLoaded { request_id, sql },
+            Ok(sql) => RuntimeEvent::SchemaDdlLoaded { request_id, sql },
             Err(error) => RuntimeEvent::Failed {
                 request_id,
                 message: error.message,

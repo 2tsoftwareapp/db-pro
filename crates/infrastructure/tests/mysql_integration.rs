@@ -616,7 +616,8 @@ async fn mysql_cross_database_foreign_key_ddl_round_trips() {
     let ddl = service
         .get_table_ddl(&connection.id, &database, &child_name)
         .await
-        .unwrap();
+        .unwrap()
+        .sql;
     assert!(ddl.contains(&format!("REFERENCES {remote_parent} (")));
     assert!(!ddl.contains(&format!("REFERENCES {local_parent} (")));
     connector

@@ -108,6 +108,7 @@ impl QueryWorkbench {
             return false;
         }
         self.table_preview = self.take_parked_preview(key);
+        self.ensure_table_ddl();
         true
     }
 
@@ -165,7 +166,7 @@ impl QueryWorkbench {
         let Some(position) = self.parked_previews.iter().position(|p| {
             p.request_id == Some(request_id)
                 || p.table_info_request == Some(request_id)
-                || p.ddl_request == Some(request_id)
+                || p.ddl.request == Some(request_id)
                 || p.properties.owns_request(request_id)
         }) else {
             return false;

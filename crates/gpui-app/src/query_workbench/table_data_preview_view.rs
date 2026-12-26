@@ -13,7 +13,6 @@ use gpui_kit::{
     Window,
 };
 
-use super::table_data_ddl_view::render_table_ddl_body;
 use super::table_data_preview::{TableDataPreview, TablePreviewMode};
 use super::table_data_profile_view::render_table_profile_view;
 use super::table_matview_refresh_view::render_matview_refresh_body;
@@ -32,6 +31,7 @@ impl QueryWorkbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        self.sync_ddl_viewer(window, cx);
         self.sync_staged_sql_preview();
         self.refresh_stale_grid(window, cx);
         let read_only = self.connection.readonly;
@@ -69,7 +69,7 @@ impl QueryWorkbench {
             }
             TablePreviewMode::Ddl => {
                 let preview = self.table_preview.as_ref().expect("checked above");
-                render_table_ddl_body(preview, &self.connection.driver, header, cx)
+                self.render_table_ddl(preview, header, cx)
             }
             TablePreviewMode::Structure => {
                 let preview = self.table_preview.as_ref().expect("checked above");

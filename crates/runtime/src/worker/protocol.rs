@@ -43,7 +43,7 @@ pub enum RuntimeCommand {
         schema: String,
         table: String,
     },
-    /// Build one script that recreates every object of a schema. Answers with `TableDdlLoaded`.
+    /// Build one script that recreates every object of a schema. Answers with `SchemaDdlLoaded`.
     LoadSchemaDdl {
         request_id: RuntimeRequestId,
         connection_id: String,
@@ -573,6 +573,10 @@ pub enum RuntimeEvent {
         table_info: db_pro_core::domain::schema::TableInfo,
     },
     TableDdlLoaded {
+        request_id: RuntimeRequestId,
+        ddl: db_pro_core::domain::schema::RelationDdl,
+    },
+    SchemaDdlLoaded {
         request_id: RuntimeRequestId,
         sql: String,
     },

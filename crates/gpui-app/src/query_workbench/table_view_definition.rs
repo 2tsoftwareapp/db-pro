@@ -10,7 +10,6 @@ use gpui_kit::component::input::EditorState;
 use gpui_kit::{App, AppContext as _, Context, Entity, Window};
 
 use super::highlighter::sql_highlighter_factory;
-use super::table_data_preview::TablePreviewMode;
 use super::QueryWorkbench;
 use crate::app::notifications::FeedbackLevel;
 
@@ -249,14 +248,11 @@ impl QueryWorkbench {
                 // The applied text is now the database's own; drop the editor so the
                 // next visit re-seeds it, and force the read-only DDL tab to refetch.
                 preview.view_definition = None;
-                preview.ddl_sql = None;
-                preview.ddl_error = None;
-                if preview.mode == TablePreviewMode::Ddl {
-                    self.load_active_table_preview_ddl();
-                }
+                preview.ddl.mark_stale();
             }
         }
         if error.is_none() {
+            self.ensure_table_ddl();
             self.push_toast(
                 FeedbackLevel::Success,
                 "Definition applied",

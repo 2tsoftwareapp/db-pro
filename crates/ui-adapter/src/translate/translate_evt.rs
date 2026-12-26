@@ -36,7 +36,14 @@ pub fn translate_event(event: RuntimeEvent) -> Option<UiEvent> {
         }),
         RuntimeEvent::SchemaLoaded { request_id, schema } => translate_schema_loaded(request_id, schema),
         RuntimeEvent::TableInfoLoaded { request_id, table_info } => translate_table_info_loaded(request_id, table_info),
-        RuntimeEvent::TableDdlLoaded { request_id, sql } => translate_table_ddl_loaded(request_id, sql),
+        RuntimeEvent::TableDdlLoaded { request_id, ddl } => Some(UiEvent::TableDdlLoaded {
+            request_id: ui_request_id(request_id),
+            ddl,
+        }),
+        RuntimeEvent::SchemaDdlLoaded { request_id, sql } => Some(UiEvent::SchemaDdlLoaded {
+            request_id: ui_request_id(request_id),
+            sql,
+        }),
         RuntimeEvent::DdlCompleted {
             request_id,
             affected_rows,
@@ -434,13 +441,6 @@ fn translate_table_info_loaded(
     Some(UiEvent::TableInfoLoaded {
         request_id: ui_request_id(request_id),
         table_info: map_table_info(table_info),
-    })
-}
-
-fn translate_table_ddl_loaded(request_id: RuntimeRequestId, sql: String) -> Option<UiEvent> {
-    Some(UiEvent::TableDdlLoaded {
-        request_id: ui_request_id(request_id),
-        sql,
     })
 }
 
