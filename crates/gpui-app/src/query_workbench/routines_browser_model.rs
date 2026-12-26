@@ -56,7 +56,14 @@ pub(super) fn filtered_routines<'a>(
                 || routine.schema.to_ascii_lowercase().contains(&query)
         })
         .collect();
-    matches.sort_by(|a, b| a.schema.cmp(&b.schema).then_with(|| a.name.cmp(&b.name)));
+    // Tie-break on identity_arguments so two overloads of the same routine sort
+    // deterministically rather than depending on catalog row order.
+    matches.sort_by(|a, b| {
+        a.schema
+            .cmp(&b.schema)
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.identity_arguments.cmp(&b.identity_arguments))
+    });
     matches
 }
 
