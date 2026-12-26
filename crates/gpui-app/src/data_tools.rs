@@ -83,9 +83,6 @@ pub(crate) struct DataToolsPanel {
     import_header: bool,
     import_error: Option<String>,
     import_step: ImportStep,
-    /// Parsed source columns (header names, or synthetic `col N` names) for
-    /// the current staged CSV — the mapping step's left-hand list.
-    import_columns: Vec<String>,
     /// Data rows (header row already removed when present).
     import_data_rows: Vec<Vec<String>>,
     import_mapping: Vec<plan::MappingEntry>,
@@ -140,7 +137,6 @@ impl DataToolsPanel {
             import_header: true,
             import_error: None,
             import_step: ImportStep::Source,
-            import_columns: Vec::new(),
             import_data_rows: Vec::new(),
             import_mapping: Vec::new(),
             import_target: String::new(),

@@ -176,7 +176,6 @@ impl DataToolsPanel {
                     return;
                 };
                 self.import_mapping = plan::build_mapping(&columns, data_rows.first().map(Vec::as_slice), &detail);
-                self.import_columns = columns;
                 self.import_data_rows = data_rows;
                 self.import_target = target.trim().to_owned();
                 self.import_error = None;
@@ -210,16 +209,17 @@ impl DataToolsPanel {
                 .child(self.render_back_button("data-tools-import-back-source", ImportStep::Source, cx))
                 .into_any_element();
         };
-        let statuses: Vec<MappingStatus> = self
-            .import_mapping
-            .iter()
-            .map(|entry| plan::mapping_status(entry, &detail))
-            .collect();
+        let statuses: Vec<MappingStatus> = plan::mapping_statuses(&self.import_mapping, &detail);
         let mapped = statuses.iter().filter(|s| **s == MappingStatus::Mapped).count();
         let ignored = statuses.iter().filter(|s| **s == MappingStatus::Ignored).count();
         let blocking = statuses
             .iter()
-            .filter(|s| matches!(s, MappingStatus::TypeError(_) | MappingStatus::NullError(_)))
+            .filter(|s| {
+                matches!(
+                    s,
+                    MappingStatus::TypeError(_) | MappingStatus::NullError(_) | MappingStatus::DuplicateTarget(_)
+                )
+            })
             .count();
 
         let mut body = div().flex().flex_col().gap_2();
@@ -421,7 +421,6 @@ impl DataToolsPanel {
     /// import write (the staged rows have already been written).
     pub(super) fn invalidate_import_parse(&mut self) {
         self.import_step = ImportStep::Source;
-        self.import_columns.clear();
         self.import_data_rows.clear();
         self.import_mapping.clear();
         self.import_target.clear();
@@ -474,6 +473,10 @@ fn status_tag(status: &MappingStatus) -> AnyElement {
         MappingStatus::NullError(reason) => Tag::danger()
             .xsmall()
             .child(format!("NULL ERROR — {reason}"))
+            .into_any_element(),
+        MappingStatus::DuplicateTarget(reason) => Tag::danger()
+            .xsmall()
+            .child(format!("DUPLICATE TARGET — {reason}"))
             .into_any_element(),
     }
 }

@@ -249,6 +249,10 @@ pub(super) enum MappingStatus {
     TypeError(String),
     /// The sample value is empty and the target column is `NOT NULL`.
     NullError(String),
+    /// Another non-ignored source column already maps to the same target,
+    /// which would otherwise produce a duplicate column name in the
+    /// generated `INSERT` and silently drop one of the two values.
+    DuplicateTarget(String),
 }
 
 /// Auto-matches each source column to a same-named target column; an
@@ -279,8 +283,37 @@ pub(super) fn build_mapping(
         .collect()
 }
 
+/// Validates every mapping row at once, so a duplicate target can be
+/// detected across entries (a single row's `mapping_status` has no way to
+/// see whether another row already claims the same target column).
+pub(super) fn mapping_statuses(mapping: &[MappingEntry], detail: &UiTableSummary) -> Vec<MappingStatus> {
+    let mut target_counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for entry in mapping {
+        if !entry.ignored {
+            if let Some(target) = &entry.matched_target {
+                *target_counts.entry(target.as_str()).or_default() += 1;
+            }
+        }
+    }
+    mapping
+        .iter()
+        .map(|entry| {
+            if !entry.ignored {
+                if let Some(target) = &entry.matched_target {
+                    if target_counts.get(target.as_str()).copied().unwrap_or(0) > 1 {
+                        return MappingStatus::DuplicateTarget(format!("another column also maps to {target}"));
+                    }
+                }
+            }
+            mapping_status(entry, detail)
+        })
+        .collect()
+}
+
 /// Validates one mapping row's sample value against its target column, for
-/// the inline status badge and the "N errors blocking" gate.
+/// the inline status badge and the "N errors blocking" gate. Duplicate
+/// targets across rows are not detected here — use `mapping_statuses` for
+/// that, since it requires seeing every row at once.
 pub(super) fn mapping_status(entry: &MappingEntry, detail: &UiTableSummary) -> MappingStatus {
     if entry.ignored {
         return MappingStatus::Ignored;
@@ -292,10 +325,20 @@ pub(super) fn mapping_status(entry: &MappingEntry, detail: &UiTableSummary) -> M
         return MappingStatus::TypeError("target column no longer exists".to_owned());
     };
     let value = entry.sample.trim();
-    if value.is_empty() || entry.sample == "NULL" {
+    // An explicit `NULL` token always means NULL. A plain empty string is
+    // only a NULL stand-in for non-text columns: `build_import_insert_sql`
+    // writes it as `''` for everything else, which a NOT NULL text column
+    // accepts just fine.
+    let is_null_token = entry.sample == "NULL";
+    let is_empty_non_text = value.is_empty() && !is_text_like(&column.data_type);
+    if is_null_token || is_empty_non_text {
         if !column.nullable {
             return MappingStatus::NullError(format!("{} is NOT NULL but the sample row is empty", column.name));
         }
+        return MappingStatus::Mapped;
+    }
+    if value.is_empty() {
+        // Empty string into a text column: valid regardless of nullability.
         return MappingStatus::Mapped;
     }
     if let Some(reason) = type_mismatch(&column.data_type, value) {
@@ -304,28 +347,69 @@ pub(super) fn mapping_status(entry: &MappingEntry, detail: &UiTableSummary) -> M
     MappingStatus::Mapped
 }
 
+fn is_text_like(data_type: &str) -> bool {
+    let base = base_type_token(data_type);
+    base.contains("char") || base.contains("text") || base.contains("clob")
+}
+
+const INTEGER_TYPE_TOKENS: &[&str] = &[
+    "smallint",
+    "integer",
+    "int",
+    "int2",
+    "int4",
+    "int8",
+    "bigint",
+    "serial",
+    "bigserial",
+    "smallserial",
+];
+
+const FLOATING_TYPE_TOKENS: &[&str] = &[
+    "numeric",
+    "decimal",
+    "real",
+    "double precision",
+    "float",
+    "float4",
+    "float8",
+];
+
+/// The declared type with any `(precision, scale)` suffix and surrounding
+/// whitespace stripped, lowercased — e.g. `"NUMERIC(10,2)"` -> `"numeric"`.
+fn base_type_token(data_type: &str) -> String {
+    data_type
+        .split('(')
+        .next()
+        .unwrap_or(data_type)
+        .trim()
+        .to_ascii_lowercase()
+}
+
 /// Loose, best-effort type check from a CSV text sample — not a substitute
-/// for the database's own cast errors, only an early, in-UI warning.
+/// for the database's own cast errors, only an early, in-UI warning. Matches
+/// whole type tokens (after stripping any `(precision, scale)`), not bare
+/// substrings: `lowered.contains("int")` previously misfired on `interval`
+/// and `point`, which both contain "int" as a substring but are not numeric.
 fn type_mismatch(data_type: &str, value: &str) -> Option<String> {
-    let lowered = data_type.to_ascii_lowercase();
-    if lowered.contains("int")
-        || lowered.contains("numeric")
-        || lowered.contains("decimal")
-        || lowered.contains("float")
-        || lowered.contains("double")
-        || lowered.contains("real")
-    {
-        if value.parse::<f64>().is_err() {
-            return Some(format!("\"{value}\" is not a number for {data_type}"));
+    let base = base_type_token(data_type);
+    if INTEGER_TYPE_TOKENS.contains(&base.as_str()) {
+        if value.parse::<i64>().is_err() {
+            return Some(format!("\"{value}\" is not an integer for {data_type}"));
         }
-    } else if lowered.contains("bool") {
+    } else if FLOATING_TYPE_TOKENS.contains(&base.as_str()) {
+        match value.parse::<f64>() {
+            Ok(parsed) if parsed.is_finite() => {}
+            _ => return Some(format!("\"{value}\" is not a number for {data_type}")),
+        }
+    } else if base.contains("bool") {
         if !matches!(
             value.to_ascii_lowercase().as_str(),
             "true" | "false" | "t" | "f" | "0" | "1" | "yes" | "no"
         ) {
             return Some(format!("\"{value}\" is not a boolean for {data_type}"));
         }
-    } else if lowered.contains("uuid") && !looks_like_uuid(value) {
+    } else if base.contains("uuid") && !looks_like_uuid(value) {
         return Some(format!("\"{value}\" is not a UUID for {data_type}"));
     }
     None
@@ -347,7 +431,7 @@ pub(super) fn project_mapped_rows(mapping: &[MappingEntry], rows: &[Vec<String>]
     let mapped_indices: Vec<usize> = mapping
         .iter()
         .enumerate()
-        .filter(|(_, entry)| !entry.ignored)
+        .filter(|(_, entry)| !entry.ignored && entry.matched_target.is_some())
         .map(|(index, _)| index)
         .collect();
     let targets = mapped_indices

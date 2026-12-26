@@ -250,6 +250,130 @@ fn project_mapped_rows_drops_ignored_columns() {
 }
 
 #[test]
+fn project_mapped_rows_keeps_targets_and_projected_rows_the_same_length_even_for_a_non_ignored_entry_with_no_target() {
+    // Not reachable through the normal UI flow (build_mapping always sets
+    // `ignored = matched_target.is_none()`), but the invariant must hold for
+    // any caller that constructs a MappingEntry directly.
+    let mapping = vec![
+        MappingEntry {
+            source: "id".to_owned(),
+            sample: "1".to_owned(),
+            matched_target: Some("id".to_owned()),
+            ignored: false,
+        },
+        MappingEntry {
+            source: "unmapped".to_owned(),
+            sample: "x".to_owned(),
+            matched_target: None,
+            ignored: false,
+        },
+    ];
+    let rows = vec![vec!["1".to_owned(), "x".to_owned()]];
+    let (targets, projected) = project_mapped_rows(&mapping, &rows);
+    assert_eq!(targets.len(), projected[0].len());
+    assert_eq!(targets, vec!["id".to_owned()]);
+    assert_eq!(projected, vec![vec!["1".to_owned()]]);
+}
+
+#[test]
+fn type_mismatch_does_not_misfire_on_interval_or_point_types() {
+    assert_eq!(type_mismatch("interval", "1 day"), None);
+    assert_eq!(type_mismatch("point", "(1,2)"), None);
+}
+
+#[test]
+fn type_mismatch_rejects_a_fraction_for_an_integer_column() {
+    assert!(type_mismatch("integer", "1.5").is_some());
+    assert!(type_mismatch("integer", "42").is_none());
+}
+
+#[test]
+fn type_mismatch_rejects_non_finite_values_for_a_floating_point_column() {
+    assert!(type_mismatch("numeric", "NaN").is_some());
+    assert!(type_mismatch("numeric", "inf").is_some());
+    assert!(type_mismatch("numeric", "1.5").is_none());
+}
+
+#[test]
+fn mapping_status_allows_an_empty_sample_into_a_not_null_text_column() {
+    let detail = orders_detail();
+    let entry = MappingEntry {
+        source: "note".to_owned(),
+        sample: String::new(),
+        matched_target: Some("note".to_owned()),
+        ignored: false,
+    };
+    // `note` is nullable in this fixture; confirm a NOT NULL text column
+    // separately below using a column built just for this case.
+    assert_eq!(mapping_status(&entry, &detail), MappingStatus::Mapped);
+
+    let mut not_null_text_detail = detail;
+    not_null_text_detail.columns[2].nullable = false;
+    assert_eq!(
+        mapping_status(&entry, &not_null_text_detail),
+        MappingStatus::Mapped,
+        "an empty string writes as '' for a text column, which a NOT NULL text column accepts"
+    );
+}
+
+#[test]
+fn mapping_status_still_flags_the_explicit_null_token_for_a_not_null_text_column() {
+    let mut detail = orders_detail();
+    detail.columns[2].nullable = false;
+    let entry = MappingEntry {
+        source: "note".to_owned(),
+        sample: "NULL".to_owned(),
+        matched_target: Some("note".to_owned()),
+        ignored: false,
+    };
+    assert!(matches!(mapping_status(&entry, &detail), MappingStatus::NullError(_)));
+}
+
+#[test]
+fn mapping_statuses_flags_two_entries_that_map_to_the_same_target() {
+    let detail = orders_detail();
+    let mapping = vec![
+        MappingEntry {
+            source: "total_cents_a".to_owned(),
+            sample: "100".to_owned(),
+            matched_target: Some("total_cents".to_owned()),
+            ignored: false,
+        },
+        MappingEntry {
+            source: "total_cents_b".to_owned(),
+            sample: "200".to_owned(),
+            matched_target: Some("total_cents".to_owned()),
+            ignored: false,
+        },
+    ];
+    let statuses = mapping_statuses(&mapping, &detail);
+    assert!(matches!(statuses[0], MappingStatus::DuplicateTarget(_)));
+    assert!(matches!(statuses[1], MappingStatus::DuplicateTarget(_)));
+}
+
+#[test]
+fn mapping_statuses_does_not_flag_a_duplicate_target_that_is_ignored() {
+    let detail = orders_detail();
+    let mapping = vec![
+        MappingEntry {
+            source: "total_cents_a".to_owned(),
+            sample: "100".to_owned(),
+            matched_target: Some("total_cents".to_owned()),
+            ignored: false,
+        },
+        MappingEntry {
+            source: "total_cents_b".to_owned(),
+            sample: "200".to_owned(),
+            matched_target: Some("total_cents".to_owned()),
+            ignored: true,
+        },
+    ];
+    let statuses = mapping_statuses(&mapping, &detail);
+    assert_eq!(statuses[0], MappingStatus::Mapped);
+    assert_eq!(statuses[1], MappingStatus::Ignored);
+}
+
+#[test]
 fn validate_widths_rejects_ragged_rows() {
     let columns = vec!["a".to_owned(), "b".to_owned()];
     let rows = vec![vec!["1".to_owned(), "2".to_owned()], vec!["3".to_owned()]];
