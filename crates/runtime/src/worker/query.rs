@@ -80,7 +80,14 @@ async fn run_until_cancelled<T>(
     tokio::pin!(run);
     tokio::select! {
         result = &mut run => return Some(result),
-        _ = cancelled => {}
+        signal = cancelled => {
+            if signal.is_err() {
+                // The driver rejected the cancel, or the sender was dropped without ever
+                // confirming one: the statement is still running normally, so keep waiting
+                // for it instead of entering the short post-cancel grace period below.
+                return Some(run.await);
+            }
+        }
     }
     tokio::time::timeout(CANCEL_SETTLE_TIME, run).await.ok()
 }

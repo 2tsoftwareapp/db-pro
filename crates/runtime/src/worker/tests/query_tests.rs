@@ -29,6 +29,19 @@ async fn a_cancelled_run_gets_time_to_report_how_it_ended() {
     assert_eq!(run_until_cancelled(std::future::pending::<()>(), cancelled).await, None);
 }
 
+#[tokio::test]
+async fn a_failed_cancel_keeps_waiting_for_the_run_instead_of_giving_up_early() {
+    // The sender is dropped without sending, as `cancel_query` does when the driver rejects
+    // the cancel: the run must not be cut short by `CANCEL_SETTLE_TIME` just because of that.
+    let (cancel, cancelled) = oneshot::channel();
+    drop(cancel);
+    let run = async {
+        tokio::time::sleep(CANCEL_SETTLE_TIME * 2).await;
+        "finished late"
+    };
+    assert_eq!(run_until_cancelled(run, cancelled).await, Some("finished late"));
+}
+
 /// Waits for the first event that `pick` accepts.
 async fn next<T>(events: &mut mpsc::Receiver<RuntimeEvent>, mut pick: impl FnMut(RuntimeEvent) -> Option<T>) -> T {
     let wait = async {

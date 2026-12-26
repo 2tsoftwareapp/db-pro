@@ -40,14 +40,31 @@ impl QueryHistoryRepository for SQLiteMetaStore {
     }
 
     async fn list(&self, connection_id: &ConnectionId, limit: u32) -> Result<Vec<QueryHistory>, DbError> {
-        let hidden = QuerySource::ALL.into_iter().filter(|source| !source.is_user_run());
+        let hidden: Vec<&str> = QuerySource::ALL
+            .into_iter()
+            .filter(|source| !source.is_user_run())
+            .map(QuerySource::as_str)
+            .collect();
         let mut params = vec![connection_id.to_string(), limit.to_string()];
-        params.extend(hidden.map(|source| source.as_str().to_owned()));
+        params.extend(hidden.iter().map(|source| (*source).to_owned()));
+        // Placeholders start at ?3: ?1 is connection_id and ?2 is the limit. Built from `hidden`
+        // itself so an added or removed QuerySource variant cannot desync the parameter count.
+        let hidden_filter = if hidden.is_empty() {
+            String::new()
+        } else {
+            let placeholders = (0..hidden.len())
+                .map(|index| format!("?{}", index + 3))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(" AND COALESCE(source, '') NOT IN ({placeholders})")
+        };
         let rows = self
             .actor
             .raw_query(
                 // cc-scan:allow LINE_TOO_LONG — literal must not wrap
-                "SELECT id, connection_id, sql, executed_at, duration_ms, row_count, database, schema, success, error_message, status, sqlstate, source FROM query_history WHERE connection_id = ?1 AND COALESCE(source, '') NOT IN (?3, ?4) ORDER BY executed_at DESC LIMIT ?2".into(),
+                format!(
+                    "SELECT id, connection_id, sql, executed_at, duration_ms, row_count, database, schema, success, error_message, status, sqlstate, source FROM query_history WHERE connection_id = ?1{hidden_filter} ORDER BY executed_at DESC LIMIT ?2"
+                ),
                 params,
             )
             .await?;
