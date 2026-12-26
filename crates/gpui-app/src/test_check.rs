@@ -268,8 +268,11 @@ impl TestCheckPanel {
             Err(error) => {
                 // Keep a path even on load failure (e.g. corrupt JSON) so a subsequent save
                 // can still persist instead of silently doing nothing for the rest of the
-                // session.
-                self.store_path = Some(storage::checks_file_path(&data_dir));
+                // session. Back up the corrupt file first so a later save doesn't overwrite
+                // the only copy of whatever the user had hand-edited.
+                let path = storage::checks_file_path(&data_dir);
+                storage::backup_corrupt(&path);
+                self.store_path = Some(path);
                 self.store_error = Some(error);
             }
         }
