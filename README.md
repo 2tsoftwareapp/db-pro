@@ -72,7 +72,7 @@ Everything above exists in the shipping code (`crates/gpui-app`); see
 ```text
 ┌──────────────────────────────────────────────────────┐
 │  GPUI UI (db-pro-gpui), no WebView                   │
-│  shell · workspace screens · dialogs · grid · editor  │
+│  shell · workspace screens · dialogs · grid · editor │
 ├──────────────────────────────────────────────────────┤
 │  Typed UI protocol (db-pro-protocol)                 │
 │  UiCommand / UiEvent task bridge                     │
@@ -84,7 +84,7 @@ Everything above exists in the shipping code (`crates/gpui-app`); see
 │  query · schema · connection · execution · safety    │
 ├──────────────────────────────────────────────────────┤
 │  Ports / Infrastructure (db-pro-infrastructure)      │
-│  PostgreSQL · SQLite · MySQL · SQL Server · Oracle ·  │
+│  PostgreSQL · SQLite · MySQL · SQL Server · Oracle · │
 │  MongoDB · secrets · metadata · SSH                  │
 └──────────────────────────────────────────────────────┘
 ```
@@ -103,8 +103,8 @@ handled off the UI thread by the runtime worker, which replies with `UiEvent`s t
 | `db-pro-gpui` | `crates/gpui-app` | The shipped desktop binary (GPUI Kit) |
 
 **Tech stack:** Pure Rust, [GPUI Kit](https://gpui.rs) for native rendering, `sqlx`
-(PostgreSQL/MySQL/SQLite), `tiberius` (SQL Server), `oracle-rs` (Oracle), a MongoDB driver,
-`rusqlite`, OS keyring-backed secret storage; CI on macOS/Windows/Linux.
+(PostgreSQL/MySQL), `tiberius` (SQL Server), `oracle-rs` (Oracle), `mongodb` (MongoDB),
+`rusqlite` (SQLite), OS keyring-backed secret storage; CI on macOS/Windows/Linux.
 
 ## Development
 
@@ -160,7 +160,7 @@ require a live connection string; run them explicitly with
 
 The project source is governed by the [MIT License](LICENSE). All workspace packages declare
 `license = "MIT"` through the root `Cargo.toml`. Third-party material keeps its own terms; see
-[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) if present.
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 ## Repository structure
 

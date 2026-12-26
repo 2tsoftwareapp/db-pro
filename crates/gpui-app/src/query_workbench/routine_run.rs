@@ -58,6 +58,17 @@ impl QueryWorkbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Cancel any prior in-flight request before overwriting the dialog, matching
+        // `close_routine_run_dialog`: otherwise a still-running call from a previous open
+        // keeps running with no dialog left to show its result.
+        if let Some(request_id) = self
+            .sidebar
+            .routine_run_dialog
+            .as_ref()
+            .and_then(|dialog| dialog.request)
+        {
+            let _ = self.bridge.send(UiCommand::CancelQuery { request_id });
+        }
         let driver = self.connection.driver.clone();
         let args = call_args(&function);
         let inputs = args
