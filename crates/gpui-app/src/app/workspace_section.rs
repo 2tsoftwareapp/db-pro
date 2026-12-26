@@ -27,7 +27,7 @@ pub(crate) enum WorkspaceSection {
 }
 
 impl WorkspaceSection {
-    pub(crate) const ALL: [Self; 14] = [
+    pub(crate) const ALL: [Self; 15] = [
         Self::Query,
         Self::Builder,
         Self::Files,

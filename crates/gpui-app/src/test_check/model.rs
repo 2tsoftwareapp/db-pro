@@ -54,8 +54,10 @@ impl ParamType {
                 .map_err(|_| format!("'{raw}' is not a whole number")),
             Self::Float64 => raw
                 .parse::<f64>()
+                .ok()
+                .filter(|value| value.is_finite())
                 .map(QueryParam::Float64)
-                .map_err(|_| format!("'{raw}' is not a number")),
+                .ok_or_else(|| format!("'{raw}' is not a number")),
             Self::Bool => match raw.to_ascii_lowercase().as_str() {
                 "true" | "t" | "1" => Ok(QueryParam::Bool(true)),
                 "false" | "f" | "0" => Ok(QueryParam::Bool(false)),
@@ -127,8 +129,12 @@ impl PassCondition {
                 if matches!(self, Self::GreaterThan | Self::LessThan) {
                     return None;
                 }
-                let a = observed.eq_ignore_ascii_case("true") || observed == "1";
-                let b = expected.eq_ignore_ascii_case("true") || expected == "1";
+                let parse_bool = |raw: &str| match ParamType::Bool.parse(raw).ok()? {
+                    QueryParam::Bool(value) => Some(value),
+                    _ => None,
+                };
+                let a = parse_bool(observed)?;
+                let b = parse_bool(expected)?;
                 Some(if matches!(self, Self::Equals) { a == b } else { a != b })
             }
             ParamType::Text | ParamType::DateTime => Some(self.compare(observed.cmp(expected))),
