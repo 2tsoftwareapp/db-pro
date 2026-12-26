@@ -113,7 +113,12 @@ impl MigrationShell {
             "enter" => {
                 let query = editor.driver_filter_input.read(cx).value().to_string();
                 let drivers = matching_drivers(editor.driver_group, &query);
-                if let Some(&(_, driver)) = drivers.get(editor.catalog_cursor) {
+                // Clamp the same way render_driver_catalog does: a search typed
+                // after the last Up/Down can leave catalog_cursor past the end
+                // of this narrower list, and Enter should still pick the row
+                // that is actually highlighted rather than silently no-op.
+                let index = (!drivers.is_empty()).then(|| editor.catalog_cursor.min(drivers.len() - 1));
+                if let Some(&(_, driver)) = index.and_then(|index| drivers.get(index)) {
                     editor.switch_driver(driver, window, cx);
                     cx.notify();
                 }
@@ -215,7 +220,14 @@ fn render_driver_groups(
             .child(group_heading(title, rows.len(), cx));
         for (label, driver) in rows {
             let highlighted = cursor == Some(row_index);
-            group = group.child(driver_row(label, driver, active_driver == driver, highlighted, cx));
+            group = group.child(driver_row(
+                label,
+                driver,
+                active_driver == driver,
+                highlighted,
+                row_index,
+                cx,
+            ));
             row_index += 1;
         }
         list = list.child(group);
@@ -241,6 +253,7 @@ fn driver_row(
     driver: UiDriver,
     selected: bool,
     highlighted: bool,
+    row_index: usize,
     cx: &mut Context<MigrationShell>,
 ) -> AnyElement {
     let accent = driver_accent_color(driver_key(driver), cx.theme());
@@ -273,6 +286,10 @@ fn driver_row(
         .on_click(cx.listener(move |this, _, window, cx| {
             if let Some(editor) = &mut this.editor {
                 editor.switch_driver(driver, window, cx);
+                // Keep the keyboard cursor in step with the mouse: otherwise
+                // Up/Down after a click would jump from wherever it last was,
+                // not from the row the user just picked.
+                editor.catalog_cursor = row_index;
             }
             cx.notify();
         }))
