@@ -446,6 +446,11 @@ pub enum UiCommand {
         connection_id: String,
         role_name: String,
     },
+    ListEffectivePrivileges {
+        request_id: RequestId,
+        connection_id: String,
+        role_name: String,
+    },
     ListTableRls {
         request_id: RequestId,
         connection_id: String,
@@ -489,6 +494,7 @@ pub enum UiCommand {
         schema: String,
         object_name: String,
         privilege: String,
+        with_grant_option: bool,
     },
     RevokePrivilege {
         request_id: RequestId,
@@ -724,6 +730,12 @@ pub enum UiEvent {
         connection_id: String,
         role_name: String,
         privileges: Vec<db_pro_core::domain::user::Privilege>,
+    },
+    EffectivePrivilegesLoaded {
+        request_id: RequestId,
+        connection_id: String,
+        role_name: String,
+        privileges: Vec<db_pro_core::domain::user::EffectivePrivilege>,
     },
     MembershipsLoaded {
         request_id: RequestId,

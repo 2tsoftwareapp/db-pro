@@ -785,6 +785,11 @@ impl Worker {
                 connection_id,
                 role_name,
             } => self.list_privileges(request_id, connection_id, role_name),
+            RuntimeCommand::ListEffectivePrivileges {
+                request_id,
+                connection_id,
+                role_name,
+            } => self.list_effective_privileges(request_id, connection_id, role_name),
             RuntimeCommand::ListTableRls {
                 request_id,
                 connection_id,
@@ -828,6 +833,7 @@ impl Worker {
                 schema,
                 object_name,
                 privilege,
+                with_grant_option,
             } => self.grant_privilege(security::GrantPrivilegeArgs {
                 request_id,
                 connection_id,
@@ -836,6 +842,7 @@ impl Worker {
                 schema,
                 object_name,
                 privilege,
+                with_grant_option,
             }),
             RuntimeCommand::RevokePrivilege {
                 request_id,

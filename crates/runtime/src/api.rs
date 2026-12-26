@@ -17,7 +17,9 @@ use db_pro_core::domain::rls::TableRlsState;
 use db_pro_core::domain::run_config::RunConfig;
 use db_pro_core::domain::schema::IntrospectResult;
 use db_pro_core::domain::transaction_control::SessionTransaction;
-use db_pro_core::domain::user::{DatabaseUser, Privilege, PrivilegeObjectKind, RoleAttributes, RoleMembership};
+use db_pro_core::domain::user::{
+    DatabaseUser, EffectivePrivilege, Privilege, PrivilegeObjectKind, RoleAttributes, RoleMembership,
+};
 use db_pro_core::ports::ConnectionRepository;
 use db_pro_infrastructure::connector::CompositeConnector;
 use db_pro_infrastructure::meta::store::SQLiteMetaStore;
@@ -1187,6 +1189,19 @@ impl UserApi {
             .map_err(Into::into)
     }
 
+    pub async fn list_effective_privileges(
+        &self,
+        connection_id: &str,
+        role_name: &str,
+    ) -> Result<Vec<EffectivePrivilege>, DbErrorDto> {
+        let connection_id = parse_connection_id(connection_id)?;
+        self.service
+            .list_effective_privileges(&connection_id, role_name)
+            .await
+            .map_err(Into::into)
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub async fn grant_privilege(
         &self,
         connection_id: &str,
@@ -1195,10 +1210,19 @@ impl UserApi {
         schema: &str,
         object_name: &str,
         privilege: &str,
+        with_grant_option: bool,
     ) -> Result<(), DbErrorDto> {
         let connection_id = parse_connection_id(connection_id)?;
         self.service
-            .grant_privilege(&connection_id, role_name, object_kind, schema, object_name, privilege)
+            .grant_privilege(
+                &connection_id,
+                role_name,
+                object_kind,
+                schema,
+                object_name,
+                privilege,
+                with_grant_option,
+            )
             .await
             .map_err(Into::into)
     }

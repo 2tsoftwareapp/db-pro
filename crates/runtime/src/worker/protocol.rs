@@ -419,6 +419,11 @@ pub enum RuntimeCommand {
         connection_id: String,
         role_name: String,
     },
+    ListEffectivePrivileges {
+        request_id: RuntimeRequestId,
+        connection_id: String,
+        role_name: String,
+    },
     ListTableRls {
         request_id: RuntimeRequestId,
         connection_id: String,
@@ -462,6 +467,7 @@ pub enum RuntimeCommand {
         schema: String,
         object_name: String,
         privilege: String,
+        with_grant_option: bool,
     },
     RevokePrivilege {
         request_id: RuntimeRequestId,
@@ -686,6 +692,12 @@ pub enum RuntimeEvent {
         connection_id: String,
         role_name: String,
         privileges: Vec<db_pro_core::domain::user::Privilege>,
+    },
+    EffectivePrivilegesLoaded {
+        request_id: RuntimeRequestId,
+        connection_id: String,
+        role_name: String,
+        privileges: Vec<db_pro_core::domain::user::EffectivePrivilege>,
     },
     MembershipsLoaded {
         request_id: RuntimeRequestId,

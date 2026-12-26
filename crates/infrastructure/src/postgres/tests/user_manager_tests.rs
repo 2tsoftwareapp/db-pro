@@ -40,3 +40,61 @@ fn dollar_quote_password_avoids_single_quoted_literal() {
     assert!(!quoted.contains("'s3cret'"));
     assert!(quoted.contains("s3cret"));
 }
+
+fn table_grant(via_role: &str, depth: i64, object_name: &str, privilege_type: &str) -> AncestorGrant {
+    AncestorGrant {
+        privilege: Privilege {
+            object_kind: PrivilegeObjectKind::Table,
+            schema: "public".to_owned(),
+            object_name: object_name.to_owned(),
+            privilege_type: privilege_type.to_owned(),
+        },
+        via_role: via_role.to_owned(),
+        depth,
+        grantor: Some("qa_maintainer".to_owned()),
+        grantable: false,
+    }
+}
+
+#[test]
+fn merge_ancestor_grants_prefers_direct_over_inherited_and_public() {
+    let effective = merge_ancestor_grants(vec![
+        table_grant("PUBLIC", 999, "orders", "SELECT"),
+        table_grant("qa_reporting_base", 1, "orders", "SELECT"),
+        table_grant("qa_readonly", 0, "orders", "SELECT"),
+    ]);
+    assert_eq!(effective.len(), 1);
+    assert_eq!(effective[0].source, PrivilegeSource::Direct);
+    assert_eq!(effective[0].via_role, None);
+}
+
+#[test]
+fn merge_ancestor_grants_falls_back_to_inherited_then_public() {
+    let effective = merge_ancestor_grants(vec![
+        table_grant("PUBLIC", 999, "customers", "SELECT"),
+        table_grant("qa_reporting_base", 1, "customers", "SELECT"),
+    ]);
+    assert_eq!(effective.len(), 1);
+    assert_eq!(effective[0].source, PrivilegeSource::Inherited);
+    assert_eq!(effective[0].via_role.as_deref(), Some("qa_reporting_base"));
+
+    let public_only = merge_ancestor_grants(vec![table_grant("PUBLIC", 999, "order_total", "EXECUTE")]);
+    assert_eq!(public_only.len(), 1);
+    assert_eq!(public_only[0].source, PrivilegeSource::Public);
+    assert_eq!(public_only[0].via_role, None);
+}
+
+#[test]
+fn merge_ancestor_grants_keeps_distinct_privileges_on_the_same_object() {
+    let effective = merge_ancestor_grants(vec![
+        table_grant("qa_readonly", 0, "orders", "SELECT"),
+        table_grant("qa_readonly", 0, "orders", "INSERT"),
+    ]);
+    assert_eq!(effective.len(), 2);
+}
+
+#[test]
+fn grant_option_clause_is_empty_unless_requested() {
+    assert_eq!(grant_option_clause(false), "");
+    assert_eq!(grant_option_clause(true), " WITH GRANT OPTION");
+}
