@@ -263,6 +263,7 @@ pub fn translate_command(command: UiCommand) -> Option<RuntimeCommand> {
         | UiCommand::CreateRole { .. }
         | UiCommand::DropRole { .. }
         | UiCommand::ListPrivileges { .. }
+        | UiCommand::ListEffectivePrivileges { .. }
         | UiCommand::ListTableRls { .. }
         | UiCommand::AlterRole { .. }
         | UiCommand::UpdateRolePassword { .. }
@@ -787,6 +788,7 @@ pub(crate) fn translate_execution_command(command: UiCommand) -> Option<RuntimeC
         | UiCommand::CreateRole { .. }
         | UiCommand::DropRole { .. }
         | UiCommand::ListPrivileges { .. }
+        | UiCommand::ListEffectivePrivileges { .. }
         | UiCommand::ListTableRls { .. }
         | UiCommand::AlterRole { .. }
         | UiCommand::UpdateRolePassword { .. }
@@ -1262,6 +1264,15 @@ fn map_access_control_command(command: UiCommand) -> Option<RuntimeCommand> {
             connection_id,
             role_name,
         }),
+        UiCommand::ListEffectivePrivileges {
+            request_id,
+            connection_id,
+            role_name,
+        } => Some(RuntimeCommand::ListEffectivePrivileges {
+            request_id: runtime_request_id(request_id),
+            connection_id,
+            role_name,
+        }),
         UiCommand::ListTableRls {
             request_id,
             connection_id,
@@ -1334,6 +1345,7 @@ fn map_access_control_command(command: UiCommand) -> Option<RuntimeCommand> {
             schema,
             object_name,
             privilege,
+            with_grant_option,
         } => Some(RuntimeCommand::GrantPrivilege {
             request_id: runtime_request_id(request_id),
             connection_id,
@@ -1342,6 +1354,7 @@ fn map_access_control_command(command: UiCommand) -> Option<RuntimeCommand> {
             schema,
             object_name,
             privilege,
+            with_grant_option,
         }),
         UiCommand::RevokePrivilege {
             request_id,

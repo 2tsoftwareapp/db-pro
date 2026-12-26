@@ -24,6 +24,16 @@ impl SecurityPanel {
                 self.privileges = Some(privileges.clone());
                 true
             }
+            UiEvent::EffectivePrivilegesLoaded {
+                request_id,
+                connection_id,
+                privileges,
+                ..
+            } if self.effective_privileges_request == Some(*request_id) && connection_id == &self.connection.id => {
+                self.effective_privileges_request = None;
+                self.effective_privileges = Some(privileges.clone());
+                true
+            }
             UiEvent::MembershipsLoaded {
                 request_id,
                 connection_id,
@@ -72,6 +82,7 @@ impl SecurityPanel {
         {
             self.selected_role = None;
             self.privileges = None;
+            self.effective_privileges = None;
             self.memberships = None;
         }
     }
@@ -93,6 +104,10 @@ impl SecurityPanel {
         }
         if self.privileges_request == Some(request_id) {
             self.privileges_request = None;
+            handled = true;
+        }
+        if self.effective_privileges_request == Some(request_id) {
+            self.effective_privileges_request = None;
             handled = true;
         }
         if self.memberships_request == Some(request_id) {

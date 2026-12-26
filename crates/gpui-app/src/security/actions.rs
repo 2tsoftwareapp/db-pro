@@ -14,8 +14,10 @@ impl SecurityPanel {
 
     pub(super) fn load_role_details(&mut self, role: &str, cx: &mut Context<Self>) {
         self.privileges = None;
+        self.effective_privileges = None;
         self.memberships = None;
         self.privileges_request = None;
+        self.effective_privileges_request = None;
         self.memberships_request = None;
         let privileges_request = self.bridge.next_request_id();
         if self.dispatch(UiCommand::ListPrivileges {
@@ -24,6 +26,14 @@ impl SecurityPanel {
             role_name: role.to_owned(),
         }) {
             self.privileges_request = Some(privileges_request);
+        }
+        let effective_request = self.bridge.next_request_id();
+        if self.dispatch(UiCommand::ListEffectivePrivileges {
+            request_id: effective_request,
+            connection_id: self.connection.id.clone(),
+            role_name: role.to_owned(),
+        }) {
+            self.effective_privileges_request = Some(effective_request);
         }
         let memberships_request = self.bridge.next_request_id();
         if self.dispatch(UiCommand::ListMemberships {
@@ -158,8 +168,11 @@ impl SecurityPanel {
         cx.notify();
     }
 
-    pub(super) fn grant_privilege(&mut self, cx: &mut Context<Self>) {
-        let Some(role_name) = self.selected_role.clone() else {
+    /// Opens the grant preflight (Stitch screen 71): the statement only runs
+    /// once the user reviews it and confirms, mirroring `request_drop_role`
+    /// and friends instead of granting immediately.
+    pub(super) fn request_grant_privilege(&mut self, cx: &mut Context<Self>) {
+        let Some(role) = self.selected_role.clone() else {
             return;
         };
         let schema = Self::input_value(&self.grant_schema, cx).trim().to_owned();
@@ -179,19 +192,16 @@ impl SecurityPanel {
             cx.notify();
             return;
         }
-        let request_id = self.bridge.next_request_id();
-        self.send_mutation(
-            request_id,
-            UiCommand::GrantPrivilege {
-                request_id,
-                connection_id: self.connection.id.clone(),
-                role_name,
-                object_kind: self.grant_kind,
-                schema,
-                object_name,
-                privilege,
-            },
-        );
+        self.error = None;
+        self.notice = None;
+        self.confirmation = Some(SecurityConfirmation::GrantPrivilege {
+            role,
+            object_kind: self.grant_kind,
+            schema,
+            object_name,
+            privilege,
+            with_grant_option: self.grant_with_option,
+        });
         cx.notify();
     }
 
@@ -238,6 +248,23 @@ impl SecurityPanel {
                 schema: privilege.schema,
                 object_name: privilege.object_name,
                 privilege: privilege.privilege_type,
+            },
+            SecurityConfirmation::GrantPrivilege {
+                role,
+                object_kind,
+                schema,
+                object_name,
+                privilege,
+                with_grant_option,
+            } => UiCommand::GrantPrivilege {
+                request_id,
+                connection_id,
+                role_name: role,
+                object_kind,
+                schema,
+                object_name,
+                privilege,
+                with_grant_option,
             },
         };
         self.send_mutation(request_id, command);

@@ -1,7 +1,9 @@
 //! Per-connection security administration: roles, memberships and privileges.
 
 use db_pro_core::domain::rls::TableRlsState;
-use db_pro_core::domain::user::{DatabaseUser, Privilege, PrivilegeObjectKind, RoleAttributes, RoleMembership};
+use db_pro_core::domain::user::{
+    DatabaseUser, EffectivePrivilege, Privilege, PrivilegeObjectKind, RoleAttributes, RoleMembership,
+};
 use db_pro_protocol::{RequestId, TaskBridgeSender, UiCommand, UiConnectionSummary};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Window};
@@ -19,10 +21,29 @@ const CHANNEL_CLOSED: &str = "Runtime command channel is closed";
 
 #[derive(Clone, PartialEq, Eq)]
 enum SecurityConfirmation {
-    DropRole { role: String },
-    EnableAttribute { role: String, attributes: RoleAttributes },
-    RevokeMembership { role: String, member: String },
-    RevokePrivilege { role: String, privilege: Privilege },
+    DropRole {
+        role: String,
+    },
+    EnableAttribute {
+        role: String,
+        attributes: RoleAttributes,
+    },
+    RevokeMembership {
+        role: String,
+        member: String,
+    },
+    RevokePrivilege {
+        role: String,
+        privilege: Privilege,
+    },
+    GrantPrivilege {
+        role: String,
+        object_kind: PrivilegeObjectKind,
+        schema: String,
+        object_name: String,
+        privilege: String,
+        with_grant_option: bool,
+    },
 }
 
 impl SecurityConfirmation {
@@ -45,6 +66,7 @@ impl SecurityConfirmation {
                 privilege.privilege_type,
                 privilege_target(privilege),
             ),
+            Self::GrantPrivilege { .. } => "Review the generated statement, then execute the grant.".to_owned(),
         }
     }
 
@@ -53,7 +75,39 @@ impl SecurityConfirmation {
             Self::DropRole { .. } => "Drop role",
             Self::EnableAttribute { .. } => "Enable attribute",
             Self::RevokeMembership { .. } | Self::RevokePrivilege { .. } => "Revoke",
+            Self::GrantPrivilege { .. } => "Execute grant",
         }
+    }
+
+    /// Preview of the `GRANT` statement the server will run. Display only —
+    /// the server-side implementation does its own identifier quoting.
+    fn grant_preview_sql(&self) -> Option<String> {
+        let Self::GrantPrivilege {
+            role,
+            object_kind,
+            schema,
+            object_name,
+            privilege,
+            with_grant_option,
+        } = self
+        else {
+            return None;
+        };
+        let target = match object_kind {
+            PrivilegeObjectKind::Table => format!("TABLE {schema}.{object_name}"),
+            PrivilegeObjectKind::Sequence => format!("SEQUENCE {schema}.{object_name}"),
+            PrivilegeObjectKind::Schema => {
+                let schema_name = if object_name.trim().is_empty() {
+                    schema
+                } else {
+                    object_name
+                };
+                format!("SCHEMA {schema_name}")
+            }
+            PrivilegeObjectKind::Database => format!("DATABASE {object_name}"),
+        };
+        let suffix = if *with_grant_option { " WITH GRANT OPTION" } else { "" };
+        Some(format!("GRANT {privilege} ON {target} TO {role}{suffix};"))
     }
 }
 
@@ -72,6 +126,8 @@ pub(crate) struct SecurityPanel {
     users: Option<Vec<DatabaseUser>>,
     selected_role: Option<String>,
     privileges: Option<Vec<Privilege>>,
+    effective_privileges: Option<Vec<EffectivePrivilege>>,
+    effective_privileges_request: Option<RequestId>,
     memberships: Option<Vec<RoleMembership>>,
     rls_state: Option<TableRlsState>,
     rls_request: Option<RequestId>,
@@ -100,6 +156,7 @@ pub(crate) struct SecurityPanel {
     grant_schema: Option<Entity<InputState>>,
     grant_object: Option<Entity<InputState>>,
     grant_privilege: Option<Entity<InputState>>,
+    grant_with_option: bool,
     input_subscriptions: Vec<Subscription>,
     notice: Option<String>,
     error: Option<String>,
@@ -113,6 +170,8 @@ impl SecurityPanel {
             users: None,
             selected_role: None,
             privileges: None,
+            effective_privileges: None,
+            effective_privileges_request: None,
             memberships: None,
             rls_state: None,
             rls_request: None,
@@ -141,6 +200,7 @@ impl SecurityPanel {
             grant_schema: None,
             grant_object: None,
             grant_privilege: None,
+            grant_with_option: false,
             input_subscriptions: Vec::new(),
             notice: None,
             error: None,

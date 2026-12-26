@@ -226,6 +226,17 @@ pub fn translate_event(event: RuntimeEvent) -> Option<UiEvent> {
             role_name,
             privileges,
         }),
+        RuntimeEvent::EffectivePrivilegesLoaded {
+            request_id,
+            connection_id,
+            role_name,
+            privileges,
+        } => Some(UiEvent::EffectivePrivilegesLoaded {
+            request_id: ui_request_id(request_id),
+            connection_id,
+            role_name,
+            privileges,
+        }),
         RuntimeEvent::MembershipsLoaded {
             request_id,
             connection_id,

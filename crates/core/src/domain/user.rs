@@ -47,6 +47,32 @@ pub struct Privilege {
     pub privilege_type: String,
 }
 
+/// Where an [`EffectivePrivilege`] comes from, in priority order
+/// (direct beats inherited beats `PUBLIC`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PrivilegeSource {
+    /// Granted directly to the role being inspected.
+    Direct,
+    /// Granted to a role the inspected role is (transitively) a member of.
+    Inherited,
+    /// Granted to the `PUBLIC` pseudo-role.
+    Public,
+}
+
+/// A privilege the role actually has, with where it came from. Unlike
+/// [`Privilege`] (direct grants only), this rolls up role-membership
+/// inheritance and `PUBLIC` defaults for table and schema/sequence grants.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EffectivePrivilege {
+    pub privilege: Privilege,
+    pub source: PrivilegeSource,
+    /// The role that holds the privilege directly, when `source` is `Inherited`.
+    pub via_role: Option<String>,
+    pub grantor: Option<String>,
+    pub grantable: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoleMembership {
     /// Role that `member` belongs to.
