@@ -138,10 +138,16 @@ fn is_one_to_one(summary: &UiSchemaSummary, table: &UiTableSummary, key: &UiSche
 /// Partial and expression indexes do not make their columns unique across the table. A constraint's
 /// own index may come without a definition and is always plain.
 fn covers_plain_columns(definition: &str) -> bool {
-    let scrubbed = strip_quoted_and_commented(definition);
-    let Some(key_columns) = key_column_list(&scrubbed) else {
+    if definition.trim().is_empty() {
         // No definition (e.g. a constraint's own index) is always plain.
         return true;
+    }
+    let scrubbed = strip_quoted_and_commented(definition);
+    let Some(key_columns) = key_column_list(&scrubbed) else {
+        // A definition that has no recognizable `ON ... (...)` key-column list is not
+        // something we understand well enough to call plain; treat it as covering nothing
+        // rather than silently skipping the WHERE/partial-index check below.
+        return false;
     };
     // A plain key column list has no parentheses of its own; a function call does, e.g.
     // `(order_id, lower(sku))`. `INCLUDE (...)` and `WITH (...)` clauses sit outside this list
@@ -168,30 +174,58 @@ fn strip_quoted_and_commented(definition: &str) -> String {
                     }
                 }
             }
-            '-' if chars.peek() == Some(&'-') => break,
+            '-' if chars.peek() == Some(&'-') => {
+                skip_to_end_of_line(&mut chars);
+                out.push('\n');
+            }
             _ => out.push(ch),
         }
     }
     out
 }
 
+/// Advances `chars` past the rest of the current `--` line comment, up to and including the
+/// newline that ends it (or to the end of input, if the comment runs off the end).
+fn skip_to_end_of_line(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    for inner in chars.by_ref() {
+        if inner == '\n' {
+            break;
+        }
+    }
+}
+
 /// The parenthesized key-column list right after `ON <table>`, ignoring any `INCLUDE (...)` or
 /// `WITH (...)` clause that follows it.
 fn key_column_list(definition: &str) -> Option<&str> {
-    let lower = definition.to_ascii_lowercase();
-    let after_on = &definition[lower.find(" on ")? + 4..];
+    let after_on = after_on_keyword(definition)?;
     let open = after_on.find('(')?;
     let mut depth = 0usize;
-    for (index, ch) in after_on.char_indices().skip(open) {
+    for (offset, ch) in after_on[open..].char_indices() {
         match ch {
             '(' => depth += 1,
             ')' => {
                 depth -= 1;
                 if depth == 0 {
-                    return Some(&after_on[open + 1..index]);
+                    return Some(&after_on[open + 1..open + offset]);
                 }
             }
             _ => {}
+        }
+    }
+    None
+}
+
+/// The remainder of `definition` after a whitespace-delimited `ON` keyword, matched
+/// case-insensitively and regardless of how much or what kind of whitespace surrounds it
+/// (a single space, a newline, a tab, or several of any of those).
+fn after_on_keyword(definition: &str) -> Option<&str> {
+    let mut word_start = 0usize;
+    for (index, ch) in definition.char_indices() {
+        if ch.is_whitespace() {
+            if index > word_start && definition[word_start..index].eq_ignore_ascii_case("on") {
+                return Some(&definition[index..]);
+            }
+            word_start = index + ch.len_utf8();
         }
     }
     None
