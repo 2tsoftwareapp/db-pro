@@ -68,7 +68,11 @@ fn render_csv(result: &QueryResult) -> std::io::Result<()> {
 
 fn render_table(result: &QueryResult) -> std::io::Result<()> {
     let headers: Vec<&str> = result.columns.iter().map(|column| column.name.as_str()).collect();
-    let rows: Vec<Vec<String>> = result.rows.iter().map(|row| row.0.iter().map(cell_display).collect()).collect();
+    let rows: Vec<Vec<String>> = result
+        .rows
+        .iter()
+        .map(|row| row.0.iter().map(cell_display).collect())
+        .collect();
 
     let mut widths: Vec<usize> = headers.iter().map(|header| header.len()).collect();
     for row in &rows {
@@ -80,12 +84,21 @@ fn render_table(result: &QueryResult) -> std::io::Result<()> {
     let mut stdout = std::io::stdout().lock();
     write_table_row(&mut stdout, &headers, &widths)?;
     let separator: Vec<String> = widths.iter().map(|width| "-".repeat(*width)).collect();
-    write_table_row(&mut stdout, &separator.iter().map(String::as_str).collect::<Vec<_>>(), &widths)?;
+    write_table_row(
+        &mut stdout,
+        &separator.iter().map(String::as_str).collect::<Vec<_>>(),
+        &widths,
+    )?;
     for row in &rows {
         let cells: Vec<&str> = row.iter().map(String::as_str).collect();
         write_table_row(&mut stdout, &cells, &widths)?;
     }
-    writeln!(stdout, "({} row{})", result.row_count, if result.row_count == 1 { "" } else { "s" })
+    writeln!(
+        stdout,
+        "({} row{})",
+        result.row_count,
+        if result.row_count == 1 { "" } else { "s" }
+    )
 }
 
 fn write_table_row(stdout: &mut impl Write, cells: &[&str], widths: &[usize]) -> std::io::Result<()> {

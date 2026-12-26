@@ -72,7 +72,10 @@ fn whole_file(format: ExportFormat) -> String {
 fn the_preview_is_the_start_of_the_file() {
     for format in panel_formats(DriverType::Postgres) {
         let Some(preview) = preview(format) else {
-            assert_eq!(format, ExportFormat::Excel);
+            assert!(
+                matches!(format, ExportFormat::Excel | ExportFormat::Parquet),
+                "{format:?}"
+            );
             continue;
         };
         let file = whole_file(format);

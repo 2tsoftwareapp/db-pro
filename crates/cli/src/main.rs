@@ -1,6 +1,7 @@
 mod connection_lookup;
 mod connections;
 mod exit_code;
+mod mcp;
 mod output;
 mod query;
 mod schema;
@@ -12,6 +13,7 @@ use db_pro_runtime::{resolve_data_dir, DbProRuntime};
 
 use connections::ConnectionsCommand;
 use exit_code::CliExitCode;
+use mcp::McpArgs;
 use query::QueryArgs;
 use schema::SchemaCommand;
 
@@ -38,6 +40,9 @@ enum Command {
         #[command(subcommand)]
         command: SchemaCommand,
     },
+    /// Serve MCP tools over stdio for one saved connection (list_schemas, describe_table,
+    /// explain_query, run_readonly_query).
+    Mcp(McpArgs),
 }
 
 fn main() -> ExitCode {
@@ -66,5 +71,6 @@ async fn run(cli: Cli) -> ExitCode {
         Command::Connections { command } => connections::run(&app, command).await,
         Command::Query(args) => query::run(&app, args).await,
         Command::Schema { command } => schema::run(&app, command).await,
+        Command::Mcp(args) => mcp::run(&app, args).await,
     }
 }

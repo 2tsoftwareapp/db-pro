@@ -29,7 +29,10 @@ async fn list(app: &DbProRuntime) -> ExitCode {
         Ok(connections) => connections,
         Err(error) => return report(&error),
     };
-    println!("{:<36}  {:<24}  {:<8}  {:<10}  {}", "ID", "NAME", "DRIVER", "ENV", "HOST/DATABASE");
+    println!(
+        "{:<36}  {:<24}  {:<8}  {:<10}  HOST/DATABASE",
+        "ID", "NAME", "DRIVER", "ENV"
+    );
     for connection in connections {
         let target = if connection.host.is_empty() {
             connection.database.clone()
