@@ -241,11 +241,14 @@ struct AncestorGrant {
 /// transitively a member of, plus the target role itself at depth 0) joined
 /// against `PUBLIC`. Shared by the two effective-grant queries below.
 ///
-/// Known limitation: this walks `pg_auth_members` membership edges
-/// regardless of `rolinherit`/PostgreSQL 16's per-membership `INHERIT`
-/// option, so a `NOINHERIT` role (or a membership granted `WITH INHERIT
-/// FALSE`) is still reported as inheriting — effective access through such a
-/// role actually requires an explicit `SET ROLE`.
+/// Only climbs past a role whose own `rolinherit` is true: a `NOINHERIT`
+/// role does not automatically pick up its parents' privileges (an explicit
+/// `SET ROLE` is required), so neither does anything reported through it.
+///
+/// Known limitation: PostgreSQL 16's per-membership `pg_auth_members.inherit_option`
+/// (which can override a role's own `rolinherit` for one specific membership
+/// edge) is not checked here, so a membership granted `WITH INHERIT FALSE`
+/// from an otherwise-inheriting role is still reported as inheriting.
 /// Excludes PostgreSQL's built-in catalog/information schemas, matching the
 /// filter `introspect.rs` already applies to the explorer. Without it, a
 /// `PUBLIC` role (every role) resolves hundreds of `information_schema`
@@ -258,13 +261,13 @@ fn user_schema_filter(schema_column: &str) -> String {
 }
 
 const ANCESTOR_GRANTS_CTE: &str = "WITH RECURSIVE ancestor_roles AS ( \
-     SELECT oid, rolname, 0 AS depth FROM pg_catalog.pg_roles WHERE rolname = $1 \
+     SELECT oid, rolname, rolinherit, 0 AS depth FROM pg_catalog.pg_roles WHERE rolname = $1 \
      UNION \
-     SELECT parent.oid, parent.rolname, a.depth + 1 \
+     SELECT parent.oid, parent.rolname, parent.rolinherit, a.depth + 1 \
      FROM ancestor_roles a \
      JOIN pg_catalog.pg_auth_members am ON am.member = a.oid \
      JOIN pg_catalog.pg_roles parent ON parent.oid = am.roleid \
-     WHERE a.depth < 16 \
+     WHERE a.depth < 16 AND a.rolinherit \
  )";
 
 impl PostgresUserManager {
@@ -396,7 +399,13 @@ fn merge_ancestor_grants(grants: Vec<AncestorGrant>) -> Vec<EffectivePrivilege> 
             std::collections::hash_map::Entry::Occupied(mut entry) => {
                 let existing = entry.get_mut();
                 if grant.depth < existing.depth {
+                    // A closer grant takes over as the effective source, but a
+                    // deeper ancestor's WITH GRANT OPTION still lets the role
+                    // grant via that inherited membership, so grantable must be
+                    // OR-ed across depths rather than overwritten.
+                    let grantable = existing.grantable || grant.grantable;
                     *existing = grant;
+                    existing.grantable = grantable;
                 } else if grant.depth == existing.depth {
                     // Same depth: two grantors (or two equally-distant ancestor
                     // roles) for the same object/privilege. Keep the grant
@@ -408,6 +417,10 @@ fn merge_ancestor_grants(grants: Vec<AncestorGrant>) -> Vec<EffectivePrivilege> 
                         existing.via_role = grant.via_role;
                         existing.grantor = grant.grantor;
                     }
+                } else {
+                    // A deeper grant arriving after a closer one was kept must
+                    // still contribute its grantable bit.
+                    existing.grantable = existing.grantable || grant.grantable;
                 }
             }
             std::collections::hash_map::Entry::Vacant(entry) => {
