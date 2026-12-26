@@ -224,7 +224,8 @@ impl QueryWorkbench {
         let (Some(origin), Some(driver)) = (self.visible_export_origin(), driver_type(&self.connection.driver)) else {
             return;
         };
-        if blocked_by_row_panel(self.table_preview.as_ref()) {
+        let origin_is_table = matches!(origin, ExportOrigin::Table(_));
+        if origin_is_table && blocked_by_row_panel(self.table_preview.as_ref()) {
             self.push_toast(
                 FeedbackLevel::Info,
                 "Finish editing first",
@@ -396,6 +397,7 @@ fn table_export_rows<'a>(preview: &'a TableDataPreview, in_transaction: bool, cx
         order: None,
         matching,
         selected: in_screen_order(&preview.selection.picked_rows(), matching, result.rows.len()),
+        explicit: !preview.selection.checked().is_empty(),
         total: Some(preview.total_rows),
         complete: outside_transaction(source, in_transaction),
     })
@@ -404,6 +406,10 @@ fn table_export_rows<'a>(preview: &'a TableDataPreview, in_transaction: bool, cx
 /// A table is exported whole unless rows were picked; a query as it is on screen.
 fn initial_scope(origin: &ExportOrigin, rows: &ExportRows<'_>) -> ExportScope {
     let is_table = matches!(origin, ExportOrigin::Table(_));
+    // Even a single ticked checkbox is a deliberate choice, unlike a lone focused cell.
+    if rows.explicit && !rows.selected.is_empty() {
+        return ExportScope::Selected;
+    }
     // One focused cell in a table is where the cursor is, not a choice of rows.
     let picked = if is_table { 2 } else { 1 };
     if rows.selected.len() >= picked {

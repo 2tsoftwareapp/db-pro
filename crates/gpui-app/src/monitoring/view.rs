@@ -274,8 +274,8 @@ impl MonitoringPanel {
                 BackendAction::Cancel => {
                     format!(
                         "{verb} will release locks waited on by {} other session(s) if the backend is not inside \
-                         an open transaction: PID {pids}. A blocked query does not roll back on cancel, so locks \
-                         held by an open transaction may remain until the session terminates or rolls back.",
+                         an open transaction: PID {pids}. Canceling a query does not roll back an open \
+                         transaction, so locks held by it may remain until the session terminates or rolls back.",
                         blocking.len()
                     )
                 }

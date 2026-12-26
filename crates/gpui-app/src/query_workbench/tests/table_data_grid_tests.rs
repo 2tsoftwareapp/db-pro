@@ -140,3 +140,20 @@ fn ticked_rows_are_exported_over_a_touched_cell() {
     selection.toggle_checked(0);
     assert_eq!(selection.picked_rows().into_iter().collect::<Vec<_>>(), [0, 2]);
 }
+
+#[test]
+fn target_rows_is_picked_rows_as_a_vec_in_every_state() {
+    let mut selection = GridSelection::default();
+    let agree = |selection: &GridSelection| {
+        assert_eq!(
+            selection.target_rows(),
+            selection.picked_rows().into_iter().collect::<Vec<_>>()
+        );
+    };
+    agree(&selection);
+    selection.select_cell(4, 1, false, false);
+    agree(&selection);
+    selection.toggle_checked(2);
+    selection.toggle_checked(0);
+    agree(&selection);
+}
