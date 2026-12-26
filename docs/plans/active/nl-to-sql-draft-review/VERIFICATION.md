@@ -8,7 +8,7 @@
 | `cargo check -p db-pro-gpui` | Pass |
 | `cargo clippy -p db-pro-gpui --all-targets -- -D warnings` | Pass, 0 warnings |
 | `cargo test -p db-pro-gpui --bins` | 478 passed, 0 failed (includes the `style_guard_tests` that reject hard-coded colors — the new draft card uses only existing theme tokens) |
-| `cargo test --workspace --no-fail-fast` | See below |
+| `cargo test --workspace --no-fail-fast` | Pass, every package `ok` (1 pre-existing `#[ignore]`d test, no failures) |
 | `python3 tools/cc-scan.py <changed files> --fail-on error` | Pass, 100/100, 0 findings after wrapping one long line |
 
 ## Runtime evidence
