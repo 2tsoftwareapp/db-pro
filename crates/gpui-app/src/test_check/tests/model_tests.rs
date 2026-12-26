@@ -50,6 +50,21 @@ fn pass_condition_bool_rejects_ordering() {
 }
 
 #[test]
+fn pass_condition_bool_matches_parse_shorthand() {
+    assert_eq!(PassCondition::Equals.evaluate(ParamType::Bool, "t", "true"), Some(true));
+    assert_eq!(PassCondition::Equals.evaluate(ParamType::Bool, "f", "0"), Some(true));
+    assert_eq!(PassCondition::Equals.evaluate(ParamType::Bool, "true", "maybe"), None);
+}
+
+#[test]
+fn float64_rejects_non_finite_values() {
+    assert!(ParamType::Float64.parse("NaN").is_err());
+    assert!(ParamType::Float64.parse("inf").is_err());
+    assert!(ParamType::Float64.parse("-inf").is_err());
+    assert_eq!(ParamType::Float64.parse("1.5"), Ok(QueryParam::Float64(1.5)));
+}
+
+#[test]
 fn sync_parameters_discovers_numbered_placeholders_in_order() {
     let mut check = TestCheck::new("id".to_owned(), "now".to_owned());
     check.sql = "SELECT * FROM t WHERE a = $1 AND b = $2".to_owned();
