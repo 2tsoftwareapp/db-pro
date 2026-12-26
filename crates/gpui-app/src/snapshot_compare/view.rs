@@ -197,6 +197,15 @@ impl SnapshotComparePanel {
                 card.child(Label::new("Choose at least one key column before saving.").text_color(cx.theme().danger));
         } else if key_valid {
             card = card.child(Label::new("Key validated: non-NULL and unique.").text_color(cx.theme().success));
+        } else if issues.is_empty() {
+            // Not a per-row problem: the key names a column this CSV doesn't have.
+            card = card.child(
+                Label::new(format!(
+                    "Key column(s) not found among this file's columns: {}",
+                    preview.key_columns.join(", ")
+                ))
+                .text_color(cx.theme().danger),
+            );
         } else {
             for issue in &issues {
                 let text = match issue {
@@ -471,10 +480,13 @@ impl SnapshotComparePanel {
         let (Some(expected), Some(_actual), Some(preflight)) = (&self.expected, &self.actual, &self.preflight) else {
             return div();
         };
+        // Key columns must be unmaskable too — the evidence key is redacted
+        // by default just like any other field (see `evidence::mask_key`),
+        // and with no checkbox for it a user could never reveal it.
         let mut columns: Vec<String> = preflight
             .shared_columns
             .iter()
-            .filter(|c| !expected.key_columns.contains(c))
+            .chain(expected.key_columns.iter())
             .cloned()
             .collect();
         columns.sort();

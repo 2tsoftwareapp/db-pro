@@ -76,6 +76,43 @@ fn key_stays_raw_only_once_every_key_column_is_explicitly_unmasked() {
 }
 
 #[test]
+fn composite_key_stays_masked_until_every_one_of_its_columns_is_unmasked() {
+    let mut expected = rec("expected", vec![vec![Some("1"), Some("cust_041"), Some("note")]]);
+    expected.key_columns = vec!["id".to_owned(), "customer_ref".to_owned()];
+    let mut actual = rec("actual", vec![vec![Some("1"), Some("cust_041"), Some("note")]]);
+    actual.key_columns = expected.key_columns.clone();
+    let flight = preflight(&expected, &actual);
+    let diffs = compute_diff(&expected, &actual, &flight);
+
+    let mut only_one = BTreeSet::new();
+    only_one.insert("id".to_owned());
+    let partial = EvidenceOptions {
+        unmasked_columns: &only_one,
+        tester_note: "",
+        include_matched: true,
+    };
+    let evidence = build_evidence(&expected, &actual, &flight, &diffs, &partial);
+    assert_eq!(
+        evidence["rows"][0]["key"], "***",
+        "one unmasked key column is not enough to reveal a composite key"
+    );
+
+    let mut both = BTreeSet::new();
+    both.insert("id".to_owned());
+    both.insert("customer_ref".to_owned());
+    let full = EvidenceOptions {
+        unmasked_columns: &both,
+        tester_note: "",
+        include_matched: true,
+    };
+    let evidence = build_evidence(&expected, &actual, &flight, &diffs, &full);
+    assert!(
+        evidence["rows"][0]["key"].as_str().unwrap().contains('1'),
+        "every key column unmasked reveals the composite key"
+    );
+}
+
+#[test]
 fn matched_rows_are_excluded_unless_asked_for() {
     let expected = rec("expected", vec![vec![Some("1"), Some("cust_041"), Some("same")]]);
     let actual = rec("actual", vec![vec![Some("1"), Some("cust_041"), Some("same")]]);

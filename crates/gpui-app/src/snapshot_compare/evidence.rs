@@ -43,9 +43,10 @@ fn mask_value(column: &str, value: &Option<String>, options: &EvidenceOptions) -
 /// everything by default must not leak a sensitive key (e.g. an email used
 /// as the comparison key) just because it is not one of the diffed fields.
 fn mask_key(key: &str, key_columns: &[String], options: &EvidenceOptions) -> Value {
-    if key_columns
-        .iter()
-        .all(|column| options.unmasked_columns.contains(column))
+    if !key_columns.is_empty()
+        && key_columns
+            .iter()
+            .all(|column| options.unmasked_columns.contains(column))
     {
         Value::String(key.to_owned())
     } else {
