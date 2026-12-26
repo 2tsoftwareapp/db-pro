@@ -277,42 +277,53 @@ fn coerce_param(data_type_hint: Option<&str>, raw: String) -> QueryParam {
     }
     let hint = hint.to_ascii_lowercase();
     if hint.contains("bool") {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "true" | "t" | "1" => return QueryParam::Bool(true),
-            "false" | "f" | "0" => return QueryParam::Bool(false),
-            _ => return QueryParam::Text(raw),
-        }
+        return coerce_bool_param(raw);
     }
     if hint.contains("uuid") {
         return QueryParam::Uuid(raw);
     }
     if hint.contains("int") || hint.contains("serial") {
-        return raw
-            .trim()
-            .parse::<i64>()
-            .map(QueryParam::Int64)
-            .unwrap_or(QueryParam::Text(raw));
+        return coerce_int_param(raw);
     }
     if hint.contains("numeric") || hint.contains("decimal") {
         return QueryParam::Decimal(raw);
     }
     if hint.contains("float") || hint.contains("double") || hint.contains("real") {
-        return raw
-            .trim()
-            .parse::<f64>()
-            .map(QueryParam::Float64)
-            .unwrap_or(QueryParam::Text(raw));
+        return coerce_float_param(raw);
     }
-    if hint.contains("timestamp") || hint.contains("datetime") {
-        return QueryParam::DateTime(raw);
-    }
-    if hint == "date" || hint.contains(" date") {
+    if is_date_or_timestamp_hint(&hint) {
         return QueryParam::DateTime(raw);
     }
     if hint.contains("time") {
         return QueryParam::Time(raw);
     }
     QueryParam::Text(raw)
+}
+
+fn coerce_bool_param(raw: String) -> QueryParam {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "true" | "t" | "1" => QueryParam::Bool(true),
+        "false" | "f" | "0" => QueryParam::Bool(false),
+        _ => QueryParam::Text(raw),
+    }
+}
+
+fn coerce_int_param(raw: String) -> QueryParam {
+    raw.trim()
+        .parse::<i64>()
+        .map(QueryParam::Int64)
+        .unwrap_or(QueryParam::Text(raw))
+}
+
+fn coerce_float_param(raw: String) -> QueryParam {
+    raw.trim()
+        .parse::<f64>()
+        .map(QueryParam::Float64)
+        .unwrap_or(QueryParam::Text(raw))
+}
+
+fn is_date_or_timestamp_hint(hint: &str) -> bool {
+    hint.contains("timestamp") || hint.contains("datetime") || hint == "date" || hint.contains(" date")
 }
 
 const RUN_RESULT_PREVIEW_ROWS: usize = 5;
