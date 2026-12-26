@@ -5,6 +5,8 @@ mod agent_executor;
 mod agent_orchestrator;
 mod api;
 mod data_dir;
+mod diagnostics;
+mod logging;
 mod schema_diagram_layout_api;
 mod schema_diagram_layout_worker;
 mod secret_status;
@@ -22,6 +24,8 @@ pub use api::{
 };
 pub use data_dir::{choose_data_dir, resolve_data_dir};
 pub use db_pro_core::domain::agent_workflow::AgentExecutionContext;
+pub use diagnostics::{build_diagnostics_bundle, DiagnosticsBundleError};
+pub use logging::{init_logging, LoggingGuard, LoggingInitError};
 pub use schema_diagram_layout_api::SchemaDiagramLayoutApi;
 pub use worker::{spawn_worker, RuntimeCommand, RuntimeEvent, RuntimeRequestId};
 

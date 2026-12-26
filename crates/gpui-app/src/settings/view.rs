@@ -493,22 +493,51 @@ impl SettingsPanel {
         group.into_any_element()
     }
 
-    fn render_data_sharing(&self, cx: &Context<Self>) -> AnyElement {
+    fn render_data_sharing(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                GroupBox::new()
+                    .outline()
+                    .title(tr("gpui.section_data_sharing"))
+                    .child(
+                        self.render_policy_enforced_row(
+                            "Local-first & private by default".to_owned(),
+                            "DB Pro does not send crash reports, SQL text, schemas, or usage analytics off your \
+                             machine."
+                                .to_owned(),
+                            cx,
+                        ),
+                    )
+                    .child(muted(
+                        "All connections, query history, and settings are stored locally on disk.".to_owned(),
+                        cx,
+                    )),
+            )
+            .child(self.render_diagnostics_bundle(cx))
+            .into_any_element()
+    }
+
+    fn render_diagnostics_bundle(&self, cx: &mut Context<Self>) -> AnyElement {
         GroupBox::new()
             .outline()
-            .title(tr("gpui.section_data_sharing"))
-            .child(
-                self.render_policy_enforced_row(
-                    "Local-first & private by default".to_owned(),
-                    "DB Pro does not send crash reports, SQL text, schemas, or usage analytics off your machine."
-                        .to_owned(),
-                    cx,
-                ),
-            )
+            .title("Diagnostics")
             .child(muted(
-                "All connections, query history, and settings are stored locally on disk.".to_owned(),
+                "Export a .zip of recent app logs for a support request. Passwords, tokens, and other \
+                 credentials are scrubbed before they are ever written to a log file; the secrets store itself \
+                 is never included."
+                    .to_owned(),
                 cx,
             ))
+            .child(
+                Button::new("settings-export-diagnostics-bundle")
+                    .secondary()
+                    .label("Export Diagnostics Bundle…")
+                    .disabled(self.diagnostics_export_in_progress)
+                    .on_click(cx.listener(|this, _, window, cx| this.export_diagnostics_bundle(window, cx))),
+            )
             .into_any_element()
     }
 

@@ -301,6 +301,7 @@ pub(crate) struct SettingsPanel {
     pub(in crate::settings) saving: bool,
     pub(in crate::settings) notice: Option<String>,
     pub(in crate::settings) error: Option<String>,
+    pub(in crate::settings) diagnostics_export_in_progress: bool,
 }
 
 impl SettingsPanel {
@@ -346,6 +347,7 @@ impl SettingsPanel {
             saving: false,
             notice: None,
             error: None,
+            diagnostics_export_in_progress: false,
         }
     }
 
@@ -803,6 +805,49 @@ impl SettingsPanel {
                 cx,
             );
         }
+    }
+
+    pub(in crate::settings) fn export_diagnostics_bundle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.diagnostics_export_in_progress {
+            return;
+        }
+        self.diagnostics_export_in_progress = true;
+        self.error = None;
+        self.notice = None;
+        cx.notify();
+
+        let file_name = format!("db-pro-diagnostics-{}.zip", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
+        cx.spawn_in(window, async move |this, cx| {
+            let file = rfd::AsyncFileDialog::new()
+                .set_title("Save Diagnostics Bundle")
+                .set_file_name(&file_name)
+                .add_filter("Zip archive", &["zip"])
+                .save_file()
+                .await;
+            let result = file.map(|file| {
+                let path = file.path().to_path_buf();
+                let data_dir = db_pro_runtime::resolve_data_dir();
+                db_pro_runtime::build_diagnostics_bundle(&data_dir, &path, env!("CARGO_PKG_VERSION"))
+                    .map(|()| path)
+                    .map_err(|error| error.to_string())
+            });
+            let _ = this.update(cx, |this, cx| {
+                this.diagnostics_export_in_progress = false;
+                match result {
+                    Some(Ok(path)) => {
+                        this.notice = Some(format!("Diagnostics bundle saved to {}", path.display()));
+                        this.error = None;
+                    }
+                    Some(Err(message)) => {
+                        this.error = Some(message);
+                        this.notice = None;
+                    }
+                    None => {}
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn fail_validation(&mut self, message: String, cx: &mut Context<Self>) {

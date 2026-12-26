@@ -12,12 +12,13 @@ use tokio::runtime::{Builder, Runtime};
 use super::{capture, preferences, MigrationShell};
 
 pub(crate) fn run() -> Result<(), Box<dyn Error>> {
-    init_tracing();
+    let data_dir = resolve_data_dir();
+    // Held for the process lifetime: dropping it early would stop flushing buffered logs.
+    let _logging_guard = init_tracing(&data_dir);
     // Local cargo binaries must not poke the OS keyring — every launch was prompting
     // Keychain / Credential Manager. Packaged installs keep the default (keyring on).
     configure_dev_secret_store();
     let runtime = Builder::new_multi_thread().enable_all().build()?;
-    let data_dir = resolve_data_dir();
     let db_runtime = runtime.block_on(DbProRuntime::new(data_dir.clone()))?;
     import_legacy_layouts(&runtime, &db_runtime);
 
@@ -144,10 +145,18 @@ fn load_settings(
         })
 }
 
-fn init_tracing() {
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(std::env::var("RUST_LOG").unwrap_or_else(|_| "db_pro_runtime=info".to_owned()))
-        .try_init();
+fn init_tracing(data_dir: &std::path::Path) -> Option<db_pro_runtime::LoggingGuard> {
+    let filter = std::env::var("RUST_LOG").unwrap_or_else(|_| "db_pro_runtime=info".to_owned());
+    match db_pro_runtime::init_logging(data_dir, &filter) {
+        Ok(guard) => Some(guard),
+        Err(error) => {
+            eprintln!(
+                "warning: could not start file logging under {}: {error}",
+                data_dir.display()
+            );
+            None
+        }
+    }
 }
 
 fn non_empty_env(key: &str) -> Option<std::ffi::OsString> {
