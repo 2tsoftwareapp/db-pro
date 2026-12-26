@@ -264,8 +264,13 @@ impl QueryWorkbench {
         preview.properties.grid_stale = false;
         if let Some(table) = &preview.properties.loaded {
             let columns: Vec<_> = table.columns.iter().map(|column| grid_column(table, column)).collect();
-            preview.filter =
-                super::table_data_filter::TableDataFilterState::new(&self.connection.driver, &preview.table, &columns, window, cx);
+            preview.filter = super::table_data_filter::TableDataFilterState::new(
+                &self.connection.driver,
+                &preview.table,
+                &columns,
+                window,
+                cx,
+            );
         }
         preview.offset = 0;
         self.reload_table_preview();

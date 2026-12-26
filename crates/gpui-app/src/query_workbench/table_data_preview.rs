@@ -535,8 +535,10 @@ impl QueryWorkbench {
         }
     }
 
-    pub(super) fn on_active_table_preview_event(&mut self, event: &UiEvent) -> bool {
-        if self.handle_table_changes_applied(event)
+    /// Routes to the handlers that own a whole side-view of the table (edits, staged SQL,
+    /// view/materialized-view definitions, properties), ahead of the plain data-grid events.
+    fn on_table_preview_side_view_event(&mut self, event: &UiEvent) -> bool {
+        self.handle_table_changes_applied(event)
             || self.handle_table_changes_failed(event)
             || self.handle_staged_sql_event(event)
             || self.handle_table_fill_event(event)
@@ -544,7 +546,10 @@ impl QueryWorkbench {
             || self.on_view_definition_event(event)
             || self.on_matview_refresh_event(event)
             || self.on_table_properties_event(event)
-        {
+    }
+
+    pub(super) fn on_active_table_preview_event(&mut self, event: &UiEvent) -> bool {
+        if self.on_table_preview_side_view_event(event) {
             return true;
         }
         let mut reload_clamped_page = false;
