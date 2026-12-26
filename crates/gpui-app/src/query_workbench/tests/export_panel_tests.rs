@@ -151,6 +151,29 @@ fn picked_rows_follow_the_sort_and_do_not_survive_a_filter() {
 }
 
 #[test]
+fn a_lone_ticked_checkbox_in_a_table_is_still_a_deliberate_choice() {
+    let open_table = ExportOrigin::Table(("public".to_owned(), "users".to_owned()));
+    let result = sample();
+    let rows = ExportRows {
+        result: &result,
+        order: None,
+        matching: None,
+        selected: vec![1],
+        explicit: true,
+        total: Some(4),
+        complete: Err(""),
+    };
+    // A lone focused cell is not an explicit choice (see `the_first_scope_fits_what_was_opened`),
+    // but a lone ticked checkbox is.
+    assert_eq!(initial_scope(&open_table, &rows), ExportScope::Selected);
+}
+
+#[test]
+fn there_is_nothing_to_block_without_an_open_row_panel() {
+    assert!(!blocked_by_row_panel(None));
+}
+
+#[test]
 fn a_complete_table_export_waits_for_an_open_transaction() {
     let source = UiExportSource::Table {
         schema: "public".into(),

@@ -23,6 +23,7 @@ fn rows(result: &UiQueryResult) -> ExportRows<'_> {
         order: None,
         matching: None,
         selected: Vec::new(),
+        explicit: false,
         total: None,
         complete: Err("not now"),
     }
