@@ -49,7 +49,8 @@ async fn resolves_by_exact_name() {
 async fn reports_no_match_for_an_unknown_name_or_id() {
     let app = test_runtime().await;
     let error = resolve(&app, "does-not-exist").await.unwrap_err();
-    assert!(error.contains("no saved connection matches"), "{error}");
+    assert!(error.message.contains("no saved connection matches"), "{error:?}");
+    assert_eq!(error.code, CliExitCode::Usage);
 }
 
 #[tokio::test]
@@ -65,5 +66,5 @@ async fn reports_ambiguity_instead_of_silently_picking_one() {
         .expect("second connection is created");
 
     let error = resolve(&app, "dup").await.unwrap_err();
-    assert!(error.contains("multiple saved connections"), "{error}");
+    assert!(error.message.contains("multiple saved connections"), "{error:?}");
 }

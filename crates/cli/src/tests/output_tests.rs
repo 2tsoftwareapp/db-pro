@@ -31,3 +31,73 @@ fn text_like_variants_display_their_inner_string_verbatim() {
     assert_eq!(cell_display(&CellValue::Text("hello".into())), "hello");
     assert_eq!(cell_display(&CellValue::Uuid("u-1".into())), "u-1");
 }
+
+fn result(columns: &[&str], rows: Vec<Vec<CellValue>>) -> QueryResult {
+    QueryResult {
+        columns: columns
+            .iter()
+            .map(|name| db_pro_core::domain::query::ColumnMeta {
+                name: (*name).to_owned(),
+                data_type: "text".to_owned(),
+                nullable: true,
+            })
+            .collect(),
+        row_count: rows.len() as u64,
+        rows: rows.into_iter().map(db_pro_core::domain::query::Row).collect(),
+        duration_ms: 0,
+    }
+}
+
+fn rendered(result: &QueryResult, format: OutputFormat) -> String {
+    let mut out = Vec::new();
+    render_query_result(&mut out, result, format).expect("render");
+    String::from_utf8(out).expect("utf-8")
+}
+
+fn text(value: &str) -> CellValue {
+    CellValue::Text(value.to_owned())
+}
+
+#[test]
+fn table_columns_align_by_display_width() {
+    let result = result(
+        &["a", "b"],
+        vec![vec![text("é"), text("1")], vec![text("日本"), text("2")]],
+    );
+    assert_eq!(
+        rendered(&result, OutputFormat::Table),
+        "a     b\n----  -\né     1\n日本  2\n(2 rows)\n"
+    );
+}
+
+#[test]
+fn a_statement_without_columns_prints_only_the_row_count() {
+    let result = result(&[], Vec::new());
+    assert_eq!(rendered(&result, OutputFormat::Table), "(0 rows)\n");
+}
+
+#[test]
+fn csv_and_json_render_multi_byte_values() {
+    let result = result(&["name"], vec![vec![text("日本")]]);
+    assert_eq!(rendered(&result, OutputFormat::Csv), "name\n日本\n");
+    assert!(rendered(&result, OutputFormat::Json).contains("\"name\": \"日本\""));
+}
+
+#[test]
+fn a_closed_pipe_keeps_its_error_kind_through_csv() {
+    struct ClosedPipe;
+    impl std::io::Write for ClosedPipe {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(ErrorKind::BrokenPipe.into())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let big = "x".repeat(64 * 1024);
+    let result = result(&["name"], vec![vec![text(&big)]]);
+    for format in [OutputFormat::Csv, OutputFormat::Table, OutputFormat::Json] {
+        let error = render_query_result(&mut ClosedPipe, &result, format).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::BrokenPipe, "{format:?}");
+    }
+}

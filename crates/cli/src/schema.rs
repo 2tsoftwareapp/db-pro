@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::process::ExitCode;
 
 use clap::Subcommand;
@@ -5,6 +6,7 @@ use db_pro_runtime::DbProRuntime;
 
 use crate::connection_lookup;
 use crate::exit_code::{report, CliExitCode};
+use crate::output::exit_code_for_write;
 
 #[derive(Subcommand)]
 pub enum SchemaCommand {
@@ -24,10 +26,7 @@ pub async fn run(app: &DbProRuntime, command: SchemaCommand) -> ExitCode {
 async fn dump(app: &DbProRuntime, connection: &str) -> ExitCode {
     let found = match connection_lookup::resolve(app, connection).await {
         Ok(found) => found,
-        Err(message) => {
-            eprintln!("error: {message}");
-            return CliExitCode::Usage.into();
-        }
+        Err(error) => return error.report(),
     };
     let connection_id = found.id.to_string();
     if let Err(error) = app.connection_api().connect(&connection_id).await {
@@ -40,13 +39,14 @@ async fn dump(app: &DbProRuntime, connection: &str) -> ExitCode {
     };
 
     for (index, schema) in summary.schemas.iter().enumerate() {
-        if index > 0 {
-            println!();
-        }
-        println!("-- schema: {schema}");
-        match app.schema_api().schema_ddl(&connection_id, schema).await {
-            Ok(ddl) => println!("{ddl}"),
+        let ddl = match app.schema_api().schema_ddl(&connection_id, schema).await {
+            Ok(ddl) => ddl,
             Err(error) => return report(&error),
+        };
+        let mut out = std::io::stdout().lock();
+        let separator = if index > 0 { "\n" } else { "" };
+        if let Err(error) = writeln!(out, "{separator}-- schema: {schema}\n{ddl}") {
+            return exit_code_for_write(Err(error));
         }
     }
     CliExitCode::Success.into()
