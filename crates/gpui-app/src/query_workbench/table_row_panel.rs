@@ -51,16 +51,21 @@ impl QueryWorkbench {
         })
     }
 
-    /// A row panel and the Export panel both show beside the grid; opening one closes the other
-    /// so they never stack side by side.
-    fn close_export_panel_for_row_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.export_panel_visible() {
-            self.close_export_panel(window, cx);
+    /// A row panel and the Export panel both show beside the grid; once a row panel has opened,
+    /// close the other so they never stack side by side. A request that opens nothing leaves the
+    /// Export panel alone. Focus stays with the new form.
+    fn close_export_panel_if_row_panel_opened(&mut self, cx: &mut Context<Self>) {
+        let opened = self
+            .table_preview
+            .as_ref()
+            .is_some_and(|preview| preview.edit.has_open_draft());
+        if opened && self.export_panel_visible() {
+            self.export_panel = None;
+            cx.notify();
         }
     }
 
     pub(super) fn begin_table_preview_insert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_export_panel_for_row_panel(window, cx);
         let Some(preview) = self.preview_for_new_form() else {
             return;
         };
@@ -69,10 +74,10 @@ impl QueryWorkbench {
             None => preview.edit.error = Some(STILL_LOADING.to_owned()),
         }
         preview.table_state = None;
+        self.close_export_panel_if_row_panel_opened(cx);
     }
 
     pub(super) fn begin_batch_insert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_export_panel_for_row_panel(window, cx);
         let Some(preview) = self.preview_for_new_form() else {
             return;
         };
@@ -81,10 +86,10 @@ impl QueryWorkbench {
             None => preview.edit.error = Some(STILL_LOADING.to_owned()),
         }
         preview.table_state = None;
+        self.close_export_panel_if_row_panel_opened(cx);
     }
 
     pub(super) fn begin_rows_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_export_panel_for_row_panel(window, cx);
         let Some(preview) = self.preview_for_new_form() else {
             return;
         };
@@ -99,6 +104,7 @@ impl QueryWorkbench {
             Err(error) => preview.edit.error = Some(error),
         }
         preview.table_state = None;
+        self.close_export_panel_if_row_panel_opened(cx);
     }
 
     pub(super) fn use_typed_field_value(&mut self, index: usize, input: &Entity<InputState>) {
