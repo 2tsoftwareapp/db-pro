@@ -15,7 +15,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    div, px, AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Window,
 };
 
@@ -478,6 +478,7 @@ impl SettingsPanel {
             ))
             .child(
                 self.render_policy_enforced_row(
+                    "policy-confirm-destructive",
                     tr("settings.general_confirm_destructive_queries"),
                     concat!(
                         "Confirmation before executing DROP, TRUNCATE, DELETE, or UPDATE ",
@@ -594,6 +595,7 @@ impl SettingsPanel {
                     .title(tr("gpui.section_data_sharing"))
                     .child(
                         self.render_policy_enforced_row(
+                            "policy-local-first",
                             "Local-first & private by default".to_owned(),
                             "DB Pro does not send crash reports, SQL text, schemas, or usage analytics off your \
                              machine."
@@ -857,9 +859,16 @@ impl SettingsPanel {
             .into_any_element()
     }
 
-    fn render_policy_enforced_row(&self, title: String, description: String, cx: &Context<Self>) -> AnyElement {
+    /// `key` identifies the policy in the accessibility tree, whatever its title says.
+    fn render_policy_enforced_row(
+        &self,
+        key: &'static str,
+        title: String,
+        description: String,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         div()
-            .id(SharedString::from(title.clone()))
+            .id(key)
             .flex()
             .items_center()
             .justify_between()
@@ -1192,10 +1201,12 @@ impl SettingsPanel {
     }
 }
 
+#[track_caller]
 fn labeled_field(label: String, field: AnyElement) -> gpui_kit::Div {
     div().flex().flex_col().gap_1().child(keyed_label(label)).child(field)
 }
 
+#[track_caller]
 fn muted(text: String, cx: &Context<SettingsPanel>) -> AnyElement {
     div()
         .text_size(tokens::text_caption())
