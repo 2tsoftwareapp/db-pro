@@ -24,6 +24,8 @@ pub use api::{
 };
 pub use data_dir::{choose_data_dir, resolve_data_dir};
 pub use db_pro_core::domain::agent_workflow::AgentExecutionContext;
+/// Damage detection and restore for `meta.db`, for the desktop app's startup.
+pub use db_pro_infrastructure::meta::recovery as meta_recovery;
 pub use diagnostics::{build_diagnostics_bundle, DiagnosticsBundleError};
 pub use logging::{init_logging, LoggingGuard, LoggingInitError};
 pub use schema_diagram_layout_api::SchemaDiagramLayoutApi;
