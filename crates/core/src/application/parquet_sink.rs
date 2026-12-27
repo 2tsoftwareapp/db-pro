@@ -39,7 +39,7 @@ enum ColumnKind {
 /// their type names contain `int`, `float`, `bool` or `bytea`.
 fn is_composite_type(lower: &str) -> bool {
     lower.starts_with('_')
-        || ["[", "array", "range", "map(", "tuple(", "enum("]
+        || ["[", "array", "range", "map(", "tuple(", "enum(", "struct("]
             .iter()
             .any(|token| lower.contains(token))
 }

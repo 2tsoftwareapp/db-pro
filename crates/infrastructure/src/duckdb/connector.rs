@@ -12,6 +12,7 @@ use db_pro_core::ports::{
     DbConnector, SqlDialect, TransactionFailure, TransactionFailureOutcome, TransactionFailurePhase,
     TransactionStatementResult,
 };
+use duckdb::core::LogicalTypeId;
 use duckdb::types::Value as DuckValue;
 use duckdb::{params_from_iter, Connection};
 
@@ -161,12 +162,16 @@ fn run_query(conn: &Connection, sql: &str, params: &[QueryParam]) -> Result<Quer
     let mut rows_handle = statement
         .query(params_from_iter(bind_values))
         .map_err(|error| DbError::QueryFailed(format!("{error}")))?;
-    let (column_names, column_types): (Vec<String>, Vec<String>) = rows_handle
+    let (column_names, column_types): (Vec<String>, Vec<(String, bool)>) = rows_handle
         .as_ref()
         .map(|stmt| {
             let names = stmt.column_names();
             let types = (0..names.len())
-                .map(|index| type_name(&stmt.column_logical_type(index)))
+                .map(|index| {
+                    let logical_type = stmt.column_logical_type(index);
+                    let is_timestamptz = logical_type.id() == LogicalTypeId::TimestampTZ;
+                    (type_name(&logical_type), is_timestamptz)
+                })
                 .collect();
             (names, types)
         })
@@ -178,14 +183,14 @@ fn run_query(conn: &Connection, sql: &str, params: &[QueryParam]) -> Result<Quer
         .map_err(|error| DbError::QueryFailed(format!("{error}")))?
     {
         let mut cells = Vec::with_capacity(column_names.len());
-        for (index, column_type) in column_types.iter().enumerate() {
+        for (index, (_, is_timestamptz)) in column_types.iter().enumerate() {
             let value: DuckValue = row
                 .get(index)
                 .map_err(|error| DbError::QueryFailed(format!("{error}")))?;
             let mut cell = duck_value_to_cell(value);
             // DuckDB hands TIMESTAMPTZ over as a UTC instant; say so rather than show it as local.
             if let CellValue::Timestamp(text) = &mut cell {
-                if column_type == "TIMESTAMPTZ" {
+                if *is_timestamptz {
                     text.push_str("+00");
                 }
             }
@@ -197,7 +202,7 @@ fn run_query(conn: &Connection, sql: &str, params: &[QueryParam]) -> Result<Quer
     let columns = column_names
         .into_iter()
         .zip(column_types)
-        .map(|(name, data_type)| ColumnMeta {
+        .map(|(name, (data_type, _))| ColumnMeta {
             name,
             data_type,
             nullable: true,
@@ -225,6 +230,17 @@ fn transaction_not_started(statement_count: usize, error: DbError) -> Transactio
 fn rollback_outcome(conn: &Connection) -> TransactionFailureOutcome {
     match conn.execute_batch("ROLLBACK") {
         Ok(()) => TransactionFailureOutcome::RolledBack,
+        Err(_) => TransactionFailureOutcome::Unknown,
+    }
+}
+
+/// DuckDB ends the transaction itself when COMMIT fails, so the follow-up
+/// ROLLBACK reports that none is active. Nothing was persisted in that case.
+/// (`Connection::is_autocommit` cannot tell: it always returns `true` here.)
+fn commit_failure_outcome(conn: &Connection) -> TransactionFailureOutcome {
+    match conn.execute_batch("ROLLBACK") {
+        Ok(()) => TransactionFailureOutcome::RolledBack,
+        Err(error) if error.to_string().contains("no transaction is active") => TransactionFailureOutcome::RolledBack,
         Err(_) => TransactionFailureOutcome::Unknown,
     }
 }
@@ -268,7 +284,7 @@ fn run_transaction(
         return Err(TransactionFailure {
             phase: TransactionFailurePhase::Commit,
             statement_index: statements.len(),
-            outcome: rollback_outcome(conn),
+            outcome: commit_failure_outcome(conn),
             results,
             error: DbError::DataFailed(format!("{error}")),
         });
