@@ -1,4 +1,3 @@
-use super::parameters::ValueKind;
 use super::QueryWorkbench;
 use crate::app::tokens;
 use crate::ui::keyed_label;
@@ -40,7 +39,7 @@ impl QueryWorkbench {
                     .child(
                         div()
                             .w(px(320.))
-                            .child(Input::new(&state).disabled(kind == ValueKind::Null)),
+                            .child(Input::new(&state).disabled(!kind.takes_value())),
                     )
                     .child(
                         Button::new(SharedString::from(format!("parameter-kind-{name}")))

@@ -83,7 +83,7 @@ impl TaskEditor {
                     .child(
                         div()
                             .w(px(260.))
-                            .child(Input::new(&field.input).disabled(field.kind == ParameterValueKind::Null)),
+                            .child(Input::new(&field.input).disabled(!field.kind.takes_value())),
                     )
                     .child(
                         Button::new(("task-editor-parameter-kind", index))

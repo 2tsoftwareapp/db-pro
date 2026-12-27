@@ -18,6 +18,8 @@ pub enum ParameterValueKind {
     Number,
     Date,
     Null,
+    /// An intentional `''`: a blank `Text` value means "not filled in".
+    Empty,
 }
 
 impl ParameterValueKind {
@@ -27,6 +29,7 @@ impl ParameterValueKind {
             Self::Number => "Number",
             Self::Date => "Date",
             Self::Null => "NULL",
+            Self::Empty => "Empty text",
         }
     }
 
@@ -36,14 +39,21 @@ impl ParameterValueKind {
             Self::Text => Self::Number,
             Self::Number => Self::Date,
             Self::Date => Self::Null,
-            Self::Null => Self::Text,
+            Self::Null => Self::Empty,
+            Self::Empty => Self::Text,
         }
+    }
+
+    /// Whether the kind binds the typed text at all.
+    pub fn takes_value(self) -> bool {
+        !matches!(self, Self::Null | Self::Empty)
     }
 
     pub fn bind(self, name: &str, value: String) -> Result<QueryParam, String> {
         match self {
             Self::Text => Ok(QueryParam::Text(value)),
             Self::Null => Ok(QueryParam::Null),
+            Self::Empty => Ok(QueryParam::Text(String::new())),
             Self::Number => bind_number(name, value.trim()),
             Self::Date => chrono::NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d")
                 .map(|_| QueryParam::DateTime(value.trim().to_owned()))
@@ -75,14 +85,14 @@ fn bind_number(name: &str, value: &str) -> Result<QueryParam, String> {
     if decimal {
         Ok(QueryParam::Decimal(value.to_owned()))
     } else {
-        Err(format!("{name} needs a number."))
+        Err(format!("{name} needs a plain number such as 42 or -1.5."))
     }
 }
 
 /// Rewrites `sql` for `driver_name` and binds one value per placeholder.
 ///
 /// SQL without placeholders is returned as written. A missing value is an error,
-/// except for a NULL parameter, which needs none.
+/// except for a NULL or empty-text parameter, which needs none.
 pub fn bind_sql_parameters(
     sql: &str,
     driver_name: &str,
@@ -98,7 +108,7 @@ pub fn bind_sql_parameters(
     }
     let mut values = values.clone();
     for (name, kind) in kinds {
-        if *kind == ParameterValueKind::Null {
+        if !kind.takes_value() {
             values.entry(name.clone()).or_default();
         }
     }

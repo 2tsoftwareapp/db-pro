@@ -55,3 +55,17 @@ fn parameterized_scripts_are_refused() {
         assert!(result.is_err(), "{driver_name}");
     }
 }
+
+#[test]
+fn an_empty_text_parameter_binds_an_empty_string_without_a_value() {
+    let kinds = HashMap::from([(":note".to_owned(), ParameterValueKind::Empty)]);
+    let (_, params) = bind_sql_parameters(
+        "SELECT :note",
+        "postgresql",
+        DriverType::Postgres,
+        &HashMap::new(),
+        &kinds,
+    )
+    .expect("bound");
+    assert_eq!(params, [QueryParam::Text(String::new())]);
+}

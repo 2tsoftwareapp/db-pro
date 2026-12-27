@@ -277,6 +277,8 @@ impl QueryTab {
 
     pub(super) fn replace_sql(&mut self, sql: &str, window: &mut Window, cx: &mut Context<super::QueryWorkbench>) {
         self.snippet = None;
+        // New content is not the saved query the tab held; opening one links it again afterwards.
+        self.saved_query_id = None;
         self.suppress_change_hooks = true;
         self.editor.update(cx, |editor, cx| editor.set_value(sql, window, cx));
         self.suppress_change_hooks = false;

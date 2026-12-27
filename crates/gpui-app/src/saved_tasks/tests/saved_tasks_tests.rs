@@ -340,6 +340,7 @@ fn saved_tasks_entity_exposes_scheduler_api_and_records_scheduled_triggers() {
             export: None,
         },
     );
+    assert!(!tasks.on_task_finished(bridge.sender().next_request_id(), Ok("another view's query".into())));
     assert!(tasks.on_task_finished(req_id, Ok("1 statement(s) finished".into())));
     assert_eq!(tasks.store().runs.len(), 1);
     assert_eq!(tasks.store().runs[0].trigger, SavedTaskRunTrigger::Scheduled);
