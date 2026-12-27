@@ -111,42 +111,47 @@ impl RedisConnector {
                     .get(key)
                     .await
                     .map_err(|error| DbError::DataFailed(format!("GET failed: {error}")))?;
-                value
-                    .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-                    .unwrap_or_default()
+                value.map(|bytes| lossy(&bytes)).unwrap_or_default()
             }
             RedisValueType::Hash => {
-                let fields: Vec<(String, String)> = connection
+                let fields: Vec<(Vec<u8>, Vec<u8>)> = connection
                     .hscan(key)
                     .await
                     .map_err(|error| DbError::DataFailed(format!("HSCAN failed: {error}")))?
                     .take(PREVIEW_MAX_ITEMS as usize)
                     .collect()
                     .await;
+                let fields: Vec<(String, String)> = fields
+                    .iter()
+                    .map(|(field, value)| (lossy(field), lossy(value)))
+                    .collect();
                 format!("{fields:?}")
             }
             RedisValueType::List => {
-                let items: Vec<String> = connection
+                let items: Vec<Vec<u8>> = connection
                     .lrange(key, 0, PREVIEW_MAX_ITEMS - 1)
                     .await
                     .map_err(|error| DbError::DataFailed(format!("LRANGE failed: {error}")))?;
+                let items: Vec<String> = items.iter().map(|item| lossy(item)).collect();
                 format!("{items:?}")
             }
             RedisValueType::Set => {
-                let items: Vec<String> = connection
+                let items: Vec<Vec<u8>> = connection
                     .sscan(key)
                     .await
                     .map_err(|error| DbError::DataFailed(format!("SSCAN failed: {error}")))?
                     .take(PREVIEW_MAX_ITEMS as usize)
                     .collect()
                     .await;
+                let items: Vec<String> = items.iter().map(|item| lossy(item)).collect();
                 format!("{items:?}")
             }
             RedisValueType::ZSet => {
-                let items: Vec<(String, f64)> = connection
+                let items: Vec<(Vec<u8>, f64)> = connection
                     .zrange_withscores(key, 0, PREVIEW_MAX_ITEMS - 1)
                     .await
                     .map_err(|error| DbError::DataFailed(format!("ZRANGE failed: {error}")))?;
+                let items: Vec<(String, f64)> = items.iter().map(|(member, score)| (lossy(member), *score)).collect();
                 format!("{items:?}")
             }
             RedisValueType::Stream | RedisValueType::Other => {
@@ -168,6 +173,11 @@ impl RedisConnector {
             preview
         })
     }
+}
+
+/// Keys can hold arbitrary bytes; previews show invalid UTF-8 as U+FFFD instead of failing.
+fn lossy(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
 }
 
 #[async_trait]
@@ -222,23 +232,26 @@ impl KeyValueConnector for RedisConnector {
         .map_err(|_| DbError::ConnectionTimeout("Redis SCAN timed out".into()))?
         .map_err(|error| DbError::DataFailed(format!("SCAN failed: {error}")))?;
 
+        // TYPE and PTTL for the whole page travel in one pipeline: one round trip instead of
+        // one per key, time-bounded like every other Redis call here.
+        let mut metadata = redis::pipe();
+        for key in &keys {
+            metadata.cmd("TYPE").arg(key).cmd("PTTL").arg(key);
+        }
+        let replies: Vec<redis::Value> = if keys.is_empty() {
+            Vec::new()
+        } else {
+            tokio::time::timeout(active.timeout, metadata.query_async(&mut connection))
+                .await
+                .map_err(|_| DbError::ConnectionTimeout("Redis TYPE/PTTL timed out".into()))?
+                .map_err(|error| DbError::DataFailed(format!("TYPE/PTTL failed: {error}")))?
+        };
+
         let mut entries = Vec::with_capacity(keys.len());
-        for key in keys {
-            // TYPE and PTTL are pipelined into one round trip per key instead
-            // of two sequential ones, and the whole exchange is time-bounded
-            // like every other Redis call here.
-            let (type_reply, pttl): (String, i64) = tokio::time::timeout(
-                active.timeout,
-                redis::pipe()
-                    .cmd("TYPE")
-                    .arg(&key)
-                    .cmd("PTTL")
-                    .arg(&key)
-                    .query_async(&mut connection),
-            )
-            .await
-            .map_err(|_| DbError::ConnectionTimeout("Redis TYPE/PTTL timed out".into()))?
-            .map_err(|error| DbError::DataFailed(format!("TYPE/PTTL failed: {error}")))?;
+        for (key, reply) in keys.into_iter().zip(replies.as_chunks::<2>().0) {
+            let decode_error = |error| DbError::DataFailed(format!("TYPE/PTTL reply was not understood: {error}"));
+            let type_reply: String = redis::from_redis_value(&reply[0]).map_err(decode_error)?;
+            let pttl: i64 = redis::from_redis_value(&reply[1]).map_err(decode_error)?;
             if type_reply == "none" || pttl == -2 {
                 // The key expired or was deleted between SCAN and here; skip it.
                 continue;
@@ -303,6 +316,8 @@ impl KeyValueConnector for RedisConnector {
         let Some((name, rest)) = args.split_first() else {
             return Err(DbError::Validation("Redis command is empty".into()));
         };
+        // Send the name the policy judged: `authorize_redis_command` compares it trimmed.
+        let name = name.trim();
         let mut redis_cmd = cmd(name);
         for arg in rest {
             redis_cmd.arg(arg);

@@ -67,3 +67,23 @@ fn value_type_falls_back_to_other_for_unknown_replies() {
     assert_eq!(RedisValueType::from_type_reply("none"), RedisValueType::Other);
     assert_eq!(RedisValueType::from_type_reply("bogus"), RedisValueType::Other);
 }
+
+#[test]
+fn scripting_and_server_administration_commands_are_destructive() {
+    for command in ["EVAL", "evalsha", "FCALL", "FUNCTION", "SCRIPT", "ACL", "MODULE"] {
+        assert!(is_destructive_redis_command(command), "{command}");
+        assert!(
+            is_destructive_redis_command(&format!("  {command} ")),
+            "padded {command}"
+        );
+    }
+}
+
+#[test]
+fn a_whitespace_only_command_name_is_rejected() {
+    let args = vec!["   ".to_owned()];
+    assert!(matches!(
+        authorize_redis_command(&args, ConnectionEnvironment::Local, true),
+        Err(DbError::Validation(_))
+    ));
+}
