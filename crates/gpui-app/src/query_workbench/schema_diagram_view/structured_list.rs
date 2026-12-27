@@ -73,28 +73,44 @@ fn node_matches(table: &UiTableSummary, query: &str) -> bool {
             .any(|key| contains_ci(&key.name, query) || contains_ci(&key.to_table, query))
 }
 
-/// Case-insensitive substring match. Does not assume `query` is already
-/// lowercased — `render_structured_list` happens to lowercase it first, but
-/// `matching_edge_indices`/`matching_node_indices` are also called directly
-/// from tests with arbitrary-case input.
 /// `schema.table.col` for a single column, `schema.table (col1, col2)` for a
 /// composite key — the bare dot-joined form reads ambiguously once there is
 /// more than one column (`schema.table.col1, col2` looks like the comma
 /// starts a second, unrelated value rather than naming one composite key).
 pub(super) fn qualified_columns(schema: &str, table: &str, columns: &[String]) -> String {
     match columns {
+        [] => format!("{schema}.{table}"),
         [single] => format!("{schema}.{table}.{single}"),
         _ => format!("{schema}.{table} ({})", columns.join(", ")),
     }
 }
 
+/// Case-insensitive substring match. Does not assume `query` is already
+/// lowercased — `render_structured_list` happens to lowercase it first, but
+/// `matching_edge_indices`/`matching_node_indices` are also called directly
+/// from tests with arbitrary-case input.
 fn contains_ci(value: &str, query: &str) -> bool {
     value.to_ascii_lowercase().contains(&query.to_ascii_lowercase())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Cardinality {
+    OneToOne,
+    ManyToOne,
+}
+
+impl Cardinality {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::OneToOne => "1 : 1",
+            Self::ManyToOne => "N : 1",
+        }
+    }
+}
+
 /// `1 : 1` when the source FK columns are exactly the source table's primary key,
 /// otherwise `N : 1` (many child rows can reference the same parent row).
-pub(super) fn edge_cardinality(summary: &UiSchemaSummary, edge: &RelationEdge) -> &'static str {
+pub(super) fn edge_cardinality(summary: &UiSchemaSummary, edge: &RelationEdge) -> Cardinality {
     let source = &summary.table_details[edge.source_index];
     let primary_key: Vec<&str> = source
         .columns
@@ -108,9 +124,9 @@ pub(super) fn edge_cardinality(summary: &UiSchemaSummary, edge: &RelationEdge) -
             .iter()
             .all(|column| edge.source_columns.iter().any(|source_column| source_column == column));
     if is_one_to_one {
-        "1 : 1"
+        Cardinality::OneToOne
     } else {
-        "N : 1"
+        Cardinality::ManyToOne
     }
 }
 
@@ -235,7 +251,7 @@ impl QueryWorkbench {
                     edge.name.clone(),
                     qualified_columns(&source.schema, &source.name, &edge.source_columns),
                     qualified_columns(&edge.target_schema, &edge.target_table, &edge.target_columns),
-                    cardinality.to_owned(),
+                    cardinality.label().to_owned(),
                 ],
                 is_selected,
                 cx,
