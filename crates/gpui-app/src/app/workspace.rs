@@ -125,6 +125,10 @@ impl MigrationShell {
                 cx.new(|_| SettingsPanel::new(connection.clone(), store.repository.clone(), store.handle.clone()));
             let ws_conn_id = connection_id.clone();
             cx.subscribe(&panel, move |shell, _, event: &SettingsEvent, cx| match event {
+                SettingsEvent::ProfileImported => {
+                    shell.reload_connections();
+                    cx.notify();
+                }
                 SettingsEvent::Close => {
                     if let Some(ws) = shell.workspaces.iter_mut().find(|ws| ws.connection.id == ws_conn_id) {
                         ws.section = WorkspaceSection::Query;

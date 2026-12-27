@@ -873,6 +873,10 @@ impl MigrationShell {
                     shell.hub_settings = None;
                     cx.notify();
                 }
+                crate::settings::SettingsEvent::ProfileImported => {
+                    shell.reload_connections();
+                    cx.notify();
+                }
             },
         )
         .detach();

@@ -13,7 +13,10 @@ use crate::app::keybindings::{reset_all, reset_one, save_override};
 use crate::app::preferences::{apply_language, apply_reduce_motion, apply_theme_preference, AppSettings};
 
 mod keybindings_view;
+mod profile;
 mod view;
+
+pub(crate) use profile::ProfilePort;
 
 const MIN_PAGE_SIZE: u32 = 25;
 const MAX_PAGE_SIZE: u32 = 1000;
@@ -25,6 +28,8 @@ const MAX_TAB_WIDTH: u8 = 8;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SettingsEvent {
     Close,
+    /// Connections may have changed.
+    ProfileImported,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -285,6 +290,7 @@ impl EventEmitter<SettingsEvent> for SettingsPanel {}
 const CHECKING_FOR_UPDATES: &str = "Checking for updates\u{2026}";
 
 pub(crate) struct SettingsPanel {
+    pub(in crate::settings) profile: profile::ProfileState,
     pub(in crate::settings) update_status: Option<String>,
     pub(in crate::settings) update_page_url: Option<String>,
     pub(in crate::settings) connection: Option<UiConnectionSummary>,
@@ -353,6 +359,7 @@ impl SettingsPanel {
             keybinding_edit_input: None,
             input_subscriptions: Vec::new(),
             load_started: false,
+            profile: Default::default(),
             update_status: None,
             update_page_url: None,
             loading: false,

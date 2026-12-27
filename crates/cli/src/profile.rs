@@ -7,8 +7,8 @@ use std::process::ExitCode;
 
 use clap::{Subcommand, ValueEnum};
 use db_pro_runtime::{
-    export_profile, import_profile, parse_profile, DbProRuntime, ImportAction, ImportOptions, ImportedConnection,
-    OnConflict,
+    export_profile, import_profile, parse_profile, write_profile, DbProRuntime, ImportAction, ImportOptions,
+    ImportedConnection, OnConflict,
 };
 
 use crate::exit_code::CliExitCode;
@@ -80,13 +80,7 @@ pub async fn run(app: &DbProRuntime, command: ProfileCommand) -> ExitCode {
 
 async fn export(app: &DbProRuntime, file: PathBuf) -> Result<ExitCode, String> {
     let profile = export_profile(app).await.map_err(|error| error.to_string())?;
-    let text = serde_json::to_string_pretty(&profile).map_err(|error| error.to_string())?;
-    let written = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&file)
-        .and_then(|mut out| out.write_all(text.as_bytes()));
-    written.map_err(|error| format!("could not write {}: {error}", file.display()))?;
+    write_profile(&file, &profile, false).map_err(|error| format!("{}: {error}", file.display()))?;
     Ok(write_stdout(|out| {
         writeln!(
             out,
@@ -129,6 +123,9 @@ fn write_connection(out: &mut impl Write, connection: &ImportedConnection) -> st
             connection.target
         )?;
     }
+    if let Some(variable) = &connection.unset_variable {
+        writeln!(out, "  ${variable} is not set")?;
+    }
     if connection.password_cleared {
         writeln!(
             out,
@@ -140,3 +137,7 @@ fn write_connection(out: &mut impl Write, connection: &ImportedConnection) -> st
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "tests/profile_tests.rs"]
+mod tests;

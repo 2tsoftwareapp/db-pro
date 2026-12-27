@@ -615,6 +615,7 @@ impl SettingsPanel {
                         cx,
                     )),
             )
+            .child(self.render_workspace_profile(cx))
             .child(self.render_diagnostics_bundle(cx))
             .into_any_element()
     }

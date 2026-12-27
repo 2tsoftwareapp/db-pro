@@ -42,6 +42,7 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
     };
     let settings = load_settings(&runtime, &settings_store);
     let copy_port = crate::table_copy_port::live(db_runtime.clone(), runtime.handle().clone());
+    let profile_port = crate::settings::ProfilePort(db_runtime.clone());
     let (runtime_tx, runtime_rx) = runtime.block_on(async { spawn_worker(db_runtime, 64) });
     let (bridge, command_rx, event_tx) = TaskBridge::with_channels();
     spawn_command_pump(command_rx, runtime_tx, runtime.handle().clone());
@@ -53,6 +54,7 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
         crate::query_workbench::register_sql_editor_languages(cx);
         crate::query_workbench::register_table_cell_keys(cx);
         cx.set_global(copy_port);
+        cx.set_global(profile_port);
         let mut runtime_settings = settings.clone();
         runtime_settings.ui_zoom = super::theme::resolve_ui_zoom(settings.ui_zoom);
         cx.set_global(preferences::AppSettings(runtime_settings.clone()));
