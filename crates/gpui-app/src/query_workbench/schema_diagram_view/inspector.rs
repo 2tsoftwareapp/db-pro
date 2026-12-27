@@ -15,7 +15,7 @@ use gpui_kit::{div, px, AnyElement, Context, IntoElement as _, ParentElement as 
 
 use super::super::QueryWorkbench;
 use super::layout::DiagramLayout;
-use super::structured_list::{edge_cardinality, qualified_columns};
+use super::structured_list::{edge_cardinality, qualified_columns, Cardinality};
 
 impl QueryWorkbench {
     pub(super) fn render_relationship_inspector(
@@ -50,7 +50,7 @@ impl QueryWorkbench {
                             .items_center()
                             .justify_between()
                             .child(label_caption("Selected edge", cx))
-                            .child(mono_value(cardinality, cx)),
+                            .child(mono_value(cardinality.label(), cx)),
                     )
                     .child(mono_value(&edge.name, cx))
                     .child(
@@ -149,8 +149,8 @@ fn render_inspector_heading(cx: &Context<QueryWorkbench>) -> AnyElement {
         .into_any_element()
 }
 
-fn relationship_sentence(source_table: &str, target_table: &str, cardinality: &str) -> String {
-    if cardinality == "1 : 1" {
+fn relationship_sentence(source_table: &str, target_table: &str, cardinality: Cardinality) -> String {
+    if cardinality == Cardinality::OneToOne {
         format!("Each {source_table} row references at most one {target_table} row.")
     } else {
         format!("Many {source_table} rows can reference one {target_table} row.")

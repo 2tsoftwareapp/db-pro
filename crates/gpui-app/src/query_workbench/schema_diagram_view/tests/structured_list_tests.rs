@@ -1,5 +1,5 @@
 use super::super::layout::{test_fixture_schema, DiagramLayout};
-use super::{edge_cardinality, matching_edge_indices, matching_node_indices, qualified_columns};
+use super::{edge_cardinality, matching_edge_indices, matching_node_indices, qualified_columns, Cardinality};
 
 #[test]
 fn empty_query_matches_every_edge_and_node() {
@@ -88,7 +88,7 @@ fn cardinality_is_many_to_one_for_a_plain_foreign_key() {
         .find(|edge| edge.name == "fk_orders_user")
         .expect("fk_orders_user edge");
 
-    assert_eq!(edge_cardinality(&summary, edge), "N : 1");
+    assert_eq!(edge_cardinality(&summary, edge), Cardinality::ManyToOne);
 }
 
 #[test]
@@ -109,5 +109,30 @@ fn cardinality_is_one_to_one_when_source_columns_are_the_primary_key() {
         on_update: String::new(),
         on_delete: String::new(),
     };
-    assert_eq!(edge_cardinality(&summary, &edge), "1 : 1");
+    assert_eq!(edge_cardinality(&summary, &edge), Cardinality::OneToOne);
+}
+
+#[test]
+fn edge_query_matches_a_target_schema_that_differs_from_the_source() {
+    let mut summary = test_fixture_schema();
+    for table in &mut summary.table_details {
+        if table.name == "users" {
+            table.schema = "auth".to_owned();
+        }
+        for key in &mut table.foreign_keys {
+            if key.to_table == "users" {
+                key.to_schema = "auth".to_owned();
+            }
+        }
+    }
+    let layout = DiagramLayout::build(&summary, "public", "orders").expect("layout");
+
+    let matches = matching_edge_indices(&summary, &layout, "AUTH");
+    assert_eq!(matches.len(), 2);
+    assert!(matches.iter().all(|&index| layout.edges[index].target_schema == "auth"));
+}
+
+#[test]
+fn qualified_columns_without_columns_names_only_the_table() {
+    assert_eq!(qualified_columns("public", "orders", &[]), "public.orders");
 }
