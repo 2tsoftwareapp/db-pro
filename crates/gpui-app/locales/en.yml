@@ -23,6 +23,8 @@ settings:
   section_advanced: "Advanced"
   general_confirm_destructive_queries: "Confirm destructive queries"
   general_restore_tabs_on_startup: "Restore query tabs on startup"
+  general_check_for_updates: "Check for updates on startup"
+  general_check_for_updates_now: "Check now"
   workspace_sessions_title: "WORKSPACE SESSIONS"
   workspace_sessions_desc: "Named sessions store layout and tab references — not SQL text, secrets, or result grids."
   workspace_session_name: "Session name"

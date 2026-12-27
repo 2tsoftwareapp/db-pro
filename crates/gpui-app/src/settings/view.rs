@@ -490,7 +490,35 @@ impl SettingsPanel {
         if let Some(connection) = &self.connection {
             group = group.child(self.render_startup_connection_row(connection, settings, cx));
         }
+        group = group.child(self.render_update_check(settings, cx));
         group.into_any_element()
+    }
+
+    fn render_update_check(&self, settings: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let mut rows = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(self.render_switch_row(
+                "settings-check-for-updates",
+                tr("settings.general_check_for_updates"),
+                "Ask GitHub for a newer release on launch. Nothing about you or your data is sent.".to_owned(),
+                settings.check_for_updates,
+                cx.listener(|this, checked, _, cx| this.set_check_for_updates(*checked, cx)),
+                cx,
+            ))
+            .child(
+                div().flex().child(
+                    Button::new("settings-check-for-updates-now")
+                        .outline()
+                        .label(tr("settings.general_check_for_updates_now"))
+                        .on_click(cx.listener(|this, _, _, cx| this.check_for_updates_now(cx))),
+                ),
+            );
+        if let Some(status) = &self.update_status {
+            rows = rows.child(muted(status.clone(), cx));
+        }
+        rows.into_any_element()
     }
 
     fn render_data_sharing(&self, cx: &mut Context<Self>) -> AnyElement {

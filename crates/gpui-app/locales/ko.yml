@@ -23,6 +23,8 @@ settings:
   section_advanced: "고급"
   general_confirm_destructive_queries: "파괴적인 쿼리 실행 전 확인"
   general_restore_tabs_on_startup: "시작할 때 쿼리 탭 복원"
+  general_check_for_updates: "시작할 때 업데이트 확인"
+  general_check_for_updates_now: "지금 확인"
   workspace_sessions_title: "워크스페이스 세션"
   workspace_sessions_desc: "이름이 지정된 세션은 레이아웃과 탭 참조를 저장하며 SQL 텍스트, 비밀 정보, 결과 그리드는 저장하지 않습니다."
   workspace_session_name: "세션 이름"

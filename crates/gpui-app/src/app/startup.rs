@@ -15,6 +15,7 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
     let data_dir = resolve_data_dir();
     // Held for the process lifetime: dropping it early would stop flushing buffered logs.
     let _logging_guard = init_tracing(&data_dir);
+    db_pro_runtime::install_crash_reporter(data_dir.clone(), env!("CARGO_PKG_VERSION"));
     // Local cargo binaries must not poke the OS keyring — every launch was prompting
     // Keychain / Credential Manager. Packaged installs keep the default (keyring on).
     configure_dev_secret_store();
@@ -98,6 +99,10 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
                         shell.default_connection_id = settings.default_connection_id.clone();
                         shell.session_sync = Some(super::session_restore::SessionSync::new(session_path));
                         shell.pending_session_restore = pending_session;
+                        shell.report_last_crash(&data_dir);
+                        if settings.check_for_updates {
+                            shell.check_for_updates_on_startup(cx);
+                        }
                     }
                     shell.saved_tasks.update(cx, |tasks, _| tasks.load(&data_dir));
                     shell.reschedule_saved_tasks(cx);

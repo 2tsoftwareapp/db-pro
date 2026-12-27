@@ -33,6 +33,7 @@ pub(crate) mod services_panel;
 pub(crate) mod session_restore;
 mod snippets;
 mod startup;
+mod startup_notices;
 mod status_bar;
 pub(crate) mod theme;
 mod title_bar;
