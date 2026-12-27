@@ -309,7 +309,7 @@ fn trimmed(raw: String) -> String {
 fn is_integer_hint(hint: &str) -> bool {
     // SQLite spells one of its integer types `unsigned big int`.
     let hint = hint.strip_prefix("unsigned ").unwrap_or(hint);
-    if hint == "big int" {
+    if hint.split('(').next().is_some_and(|name| name.trim() == "big int") {
         return true;
     }
     let base = hint

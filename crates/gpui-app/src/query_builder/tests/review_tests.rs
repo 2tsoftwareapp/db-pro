@@ -95,7 +95,13 @@ fn coerce_param_trims_typed_string_values() {
 
 #[test]
 fn coerce_param_reads_sqlite_unsigned_integer_spellings() {
-    for hint in ["UNSIGNED BIG INT", "unsigned int", "big int"] {
+    for hint in [
+        "UNSIGNED BIG INT",
+        "unsigned int",
+        "big int",
+        "big int(8)",
+        "unsigned big int (20)",
+    ] {
         assert_eq!(
             coerce_param(Some(hint), "42".to_owned()),
             QueryParam::Int64(42),
