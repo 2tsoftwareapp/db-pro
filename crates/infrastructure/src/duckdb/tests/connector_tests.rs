@@ -226,3 +226,65 @@ async fn cancel_interrupts_a_long_running_query_on_another_task() {
         .expect("connection survives an interrupt");
     assert_eq!(result.rows[0].0[0], CellValue::Int64(1));
 }
+
+#[tokio::test]
+async fn temporal_columns_carry_their_type_and_readable_text() {
+    let connector = DuckDbConnector::new();
+    let handle = connector.connect(&memory_config(), "").await.expect("connect");
+
+    let result = connector
+        .query(
+            &handle,
+            "SELECT DATE '2024-01-01' AS d, TIMESTAMP '2024-01-01 12:30:00' AS ts, \
+             TIMESTAMPTZ '2024-01-01 12:30:00+00' AS tz, TIME '01:02:03' AS t, \
+             INTERVAL '2 days' AS i, 1.50::DECIMAL(10,2) AS n",
+            &[],
+        )
+        .await
+        .expect("query");
+
+    let types: Vec<&str> = result.columns.iter().map(|column| column.data_type.as_str()).collect();
+    assert_eq!(
+        types,
+        ["DATE", "TIMESTAMP", "TIMESTAMPTZ", "TIME", "INTERVAL", "DECIMAL(10,2)"]
+    );
+    assert_eq!(
+        result.rows[0].0[..5],
+        [
+            CellValue::Date("2024-01-01".into()),
+            CellValue::Timestamp("2024-01-01 12:30:00".into()),
+            CellValue::Timestamp("2024-01-01 12:30:00+00".into()),
+            CellValue::Time("01:02:03".into()),
+            CellValue::Interval("2 days".into()),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_failed_transaction_reports_the_statement_and_keeps_earlier_results() {
+    let connector = DuckDbConnector::new();
+    let handle = connector.connect(&memory_config(), "").await.expect("connect");
+    connector
+        .execute(&handle, "CREATE TABLE t (id INTEGER PRIMARY KEY)", &[])
+        .await
+        .expect("create");
+
+    let statements = vec![
+        "INSERT INTO t VALUES (1)".to_owned(),
+        "INSERT INTO missing VALUES (1)".to_owned(),
+    ];
+    let failure = connector
+        .execute_transaction(&handle, &statements, &[false, false])
+        .await
+        .expect_err("second statement fails");
+
+    assert_eq!(failure.phase, TransactionFailurePhase::Statement);
+    assert_eq!(failure.statement_index, 1);
+    assert_eq!(failure.outcome, TransactionFailureOutcome::RolledBack);
+    assert_eq!(failure.results.len(), 1);
+    let count = connector
+        .query(&handle, "SELECT count(*) FROM t", &[])
+        .await
+        .expect("count");
+    assert_eq!(count.rows[0].0[0], CellValue::Int64(0));
+}
