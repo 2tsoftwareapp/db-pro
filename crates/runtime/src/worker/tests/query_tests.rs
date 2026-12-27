@@ -183,3 +183,34 @@ fn connection_loss_codes_are_recognized_regardless_of_whether_they_were_in_fligh
     assert!(!is_connection_loss("DB_QUERY_SYNTAX_ERROR"));
     assert!(!is_connection_loss(""));
 }
+
+#[test]
+fn a_lost_connection_skips_the_transaction_probe() {
+    use db_pro_core::application::{MultiQueryError, MultiQueryResult};
+
+    for (lost, probed) in [
+        (DbError::ConnectionLost("gone".into()), false),
+        (DbError::ConnectionLostInFlight("gone".into()), false),
+        (DbError::QueryFailed("syntax".into()), true),
+    ] {
+        let script = MultiQueryResult {
+            results: Vec::new(),
+            result_kinds: Vec::new(),
+            total_duration_ms: 0,
+            error: Some((0, MultiQueryError::from(lost))),
+        };
+        let code = script.error.as_ref().map(|(_, error)| error.code.clone());
+        assert_eq!(script_needs_transaction_probe(&Ok(script)), probed, "{code:?}");
+    }
+
+    for (error, probed) in [
+        (DbError::ConnectionLost("gone".into()), false),
+        (DbError::ConnectionLostInFlight("gone".into()), false),
+        (DbError::QueryFailed("syntax".into()), true),
+    ] {
+        let failed: Result<(), DbErrorDto> = Err(error.into());
+        assert_eq!(run_needs_transaction_probe(&failed), probed, "{failed:?}");
+        let failed_script = failed.map(|()| unreachable!());
+        assert_eq!(script_needs_transaction_probe(&failed_script), probed);
+    }
+}

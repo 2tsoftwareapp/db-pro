@@ -14,6 +14,22 @@ fn is_connection_loss(code: &str) -> bool {
     code == CONNECTION_LOST_CODE || code == CONNECTION_LOST_IN_FLIGHT_CODE
 }
 
+/// Only a failed run can have changed the transaction state behind the editor's back.
+fn run_needs_transaction_probe<T>(result: &Result<T, DbErrorDto>) -> bool {
+    matches!(result, Err(error) if !is_connection_loss(&error.code))
+}
+
+/// A script can also fail part-way inside an otherwise successful result.
+fn script_needs_transaction_probe(result: &Result<db_pro_core::application::MultiQueryResult, DbErrorDto>) -> bool {
+    match result {
+        Ok(output) => output
+            .error
+            .as_ref()
+            .is_some_and(|(_, error)| !is_connection_loss(&error.code)),
+        Err(_) => run_needs_transaction_probe(result),
+    }
+}
+
 pub(super) struct QueryCancellation {
     sender: oneshot::Sender<()>,
     run: QueryRun,
@@ -184,7 +200,7 @@ impl Worker {
                     Err(DbError::QueryCancelled.into())
                 }
             };
-            if matches!(&result, Err(error) if !is_connection_loss(&error.code)) {
+            if run_needs_transaction_probe(&result) {
                 report_session_transaction(request_id, &query_api, &connection_id, session_id.as_deref(), &event_tx)
                     .await;
             }
@@ -242,14 +258,7 @@ impl Worker {
                     Err(DbError::QueryCancelled.into())
                 }
             };
-            let needs_transaction_probe = match &result {
-                Ok(output) => output
-                    .error
-                    .as_ref()
-                    .is_some_and(|(_, error)| !is_connection_loss(&error.code)),
-                Err(error) => !is_connection_loss(&error.code),
-            };
-            if needs_transaction_probe {
+            if script_needs_transaction_probe(&result) {
                 report_session_transaction(request_id, &query_api, &connection_id, session_id.as_deref(), &event_tx)
                     .await;
             }
