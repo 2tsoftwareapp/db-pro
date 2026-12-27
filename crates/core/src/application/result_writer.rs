@@ -10,7 +10,7 @@ use crate::application::driver_dialect::DriverDialect;
 use crate::application::parquet_sink::ParquetSink;
 use crate::application::result_export::{
     cell_to_json_value, escape_delimited_field_with, format_cell_copy_field, format_cell_delimited_with_null,
-    format_cell_markdown, format_cell_sql_literal, qualified_sql_name, unique_json_keys, write_excel_cell,
+    format_cell_markdown, format_cell_sql_literal, qualified_sql_name, unique_column_keys, write_excel_cell,
     write_excel_header, ExportCell, ExportColumn, ExportFormat, ExportNullMode,
 };
 use crate::domain::connection::DriverType;
@@ -126,7 +126,7 @@ impl<W: Write + Send> ResultWriter<W> {
         };
         match writer.settings.format {
             ExportFormat::Csv | ExportFormat::Tsv => writer.begin_delimited()?,
-            ExportFormat::Json | ExportFormat::Ndjson => writer.keys = unique_json_keys(columns),
+            ExportFormat::Json | ExportFormat::Ndjson => writer.keys = unique_column_keys(columns),
             ExportFormat::Parquet => {
                 let out = writer
                     .out
