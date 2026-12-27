@@ -1,7 +1,10 @@
+use super::parameters::ValueKind;
 use super::QueryWorkbench;
 use crate::app::tokens;
-use gpui_kit::component::{input::Input, label::Label, scroll::ScrollableElement as _, ActiveTheme as _};
-use gpui_kit::{div, px, Context, IntoElement, ParentElement as _, Styled as _, Window};
+use gpui_kit::component::{
+    button::Button, input::Input, label::Label, scroll::ScrollableElement as _, ActiveTheme as _,
+};
+use gpui_kit::{div, px, Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window};
 
 impl QueryWorkbench {
     pub(super) fn sync_query_parameters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -25,13 +28,28 @@ impl QueryWorkbench {
                 continue;
             };
             let name = parameter.name.clone();
+            let kind = parameters.kind(&name);
+            let kind_name = name.clone();
             rows = rows.child(
                 div()
                     .flex()
                     .items_center()
                     .gap_3()
                     .child(div().w(px(120.)).child(Label::new(name.clone())))
-                    .child(div().w(px(320.)).child(Input::new(&state))),
+                    .child(
+                        div()
+                            .w(px(320.))
+                            .child(Input::new(&state).disabled(kind == ValueKind::Null)),
+                    )
+                    .child(
+                        Button::new(SharedString::from(format!("parameter-kind-{name}")))
+                            .outline()
+                            .label(kind.label())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.active_tab_mut().query_parameters.cycle_kind(&kind_name);
+                                cx.notify();
+                            })),
+                    ),
             );
         }
         div()
@@ -50,7 +68,10 @@ impl QueryWorkbench {
                         div()
                             .text_size(tokens::text_caption())
                             .text_color(cx.theme().muted_foreground)
-                            .child(Label::new("Values are bound as text.").text_color(cx.theme().muted_foreground)),
+                            .child(
+                                Label::new("Choose how each value is bound. Enter runs the query.")
+                                    .text_color(cx.theme().muted_foreground),
+                            ),
                     ),
             )
             .child(rows)
