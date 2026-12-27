@@ -3,7 +3,7 @@ use std::io::Read;
 
 use zip::ZipArchive;
 
-use super::build_diagnostics_bundle;
+use super::{build_diagnostics_bundle, open_log};
 
 fn temp_dir(label: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("db-pro-diagnostics-test-{label}-{}", uuid::Uuid::new_v4()));
