@@ -3,76 +3,17 @@ use std::collections::{HashMap, HashSet};
 use db_pro_core::domain::{
     connection::DriverType,
     query::{
-        sql_parameters::{
-            discover_sql_parameters_for_driver, placeholder_style_for_driver, prepare_bound_sql, DiscoveredParameter,
-        },
-        QueryParam,
+        parameter_binding::{bind_sql_parameters, ParameterDefault},
+        sql_parameters::{discover_sql_parameters_for_driver, DiscoveredParameter},
     },
-    safety::split_statements_for_driver,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{AppContext as _, Context, Entity, Subscription, Window};
 
+pub(super) use db_pro_core::domain::query::parameter_binding::ParameterValueKind as ValueKind;
+
 use super::query_origin::QueryOrigin;
 use super::PendingQuery;
-
-/// How the text typed for a parameter is bound.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(super) enum ValueKind {
-    #[default]
-    Text,
-    Number,
-    Date,
-    Null,
-}
-
-impl ValueKind {
-    pub(super) fn label(self) -> &'static str {
-        match self {
-            Self::Text => "Text",
-            Self::Number => "Number",
-            Self::Date => "Date",
-            Self::Null => "NULL",
-        }
-    }
-
-    fn next(self) -> Self {
-        match self {
-            Self::Text => Self::Number,
-            Self::Number => Self::Date,
-            Self::Date => Self::Null,
-            Self::Null => Self::Text,
-        }
-    }
-
-    fn bind(self, name: &str, value: String) -> Result<QueryParam, String> {
-        match self {
-            Self::Text => Ok(QueryParam::Text(value)),
-            Self::Null => Ok(QueryParam::Null),
-            Self::Number => bind_number(name, value.trim()),
-            Self::Date => chrono::NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d")
-                .map(|_| QueryParam::DateTime(value.trim().to_owned()))
-                .map_err(|_| format!("{name} needs a date as YYYY-MM-DD.")),
-        }
-    }
-}
-
-/// Anything that is not an `i64` stays in its written form, so that no digit is lost to `f64`.
-fn bind_number(name: &str, value: &str) -> Result<QueryParam, String> {
-    if let Ok(integer) = value.parse::<i64>() {
-        return Ok(QueryParam::Int64(integer));
-    }
-    let digits = value.strip_prefix('-').unwrap_or(value);
-    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, "0"));
-    let decimal = [whole, fraction]
-        .iter()
-        .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()));
-    if decimal {
-        Ok(QueryParam::Decimal(value.to_owned()))
-    } else {
-        Err(format!("{name} needs a number."))
-    }
-}
 
 #[derive(Default)]
 pub(super) struct QueryParameters {
@@ -105,7 +46,14 @@ impl QueryParameters {
             }
             let name = parameter.name.clone();
             let subscription_tab_id = tab_id.clone();
-            let state = cx.new(|cx| InputState::new(window, cx).placeholder("Value"));
+            let value = self.values.get(&parameter.name).cloned();
+            let state = cx.new(|cx| {
+                let mut input = InputState::new(window, cx).placeholder("Value");
+                if let Some(value) = value {
+                    input.set_value(value, window, cx);
+                }
+                input
+            });
             let subscription = cx.subscribe(&state, move |this, state, event, cx| match event {
                 InputEvent::Change => {
                     if let Some(tab) = this.tabs.iter_mut().find(|tab| tab.id == subscription_tab_id) {
@@ -122,6 +70,29 @@ impl QueryParameters {
             });
             self.inputs.insert(parameter.name.clone(), state);
             self.subscriptions.insert(parameter.name.clone(), subscription);
+        }
+    }
+
+    /// What is filled in now, to be remembered with a saved query.
+    pub(super) fn filled(&self) -> Vec<ParameterDefault> {
+        self.discovered
+            .iter()
+            .filter(|parameter| self.values.contains_key(&parameter.name) || self.kinds.contains_key(&parameter.name))
+            .map(|parameter| ParameterDefault {
+                name: parameter.name.clone(),
+                value: self.values.get(&parameter.name).cloned().unwrap_or_default(),
+                kind: self.kind(&parameter.name),
+            })
+            .collect()
+    }
+
+    /// Puts remembered values back; the next `sync` shows them in new fields.
+    pub(super) fn restore(&mut self, remembered: &[ParameterDefault]) {
+        for parameter in remembered {
+            self.inputs.remove(&parameter.name);
+            self.subscriptions.remove(&parameter.name);
+            self.values.insert(parameter.name.clone(), parameter.value.clone());
+            self.kinds.insert(parameter.name.clone(), parameter.kind);
         }
     }
 
@@ -152,36 +123,9 @@ impl QueryParameters {
         driver_name: &str,
         driver: DriverType,
     ) -> Result<PendingQuery, String> {
-        let sql = origin.sql.as_str();
-        if discover_sql_parameters_for_driver(sql, driver_name).is_empty() {
-            return Ok(PendingQuery {
-                sql: sql.to_owned(),
-                origin,
-                params: Vec::new(),
-                schema: None,
-            });
-        }
-        if split_statements_for_driver(sql, driver).len() != 1 {
-            return Err("Parameterized scripts are not supported yet. Run one SQL statement at a time.".to_owned());
-        }
-
-        // NULL needs no typed value.
-        let mut values = self.values.clone();
-        for (name, kind) in &self.kinds {
-            if *kind == ValueKind::Null {
-                values.entry(name.clone()).or_default();
-            }
-        }
-        let prepared = prepare_bound_sql(sql, &values, placeholder_style_for_driver(driver_name))
-            .map_err(|name| format!("Enter a value for {name} before running the query."))?;
-        let params = prepared
-            .names
-            .iter()
-            .zip(prepared.values)
-            .map(|(name, value)| self.kind(name).bind(name, value))
-            .collect::<Result<_, _>>()?;
+        let (sql, params) = bind_sql_parameters(&origin.sql, driver_name, driver, &self.values, &self.kinds)?;
         Ok(PendingQuery {
-            sql: prepared.sql,
+            sql,
             origin,
             params,
             schema: None,

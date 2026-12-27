@@ -1,3 +1,5 @@
+use db_pro_core::domain::query::parameter_binding::{ParameterDefault, ParameterValueKind};
+use db_pro_core::domain::query::QueryParam;
 use std::time::Duration;
 
 use chrono::{Duration as ChronoDuration, TimeZone as _, Utc};
@@ -75,6 +77,7 @@ fn connection(driver: &str, readonly: bool) -> UiConnectionSummary {
 
 fn base_draft(kind: SavedTaskKind) -> TaskDraftData {
     TaskDraftData {
+        parameters: Vec::new(),
         existing_id: None,
         created_at: None,
         last_run: None,
@@ -98,9 +101,38 @@ fn base_draft(kind: SavedTaskKind) -> TaskDraftData {
 }
 
 #[test]
+fn a_task_binds_its_saved_parameter_values() {
+    let parameterized = |value: &str| {
+        task(SavedTaskPayload::Sql {
+            sql: "SELECT * FROM t WHERE id = :id".into(),
+            parameters: vec![ParameterDefault {
+                name: ":id".into(),
+                value: value.into(),
+                kind: ParameterValueKind::Number,
+            }],
+        })
+    };
+    let postgres = connection("PostgreSQL", false);
+
+    assert_eq!(
+        plan::plan(&parameterized("7"), &postgres),
+        Ok(plan::Action::Bound {
+            sql: "SELECT * FROM t WHERE id = $1".into(),
+            params: vec![QueryParam::Int64(7)],
+        })
+    );
+    assert!(plan::plan(&parameterized(""), &postgres).is_err());
+}
+
+#[test]
 fn plans_quote_names_and_refuse_what_cannot_run() {
     let sqlite = connection("SQLite", false);
-    let sql = |text: &str| task(SavedTaskPayload::Sql { sql: text.into() });
+    let sql = |text: &str| {
+        task(SavedTaskPayload::Sql {
+            sql: text.into(),
+            parameters: Vec::new(),
+        })
+    };
     assert!(plan::plan(&sql("SELECT 1"), &sqlite).is_ok());
     assert!(plan::plan(&sql("SELECT :id"), &sqlite).is_err());
     assert_eq!(plan::warning(&sql("SELECT 1"), "SQLite"), None);
@@ -232,7 +264,10 @@ fn scheduler_cadence_clamps_between_50ms_and_300s_and_extracts_due_tasks() {
         Duration::from_millis(50)
     );
 
-    let t1 = task(SavedTaskPayload::Sql { sql: "SELECT 1".into() });
+    let t1 = task(SavedTaskPayload::Sql {
+        sql: "SELECT 1".into(),
+        parameters: Vec::new(),
+    });
     let t1_id = t1.id;
     store.upsert(t1).unwrap();
 
@@ -280,6 +315,7 @@ fn saved_tasks_entity_exposes_scheduler_api_and_records_scheduled_triggers() {
     let now = Utc.with_ymd_and_hms(2026, 6, 1, 14, 0, 0).unwrap();
     let mut t = task(SavedTaskPayload::Sql {
         sql: "SELECT 42".into(),
+        parameters: Vec::new(),
     });
     let mut sched = TaskSchedule::every_secs(60);
     sched.next_run_at = Some(now - ChronoDuration::seconds(1));
@@ -315,10 +351,16 @@ fn saved_tasks_entity_exposes_scheduler_api_and_records_scheduled_triggers() {
 
 #[test]
 fn filters_handle_orphaned_connections_and_run_history() {
-    let mut t_active = task(SavedTaskPayload::Sql { sql: "SELECT 1".into() });
+    let mut t_active = task(SavedTaskPayload::Sql {
+        sql: "SELECT 1".into(),
+        parameters: Vec::new(),
+    });
     t_active.connection_id = "active-conn".into();
 
-    let mut t_orphan = task(SavedTaskPayload::Sql { sql: "SELECT 2".into() });
+    let mut t_orphan = task(SavedTaskPayload::Sql {
+        sql: "SELECT 2".into(),
+        parameters: Vec::new(),
+    });
     t_orphan.connection_id = "deleted-conn".into();
 
     let all = vec![t_active.clone(), t_orphan.clone()];
@@ -396,7 +438,10 @@ fn take_due_tasks_noop_when_store_not_loaded_and_tx_checks_target_connection() {
     let (bridge, _cmd_rx, _evt_tx) = TaskBridge::with_channels();
     let mut tasks = SavedTasks::new(bridge.sender());
 
-    let mut t = task(SavedTaskPayload::Sql { sql: "SELECT 1".into() });
+    let mut t = task(SavedTaskPayload::Sql {
+        sql: "SELECT 1".into(),
+        parameters: Vec::new(),
+    });
     let mut sched = TaskSchedule::every_secs(60);
     sched.next_run_at = Some(now - ChronoDuration::seconds(1));
     t.schedule = Some(sched);

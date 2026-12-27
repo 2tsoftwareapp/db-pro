@@ -2,6 +2,7 @@
 //!
 //! Payloads reference connection IDs only — never embed secrets.
 
+use crate::domain::query::parameter_binding::ParameterDefault;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -30,6 +31,9 @@ impl SavedTaskKind {
 pub enum SavedTaskPayload {
     Sql {
         sql: String,
+        /// Values the task binds to the placeholders in `sql` each time it runs.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        parameters: Vec<ParameterDefault>,
     },
     Export {
         /// Qualified table name or empty for active query export.
@@ -65,7 +69,7 @@ impl SavedTaskPayload {
     pub fn is_destructive(&self) -> bool {
         use crate::domain::safety::{classify_script_safety, StatementSafety};
         match self {
-            Self::Sql { sql } => !matches!(classify_script_safety(sql), None | Some(StatementSafety::Read)),
+            Self::Sql { sql, .. } => !matches!(classify_script_safety(sql), None | Some(StatementSafety::Read)),
             Self::Export { .. } => false,
             Self::Backup { .. } => false,
             Self::Maintenance { operation, .. } => {
@@ -90,7 +94,7 @@ impl SavedTaskPayload {
                 return Err("saved task payloads must not embed secrets".to_owned());
             }
         }
-        if let Self::Sql { sql } = self {
+        if let Self::Sql { sql, .. } = self {
             if sql_embeds_credential_literal(sql) {
                 return Err("saved task payloads must not embed secrets".to_owned());
             }

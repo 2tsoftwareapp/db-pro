@@ -1,4 +1,6 @@
+use super::parameter_memory::ParameterMemory;
 use super::QueryWorkbench;
+use db_pro_core::domain::query::parameter_binding::ParameterDefault;
 use db_pro_protocol::{UiCommand, UiEvent, UiSavedQuerySummary};
 use gpui_kit::{App, Context, Window};
 
@@ -34,7 +36,42 @@ impl QueryWorkbench {
         self.saved_queries_request = None;
         self.saved_queries = Some(queries.to_vec());
         self.saved_queries_error = None;
+        self.link_saved_tab(queries);
         true
+    }
+
+    /// The save reply carries no id, so a newly saved query is found in the reloaded list.
+    fn link_saved_tab(&mut self, queries: &[UiSavedQuerySummary]) {
+        let Some((tab_id, sql)) = self.saved_tab_to_link.take() else {
+            return;
+        };
+        let Some(query) = queries.iter().find(|query| query.sql == sql) else {
+            return;
+        };
+        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == tab_id) {
+            tab.saved_query_id = Some(query.id.clone());
+            let filled = tab.query_parameters.filled();
+            self.remember_parameters(&query.id, filled);
+        }
+    }
+
+    pub(crate) fn set_parameter_memory(&mut self, data_dir: &std::path::Path) {
+        self.parameter_memory = ParameterMemory::new(data_dir);
+    }
+
+    /// Keeps the values just run with the saved query behind the active tab, if there is one.
+    pub(super) fn remember_run_parameters(&mut self) {
+        let tab = self.active_tab();
+        if let Some(id) = tab.saved_query_id.clone() {
+            let filled = tab.query_parameters.filled();
+            self.remember_parameters(&id, filled);
+        }
+    }
+
+    fn remember_parameters(&mut self, query_id: &str, values: Vec<ParameterDefault>) {
+        if let Err(error) = self.parameter_memory.remember(query_id, values) {
+            self.saved_queries_error = Some(error);
+        }
     }
 
     fn apply_query_saved(&mut self, request_id: &db_pro_protocol::RequestId) -> bool {
@@ -46,6 +83,7 @@ impl QueryWorkbench {
         } else if self.save_query_request == Some(*request_id) {
             self.save_query_request = None;
             if let Some((tab_id, sql)) = self.saving_query_snapshot.take() {
+                self.saved_tab_to_link = Some((tab_id.clone(), sql.clone()));
                 if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == tab_id) {
                     tab.set_clean_sql(sql);
                     tab.status = "Saved query".to_owned();
@@ -70,8 +108,12 @@ impl QueryWorkbench {
         }
         if self.delete_saved_query_request == Some(*request_id) && operation == "query.deleted" {
             self.delete_saved_query_request = None;
-            self.delete_saved_query_confirmation = None;
             self.saved_queries_error = None;
+            if let Some(query) = self.delete_saved_query_confirmation.take() {
+                if let Err(error) = self.parameter_memory.forget(&query.id) {
+                    self.saved_queries_error = Some(error);
+                }
+            }
             self.active_tab_mut().status = "Deleted saved query".to_owned();
             self.reload_saved_queries();
             return true;
@@ -118,7 +160,13 @@ impl QueryWorkbench {
     fn open_saved_query(&mut self, query: &UiSavedQuerySummary, window: &mut Window, cx: &mut Context<Self>) {
         self.active_tab_mut().replace_sql(&query.sql, window, cx);
         self.clear_output();
+        let remembered = self.parameter_memory.get(&query.id).unwrap_or_else(|error| {
+            self.saved_queries_error = Some(error);
+            Vec::new()
+        });
         let tab = self.active_tab_mut();
+        tab.saved_query_id = Some(query.id.clone());
+        tab.query_parameters.restore(&remembered);
         tab.error = None;
         tab.destructive_confirmation = None;
         tab.status = format!("Loaded {}", query.name);

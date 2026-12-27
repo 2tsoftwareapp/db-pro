@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+pub mod parameter_binding;
 pub mod sql_format;
 pub mod sql_parameters;
 

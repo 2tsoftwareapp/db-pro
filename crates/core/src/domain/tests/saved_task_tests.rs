@@ -5,6 +5,7 @@ use super::*;
 fn rejects_embedded_password_in_sql_payload() {
     let payload = SavedTaskPayload::Sql {
         sql: "SELECT 1 -- password=secret".into(),
+        parameters: Vec::new(),
     };
     assert!(payload.validate_no_embedded_secrets().is_err());
 }
@@ -13,10 +14,12 @@ fn rejects_embedded_password_in_sql_payload() {
 fn destructive_sql_detected() {
     let payload = SavedTaskPayload::Sql {
         sql: "DELETE FROM users WHERE id = 1".into(),
+        parameters: Vec::new(),
     };
     assert!(payload.is_destructive());
     let select = SavedTaskPayload::Sql {
         sql: "SELECT * FROM users".into(),
+        parameters: Vec::new(),
     };
     assert!(!select.is_destructive());
 }
@@ -30,7 +33,10 @@ fn call_do_execute_are_destructive_via_shared_classifier() {
         "DO $$ BEGIN PERFORM 1; END $$",
         "EXECUTE prepared_statement",
     ] {
-        let payload = SavedTaskPayload::Sql { sql: sql.to_owned() };
+        let payload = SavedTaskPayload::Sql {
+            sql: sql.to_owned(),
+            parameters: Vec::new(),
+        };
         assert!(payload.is_destructive(), "{sql}");
     }
 }
@@ -42,7 +48,10 @@ fn sql_credential_literals_are_rejected() {
         "CREATE USER u IDENTIFIED BY 's3cret'",
         "ALTER USER bob USING 'p@ss'",
     ] {
-        let payload = SavedTaskPayload::Sql { sql: sql.to_owned() };
+        let payload = SavedTaskPayload::Sql {
+            sql: sql.to_owned(),
+            parameters: Vec::new(),
+        };
         assert!(payload.validate_no_embedded_secrets().is_err(), "{sql}");
     }
 }
@@ -51,6 +60,7 @@ fn sql_credential_literals_are_rejected() {
 fn sql_words_looking_like_credential_keywords_are_allowed() {
     let payload = SavedTaskPayload::Sql {
         sql: "SELECT password_changed_at, identified_by FROM users".into(),
+        parameters: Vec::new(),
     };
     assert!(payload.validate_no_embedded_secrets().is_ok());
 }
@@ -104,6 +114,7 @@ fn destructive_schedule_requires_explicit_allow() {
             connection_id: "conn-1".into(),
             payload: SavedTaskPayload::Sql {
                 sql: "DELETE FROM t".into(),
+                parameters: Vec::new(),
             },
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
@@ -127,7 +138,10 @@ fn due_schedule_fires_once_and_advances() {
             name: "Ping".into(),
             description: String::new(),
             connection_id: "conn-1".into(),
-            payload: SavedTaskPayload::Sql { sql: "SELECT 1".into() },
+            payload: SavedTaskPayload::Sql {
+                sql: "SELECT 1".into(),
+                parameters: Vec::new(),
+            },
             created_at: now,
             updated_at: now,
             last_run: None,
@@ -149,7 +163,10 @@ fn scheduled_task_fixture() -> SavedTask {
         name: "Scheduled ping".into(),
         description: String::new(),
         connection_id: "conn-1".into(),
-        payload: SavedTaskPayload::Sql { sql: "SELECT 1".into() },
+        payload: SavedTaskPayload::Sql {
+            sql: "SELECT 1".into(),
+            parameters: Vec::new(),
+        },
         created_at: now,
         updated_at: now,
         last_run: None,
@@ -236,6 +253,7 @@ fn enabling_destructive_schedule_without_allow_is_atomic() {
     let id = task.id;
     task.payload = SavedTaskPayload::Sql {
         sql: "DELETE FROM t".into(),
+        parameters: Vec::new(),
     };
     task.schedule.as_mut().unwrap().enabled = false;
     let mut store = SavedTaskStore::new();
@@ -357,6 +375,7 @@ fn scheduler_still_blocks_destructive_payload_without_schedule_opt_in() {
     let now = task.created_at;
     task.payload = SavedTaskPayload::Sql {
         sql: "DELETE FROM t".into(),
+        parameters: Vec::new(),
     };
     let mut store = SavedTaskStore::new();
     // Persisted tasks can be loaded without upsert validation.

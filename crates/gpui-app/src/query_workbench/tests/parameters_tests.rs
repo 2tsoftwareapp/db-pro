@@ -1,4 +1,5 @@
 use super::*;
+use db_pro_core::domain::query::QueryParam;
 
 #[test]
 fn a_value_is_bound_as_its_chosen_kind() {
