@@ -10,9 +10,9 @@ impl MigrationShell {
     pub(super) fn report_last_crash(&mut self, data_dir: &Path) {
         match db_pro_runtime::take_unseen_crash_report(data_dir) {
             Ok(Some(report)) => self.feedback.notify_info(
-                "DB Pro closed unexpectedly",
+                "DB Pro hit an internal error",
                 format!(
-                    "A crash report was saved to {}. It has not been sent anywhere.",
+                    "A crash report from an earlier session was saved to {}. It has not been sent anywhere.",
                     report.display()
                 ),
             ),

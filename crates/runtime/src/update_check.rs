@@ -42,9 +42,10 @@ pub async fn check_for_update(current_version: &str) -> Result<Option<AvailableU
 }
 
 fn newer_release(current_version: &str, release: Release) -> Result<Option<AvailableUpdate>, UpdateCheckError> {
-    let latest = version_parts(&release.tag_name).ok_or(UpdateCheckError::UnreadableRelease)?;
-    let current = version_parts(current_version).ok_or(UpdateCheckError::UnreadableRelease)?;
-    if latest <= current {
+    let latest = parse_version(&release.tag_name)?;
+    let current = parse_version(current_version)?;
+    // Precedence puts `1.0.0-beta` before `1.0.0` and ignores build metadata.
+    if latest.cmp_precedence(&current).is_le() {
         return Ok(None);
     }
     if !release.html_url.starts_with(RELEASE_PAGE_PREFIX) {
@@ -56,12 +57,9 @@ fn newer_release(current_version: &str, release: Release) -> Result<Option<Avail
     }))
 }
 
-/// `v1.2.3` or `1.2.3`; a pre-release or build suffix is ignored.
-fn version_parts(version: &str) -> Option<[u64; 3]> {
-    let core = version.trim_start_matches('v').split(['-', '+']).next()?;
-    let mut parts = core.split('.').map(|part| part.parse::<u64>().ok());
-    let version = [parts.next()??, parts.next()??, parts.next()??];
-    parts.next().is_none().then_some(version)
+/// `v1.2.3` or `1.2.3`, with an optional pre-release or build suffix.
+fn parse_version(version: &str) -> Result<semver::Version, UpdateCheckError> {
+    semver::Version::parse(version.trim_start_matches('v')).map_err(|_| UpdateCheckError::UnreadableRelease)
 }
 
 #[cfg(test)]

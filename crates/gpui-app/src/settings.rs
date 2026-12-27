@@ -286,6 +286,7 @@ const CHECKING_FOR_UPDATES: &str = "Checking for updates\u{2026}";
 
 pub(crate) struct SettingsPanel {
     pub(in crate::settings) update_status: Option<String>,
+    pub(in crate::settings) update_page_url: Option<String>,
     pub(in crate::settings) connection: Option<UiConnectionSummary>,
     store: Arc<dyn SettingsRepository>,
     runtime_handle: Handle,
@@ -353,6 +354,7 @@ impl SettingsPanel {
             input_subscriptions: Vec::new(),
             load_started: false,
             update_status: None,
+            update_page_url: None,
             loading: false,
             saving: false,
             notice: None,
@@ -547,19 +549,25 @@ impl SettingsPanel {
             return;
         }
         self.update_status = Some(CHECKING_FOR_UPDATES.to_owned());
+        self.update_page_url = None;
         cx.notify();
         let check = self
             .runtime_handle
             .spawn(db_pro_runtime::check_for_update(env!("CARGO_PKG_VERSION")));
         cx.spawn(async move |this, cx| {
+            let mut page_url = None;
             let status = match check.await {
-                Ok(Ok(Some(update))) => format!("{} is available: {}", update.version, update.page_url),
+                Ok(Ok(Some(update))) => {
+                    page_url = Some(update.page_url);
+                    format!("{} is available.", update.version)
+                }
                 Ok(Ok(None)) => "DB Pro is up to date.".to_owned(),
                 Ok(Err(error)) => format!("Could not check for updates: {error}"),
                 Err(error) => format!("Could not check for updates: {error}"),
             };
             let shown = this.update(cx, |panel, cx| {
                 panel.update_status = Some(status);
+                panel.update_page_url = page_url;
                 cx.notify();
             });
             if let Err(error) = shown {

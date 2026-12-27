@@ -42,6 +42,8 @@ fn write_report(
     fs::create_dir_all(&directory)?;
     let now = chrono::Utc::now();
     let path = directory.join(format!("crash-{}.txt", now.format("%Y%m%dT%H%M%S%3fZ")));
+    // Only the message can carry user data: the location and backtrace are source paths and
+    // symbol names, so they only lose the home directory.
     let message: String = crate::logging::redact(message).chars().take(MESSAGE_LIMIT).collect();
     let report = format!(
         "DB Pro {app_version}\nOS: {} {}\nTime: {}\nLocation: {location}\nMessage: {message}\n\n{backtrace}",
@@ -50,10 +52,18 @@ fn write_report(
         now.to_rfc3339(),
     );
     fs::write(&path, without_home_dir(&report))?;
-    for old in reports(&directory)?.iter().rev().skip(REPORTS_KEPT) {
-        fs::remove_file(old)?;
+    // The report is written by now, so a failed clean-up must not be told as a failed report.
+    if let Err(error) = remove_old_reports(&directory) {
+        eprintln!("warning: old crash reports could not be removed: {error}");
     }
     Ok(path)
+}
+
+fn remove_old_reports(directory: &Path) -> io::Result<()> {
+    for old in reports(directory)?.iter().rev().skip(REPORTS_KEPT) {
+        fs::remove_file(old)?;
+    }
+    Ok(())
 }
 
 /// Build paths in a backtrace name the user's account.
