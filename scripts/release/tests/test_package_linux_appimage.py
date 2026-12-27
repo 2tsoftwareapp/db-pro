@@ -105,6 +105,7 @@ class PackageLinuxAppImageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             dist = Path(tmp)
             expected_files = [
+                "db-pro-v0.1.0.cdx.json",
                 "db-pro-v0.1.0-linux-x86_64.AppImage",
                 "db-pro-v0.1.0-linux-x86_64.tar.gz",
                 "db-pro-v0.1.0-macos-arm64.tar.gz",
@@ -122,7 +123,7 @@ class PackageLinuxAppImageTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             lines = [line for line in checksums_file.read_text(encoding="utf-8").splitlines() if line]
-            self.assertEqual(len(lines), 4)
+            self.assertEqual(len(lines), 5)
             for name, line in zip(expected_files, lines):
                 self.assertTrue(line.endswith(f"  {name}"), f"unexpected checksum line: {line}")
 

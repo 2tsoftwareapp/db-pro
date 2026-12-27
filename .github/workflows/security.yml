@@ -19,10 +19,11 @@ jobs:
   deny:
     name: Cargo deny
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-deny,cargo-audit
+          tool: cargo-deny@0.22.3,cargo-audit@0.23.0
       - run: cargo deny --locked check advisories licenses bans sources
       - run: cargo audit

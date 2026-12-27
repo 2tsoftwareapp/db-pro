@@ -15,7 +15,8 @@ name: Release Build
 #   db-pro-v<version>-windows-x86_64.zip       -> db-pro-gpui.exe + README-INSTALL.txt + LICENSE + THIRD_PARTY_NOTICES.md
 #   db-pro-v<version>-linux-x86_64.tar.gz      -> db-pro-gpui + README-INSTALL.txt + LICENSE + THIRD_PARTY_NOTICES.md
 #   db-pro-v<version>-linux-x86_64.AppImage    -> AppImage bundle (db-pro-gpui + desktop entry + icon + notices)
-#   SHA256SUMS.txt                             -> SHA-256 of those four release artifacts
+#   db-pro-v<version>.cdx.json                 -> CycloneDX SBOM of the desktop app
+#   SHA256SUMS.txt                             -> SHA-256 of the five files above
 #
 # This workflow builds and packages only. It runs with `contents: read`, uses no
 # secrets, creates no GitHub Release and pushes no tag.
@@ -634,18 +635,10 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Generate SHA256SUMS.txt
-        env:
-          APP_VERSION: ${{ needs.resolve.outputs.app_version }}
-        run: |
-          set -euo pipefail
-          ls -l dist
-          bash scripts/release/write-checksums.sh "${APP_VERSION}" dist dist/SHA256SUMS.txt
-
       - name: Install cargo-cyclonedx
         uses: taiki-e/install-action@v2
         with:
-          tool: cargo-cyclonedx
+          tool: cargo-cyclonedx@0.5.10
 
       - name: Generate the SBOM of the desktop app
         env:
@@ -654,6 +647,14 @@ jobs:
           set -euo pipefail
           cargo cyclonedx --format json --target all
           cp crates/gpui-app/db-pro-gpui.cdx.json "dist/db-pro-v${APP_VERSION}.cdx.json"
+
+      - name: Generate SHA256SUMS.txt
+        env:
+          APP_VERSION: ${{ needs.resolve.outputs.app_version }}
+        run: |
+          set -euo pipefail
+          ls -l dist
+          bash scripts/release/write-checksums.sh "${APP_VERSION}" dist dist/SHA256SUMS.txt
 
       - name: Upload SBOM
         uses: actions/upload-artifact@v4
