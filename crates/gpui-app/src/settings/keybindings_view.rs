@@ -123,6 +123,7 @@ impl SettingsPanel {
         };
 
         div()
+            .id(cmd.id)
             .flex()
             .items_center()
             .justify_between()
