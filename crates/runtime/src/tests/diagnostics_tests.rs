@@ -90,3 +90,10 @@ fn a_bundle_saved_inside_the_log_directory_does_not_include_itself() {
 
     let _ = fs::remove_dir_all(&data_dir);
 }
+
+#[test]
+fn a_log_rotated_away_after_listing_is_skipped() {
+    let bundle = std::env::temp_dir().join("db-pro-bundle.zip");
+    let gone = std::env::temp_dir().join(format!("db-pro-gone-{}.log", uuid::Uuid::new_v4()));
+    assert!(open_log(&gone, &bundle).expect("not an error").is_none());
+}

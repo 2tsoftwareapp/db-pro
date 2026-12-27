@@ -53,10 +53,9 @@ pub fn build_diagnostics_bundle(
                 continue;
             }
             let path = entry.path();
-            if path.canonicalize().map_err(DiagnosticsBundleError::ReadLogs)? == bundle_canonical {
+            let Some(mut log) = open_log(&path, &bundle_canonical).map_err(DiagnosticsBundleError::ReadLogs)? else {
                 continue;
-            }
-            let mut log = fs::File::open(path).map_err(DiagnosticsBundleError::ReadLogs)?;
+            };
             zip.start_file(format!("logs/{}", entry.file_name().to_string_lossy()), options)?;
             io::copy(&mut log, &mut zip).map_err(DiagnosticsBundleError::Write)?;
         }
@@ -64,6 +63,21 @@ pub fn build_diagnostics_bundle(
 
     zip.finish()?;
     Ok(())
+}
+
+/// Opens a log for the bundle. `None` for the bundle itself, and for a file that was rotated
+/// away after the directory was listed: that must not fail the whole export.
+fn open_log(path: &Path, bundle: &Path) -> io::Result<Option<fs::File>> {
+    let open = || {
+        if path.canonicalize()? == bundle {
+            return Ok(None);
+        }
+        fs::File::open(path).map(Some)
+    };
+    open().or_else(|error: io::Error| match error.kind() {
+        io::ErrorKind::NotFound => Ok(None),
+        _ => Err(error),
+    })
 }
 
 fn diagnostics_metadata_json(app_version: &str) -> Result<String, DiagnosticsBundleError> {
