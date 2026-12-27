@@ -1,3 +1,5 @@
+use crate::ui::scoped;
+use gpui_kit::SharedString;
 use std::collections::HashSet;
 
 use crate::app::tokens;
@@ -436,7 +438,11 @@ impl MonitoringPanel {
                 .into_any_element();
         }
         for session in visible {
-            group = group.child(self.render_session(session, &waiting, cx));
+            let row = self.render_session(session, &waiting, cx);
+            group = group.child(scoped(
+                SharedString::from(format!("monitoring-session-{}", session.backend_id)),
+                row,
+            ));
         }
         group.into_any_element()
     }

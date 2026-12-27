@@ -1,4 +1,6 @@
 use crate::app::tokens;
+use crate::ui::keyed_label;
+use crate::ui::scoped;
 use db_pro_core::domain::monitoring::MonitoringSnapshot;
 use gpui_kit::component::{label::Label, ActiveTheme as _};
 use gpui_kit::{div, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
@@ -53,7 +55,7 @@ pub(super) fn render_locks(snapshot: &MonitoringSnapshot, cx: &Context<Monitorin
             .into_any_element();
     }
     section
-        .children(snapshot.locks.iter().map(|lock| {
+        .children(snapshot.locks.iter().enumerate().map(|(index, lock)| {
             Label::new(format!(
                 "PID {} · {} · {} · {}{}",
                 lock.locked_pid,
@@ -64,6 +66,7 @@ pub(super) fn render_locks(snapshot: &MonitoringSnapshot, cx: &Context<Monitorin
                     .map(|pid| format!(" · blocked by {pid}"))
                     .unwrap_or_default(),
             ))
+            .id(("monitoring-lock", index))
         }))
         .into_any_element()
 }
@@ -79,7 +82,12 @@ pub(super) fn render_blocking_chains(snapshot: &MonitoringSnapshot, cx: &Context
             .into_any_element();
     }
     section
-        .children(chains.iter().map(|chain| render_blocking_chain(chain, cx)))
+        .children(
+            chains
+                .iter()
+                .enumerate()
+                .map(|(index, chain)| scoped(("blocking-chain", index), render_blocking_chain(chain, cx))),
+        )
         .into_any_element()
 }
 
@@ -116,7 +124,7 @@ pub(super) fn render_relations(snapshot: &MonitoringSnapshot, cx: &Context<Monit
     }
     section
         .children(snapshot.relation_sizes.iter().map(|relation| {
-            Label::new(format!(
+            keyed_label(format!(
                 "{}.{} · {} · total {} · table {} · indexes {}",
                 relation.schema,
                 relation.name,
@@ -129,6 +137,7 @@ pub(super) fn render_relations(snapshot: &MonitoringSnapshot, cx: &Context<Monit
         .into_any_element()
 }
 
+#[track_caller]
 pub(super) fn section(title: String) -> gpui_kit::Div {
     div()
         .flex()
@@ -137,6 +146,7 @@ pub(super) fn section(title: String) -> gpui_kit::Div {
         .child(div().text_size(tokens::text_body()).child(Label::new(title)))
 }
 
+#[track_caller]
 pub(super) fn muted(text: String, cx: &Context<MonitoringPanel>) -> AnyElement {
     div()
         .text_size(tokens::text_caption())

@@ -1,6 +1,7 @@
 //! Centralized toast notifications and bounded 50-entry feedback log.
 
 use crate::app::tokens;
+use crate::ui::scoped;
 use std::collections::VecDeque;
 
 use chrono::Local;
@@ -344,7 +345,7 @@ fn render_feedback_popover(
     } else {
         let mut list = div().flex().flex_col().gap_1().w_full();
         for entry in visible {
-            list = list.child(render_feedback_entry(entry, cx));
+            list = list.child(scoped(("notification", entry.id), render_feedback_entry(entry, cx)));
         }
         div()
             .max_h(px(340.))

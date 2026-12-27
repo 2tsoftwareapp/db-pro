@@ -8,6 +8,7 @@
 //! fails the whole script, same as every other write in this panel.
 
 use crate::app::tokens;
+use crate::ui::scoped;
 use gpui_kit::component::{
     alert::Alert,
     button::{Button, ButtonVariants},
@@ -267,7 +268,8 @@ impl DataToolsPanel {
                 .and_then(|name| detail.columns.iter().find(|column| &column.name == name))
                 .map(|column| column.data_type.clone())
                 .unwrap_or_else(|| "—".to_owned());
-            table = table.child(self.render_mapping_row(index, entry, &target_type, status, cx));
+            let row = self.render_mapping_row(index, entry, &target_type, status, cx);
+            table = table.child(scoped(("import-mapping", index), row));
         }
         table.into_any_element()
     }

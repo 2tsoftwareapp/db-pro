@@ -1,4 +1,5 @@
 use crate::app::tokens;
+use crate::ui::scoped;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     alert::Alert,
@@ -14,6 +15,8 @@ use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
+use gpui_kit::InteractiveElement as _;
+use gpui_kit::SharedString;
 use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Render, Styled as _, Window};
 
 use super::catalog;
@@ -333,7 +336,10 @@ impl QueryBuilderPanel {
                 ),
         );
         for (index, join) in self.draft.joins.iter().enumerate() {
-            group = group.child(self.join_row(index, join, editing_disabled, cx));
+            group = group.child(scoped(
+                ("qb-join", index),
+                self.join_row(index, join, editing_disabled, cx),
+            ));
         }
         group.into_any_element()
     }
@@ -372,7 +378,10 @@ impl QueryBuilderPanel {
                 ),
         );
         for (index, column) in self.draft.columns.iter().enumerate() {
-            group = group.child(self.column_row(index, column, editing_disabled, cx));
+            group = group.child(scoped(
+                ("qb-column", index),
+                self.column_row(index, column, editing_disabled, cx),
+            ));
         }
         group.into_any_element()
     }
@@ -408,6 +417,7 @@ impl QueryBuilderPanel {
     ) -> AnyElement {
         let columns = catalog::columns_for(schema, &table.schema, &table.name);
         let mut card = div()
+            .id(SharedString::from(format!("qb-tick-card-{}", table.alias)))
             .flex()
             .flex_col()
             .gap_1()
@@ -441,6 +451,7 @@ impl QueryBuilderPanel {
             });
             card = card.child(
                 div()
+                    .id(SharedString::from(column.name.clone()))
                     .flex()
                     .items_center()
                     .justify_between()

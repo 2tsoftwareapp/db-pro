@@ -7,6 +7,7 @@ use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::Button, input::Input, label::Label, ActiveTheme as _, Disableable as _, Sizable as _,
 };
+use gpui_kit::InteractiveElement as _;
 use gpui_kit::{div, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _};
 
 use crate::app::{tokens, MigrationShell};
@@ -136,6 +137,7 @@ impl MigrationShell {
 
 fn default_row(label: &'static str, value: &str, cx: &Context<MigrationShell>) -> AnyElement {
     div()
+        .id(label)
         .flex()
         .justify_between()
         .text_size(tokens::welcome_caption())

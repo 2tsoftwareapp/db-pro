@@ -1,5 +1,7 @@
 //! Record mode of the table data preview: one row shown as a list of editable fields.
 
+use crate::ui::keyed_label;
+use crate::ui::scoped;
 use db_pro_protocol::{UiCell, UiColumn, UiQueryResult};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
@@ -225,7 +227,7 @@ fn render_record_fields(
                 column_index,
                 staged: staged_cells.contains(&(row_index, column_index)),
             };
-            render_record_field(&field, cx)
+            scoped(("record-field", column_index), render_record_field(&field, cx))
         });
     div()
         .flex()
@@ -295,7 +297,7 @@ fn render_field_constraints(field: &RecordField<'_>, cx: &Context<QueryWorkbench
                 .px_1()
                 .rounded(tokens::radius_xs())
                 .bg(background)
-                .child(Label::new(label).text_color(foreground))
+                .child(keyed_label(label).text_color(foreground))
         });
     field_constraints_cell()
         .flex()

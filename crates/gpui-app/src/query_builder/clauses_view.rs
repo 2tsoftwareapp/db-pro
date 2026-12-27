@@ -1,4 +1,5 @@
 use crate::app::tokens;
+use crate::ui::scoped;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     group_box::{GroupBox, GroupBoxVariants as _},
@@ -58,7 +59,10 @@ impl QueryBuilderPanel {
                 ),
         );
         for (index, filter) in self.draft.predicates.iter().enumerate() {
-            group = group.child(self.filter_row(index, filter, editing_disabled, cx));
+            group = group.child(scoped(
+                ("qb-filter", index),
+                self.filter_row(index, filter, editing_disabled, cx),
+            ));
         }
         group.into_any_element()
     }
@@ -71,7 +75,10 @@ impl QueryBuilderPanel {
             .child(self.render_order_controls(editing_disabled, cx))
             .child(self.render_limit_controls(editing_disabled, cx));
         for (index, item) in self.draft.order_by.iter().enumerate() {
-            group = group.child(self.order_row((index, editing_disabled), item, cx));
+            group = group.child(scoped(
+                ("qb-order", index),
+                self.order_row((index, editing_disabled), item, cx),
+            ));
         }
         group.into_any_element()
     }

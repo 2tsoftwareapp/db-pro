@@ -247,6 +247,7 @@ pub(super) fn section(title: String) -> GroupBox {
     GroupBox::new().outline().title(title)
 }
 
+#[track_caller]
 pub(super) fn muted(text: String, cx: &Context<SecurityPanel>) -> AnyElement {
     div()
         .text_size(tokens::text_caption())

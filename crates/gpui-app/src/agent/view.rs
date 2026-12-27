@@ -1,4 +1,5 @@
 use crate::app::tokens;
+use crate::ui::scoped;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     alert::Alert,
@@ -311,8 +312,8 @@ impl AgentPanel {
                 .into_any_element();
         }
         let mut thread = div().flex().flex_col().gap_2p5().w_full().pr_2();
-        for message in &self.messages {
-            thread = thread.child(render_message_card(message, cx));
+        for (index, message) in self.messages.iter().enumerate() {
+            thread = thread.child(scoped(("agent-message", index), render_message_card(message, cx)));
         }
         thread = self.append_activities(thread, cx);
         if !self.streaming_text.is_empty() {
@@ -322,7 +323,7 @@ impl AgentPanel {
     }
 
     fn append_activities(&self, mut thread: gpui_kit::Div, cx: &Context<Self>) -> gpui_kit::Div {
-        for activity in &self.activities {
+        for (index, activity) in self.activities.iter().enumerate() {
             let tag = match activity.status {
                 AgentActivityStatus::Running => Tag::info().outline().xsmall().child("Running"),
                 AgentActivityStatus::AwaitingConfirmation => Tag::warning().outline().xsmall().child("Approval"),
@@ -341,7 +342,7 @@ impl AgentPanel {
                     .when(activity.status == AgentActivityStatus::Running, |row| {
                         row.child(Spinner::new().xsmall().color(cx.theme().primary))
                     })
-                    .child(muted(activity.label.clone(), cx)),
+                    .child(scoped(("agent-activity", index), muted(activity.label.clone(), cx))),
             );
         }
         thread
@@ -497,6 +498,7 @@ fn render_streaming_card(text: &str, cx: &Context<AgentPanel>) -> AnyElement {
         .into_any_element()
 }
 
+#[track_caller]
 pub(super) fn muted(text: String, cx: &Context<AgentPanel>) -> AnyElement {
     div()
         .text_size(tokens::text_caption())

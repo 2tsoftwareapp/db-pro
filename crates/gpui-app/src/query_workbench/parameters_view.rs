@@ -1,6 +1,7 @@
 use super::parameters::ValueKind;
 use super::QueryWorkbench;
 use crate::app::tokens;
+use crate::ui::keyed_label;
 use gpui_kit::component::{
     button::Button, input::Input, label::Label, scroll::ScrollableElement as _, ActiveTheme as _,
 };
@@ -35,7 +36,7 @@ impl QueryWorkbench {
                     .flex()
                     .items_center()
                     .gap_3()
-                    .child(div().w(px(120.)).child(Label::new(name.clone())))
+                    .child(div().w(px(120.)).child(keyed_label(name.clone())))
                     .child(
                         div()
                             .w(px(320.))

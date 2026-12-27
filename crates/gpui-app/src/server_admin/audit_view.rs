@@ -1,4 +1,5 @@
 use crate::app::tokens;
+use crate::ui::scoped;
 use db_pro_core::domain::audit::{AuditEvent, AuditPage, AuditSourceKind};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
@@ -161,8 +162,8 @@ fn render_page(panel: &ServerAdminPanel, page: &AuditPage, cx: &mut Context<Serv
         end,
         cx,
     ));
-    for event in &page.events[start..end] {
-        section = section.child(render_audit_row(panel, event, cx));
+    for (index, event) in page.events[start..end].iter().enumerate() {
+        section = section.child(scoped(("audit-row", index), render_audit_row(panel, event, cx)));
     }
     section.into_any_element()
 }
@@ -297,6 +298,7 @@ fn render_audit_row_header(
         .into_any_element()
 }
 
+#[track_caller]
 fn muted(text: String, cx: &Context<ServerAdminPanel>) -> AnyElement {
     div()
         .text_size(tokens::text_caption())

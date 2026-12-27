@@ -272,6 +272,7 @@ pub(super) fn render_empty_preview(filter_applied: bool, cx: &Context<QueryWorkb
     )
 }
 
+#[track_caller]
 pub(super) fn centered_message(message: impl Into<String>, color: gpui_kit::gpui::Hsla) -> impl IntoElement {
     div()
         .flex()

@@ -15,6 +15,7 @@ use gpui_kit::component::{
     tag::Tag,
     ActiveTheme as _, Sizable as _, StyledExt as _, Theme,
 };
+use gpui_kit::InteractiveElement as _;
 use gpui_kit::{
     div, px, AnyElement, App, Context, Entity, Hsla, IntoElement as _, ParentElement as _, Pixels, Styled as _, Window,
 };
@@ -355,6 +356,7 @@ fn render_chart_summary(
 
 fn render_metric_pill(label: &'static str, value: String, cx: &App) -> AnyElement {
     div()
+        .id(label)
         .flex()
         .items_center()
         .gap_1()

@@ -1,3 +1,5 @@
+use crate::ui::scoped;
+use gpui_kit::SharedString;
 use std::collections::HashSet;
 
 use db_pro_design_tokens as scale;
@@ -213,7 +215,8 @@ fn render_node_columns(
     let visible_limit = if expanded { column_count } else { MAX_VISIBLE_COLUMNS };
     for column in table.columns.iter().take(visible_limit) {
         let is_fk = fk_columns.contains(column.name.as_str());
-        list = list.child(render_column_row(table, column, (is_fk, zoom), cx));
+        let row = render_column_row(table, column, (is_fk, zoom), cx);
+        list = list.child(scoped(SharedString::from(column.name.clone()), row));
     }
 
     if column_count > MAX_VISIBLE_COLUMNS {

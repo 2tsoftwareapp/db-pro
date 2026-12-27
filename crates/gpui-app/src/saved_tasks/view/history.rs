@@ -1,6 +1,7 @@
 //! Saved tasks header, scope bar, and run history list rendering.
 
 use crate::app::tokens;
+use crate::ui::scoped;
 use std::collections::HashMap;
 
 use db_pro_core::domain::saved_task::{SavedTaskRun, SavedTaskRunStatus, SavedTaskRunTrigger};
@@ -116,9 +117,9 @@ impl TasksPanel {
                     .child(Label::new("No matching task runs recorded yet.").text_color(cx.theme().muted_foreground)),
             );
         } else {
-            for run in &runs {
+            for (index, run) in runs.iter().enumerate() {
                 let task_name = names.get(&run.task_id).map_or("Removed task", String::as_str);
-                list = list.child(render_run_row(run, task_name, cx));
+                list = list.child(scoped(("task-run", index), render_run_row(run, task_name, cx)));
             }
         }
         div()

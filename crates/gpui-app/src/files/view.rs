@@ -1,5 +1,6 @@
 use crate::app::demo_db::{create_new_scratch_file, list_scratch_files, scratches_dir_path};
 use crate::app::tokens;
+use crate::ui::scoped;
 use std::path::Path;
 
 use gpui_kit::assets::IconName as LucideIcon;
@@ -535,7 +536,7 @@ impl FilesPanel {
         );
         group = group.child(Label::new(summary).text_color(color));
         for (index, hit) in hits.iter().enumerate() {
-            group = group.child(self.render_search_hit(index, hit, cx));
+            group = group.child(scoped(("search-hit", index), self.render_search_hit(index, hit, cx)));
         }
         group
     }

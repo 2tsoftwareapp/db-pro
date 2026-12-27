@@ -1,4 +1,6 @@
 use crate::app::tokens;
+use crate::ui::keyed_label;
+use crate::ui::scoped;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     alert::Alert,
@@ -214,7 +216,7 @@ impl SnapshotComparePanel {
                     }
                     super::model::KeyIssue::Null { row_index } => format!("NULL key on row {row_index}."),
                 };
-                card = card.child(Label::new(text).text_color(cx.theme().danger));
+                card = card.child(keyed_label(text).text_color(cx.theme().danger));
             }
             card = card.child(
                 Label::new("Saving is blocked until the key is unique and non-NULL on every row.")
@@ -278,7 +280,10 @@ impl SnapshotComparePanel {
             );
         }
         for (index, meta) in self.snapshots.clone().into_iter().enumerate() {
-            list = list.child(self.render_snapshot_row(index, &meta, cx));
+            list = list.child(scoped(
+                ("snapshot-row", index),
+                self.render_snapshot_row(index, &meta, cx),
+            ));
         }
         list
     }
@@ -338,7 +343,7 @@ impl SnapshotComparePanel {
         let mut body = section("Comparison preflight");
         if preflight.is_blocked() {
             for blocker in &preflight.blockers {
-                body = body.child(Label::new(blocker.clone()).text_color(cx.theme().danger));
+                body = body.child(keyed_label(blocker.clone()).text_color(cx.theme().danger));
             }
         } else {
             body = body.child(
@@ -347,7 +352,7 @@ impl SnapshotComparePanel {
             );
         }
         for warning in &preflight.warnings {
-            body = body.child(Label::new(warning.clone()).text_color(cx.theme().warning));
+            body = body.child(keyed_label(warning.clone()).text_color(cx.theme().warning));
         }
         body = body.child(Label::new(format!(
             "Shared columns compared: {}",
@@ -466,7 +471,7 @@ impl SnapshotComparePanel {
                     display_cell(&field.expected),
                     display_cell(&field.actual)
                 );
-                card = card.child(Label::new(text).text_color(if field.changed {
+                card = card.child(keyed_label(text).text_color(if field.changed {
                     cx.theme().warning
                 } else {
                     cx.theme().muted_foreground

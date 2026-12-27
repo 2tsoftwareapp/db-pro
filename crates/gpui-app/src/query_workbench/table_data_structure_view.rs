@@ -1,6 +1,9 @@
 use crate::app::tokens;
+use crate::ui::keyed_label;
 use db_pro_protocol::{UiCheckConstraint, UiTableColumn, UiTableForeignKey, UiTableIndex, UiTableInfo};
 use gpui_kit::component::{label::Label, scroll::ScrollableElement as _, ActiveTheme as _};
+use gpui_kit::InteractiveElement as _;
+use gpui_kit::SharedString;
 use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
 
 use super::{table_data_preview::TableDataPreview, QueryWorkbench};
@@ -61,6 +64,7 @@ fn detail_group(title: &str, entries: Vec<String>, cx: &Context<QueryWorkbench>)
         entries
     };
     div()
+        .id(SharedString::from(title.to_owned()))
         .flex()
         .flex_col()
         .gap_1()
@@ -69,7 +73,7 @@ fn detail_group(title: &str, entries: Vec<String>, cx: &Context<QueryWorkbench>)
             div()
                 .text_size(tokens::text_caption())
                 .text_color(cx.theme().muted_foreground)
-                .child(Label::new(row).text_color(cx.theme().muted_foreground))
+                .child(keyed_label(row).text_color(cx.theme().muted_foreground))
         }))
         .into_any_element()
 }
@@ -137,6 +141,7 @@ fn check_details(constraint: &UiCheckConstraint) -> String {
     }
 }
 
+#[track_caller]
 fn structure_message(message: &str, cx: &Context<QueryWorkbench>) -> AnyElement {
     div()
         .text_color(cx.theme().muted_foreground)

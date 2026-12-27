@@ -1,6 +1,7 @@
 //! Saved task cards, action bar, inline confirmation, and empty states.
 
 use crate::app::tokens;
+use crate::ui::scoped;
 use chrono::{DateTime, Utc};
 use db_pro_core::domain::saved_task::{SavedTask, SavedTaskKind, SavedTaskPayload, SavedTaskRun, SavedTaskRunStatus};
 use db_pro_protocol::UiConnectionSummary;
@@ -32,8 +33,8 @@ impl TasksPanel {
         if tasks.is_empty() {
             list = list.child(self.render_empty_tasks(cx));
         } else {
-            for task in tasks {
-                list = list.child(self.render_task_card(task, now, cx));
+            for (index, task) in tasks.iter().enumerate() {
+                list = list.child(scoped(("task-card", index), self.render_task_card(task, now, cx)));
             }
         }
         list.into_any_element()
