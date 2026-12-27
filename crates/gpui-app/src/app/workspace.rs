@@ -48,6 +48,7 @@ pub(super) struct ConnectionWorkspace {
     pub(super) pending_workbench_intents: Vec<WorkbenchIntent>,
     #[allow(dead_code)] // Consumed by Wave 4B `QueryWorkbench` tab-title/schema/active-index restore.
     pub(super) restored_workspace_hint: Option<SavedConnectionWorkspace>,
+    pub(super) idle: super::idle_reaper::IdleClock,
 }
 
 impl MigrationShell {
@@ -148,6 +149,7 @@ impl MigrationShell {
         let sidebar_collapsed = saved.as_ref().is_some_and(|ws| ws.sidebar_collapsed);
 
         self.workspaces.push(ConnectionWorkspace {
+            idle: super::idle_reaper::IdleClock::starting(std::time::Instant::now()),
             tasks,
             test_check,
             connection,

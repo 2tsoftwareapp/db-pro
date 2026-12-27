@@ -131,7 +131,9 @@ impl QueryWorkbench {
 
     pub(super) fn render_result_footer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let state = self.pager_state(cx)?;
-        let has_more = self.active_tab().selected_pinned_result.is_none() && self.active_tab().query_result_truncated;
+        let has_more = self.active_tab().selected_pinned_result.is_none()
+            && self.active_tab().query_result_truncated
+            && !self.active_tab().result_capped;
         let selected = self
             .active_tab()
             .result_table

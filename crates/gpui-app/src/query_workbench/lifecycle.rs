@@ -2,11 +2,19 @@ use super::QueryWorkbench;
 use gpui_kit::App;
 
 impl QueryWorkbench {
+    /// A statement, export or schema change is using the session right now.
+    pub(crate) fn has_session_work(&self) -> bool {
+        self.tabs.iter().any(|tab| tab.running_request.is_some())
+            || self.export_run.is_some()
+            || self.sidebar.destroy_run.is_some()
+            || self.is_table_design_running()
+    }
+
     pub(crate) fn connection_close_blocker(&self) -> Option<&'static str> {
         if self.tabs.iter().any(|tab| tab.running_request.is_some()) {
             return Some("Wait for running queries to finish before closing this connection.");
         }
-        if self.session_lost_label().is_some() {
+        if self.session_lost_label().is_some() && !self.is_idle_disconnected() {
             return Some("Reconnect and verify the interrupted write before closing this connection.");
         }
         if self.tabs.iter().any(|tab| tab.tx_ledger.has_failed()) {

@@ -253,6 +253,8 @@ enum SettingsUpdate {
     CheckForUpdates { check: bool },
     Editor { font_size: f32, tab_width: u8 },
     PageSize { page_size: u32 },
+    IdleDisconnect { minutes: u32 },
+    ResultMemory { megabytes: u32 },
     Language { language: String },
     Keybindings { overrides: BTreeMap<String, String> },
 }
@@ -270,6 +272,8 @@ impl SettingsUpdate {
                 settings.tab_width = tab_width;
             }
             Self::PageSize { page_size } => settings.page_size = page_size,
+            Self::IdleDisconnect { minutes } => settings.idle_disconnect_minutes = minutes,
+            Self::ResultMemory { megabytes } => settings.result_memory_mb = megabytes,
             Self::Language { language } => settings.language = language,
             Self::Keybindings { overrides } => settings.keybindings = overrides,
         }
@@ -513,6 +517,28 @@ impl SettingsPanel {
             return;
         }
         self.save_settings(SettingsUpdate::CheckForUpdates { check }, "Startup settings saved", cx);
+    }
+
+    pub(in crate::settings) fn set_idle_disconnect(&mut self, minutes: u32, cx: &mut Context<Self>) {
+        if self.loading || self.saving {
+            return;
+        }
+        self.save_settings(
+            SettingsUpdate::IdleDisconnect { minutes },
+            "Connection settings saved",
+            cx,
+        );
+    }
+
+    pub(in crate::settings) fn set_result_memory(&mut self, megabytes: u32, cx: &mut Context<Self>) {
+        if self.loading || self.saving {
+            return;
+        }
+        self.save_settings(
+            SettingsUpdate::ResultMemory { megabytes },
+            "Data grid settings saved",
+            cx,
+        );
     }
 
     /// The check the user asked for, which also says when there is nothing new or no network.

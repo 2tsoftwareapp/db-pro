@@ -233,6 +233,10 @@ pub(crate) struct TestCheckPanel {
 }
 
 impl TestCheckPanel {
+    pub(crate) fn is_busy(&self) -> bool {
+        self.run_request.is_some()
+    }
+
     pub(crate) fn new(bridge: TaskBridgeSender, connection: UiConnectionSummary) -> Self {
         Self {
             bridge,

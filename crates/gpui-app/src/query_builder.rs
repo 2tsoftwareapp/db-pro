@@ -49,6 +49,10 @@ pub(crate) struct QueryBuilderPanel {
 }
 
 impl QueryBuilderPanel {
+    pub(crate) fn is_busy(&self) -> bool {
+        self.run_request.is_some() || self.schema_request.is_some()
+    }
+
     pub(crate) fn new(bridge: TaskBridgeSender, connection: UiConnectionSummary) -> Self {
         Self {
             bridge,

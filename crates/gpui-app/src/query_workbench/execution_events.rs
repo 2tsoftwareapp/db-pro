@@ -326,16 +326,20 @@ impl QueryWorkbench {
         origin: Option<&QueryOrigin>,
     ) -> bool {
         self.settle_output(output, origin);
+        let budget = self.result_memory_budget;
         let tab = self.active_tab_mut();
         tab.running_request = None;
         let has_errors = output.statements.iter().any(|statement| statement.error.is_some());
-        tab.output = Some(Rc::new(output.clone()));
+        let mut kept = output.clone();
+        let capped = budget.and_then(|budget| super::result_budget::cap_rows(&mut kept, budget));
+        tab.result_capped = capped.is_some();
+        tab.output = Some(Rc::new(kept));
         tab.output_request = Some(request_id);
         tab.selected_statement = first_result_statement(output).unwrap_or(0);
         tab.result_table = None;
         tab.result_table_key = None;
-        tab.query_result_truncated = truncated;
-        if !truncated {
+        tab.query_result_truncated = truncated || capped.is_some();
+        if !truncated || capped.is_some() {
             tab.fetch_page_size = None;
         }
         tab.error = None;
@@ -344,6 +348,15 @@ impl QueryWorkbench {
         } else {
             format!("Completed in {} ms", output.total_duration_ms)
         };
+        if let Some(rows) = capped {
+            tab.pending_fetch_all = false;
+            tab.status = format!("{} · showing the first {rows} rows (memory budget)", tab.status);
+            self.push_toast(
+                crate::app::notifications::FeedbackLevel::Warning,
+                "Result memory budget reached",
+                format!("Only the first {rows} rows are kept. Narrow the query, or raise the budget in Settings."),
+            );
+        }
         self.reload_query_history();
         true
     }

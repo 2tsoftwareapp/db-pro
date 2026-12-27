@@ -195,6 +195,12 @@ pub struct Settings {
     /// Ask GitHub for a newer release when the desktop app starts.
     #[serde(default = "default_true")]
     pub check_for_updates: bool,
+    /// Close a database connection nobody has used for this long. 0 never closes one.
+    #[serde(default = "default_idle_disconnect_minutes")]
+    pub idle_disconnect_minutes: u32,
+    /// Memory one query tab may keep for result rows, in MiB. 0 sets no limit.
+    #[serde(default = "default_result_memory_mb")]
+    pub result_memory_mb: u32,
     #[serde(default = "default_editor_font_size")]
     pub editor_font_size: f32,
     #[serde(default = "default_ui_zoom")]
@@ -219,6 +225,14 @@ fn default_true() -> bool {
     true
 }
 
+fn default_idle_disconnect_minutes() -> u32 {
+    15
+}
+
+fn default_result_memory_mb() -> u32 {
+    256
+}
+
 fn default_editor_font_size() -> f32 {
     14.0
 }
@@ -241,6 +255,8 @@ impl Default for Settings {
             confirm_destructive_queries: default_true(),
             restore_tabs_on_startup: default_true(),
             check_for_updates: default_true(),
+            idle_disconnect_minutes: default_idle_disconnect_minutes(),
+            result_memory_mb: default_result_memory_mb(),
             editor_font_size: default_editor_font_size(),
             ui_zoom: default_ui_zoom(),
             tab_width: default_tab_width(),

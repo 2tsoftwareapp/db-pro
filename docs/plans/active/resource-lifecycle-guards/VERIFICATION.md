@@ -1,0 +1,4 @@
+- `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo +nightly fmt --all -- --check`
+- Captures at 1280x800, light and dark: idle-disconnected banner, Settings > General.
+- Not captured: Settings > Data Grid memory presets.
+- Pending: a real idle timeout end to end, PostgreSQL and SQLite.

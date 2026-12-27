@@ -52,6 +52,10 @@ pub(crate) struct SchemaComparePanel {
 }
 
 impl SchemaComparePanel {
+    pub(crate) fn is_busy(&self) -> bool {
+        self.schema_request.is_some()
+    }
+
     pub(crate) fn new(bridge: TaskBridgeSender, connection: UiConnectionSummary) -> Self {
         Self {
             bridge,

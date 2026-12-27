@@ -28,6 +28,8 @@ pub(crate) enum LostKind {
     Dropped,
     /// A commit was in flight when the session ended; the write may have landed.
     InFlight,
+    /// The app closed the session because nobody used it. Nothing was in flight.
+    Idle,
 }
 
 /// A row this write targeted, to re-fetch after reconnecting.
@@ -58,6 +60,9 @@ impl QueryWorkbench {
     /// connection has no verified outcome yet.
     pub(super) fn recovery_run_blocker(&self) -> Option<&'static str> {
         if let Some(lost) = self.session_lost.as_ref() {
+            if lost.kind == LostKind::Idle {
+                return Some("Reconnect before running more statements.");
+            }
             if !lost.verified {
                 return Some(if lost.reconnect_request.is_some() {
                     "Reconnecting — wait for the new session before running more statements."
@@ -103,6 +108,25 @@ impl QueryWorkbench {
         } else {
             lost.reconnect_error = Some("Runtime command channel is closed".to_owned());
         }
+    }
+
+    /// The shell closed this connection's session after `minutes` without use.
+    pub(crate) fn note_idle_disconnect(&mut self, minutes: u64) {
+        self.session_lost = Some(LostSession {
+            kind: LostKind::Idle,
+            message: format!("No activity for {minutes} minutes."),
+            reconnect_request: None,
+            reconnect_error: None,
+            verify: None,
+            verified: false,
+            reconnected: false,
+        });
+    }
+
+    pub(crate) fn is_idle_disconnected(&self) -> bool {
+        self.session_lost
+            .as_ref()
+            .is_some_and(|lost| lost.kind == LostKind::Idle)
     }
 
     pub(super) fn dismiss_session_lost(&mut self) {
@@ -165,6 +189,15 @@ impl QueryWorkbench {
             .is_some_and(|lost| lost.reconnect_request == Some(request_id));
         if !is_ours {
             return false;
+        }
+        if self.is_idle_disconnected() {
+            self.session_lost = None;
+            self.push_toast(
+                crate::app::notifications::FeedbackLevel::Success,
+                "Reconnected",
+                "New session.",
+            );
+            return true;
         }
         if let Some(lost) = &mut self.session_lost {
             lost.reconnect_request = None;

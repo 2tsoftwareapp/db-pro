@@ -1,0 +1,4 @@
+- P2: MongoDB workspaces are never reaped (no reconnect banner).
+- P2: connections with a scheduled task are never reaped.
+- P2: the budget is applied after the driver has fetched the rows, so peak memory is still bounded only by the row limit.
+- P2: a tool that reads an idle-closed connection from another workspace fails with "connection not active" until reconnect.

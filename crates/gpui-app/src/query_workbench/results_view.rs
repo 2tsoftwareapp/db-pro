@@ -289,6 +289,7 @@ impl QueryWorkbench {
         let tab = self.active_tab();
         tab.selected_pinned_result.is_none()
             && tab.query_result_truncated
+            && !tab.result_capped
             && tab.fetchable_query.is_some()
             && tab.running_request.is_none()
     }

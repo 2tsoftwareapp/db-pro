@@ -52,6 +52,7 @@ mod query_failure;
 mod query_origin;
 mod query_toolbar;
 mod recovery;
+mod result_budget;
 mod result_chart;
 mod result_pager;
 mod result_sort;
@@ -312,6 +313,8 @@ pub(crate) struct QueryWorkbench {
     go_to_line_error: Option<String>,
     _go_to_line_subscription: Option<Subscription>,
     pub(super) session_lost: Option<recovery::LostSession>,
+    /// Bytes one tab may keep for result rows; `None` sets no limit.
+    pub(crate) result_memory_budget: Option<usize>,
 }
 
 impl QueryWorkbench {
@@ -415,6 +418,7 @@ impl QueryWorkbench {
             go_to_line_error: None,
             _go_to_line_subscription: None,
             session_lost: None,
+            result_memory_budget: None,
         };
         if workbench.connection.driver != "MongoDB" {
             workbench.reload_saved_queries();

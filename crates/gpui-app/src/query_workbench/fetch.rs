@@ -34,7 +34,11 @@ pub(super) fn needs_fetch_all_confirmation(current_rows: Option<usize>) -> bool 
 impl super::QueryWorkbench {
     pub(super) fn fetch_next_page(&mut self) {
         let tab = self.active_tab();
-        if tab.running_request.is_some() || !tab.query_result_truncated || tab.fetchable_query.is_none() {
+        if tab.running_request.is_some()
+            || !tab.query_result_truncated
+            || tab.result_capped
+            || tab.fetchable_query.is_none()
+        {
             return;
         }
         let rows = tab
@@ -51,7 +55,11 @@ impl super::QueryWorkbench {
 
     pub(super) fn request_fetch_all(&mut self) {
         let tab = self.active_tab_mut();
-        if tab.query_result_truncated && tab.fetchable_query.is_some() && tab.running_request.is_none() {
+        if tab.query_result_truncated
+            && !tab.result_capped
+            && tab.fetchable_query.is_some()
+            && tab.running_request.is_none()
+        {
             let current_rows = tab
                 .output
                 .as_ref()
@@ -73,7 +81,7 @@ impl super::QueryWorkbench {
 
     pub(super) fn confirm_fetch_all(&mut self) {
         let tab = self.active_tab_mut();
-        if !tab.pending_fetch_all || !tab.query_result_truncated || tab.fetchable_query.is_none() {
+        if !tab.pending_fetch_all || !tab.query_result_truncated || tab.result_capped || tab.fetchable_query.is_none() {
             return;
         }
         tab.pending_fetch_all = false;

@@ -491,6 +491,7 @@ impl SettingsPanel {
             group = group.child(self.render_startup_connection_row(connection, settings, cx));
         }
         group = group.child(self.render_update_check(settings, cx));
+        group = group.child(self.render_idle_disconnect(settings.idle_disconnect_minutes, cx));
         group.into_any_element()
     }
 
@@ -519,6 +520,66 @@ impl SettingsPanel {
             rows = rows.child(muted(status.clone(), cx));
         }
         rows.into_any_element()
+    }
+
+    fn render_idle_disconnect(&self, current: u32, cx: &mut Context<Self>) -> AnyElement {
+        let mut presets = div().flex().flex_wrap().items_center().gap_1p5();
+        for minutes in [0, 5, 15, 30, 60] {
+            let label = match minutes {
+                0 => "Never".to_owned(),
+                _ => format!("{minutes} min"),
+            };
+            let button = Button::new(format!("settings-idle-disconnect-{minutes}"))
+                .label(label)
+                .disabled(self.loading || self.saving)
+                .on_click(cx.listener(move |this, _, _, cx| this.set_idle_disconnect(minutes, cx)));
+            presets = presets.child(if current == minutes {
+                button.primary()
+            } else {
+                button.secondary()
+            });
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(Label::new("Disconnect idle connections"))
+            .child(muted(
+                "Closes the server session and SSH tunnel; tabs stay open. A connection with an open transaction is never closed.".to_owned(),
+                cx,
+            ))
+            .child(presets)
+            .into_any_element()
+    }
+
+    fn render_result_memory(&self, current: u32, cx: &mut Context<Self>) -> AnyElement {
+        let mut presets = div().flex().flex_wrap().items_center().gap_1p5();
+        for megabytes in [64, 256, 1024, 0] {
+            let label = match megabytes {
+                0 => "No limit".to_owned(),
+                _ => format!("{megabytes} MB"),
+            };
+            let button = Button::new(format!("settings-result-memory-{megabytes}"))
+                .label(label)
+                .disabled(self.loading || self.saving)
+                .on_click(cx.listener(move |this, _, _, cx| this.set_result_memory(megabytes, cx)));
+            presets = presets.child(if current == megabytes {
+                button.primary()
+            } else {
+                button.secondary()
+            });
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(Label::new("Result memory per query tab"))
+            .child(muted(
+                "Rows past this budget are dropped from the grid, with a warning.".to_owned(),
+                cx,
+            ))
+            .child(presets)
+            .into_any_element()
     }
 
     fn render_data_sharing(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -1044,6 +1105,7 @@ impl SettingsPanel {
                 ),
                 cx,
             ))
+            .child(self.render_result_memory(settings.result_memory_mb, cx))
             .into_any_element()
     }
 

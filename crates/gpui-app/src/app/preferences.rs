@@ -22,6 +22,24 @@ pub(crate) fn page_size(cx: &App) -> u64 {
         .into()
 }
 
+/// `None` when idle connections are never closed.
+pub(crate) fn idle_disconnect_after(cx: &App) -> Option<std::time::Duration> {
+    let minutes = cx.try_global::<AppSettings>().map_or_else(
+        || Settings::default().idle_disconnect_minutes,
+        |settings| settings.0.idle_disconnect_minutes,
+    );
+    (minutes > 0).then(|| std::time::Duration::from_secs(u64::from(minutes) * 60))
+}
+
+/// `None` when result rows have no memory limit.
+pub(crate) fn result_memory_budget(cx: &App) -> Option<usize> {
+    let megabytes = cx.try_global::<AppSettings>().map_or_else(
+        || Settings::default().result_memory_mb,
+        |settings| settings.0.result_memory_mb,
+    );
+    (megabytes > 0).then(|| (megabytes as usize).saturating_mul(1024 * 1024))
+}
+
 /// `DB_PRO_GPUI_THEME` overrides the stored theme for captures and tests.
 pub(super) fn apply_theme(settings: &Settings, cx: &mut App) {
     super::theme::install_brand_themes(settings, cx);

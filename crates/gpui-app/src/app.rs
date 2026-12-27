@@ -18,6 +18,7 @@ mod connection_list_view;
 mod connection_menu;
 pub(crate) mod demo_db;
 pub(crate) mod i18n;
+mod idle_reaper;
 mod islands_explorer;
 mod islands_files;
 mod islands_modals;
@@ -84,6 +85,11 @@ struct MigrationShell {
     active_workspace_id: Option<String>,
     workspace_close_confirmation: Option<String>,
     pending_disconnect: Option<(RequestId, String)>,
+    /// Disconnects the idle reaper sent; their workspaces stay open.
+    idle_disconnects: HashSet<RequestId>,
+    idle_reaper_task: Option<Task<()>>,
+    /// Last key, click, scroll or pointer move in the window.
+    last_input: std::time::Instant,
     workspace_close_error: Option<(String, String)>,
     /// A close refused because work is still running; shown only while that work runs.
     workspace_close_blocked: Option<String>,
@@ -193,6 +199,9 @@ impl MigrationShell {
             active_workspace_id: None,
             workspace_close_confirmation: None,
             pending_disconnect: None,
+            idle_disconnects: HashSet::new(),
+            idle_reaper_task: None,
+            last_input: std::time::Instant::now(),
             workspace_close_error: None,
             workspace_close_blocked: None,
             workspace_close_when_done: None,
@@ -668,6 +677,10 @@ impl Render for MigrationShell {
             .size_full()
             .bg(palette_colors.shell_bg)
             .text_color(cx.theme().foreground)
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.last_input = std::time::Instant::now()))
+            .capture_key_down(cx.listener(|this, _, _, _| this.last_input = std::time::Instant::now()))
+            .on_mouse_move(cx.listener(|this, _, _, _| this.last_input = std::time::Instant::now()))
+            .on_scroll(cx.listener(|this, _, _, _| this.last_input = std::time::Instant::now()))
             .child(self.render_title_bar(cx))
             .child(body)
             .children(editor_modal)

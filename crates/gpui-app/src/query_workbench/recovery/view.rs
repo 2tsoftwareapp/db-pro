@@ -153,6 +153,10 @@ fn lost_session_copy(lost: &LostSession) -> (&'static str, &'static str) {
             "Connection dropped while a commit was in flight.",
             "The session ended before the server could confirm it. Outcome unknown — verify before retrying.",
         ),
+        (LostKind::Idle, _) => (
+            "Disconnected to free an idle session.",
+            "Your tabs and drafts are unchanged. Reconnect to keep working.",
+        ),
         (_, true) => (
             "New session · no statement from before the drop was replayed.",
             "Outcome unknown until verified. Re-fetch the row to see what the server actually holds.",
@@ -166,12 +170,13 @@ fn render_lost_session_status(lost: &LostSession, cx: &mut Context<QueryWorkbenc
         .flex()
         .items_center()
         .gap_2()
-        .child(
-            Tag::warning()
-                .outline()
-                .xsmall()
-                .child(if lost.verified { "Verified" } else { "Outcome unknown" }),
-        )
+        .when(lost.kind != LostKind::Idle, |row| {
+            row.child(Tag::warning().outline().xsmall().child(if lost.verified {
+                "Verified"
+            } else {
+                "Outcome unknown"
+            }))
+        })
         .when(lost.verified, |row| {
             row.child(
                 Button::new("recovery-dismiss")

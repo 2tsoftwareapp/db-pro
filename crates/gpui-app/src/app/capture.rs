@@ -129,6 +129,7 @@ pub(crate) enum CaptureState {
     QueryTransactionFailed,
     QueryConnectionLost,
     QueryNewSession,
+    QueryIdleDisconnected,
     QueryRollbackReview,
     QueryBuilder,
 }
@@ -164,6 +165,7 @@ impl CaptureState {
             "query_transaction_failed" | "query-transaction-failed" => Some(Self::QueryTransactionFailed),
             "query_connection_lost" | "query-connection-lost" => Some(Self::QueryConnectionLost),
             "query_new_session" | "query-new-session" => Some(Self::QueryNewSession),
+            "query_idle_disconnected" | "query-idle-disconnected" => Some(Self::QueryIdleDisconnected),
             "query_rollback_review" | "query-rollback-review" => Some(Self::QueryRollbackReview),
             "er_diagram" | "er-diagram" => Some(Self::ErDiagram),
             "er_diagram_inspector" | "er-diagram-inspector" => Some(Self::ErDiagramInspector),
@@ -656,11 +658,13 @@ impl MigrationShell {
             CaptureState::QueryTransactionFailed
             | CaptureState::QueryConnectionLost
             | CaptureState::QueryNewSession
+            | CaptureState::QueryIdleDisconnected
             | CaptureState::QueryRollbackReview => {
                 query.update(cx, |workbench, _cx| match state {
                     CaptureState::QueryTransactionFailed => workbench.seed_capture_failed_transaction(),
                     CaptureState::QueryConnectionLost => workbench.seed_capture_lost_session(false),
                     CaptureState::QueryNewSession => workbench.seed_capture_lost_session(true),
+                    CaptureState::QueryIdleDisconnected => workbench.note_idle_disconnect(15),
                     _ => workbench.seed_capture_rollback_review(),
                 });
                 self.start_capture_settle(cx);

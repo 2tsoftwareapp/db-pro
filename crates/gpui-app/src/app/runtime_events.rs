@@ -64,7 +64,11 @@ impl MigrationShell {
         let query = ws.query.clone();
         let mongodb = ws.mongodb.clone();
         let pending_sql = query_request_id(event).and_then(|req_id| query.read(cx).pending_sql_for_request(req_id));
-        let mut changed = query.update(cx, |panel, _| panel.on_event(event));
+        let budget = super::preferences::result_memory_budget(cx);
+        let mut changed = query.update(cx, |panel, _| {
+            panel.result_memory_budget = budget;
+            panel.on_event(event)
+        });
         if let Some(sql) = pending_sql {
             if let Some(entry) = build_query_service_log(connection_id, &ws_name, sql, event) {
                 push_bounded_service_log(&mut self.services_log, entry);
@@ -386,6 +390,10 @@ impl MigrationShell {
     }
 
     fn handle_query_failed(&mut self, request_id: RequestId, message: &str, cx: &mut Context<Self>) -> bool {
+        if self.finish_idle_disconnect(request_id) {
+            self.feedback.notify_error("Disconnect failed", message.to_owned());
+            return true;
+        }
         if self.fail_disconnect(request_id, message) {
             self.feedback.notify_error("Disconnect failed", message.to_owned());
             return true;
@@ -477,6 +485,9 @@ impl MigrationShell {
                 self.feedback
                     .notify_success("Demo SQLite ready", "Connecting and seeding sample tables…");
             }
+            return true;
+        }
+        if self.finish_idle_disconnect(request_id) {
             return true;
         }
         if self.finish_disconnect(request_id, operation) {

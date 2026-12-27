@@ -99,6 +99,8 @@ pub(super) struct QueryTab {
     _row_limit_subscription: Subscription,
     pub(super) query_row_limit: Option<u64>,
     pub(super) query_result_truncated: bool,
+    /// Rows were dropped for the memory budget, so fetching more cannot show them.
+    pub(super) result_capped: bool,
     pub(super) fetchable_query: Option<PendingQuery>,
     pub(super) fetch_page_size: Option<u64>,
     pub(super) pending_fetch_all: bool,
@@ -229,6 +231,7 @@ impl QueryTab {
             _row_limit_subscription: row_limit_subscription,
             query_row_limit: Some(200),
             query_result_truncated: false,
+            result_capped: false,
             fetchable_query: None,
             fetch_page_size: None,
             pending_fetch_all: false,
