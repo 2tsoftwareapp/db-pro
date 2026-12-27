@@ -11,6 +11,27 @@ pub(super) fn type_name(logical_type: &LogicalTypeHandle) -> String {
             logical_type.decimal_width(),
             logical_type.decimal_scale()
         ),
+        LogicalTypeId::TimestampS => "TIMESTAMP_S".to_owned(),
+        LogicalTypeId::TimestampMs => "TIMESTAMP_MS".to_owned(),
+        LogicalTypeId::TimestampNs => "TIMESTAMP_NS".to_owned(),
+        LogicalTypeId::List | LogicalTypeId::Array => format!("{}[]", type_name(&logical_type.child(0))),
+        LogicalTypeId::Map => format!(
+            "MAP({}, {})",
+            type_name(&logical_type.child(0)),
+            type_name(&logical_type.child(1))
+        ),
+        LogicalTypeId::Struct => {
+            let fields: Vec<String> = (0..logical_type.num_children())
+                .map(|index| {
+                    format!(
+                        "{} {}",
+                        logical_type.child_name(index),
+                        type_name(&logical_type.child(index))
+                    )
+                })
+                .collect();
+            format!("STRUCT({})", fields.join(", "))
+        }
         id => format!("{id:?}").to_ascii_uppercase(),
     }
 }

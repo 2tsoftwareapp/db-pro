@@ -162,6 +162,7 @@ fn composite_and_wide_integer_types_stay_text() {
         "int4range",
         "int4multirange",
         "Array(Int64)",
+        "STRUCT(a INTEGER, b VARCHAR)",
         "BIGINT UNSIGNED",
         "UNSIGNED BIG INT",
         "UInt64",

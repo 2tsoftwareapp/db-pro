@@ -333,7 +333,8 @@ pub(super) fn mapping_status(entry: &MappingEntry, detail: &UiTableSummary) -> M
     let is_empty_non_text = value.is_empty() && !is_text_like(&column.data_type);
     if is_null_token || is_empty_non_text {
         if !column.nullable {
-            return MappingStatus::NullError(format!("{} is NOT NULL but the sample row is empty", column.name));
+            let found = if is_null_token { "NULL" } else { "empty" };
+            return MappingStatus::NullError(format!("{} is NOT NULL but the sample row is {found}", column.name));
         }
         return MappingStatus::Mapped;
     }
@@ -353,6 +354,8 @@ fn is_text_like(data_type: &str) -> bool {
 }
 
 const INTEGER_TYPE_TOKENS: &[&str] = &[
+    "tinyint",
+    "mediumint",
     "smallint",
     "integer",
     "int",
@@ -370,6 +373,7 @@ const FLOATING_TYPE_TOKENS: &[&str] = &[
     "decimal",
     "real",
     "double precision",
+    "double",
     "float",
     "float4",
     "float8",
@@ -392,12 +396,23 @@ fn base_type_token(data_type: &str) -> String {
 /// substrings: `lowered.contains("int")` previously misfired on `interval`
 /// and `point`, which both contain "int" as a substring but are not numeric.
 fn type_mismatch(data_type: &str, value: &str) -> Option<String> {
-    let base = base_type_token(data_type);
-    if INTEGER_TYPE_TOKENS.contains(&base.as_str()) {
-        if value.parse::<i64>().is_err() {
+    let lowered = base_type_token(data_type);
+    let is_unsigned = data_type.to_ascii_lowercase().contains("unsigned");
+    let base = lowered
+        .trim_end_matches(" zerofill")
+        .trim_end_matches(" unsigned")
+        .trim_end_matches(" signed");
+    if INTEGER_TYPE_TOKENS.contains(&base) {
+        // `BIGINT UNSIGNED` holds values above `i64::MAX`.
+        let parsed = if is_unsigned {
+            value.parse::<u64>().is_ok()
+        } else {
+            value.parse::<i64>().is_ok()
+        };
+        if !parsed {
             return Some(format!("\"{value}\" is not an integer for {data_type}"));
         }
-    } else if FLOATING_TYPE_TOKENS.contains(&base.as_str()) {
+    } else if FLOATING_TYPE_TOKENS.contains(&base) {
         match value.parse::<f64>() {
             Ok(parsed) if parsed.is_finite() => {}
             _ => return Some(format!("\"{value}\" is not a number for {data_type}")),

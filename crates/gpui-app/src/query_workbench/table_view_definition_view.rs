@@ -168,6 +168,7 @@ fn render_generated_ddl_ready(
     cx: &mut Context<QueryWorkbench>,
 ) -> AnyElement {
     let apply_sql = sql.to_owned();
+    let stale = editor.is_plan_stale(cx);
     div()
         .flex()
         .flex_col()
@@ -193,6 +194,14 @@ fn render_generated_ddl_ready(
                 .text_color(cx.theme().foreground)
                 .child(sql.to_owned()),
         )
+        .when(stale, |section| {
+            section.child(
+                div()
+                    .text_size(tokens::text_caption())
+                    .text_color(cx.theme().warning)
+                    .child("SQL modified — click Preview Changes to refresh."),
+            )
+        })
         .when(editor.apply_request.is_none(), |section| {
             section.child(
                 Checkbox::new("view-definition-confirm")
@@ -218,7 +227,7 @@ fn render_generated_ddl_ready(
                 } else {
                     "Review & Apply"
                 })
-                .disabled(read_only || !editor.confirmed || editor.apply_request.is_some())
+                .disabled(read_only || stale || !editor.confirmed || editor.apply_request.is_some())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.apply_view_definition_change(cx);
                     cx.notify();

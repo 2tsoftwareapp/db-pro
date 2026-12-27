@@ -288,3 +288,49 @@ async fn a_failed_transaction_reports_the_statement_and_keeps_earlier_results() 
         .expect("count");
     assert_eq!(count.rows[0].0[0], CellValue::Int64(0));
 }
+
+#[tokio::test]
+async fn nested_and_precise_timestamp_columns_use_duckdb_type_names() {
+    let connector = DuckDbConnector::new();
+    let handle = connector.connect(&memory_config(), "").await.expect("connect");
+
+    let result = connector
+        .query(
+            &handle,
+            "SELECT [1, 2] AS l, {'a': 1, 'b': 'x'} AS s, MAP {'k': 1} AS m, \
+             TIMESTAMP_S '2024-01-01 00:00:00' AS ts",
+            &[],
+        )
+        .await
+        .expect("query");
+
+    let types: Vec<&str> = result.columns.iter().map(|column| column.data_type.as_str()).collect();
+    assert_eq!(
+        types,
+        [
+            "INTEGER[]",
+            "STRUCT(a INTEGER, b VARCHAR)",
+            "MAP(VARCHAR, INTEGER)",
+            "TIMESTAMP_S"
+        ]
+    );
+}
+
+#[test]
+fn a_failed_commit_is_reported_as_rolled_back() {
+    let first = Connection::open_in_memory().expect("open");
+    first
+        .execute_batch("CREATE TABLE t (id INTEGER PRIMARY KEY)")
+        .expect("create");
+    let second = first.try_clone().expect("clone");
+    first
+        .execute_batch("BEGIN TRANSACTION; INSERT INTO t VALUES (1)")
+        .expect("insert in the open transaction");
+    second
+        .execute_batch("INSERT INTO t VALUES (1)")
+        .expect("concurrent insert");
+
+    first.execute_batch("COMMIT").expect_err("duplicate key at commit");
+
+    assert_eq!(commit_failure_outcome(&first), TransactionFailureOutcome::RolledBack);
+}

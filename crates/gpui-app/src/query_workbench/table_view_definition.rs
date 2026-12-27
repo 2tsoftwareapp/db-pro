@@ -28,6 +28,10 @@ pub(super) struct ViewDefinitionEditor {
     pub(super) apply_error: Option<String>,
 }
 
+fn is_stale_source(planned: Option<&str>, current: &str) -> bool {
+    planned.is_some_and(|planned| planned != current)
+}
+
 impl ViewDefinitionEditor {
     fn new(sql: &str, materialized: bool, driver: &str, window: &mut Window, cx: &mut Context<QueryWorkbench>) -> Self {
         let dialect = SqlSyntaxDialect::from_driver_name(driver);
@@ -56,6 +60,11 @@ impl ViewDefinitionEditor {
 
     fn sql(&self, cx: &App) -> String {
         self.editor.read(cx).value().to_string()
+    }
+
+    /// A plan exists but the editor text no longer matches what produced it.
+    pub(super) fn is_plan_stale(&self, cx: &App) -> bool {
+        is_stale_source(self.planned_source_sql.as_deref(), &self.sql(cx))
     }
 }
 
@@ -160,6 +169,7 @@ impl QueryWorkbench {
                 editor.plan = Some(plan);
                 editor.planned_source_sql = Some(source_sql);
                 editor.confirmed = false;
+                editor.apply_error = None;
             }
         }
     }
@@ -190,7 +200,7 @@ impl QueryWorkbench {
         if !editor.confirmed || editor.apply_request.is_some() {
             return;
         }
-        if editor.planned_source_sql.as_deref() != Some(editor.sql(cx).as_str()) {
+        if editor.is_plan_stale(cx) {
             if let Some(preview) = &mut self.table_preview {
                 if let Some(editor) = &mut preview.view_definition {
                     editor.plan = None;
