@@ -235,7 +235,7 @@ async fn scan_cancels_cleanly_when_the_future_is_dropped() {
     let handle = connector.connect(&config, "").await.expect("connect");
 
     let scanning = std::sync::Arc::clone(&connector);
-    let handle_for_scan = handle.clone();
+    let handle_for_scan = handle;
     let task = tokio::spawn(async move { scanning.scan(&handle_for_scan, 0, "*", 10).await });
     task.abort();
     let outcome = task.await;
@@ -248,4 +248,51 @@ async fn scan_cancels_cleanly_when_the_future_is_dropped() {
         .scan(&handle, 0, "*", 10)
         .await
         .expect("connection still healthy");
+}
+
+#[tokio::test]
+async fn previews_collections_that_hold_non_utf8_bytes() {
+    let config = require_fixture!();
+    let connector = RedisConnector::new();
+    let handle = connector.connect(&config, "").await.expect("connect");
+    let prefix = format!("dbpro:test:{}", uuid::Uuid::new_v4().simple());
+    let mut raw = connector.client(&handle).expect("active client").connection;
+    let binary: &[u8] = &[0xff, 0xfe];
+
+    for (suffix, command, extra) in [
+        ("hash", "HSET", Some("field")),
+        ("list", "RPUSH", None),
+        ("set", "SADD", None),
+        ("zset", "ZADD", Some("1")),
+    ] {
+        let key = format!("{prefix}:{suffix}");
+        let mut seed = redis::cmd(command);
+        seed.arg(&key);
+        if let Some(extra) = extra {
+            seed.arg(extra);
+        }
+        let _: () = seed.arg(binary).query_async(&mut raw).await.expect("seed");
+
+        let preview = connector.preview_value(&handle, &key).await.expect(command);
+        assert!(preview.contains('\u{fffd}'), "{command}: {preview}");
+
+        let _: () = redis::cmd("DEL")
+            .arg(&key)
+            .query_async(&mut raw)
+            .await
+            .expect("cleanup");
+    }
+}
+
+#[tokio::test]
+async fn a_padded_command_name_runs_as_the_command_that_was_authorized() {
+    let config = require_fixture!();
+    let connector = RedisConnector::new();
+    let handle = connector.connect(&config, "").await.expect("connect");
+
+    let reply = connector
+        .execute_command(&handle, ConnectionEnvironment::Local, false, &[" PING ".to_owned()])
+        .await
+        .expect("trimmed name runs");
+    assert!(reply.contains("PONG"), "{reply}");
 }
