@@ -79,3 +79,37 @@ fn retention_deletes_the_oldest_files_once_the_total_size_cap_is_exceeded() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn redaction_keeps_the_context_that_follows_a_secret() {
+    for (line, expected) in [
+        ("password=foo host=db.local", "password=[REDACTED] host=db.local"),
+        ("Password=my pass;User Id=sa", "Password=[REDACTED];User Id=sa"),
+        ("?token=abc&sslmode=require", "?token=[REDACTED]&sslmode=require"),
+        ("password='a b' port=5432", "password='[REDACTED]' port=5432"),
+        (
+            "Authorization: Bearer abc.def for user 7",
+            "Authorization: Bearer [REDACTED] for user 7",
+        ),
+        (
+            r#"{"password":"s3\"cret","host":"db"}"#,
+            r#"{"password":"[REDACTED]","host":"db"}"#,
+        ),
+    ] {
+        assert_eq!(redact(line), expected);
+    }
+}
+
+#[test]
+fn redaction_does_not_leak_the_tail_of_an_unquoted_secret() {
+    for line in [
+        "password=hunter two",
+        "password=ab;cd&ef",
+        "password=\"unterminated tail",
+    ] {
+        let redacted = redact(line);
+        for leaked in ["two", "cd", "ef", "tail"] {
+            assert!(!redacted.contains(leaked), "{redacted}");
+        }
+    }
+}

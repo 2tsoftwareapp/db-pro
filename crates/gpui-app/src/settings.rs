@@ -824,13 +824,19 @@ impl SettingsPanel {
                 .add_filter("Zip archive", &["zip"])
                 .save_file()
                 .await;
-            let result = file.map(|file| {
-                let path = file.path().to_path_buf();
-                let data_dir = db_pro_runtime::resolve_data_dir();
-                db_pro_runtime::build_diagnostics_bundle(&data_dir, &path, env!("CARGO_PKG_VERSION"))
-                    .map(|()| path)
-                    .map_err(|error| error.to_string())
-            });
+            let result = match file {
+                Some(file) => {
+                    let path = file.path().to_path_buf();
+                    let export = cx.background_executor().spawn(async move {
+                        let data_dir = db_pro_runtime::resolve_data_dir();
+                        db_pro_runtime::build_diagnostics_bundle(&data_dir, &path, env!("CARGO_PKG_VERSION"))
+                            .map(|()| path)
+                            .map_err(|error| error.to_string())
+                    });
+                    Some(export.await)
+                }
+                None => None,
+            };
             let _ = this.update(cx, |this, cx| {
                 this.diagnostics_export_in_progress = false;
                 match result {

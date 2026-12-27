@@ -154,6 +154,10 @@ fn init_tracing(data_dir: &std::path::Path) -> Option<db_pro_runtime::LoggingGua
                 "warning: could not start file logging under {}: {error}",
                 data_dir.display()
             );
+            // Keep runtime logs visible on the console without the file layer.
+            let _ = tracing_subscriber::fmt()
+                .with_env_filter(tracing_subscriber::EnvFilter::new(&filter))
+                .try_init();
             None
         }
     }

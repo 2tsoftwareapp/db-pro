@@ -38,9 +38,13 @@ pub fn build_diagnostics_bundle(
     let options = SimpleFileOptions::default();
 
     zip.start_file("diagnostics.json", options)?;
-    zip.write_all(diagnostics_metadata_json(app_version).as_bytes())
+    zip.write_all(diagnostics_metadata_json(app_version)?.as_bytes())
         .map_err(DiagnosticsBundleError::Write)?;
 
+    // The user may save the bundle inside `logs/`; it must not be copied into itself.
+    let bundle_canonical = bundle_path
+        .canonicalize()
+        .map_err(DiagnosticsBundleError::CreateBundle)?;
     let log_dir = data_dir.join(LOG_DIR_NAME);
     if log_dir.is_dir() {
         for entry in fs::read_dir(&log_dir).map_err(DiagnosticsBundleError::ReadLogs)? {
@@ -48,9 +52,13 @@ pub fn build_diagnostics_bundle(
             if !entry.file_type().map_err(DiagnosticsBundleError::ReadLogs)?.is_file() {
                 continue;
             }
-            let contents = fs::read(entry.path()).map_err(DiagnosticsBundleError::ReadLogs)?;
+            let path = entry.path();
+            if path.canonicalize().map_err(DiagnosticsBundleError::ReadLogs)? == bundle_canonical {
+                continue;
+            }
+            let mut log = fs::File::open(path).map_err(DiagnosticsBundleError::ReadLogs)?;
             zip.start_file(format!("logs/{}", entry.file_name().to_string_lossy()), options)?;
-            zip.write_all(&contents).map_err(DiagnosticsBundleError::Write)?;
+            io::copy(&mut log, &mut zip).map_err(DiagnosticsBundleError::Write)?;
         }
     }
 
@@ -58,14 +66,14 @@ pub fn build_diagnostics_bundle(
     Ok(())
 }
 
-fn diagnostics_metadata_json(app_version: &str) -> String {
-    format!(
-        "{{\n  \"app_version\": \"{}\",\n  \"os\": \"{}\",\n  \"arch\": \"{}\",\n  \"generated_at\": \"{}\"\n}}\n",
-        app_version,
-        std::env::consts::OS,
-        std::env::consts::ARCH,
-        chrono::Utc::now().to_rfc3339(),
-    )
+fn diagnostics_metadata_json(app_version: &str) -> Result<String, DiagnosticsBundleError> {
+    serde_json::to_string_pretty(&serde_json::json!({
+        "app_version": app_version,
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "generated_at": chrono::Utc::now().to_rfc3339(),
+    }))
+    .map_err(|error| DiagnosticsBundleError::Write(error.into()))
 }
 
 #[cfg(test)]

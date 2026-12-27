@@ -123,26 +123,93 @@ impl<W: Write> Write for RedactingWriter<W> {
 /// pairs whose key names a password, token, secret, passphrase, or API key.
 fn redact(line: &str) -> String {
     let uri_redacted = uri_credential_pattern().replace_all(line, "$scheme$user:[REDACTED]@");
-    key_value_pattern()
-        .replace_all(&uri_redacted, "$key$sep[REDACTED]$closing_quote")
-        .into_owned()
+    redact_key_values(&uri_redacted)
+}
+
+/// Replaces the value after every secret-looking key, leaving the rest of the line.
+fn redact_key_values(line: &str) -> String {
+    let mut redacted = String::with_capacity(line.len());
+    let mut copied = 0;
+    for key in key_pattern().find_iter(line) {
+        // A key name inside an already redacted value is part of that secret.
+        if key.start() < copied {
+            continue;
+        }
+        let Some(value) = secret_value(&line[key.end()..]) else {
+            continue;
+        };
+        redacted.push_str(&line[copied..key.end() + value.start]);
+        redacted.push_str("[REDACTED]");
+        copied = key.end() + value.end;
+    }
+    redacted.push_str(&line[copied..]);
+    redacted
+}
+
+/// The byte range of the secret at the start of `rest`, the text following a key's separator.
+fn secret_value(rest: &str) -> Option<std::ops::Range<usize>> {
+    if let Some(found) = quoted_value_pattern().captures(rest) {
+        return found
+            .name("double")
+            .or_else(|| found.name("single"))
+            .map(|value| value.range());
+    }
+    if let Some(token) = auth_scheme_pattern()
+        .captures(rest)
+        .and_then(|found| found.name("token"))
+    {
+        return Some(token.range());
+    }
+    // An unquoted value may contain spaces, so it only ends at a hard delimiter or where the
+    // next `key=value` pair starts.
+    let start = usize::from(rest.starts_with(['"', '\'']));
+    let value = &rest[start..];
+    let mut end = value.find(['"', ',', '}', '\n', '\r']).unwrap_or(value.len());
+    if let Some(next_pair) = next_pair_pattern().find(&value[..end]) {
+        end = next_pair.start();
+    }
+    let end = value[..end].trim_end().len();
+    (end > 0).then_some(start..start + end)
+}
+
+fn static_regex<'a>(cell: &'a OnceLock<Regex>, pattern: &str) -> &'a Regex {
+    cell.get_or_init(|| Regex::new(pattern).expect("valid regex"))
+}
+
+fn key_pattern() -> &'static Regex {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    static_regex(
+        &PATTERN,
+        concat!(
+            r#"(?i)(?:password|passwd|passphrase|secret|api[_-]?key|access[_-]?key|token|authorization)"#,
+            // The optional quote covers JSON keys: `"password": "..."`.
+            r#"["']?\s*[:=]\s*"#,
+        ),
+    )
+}
+
+fn quoted_value_pattern() -> &'static Regex {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    static_regex(
+        &PATTERN,
+        r#"^(?:"(?P<double>(?:\\.|[^"\\\n])+)"|'(?P<single>(?:\\.|[^'\\\n])+)')"#,
+    )
+}
+
+fn auth_scheme_pattern() -> &'static Regex {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    static_regex(&PATTERN, r#"(?i)^["']?(?:bearer|basic)[ \t]+(?P<token>[^\s"',;}]+)"#)
+}
+
+fn next_pair_pattern() -> &'static Regex {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    static_regex(&PATTERN, r"(?:\s+|\s*[;&]\s*)[A-Za-z_][\w.-]*(?: Id)?=")
 }
 
 fn uri_credential_pattern() -> &'static Regex {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
     PATTERN.get_or_init(|| {
         Regex::new(r"(?P<scheme>[a-zA-Z][\w+.-]*://)(?P<user>[^:/@\s]+):[^@\s]+@").expect("valid regex")
-    })
-}
-
-fn key_value_pattern() -> &'static Regex {
-    static PATTERN: OnceLock<Regex> = OnceLock::new();
-    PATTERN.get_or_init(|| {
-        Regex::new(concat!(
-            r#"(?i)(?P<key>password|passwd|passphrase|secret|api[_-]?key|access[_-]?key|token|authorization)"#,
-            r#"(?P<sep>\s*[:=]\s*"?)[^"\n,}]+(?P<closing_quote>"?)"#,
-        ))
-        .expect("valid regex")
     })
 }
 
