@@ -36,7 +36,7 @@ if [[ ! -d "${artifacts_dir}" ]]; then
     exit 1
 fi
 
-# Release artifacts in a stable sorted order.
+# Release artifacts in a stable fixed order.
 archives=(
     "db-pro-v${version}.cdx.json"
     "db-pro-v${version}-linux-x86_64.AppImage"
