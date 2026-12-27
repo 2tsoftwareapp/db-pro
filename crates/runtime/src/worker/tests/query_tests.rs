@@ -29,10 +29,10 @@ async fn a_cancelled_run_gets_time_to_report_how_it_ended() {
     assert_eq!(run_until_cancelled(std::future::pending::<()>(), cancelled).await, None);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_failed_cancel_keeps_waiting_for_the_run_instead_of_giving_up_early() {
-    // The sender is dropped without sending, as `cancel_query` does when the driver rejects
-    // the cancel: the run must not be cut short by `CANCEL_SETTLE_TIME` just because of that.
+    // The sender is dropped without sending: the run must not be cut short by
+    // `CANCEL_SETTLE_TIME` just because of that.
     let (cancel, cancelled) = oneshot::channel();
     drop(cancel);
     let run = async {
@@ -174,6 +174,30 @@ async fn history_keeps_a_stopped_query_and_leaves_out_the_apps_own() {
 
 fn temp_data_dir() -> std::path::PathBuf {
     std::env::temp_dir().join(format!("db-pro-history-{}", uuid::Uuid::new_v4()))
+}
+
+#[tokio::test]
+async fn a_refused_cancel_can_be_retried() {
+    let data_dir = temp_data_dir();
+    let runtime = DbProRuntime::new(&data_dir).await.expect("runtime should start");
+    let (event_tx, mut events) = mpsc::channel(4);
+    let (completion_tx, _completions) = mpsc::channel(1);
+    let worker = Worker::new(runtime, event_tx, completion_tx);
+    let request_id = RuntimeRequestId(1);
+    let run = QueryRun::new(QuerySource::Editor);
+    // No such active connection, so the driver refuses the cancel.
+    let inactive = db_pro_core::domain::connection::ConnectionId::new().to_string();
+    let _cancelled = worker.register_query_cancellation(request_id, &inactive, &run);
+
+    for _attempt in 0..2 {
+        worker.cancel_query(request_id).await;
+        next(&mut events, |event| {
+            matches!(event, RuntimeEvent::Failed { .. }).then_some(())
+        })
+        .await;
+        assert!(!run.is_cancel_requested());
+    }
+    std::fs::remove_dir_all(&data_dir).expect("test data should be removed");
 }
 
 #[test]

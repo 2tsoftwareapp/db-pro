@@ -82,9 +82,9 @@ async fn run_until_cancelled<T>(
         result = &mut run => return Some(result),
         signal = cancelled => {
             if signal.is_err() {
-                // The driver rejected the cancel, or the sender was dropped without ever
-                // confirming one: the statement is still running normally, so keep waiting
-                // for it instead of entering the short post-cancel grace period below.
+                // The sender was dropped without confirming a cancel: the statement is still
+                // running normally, so keep waiting for it instead of entering the short
+                // post-cancel grace period below.
                 return Some(run.await);
             }
         }
@@ -277,17 +277,19 @@ impl Worker {
             session_id,
         } = args;
         let query_api = self.runtime.query_api();
-        let cancel_rx =
-            self.register_query_cancellation(request_id, &connection_id, &QueryRun::new(QuerySource::Editor));
+        let run = QueryRun::new(QuerySource::Editor);
+        let cancel_rx = self.register_query_cancellation(request_id, &connection_id, &run);
         let event_tx = self.event_tx.clone();
         let query_cancellations = Arc::clone(&self.query_cancellations);
         tokio::spawn(async move {
-            let result = tokio::select! {
-                result = with_query_session(
-                    session_id.as_deref(),
-                    query_api.explain(&connection_id, &sql, &params, analyze, schema.as_deref()),
-                ) => result,
-                _ = cancel_rx => Err(DbError::QueryCancelled.into()),
+            let explain = with_query_session(
+                session_id.as_deref(),
+                query_api.explain(&connection_id, &sql, &params, analyze, schema.as_deref()),
+            );
+            let result = match run_until_cancelled(explain, cancel_rx).await {
+                Some(Err(_)) if run.is_cancel_requested() => Err(DbError::QueryCancelled.into()),
+                Some(result) => result,
+                None => Err(DbError::QueryCancelled.into()),
             };
             let event = match result {
                 Ok(plan) => match serde_json::to_string_pretty(&plan) {
@@ -311,36 +313,44 @@ impl Worker {
         });
     }
 
+    /// The request stays registered until the database accepts the cancel, so a transient
+    /// refusal can be retried.
     pub(super) async fn cancel_query(&self, request_id: RuntimeRequestId) {
-        let query_cancellation = self
+        let Some((run, query_api, connection_id)) = self
             .query_cancellations
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&request_id);
-        if let Some(query_cancellation) = query_cancellation {
-            query_cancellation.run.request_cancel();
-            match query_cancellation
-                .query_api
-                .cancel(&query_cancellation.connection_id)
-                .await
-            {
-                Ok(()) => {
-                    let _ = query_cancellation.sender.send(());
+            .get(&request_id)
+            .map(|entry| (entry.run.clone(), entry.query_api.clone(), entry.connection_id.clone()))
+        else {
+            return;
+        };
+        run.request_cancel();
+        match query_api.cancel(&connection_id).await {
+            Ok(()) => {
+                let accepted = self
+                    .query_cancellations
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .remove(&request_id);
+                if let Some(accepted) = accepted {
+                    let _ = accepted.sender.send(());
                 }
-                Err(error) => {
-                    tracing::warn!(
-                        request_id = request_id.0,
-                        code = %error.code,
-                        "query cancellation was not applied"
-                    );
-                    let _ = self
-                        .event_tx
-                        .send(RuntimeEvent::Failed {
-                            request_id,
-                            message: format!("query cancellation failed: {}", error.message),
-                        })
-                        .await;
-                }
+            }
+            Err(error) => {
+                run.withdraw_cancel();
+                tracing::warn!(
+                    request_id = request_id.0,
+                    code = %error.code,
+                    "query cancellation was not applied"
+                );
+                let _ = self
+                    .event_tx
+                    .send(RuntimeEvent::Failed {
+                        request_id,
+                        message: format!("query cancellation failed: {}", error.message),
+                    })
+                    .await;
             }
         }
     }

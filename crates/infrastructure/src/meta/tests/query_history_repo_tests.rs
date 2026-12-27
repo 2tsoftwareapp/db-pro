@@ -118,3 +118,53 @@ fn an_entry_is_dated_by_its_start() {
     assert_eq!(super::started_at(ended, 400_000).timestamp(), 600);
     assert_eq!(super::started_at(ended, u64::MAX), ended);
 }
+
+#[tokio::test]
+async fn list_returns_only_user_runs_and_applies_the_limit_after_filtering() {
+    use crate::meta::migration::migrate;
+    use crate::meta::schema::SCHEMA;
+    use crate::sqlite::actor::SqliteActor;
+    use db_pro_core::domain::connection::ConnectionId;
+    use db_pro_core::domain::history::{QueryHistoryStatus, QuerySource};
+    use db_pro_core::ports::{NewQueryHistory, QueryHistoryRepository};
+
+    let handle = SqliteActor::spawn(":memory:").unwrap();
+    handle.execute_statement(SCHEMA.into()).await.unwrap();
+    migrate(&handle).await.unwrap();
+    let store = super::SQLiteMetaStore::from_handle(handle);
+    let connection_id = ConnectionId::new();
+
+    let sources: Vec<Option<QuerySource>> = std::iter::once(None)
+        .chain(QuerySource::ALL.into_iter().map(Some))
+        .collect();
+    for source in &sources {
+        store
+            .save(NewQueryHistory {
+                connection_id: &connection_id,
+                sql: source.map_or("unknown", QuerySource::as_str),
+                result: None,
+                status: QueryHistoryStatus::Success,
+                database: None,
+                schema: None,
+                error_message: None,
+                sqlstate: None,
+                source: *source,
+            })
+            .await
+            .unwrap();
+    }
+
+    let mut expected: Vec<&str> = sources
+        .iter()
+        .filter(|source| source.is_none_or(QuerySource::is_user_run))
+        .map(|source| source.map_or("unknown", QuerySource::as_str))
+        .collect();
+    expected.sort_unstable();
+    assert!(expected.len() < sources.len(), "some source must be hidden");
+
+    let limit = u32::try_from(expected.len()).unwrap();
+    let entries = store.list(&connection_id, limit).await.unwrap();
+    let mut listed: Vec<&str> = entries.iter().map(|entry| entry.sql.as_str()).collect();
+    listed.sort_unstable();
+    assert_eq!(listed, expected);
+}
