@@ -1,4 +1,4 @@
-use std::io::Read;
+use std::io::{IsTerminal, Read};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -9,7 +9,7 @@ use db_pro_runtime::DbProRuntime;
 
 use crate::connection_lookup;
 use crate::exit_code::{report, CliExitCode};
-use crate::output::{render_query_result, OutputFormat};
+use crate::output::{render_query_result, write_stdout, OutputFormat};
 
 #[derive(Args)]
 pub struct QueryArgs {
@@ -48,10 +48,7 @@ pub async fn run(app: &DbProRuntime, args: QueryArgs) -> ExitCode {
 
     let found = match connection_lookup::resolve(app, &args.connection).await {
         Ok(found) => found,
-        Err(message) => {
-            eprintln!("error: {message}");
-            return CliExitCode::Usage.into();
-        }
+        Err(error) => return error.report(),
     };
 
     if let Some(code) = production_write_block(&found, &sql, args.allow_write) {
@@ -71,13 +68,7 @@ pub async fn run(app: &DbProRuntime, args: QueryArgs) -> ExitCode {
     };
 
     match result {
-        Ok(result) => match render_query_result(&result, args.format) {
-            Ok(()) => CliExitCode::Success.into(),
-            Err(error) => {
-                eprintln!("error: failed to write output: {error}");
-                CliExitCode::Internal.into()
-            }
-        },
+        Ok(result) => write_stdout(|out| render_query_result(out, &result, args.format)),
         Err(error) => report(&error),
     }
 }
@@ -128,6 +119,9 @@ fn read_sql(args: &QueryArgs) -> Result<String, String> {
     }
     if let Some(path) = &args.file {
         return std::fs::read_to_string(path).map_err(|error| format!("failed to read {}: {error}", path.display()));
+    }
+    if std::io::stdin().is_terminal() {
+        return Err("no SQL given (use --sql, --file, or pipe it on stdin)".to_owned());
     }
     let mut sql = String::new();
     std::io::stdin()

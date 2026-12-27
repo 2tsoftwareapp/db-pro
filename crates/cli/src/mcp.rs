@@ -37,10 +37,7 @@ pub struct McpArgs {
 pub async fn run(app: &DbProRuntime, args: McpArgs) -> ExitCode {
     let found = match connection_lookup::resolve(app, &args.connection).await {
         Ok(found) => found,
-        Err(message) => {
-            eprintln!("error: {message}");
-            return CliExitCode::Usage.into();
-        }
+        Err(error) => return error.report(),
     };
     let connection_id = found.id.to_string();
     if let Err(error) = app.connection_api().connect(&connection_id).await {
