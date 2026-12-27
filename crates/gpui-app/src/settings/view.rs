@@ -14,7 +14,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    div, px, AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window,
 };
 
@@ -858,6 +858,7 @@ impl SettingsPanel {
 
     fn render_policy_enforced_row(&self, title: String, description: String, cx: &Context<Self>) -> AnyElement {
         div()
+            .id(SharedString::from(title.clone()))
             .flex()
             .items_center()
             .justify_between()
@@ -1156,6 +1157,7 @@ impl SettingsPanel {
         cx: &Context<Self>,
     ) -> AnyElement {
         div()
+            .id(id)
             .flex()
             .w_full()
             .items_center()
@@ -1189,14 +1191,21 @@ impl SettingsPanel {
     }
 }
 
+/// A label for a shared helper: `Label::new` takes its id from the calling line, so every
+/// label a helper builds would share one, which panics debug builds under assistive technology.
+fn keyed_label(text: String) -> Label {
+    let text = SharedString::from(text);
+    Label::new(text.clone()).id(text)
+}
+
 fn labeled_field(label: String, field: AnyElement) -> gpui_kit::Div {
-    div().flex().flex_col().gap_1().child(Label::new(label)).child(field)
+    div().flex().flex_col().gap_1().child(keyed_label(label)).child(field)
 }
 
 fn muted(text: String, cx: &Context<SettingsPanel>) -> AnyElement {
     div()
         .text_size(tokens::text_caption())
         .text_color(cx.theme().muted_foreground)
-        .child(Label::new(text).text_color(cx.theme().muted_foreground))
+        .child(keyed_label(text).text_color(cx.theme().muted_foreground))
         .into_any_element()
 }
