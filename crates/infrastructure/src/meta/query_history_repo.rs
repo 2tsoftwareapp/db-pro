@@ -61,8 +61,8 @@ impl QueryHistoryRepository for SQLiteMetaStore {
         let rows = self
             .actor
             .raw_query(
-                // cc-scan:allow LINE_TOO_LONG — literal must not wrap
                 format!(
+                    // cc-scan:allow LINE_TOO_LONG — literal must not wrap
                     "SELECT id, connection_id, sql, executed_at, duration_ms, row_count, database, schema, success, error_message, status, sqlstate, source FROM query_history WHERE connection_id = ?1{hidden_filter} ORDER BY executed_at DESC LIMIT ?2"
                 ),
                 params,

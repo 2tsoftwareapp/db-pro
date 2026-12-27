@@ -33,6 +33,11 @@ impl QueryRun {
         self.cancel_requested.store(true, Ordering::SeqCst);
     }
 
+    /// The database refused the cancel: the statement runs on, and a later failure is its own.
+    pub fn withdraw_cancel(&self) {
+        self.cancel_requested.store(false, Ordering::SeqCst);
+    }
+
     pub fn is_cancel_requested(&self) -> bool {
         self.cancel_requested.load(Ordering::SeqCst)
     }
