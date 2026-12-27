@@ -91,29 +91,29 @@ pub fn latest_backup(meta_path: &Path) -> Result<Option<PathBuf>, DbError> {
     Ok(backups(meta_path)?.pop())
 }
 
-/// Puts `backup` in place of `meta.db`. The damaged file and its journals are renamed, not
-/// removed; the returned path is where the database went.
+/// Puts `backup` in place of `meta.db`. The damaged file and its journals are kept; the
+/// returned path is where the database went.
+///
+/// `meta.db` exists at every step: a missing one would be replaced by an empty database at the
+/// next start.
 pub fn restore(meta_path: &Path, backup: &Path) -> Result<PathBuf, DbError> {
     let staged = meta_path.with_extension("restoring");
     fs::copy(backup, &staged).map_err(|error| io_error("copy", backup, &error))?;
     let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%S%3fZ");
-    let aside = |suffix: &str| {
-        (
-            sibling(meta_path, suffix),
-            sibling(meta_path, &format!(".damaged-{stamp}{suffix}")),
-        )
-    };
+    let aside = sibling(meta_path, &format!(".damaged-{stamp}"));
+    fs::copy(meta_path, &aside).map_err(|error| io_error("copy", meta_path, &error))?;
     // A journal left beside the restored file would be replayed into it.
-    for suffix in ["-wal", "-shm", "-journal", ""] {
-        let (from, to) = aside(suffix);
-        match fs::rename(&from, &to) {
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let from = sibling(meta_path, suffix);
+        match fs::rename(&from, sibling(&aside, suffix)) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(io_error("rename", &from, &error)),
         }
     }
+    // Replaces the damaged file in one step.
     fs::rename(&staged, meta_path).map_err(|error| io_error("restore", meta_path, &error))?;
-    Ok(aside("").1)
+    Ok(aside)
 }
 
 /// Oldest first: the file names start with the time of the backup.
