@@ -1,0 +1,4 @@
+# Read by `cargo audit` in CI. Keep in step with the ignore list in deny.toml.
+[advisories]
+# zbus 5.19 (Linux only), pinned through gpui-kit; no patched 5.x release exists.
+ignore = ["RUSTSEC-2026-0724"]

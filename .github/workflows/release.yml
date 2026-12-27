@@ -642,6 +642,27 @@ jobs:
           ls -l dist
           bash scripts/release/write-checksums.sh "${APP_VERSION}" dist dist/SHA256SUMS.txt
 
+      - name: Install cargo-cyclonedx
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-cyclonedx
+
+      - name: Generate the SBOM of the desktop app
+        env:
+          APP_VERSION: ${{ needs.resolve.outputs.app_version }}
+        run: |
+          set -euo pipefail
+          cargo cyclonedx --format json --target all
+          cp crates/gpui-app/db-pro-gpui.cdx.json "dist/db-pro-v${APP_VERSION}.cdx.json"
+
+      - name: Upload SBOM
+        uses: actions/upload-artifact@v4
+        with:
+          name: db-pro-sbom-v${{ needs.resolve.outputs.app_version }}
+          path: dist/db-pro-v${{ needs.resolve.outputs.app_version }}.cdx.json
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Upload SHA256SUMS.txt
         uses: actions/upload-artifact@v4
         with:
