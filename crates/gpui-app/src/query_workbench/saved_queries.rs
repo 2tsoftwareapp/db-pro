@@ -16,7 +16,7 @@ impl QueryWorkbench {
         }
         match event {
             UiEvent::SavedQueriesLoaded { request_id, queries } => self.apply_saved_queries(request_id, queries),
-            UiEvent::QuerySaved { request_id, .. } => self.apply_query_saved(request_id),
+            UiEvent::QuerySaved { request_id, query } => self.apply_query_saved(request_id, &query.id),
             UiEvent::OperationCompleted { request_id, operation } => {
                 self.apply_saved_query_operation(request_id, operation)
             }
@@ -36,22 +36,15 @@ impl QueryWorkbench {
         self.saved_queries_request = None;
         self.saved_queries = Some(queries.to_vec());
         self.saved_queries_error = None;
-        self.link_saved_tab(queries);
         true
     }
 
-    /// The save reply carries no id, so a newly saved query is found in the reloaded list.
-    fn link_saved_tab(&mut self, queries: &[UiSavedQuerySummary]) {
-        let Some((tab_id, sql)) = self.saved_tab_to_link.take() else {
-            return;
-        };
-        let Some(query) = queries.iter().find(|query| query.sql == sql) else {
-            return;
-        };
+    /// Links the tab that was saved to the query the save reply names.
+    fn link_saved_tab(&mut self, tab_id: &str, query_id: &str) {
         if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == tab_id) {
-            tab.saved_query_id = Some(query.id.clone());
+            tab.saved_query_id = Some(query_id.to_owned());
             let filled = tab.query_parameters.filled();
-            self.remember_parameters(&query.id, filled);
+            self.remember_parameters(query_id, filled);
         }
     }
 
@@ -74,7 +67,7 @@ impl QueryWorkbench {
         }
     }
 
-    fn apply_query_saved(&mut self, request_id: &db_pro_protocol::RequestId) -> bool {
+    fn apply_query_saved(&mut self, request_id: &db_pro_protocol::RequestId, query_id: &str) -> bool {
         if self.move_saved_query_request == Some(*request_id) {
             self.move_saved_query_request = None;
             self.moving_saved_query = None;
@@ -83,11 +76,11 @@ impl QueryWorkbench {
         } else if self.save_query_request == Some(*request_id) {
             self.save_query_request = None;
             if let Some((tab_id, sql)) = self.saving_query_snapshot.take() {
-                self.saved_tab_to_link = Some((tab_id.clone(), sql.clone()));
                 if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == tab_id) {
                     tab.set_clean_sql(sql);
                     tab.status = "Saved query".to_owned();
                 }
+                self.link_saved_tab(&tab_id, query_id);
             }
             self.saved_queries_error = None;
         } else {

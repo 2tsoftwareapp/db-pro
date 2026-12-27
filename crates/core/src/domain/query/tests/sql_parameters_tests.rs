@@ -28,3 +28,13 @@ fn a_quoted_identifier_holds_no_parameters() {
     let sql = r#"SELECT "a:b?", `c:d?`, {not}, {{1}}, {{open} FROM t"#;
     assert!(discover_sql_parameters(sql).is_empty());
 }
+
+#[test]
+fn an_unclosed_quoted_identifier_hides_the_rest_of_the_statement() {
+    for sql in [
+        r#"SELECT "a :b FROM t WHERE id = ?"#,
+        "SELECT `a :b FROM t WHERE id = ?",
+    ] {
+        assert!(discover_sql_parameters(sql).is_empty(), "{sql}");
+    }
+}
