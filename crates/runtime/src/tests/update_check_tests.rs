@@ -27,3 +27,11 @@ fn an_unreadable_tag_or_a_foreign_page_is_an_error() {
     };
     assert!(newer_release("0.1.0", foreign).is_err());
 }
+
+#[test]
+fn a_release_is_newer_than_its_own_pre_release() {
+    let update = newer_release("1.0.0-beta", release("v1.0.0")).expect("readable");
+    assert!(update.is_some());
+    assert_eq!(newer_release("1.0.0", release("v1.0.0-rc.1")).expect("readable"), None);
+    assert_eq!(newer_release("1.0.0+local", release("v1.0.0")).expect("readable"), None);
+}

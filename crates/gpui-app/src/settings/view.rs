@@ -520,6 +520,13 @@ impl SettingsPanel {
         if let Some(status) = &self.update_status {
             rows = rows.child(muted(status.clone(), cx));
         }
+        if let Some(url) = self.update_page_url.clone() {
+            let open = Button::new("settings-open-release-page")
+                .outline()
+                .label("Open release page")
+                .on_click(move |_, _, cx| cx.open_url(&url));
+            rows = rows.child(div().flex().child(open));
+        }
         rows.into_any_element()
     }
 
