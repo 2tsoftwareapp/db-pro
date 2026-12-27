@@ -1383,17 +1383,18 @@ impl DbConnector for PostgresConnector {
         let Some(mut lease) = held else {
             return Ok(SessionTransaction::NotOpen);
         };
+        // Dropping `SELECT 1` mid-flight, by this timeout or because the caller dropped this
+        // future, can leave the protocol stream desynchronized: a wedged connection must never
+        // go back to the held session.
+        lease.discard_if_abandoned();
         let probe = {
             let conn = std::ops::DerefMut::deref_mut(lease.conn());
             tokio::time::timeout(TRANSACTION_PROBE_TIMEOUT, sqlx::query("SELECT 1").execute(&mut *conn)).await
         };
         let Ok(probe) = probe else {
-            // Dropping the `SELECT 1` future mid-flight can leave the connection's
-            // protocol stream desynchronized; never hand a wedged connection back
-            // to the held session.
-            lease.discard_if_abandoned();
             return Ok(SessionTransaction::Unknown);
         };
+        lease.allow_reuse();
         let state = match probe {
             Ok(_) => Ok(SessionTransaction::Open),
             Err(error) => match crate::error::from_uncommitted(error) {
