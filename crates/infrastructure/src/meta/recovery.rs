@@ -25,6 +25,8 @@ pub fn damage(meta_path: &Path) -> Result<Option<String>, DbError> {
     if length == 0 && latest_backup(meta_path)?.is_some() {
         return Ok(Some("the file is empty".to_owned()));
     }
+    // Read-write on purpose: a read-only connection cannot recover the journal a crash left
+    // behind, and would report a sound database as unusable.
     let check = || -> rusqlite::Result<String> {
         let connection = Connection::open_with_flags(meta_path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         connection.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))
@@ -62,7 +64,8 @@ pub(crate) fn backup_before_migration(meta_path: &Path, target_version: u32) -> 
             }),
         })
         .map_err(crate::error::from_rusqlite)?;
-    if version == 0 || version >= target_version {
+    // Version 0 with tables is a database from before versions were recorded: it has data.
+    if version >= target_version || (version == 0 && !has_tables(&connection)?) {
         return Ok(None);
     }
 
@@ -85,6 +88,16 @@ pub(crate) fn backup_before_migration(meta_path: &Path, target_version: u32) -> 
         }
     }
     Ok(Some(backup))
+}
+
+fn has_tables(connection: &Connection) -> Result<bool, DbError> {
+    connection
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(crate::error::from_rusqlite)
 }
 
 pub fn latest_backup(meta_path: &Path) -> Result<Option<PathBuf>, DbError> {

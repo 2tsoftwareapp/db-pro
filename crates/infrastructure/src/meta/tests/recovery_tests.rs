@@ -170,3 +170,18 @@ async fn opening_the_store_backs_up_an_old_schema_and_refuses_a_damaged_file() {
     };
     assert!(error.contains("is damaged"), "{error}");
 }
+
+#[test]
+fn a_database_without_recorded_versions_is_backed_up_when_it_has_tables() {
+    let path = meta_path();
+    let connection = Connection::open(&path).expect("open");
+    connection
+        .execute_batch("PRAGMA user_version = 1")
+        .expect("empty database");
+    assert_eq!(backup_before_migration(&path, 2).expect("nothing to keep"), None);
+
+    connection
+        .execute_batch("CREATE TABLE connections (id TEXT)")
+        .expect("legacy table");
+    assert!(backup_before_migration(&path, 2).expect("backs up").is_some());
+}
