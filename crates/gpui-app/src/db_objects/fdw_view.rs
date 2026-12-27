@@ -1,4 +1,4 @@
-use crate::ui::keyed_label;
+use crate::ui::{keyed_label, scoped};
 use db_pro_core::domain::fdw::{FdwInventory, ForeignServer};
 use gpui_kit::component::{
     alert::Alert,
@@ -199,15 +199,23 @@ fn render_user_mappings(inventory: &FdwInventory, cx: &Context<DbObjectsPanel>) 
             .into_any_element();
     }
     group
-        .children(inventory.user_mappings.iter().take(FDW_MAPPING_CAP).map(|mapping| {
-            let options = mapping
-                .options
+        .children(
+            inventory
+                .user_mappings
                 .iter()
-                .map(|option| format!("{}={}", option.key, option.display_value()))
-                .collect::<Vec<_>>()
-                .join(", ");
-            keyed_label(format!("{}@{} · {}", mapping.user_name, mapping.server_name, options))
-        }))
+                .take(FDW_MAPPING_CAP)
+                .enumerate()
+                .map(|(index, mapping)| {
+                    let options = mapping
+                        .options
+                        .iter()
+                        .map(|option| format!("{}={}", option.key, option.display_value()))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let label = keyed_label(format!("{}@{} · {}", mapping.user_name, mapping.server_name, options));
+                    scoped(("fdw-mapping", index), label)
+                }),
+        )
         .into_any_element()
 }
 

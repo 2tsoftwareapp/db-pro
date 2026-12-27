@@ -589,6 +589,7 @@ fn evidence_toggle(
     )
 }
 
+#[track_caller]
 fn labeled_input(label: &str, state: &gpui_kit::Entity<gpui_kit::component::input::InputState>) -> Div {
     div()
         .w(tokens::routine_arg_input_width())

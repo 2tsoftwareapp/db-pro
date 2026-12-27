@@ -1,5 +1,5 @@
 use crate::app::tokens;
-use crate::ui::keyed_label;
+use crate::ui::{keyed_label, scoped};
 use db_pro_protocol::{UiCheckConstraint, UiTableColumn, UiTableForeignKey, UiTableIndex, UiTableInfo};
 use gpui_kit::component::{label::Label, scroll::ScrollableElement as _, ActiveTheme as _};
 use gpui_kit::InteractiveElement as _;
@@ -69,11 +69,12 @@ fn detail_group(title: &str, entries: Vec<String>, cx: &Context<QueryWorkbench>)
         .flex_col()
         .gap_1()
         .child(Label::new(title.to_owned()))
-        .children(rows.into_iter().map(|row| {
-            div()
+        .children(rows.into_iter().enumerate().map(|(index, row)| {
+            let line = div()
                 .text_size(tokens::text_caption())
                 .text_color(cx.theme().muted_foreground)
-                .child(keyed_label(row).text_color(cx.theme().muted_foreground))
+                .child(keyed_label(row).text_color(cx.theme().muted_foreground));
+            scoped(("structure-row", index), line)
         }))
         .into_any_element()
 }

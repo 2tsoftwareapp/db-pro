@@ -1,6 +1,8 @@
 //! Shared building blocks that GPUI Kit does not provide as a single call.
 //! Use Kit components directly for everything else.
 
+use std::{panic::Location, sync::Arc};
+
 use gpui_kit::component::{
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     label::Label,
@@ -29,15 +31,26 @@ pub(crate) fn empty_state(
     )
 }
 
-/// A label whose id is its text, for loops over distinct values. `Label::new` takes its id from
-/// the calling line, so sibling labels built by one line share an accessibility node id, which
-/// panics debug builds under assistive technology.
+/// A label identified by its calling line and its text. `Label::new` takes its id from the line
+/// alone, so sibling labels built by one line share an accessibility node id, which panics debug
+/// builds under assistive technology. Text that can repeat within one loop also needs [`scoped`].
+#[track_caller]
 pub(crate) fn keyed_label(text: impl Into<SharedString>) -> Label {
     let text = text.into();
-    Label::new(text.clone()).id(text)
+    Label::new(text.clone()).id(label_id(text))
+}
+
+#[track_caller]
+fn label_id(text: SharedString) -> ElementId {
+    let site = ElementId::CodeLocation(*Location::caller());
+    ElementId::NamedChild(Arc::new(site), text)
 }
 
 /// Namespaces the ids inside one item of a list, so that rows built by the same code stay distinct.
 pub(crate) fn scoped(id: impl Into<ElementId>, child: impl IntoElement) -> Stateful<Div> {
     div().id(id).child(child)
 }
+
+#[cfg(test)]
+#[path = "tests/ui_tests.rs"]
+mod tests;

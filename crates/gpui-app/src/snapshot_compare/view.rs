@@ -342,8 +342,9 @@ impl SnapshotComparePanel {
         };
         let mut body = section("Comparison preflight");
         if preflight.is_blocked() {
-            for blocker in &preflight.blockers {
-                body = body.child(keyed_label(blocker.clone()).text_color(cx.theme().danger));
+            for (index, blocker) in preflight.blockers.iter().enumerate() {
+                let label = keyed_label(blocker.clone()).text_color(cx.theme().danger);
+                body = body.child(scoped(("snapshot-blocker", index), label));
             }
         } else {
             body = body.child(
@@ -351,8 +352,9 @@ impl SnapshotComparePanel {
                     .text_color(cx.theme().success),
             );
         }
-        for warning in &preflight.warnings {
-            body = body.child(keyed_label(warning.clone()).text_color(cx.theme().warning));
+        for (index, warning) in preflight.warnings.iter().enumerate() {
+            let label = keyed_label(warning.clone()).text_color(cx.theme().warning);
+            body = body.child(scoped(("snapshot-warning", index), label));
         }
         body = body.child(Label::new(format!(
             "Shared columns compared: {}",
@@ -461,7 +463,7 @@ impl SnapshotComparePanel {
                     .child(Label::new(format!("Key · {}", row.key.replace('\u{1f}', " | "))).text_color(color)),
             );
         if selected {
-            for field in &row.fields {
+            for (field_index, field) in row.fields.iter().enumerate() {
                 if row.state == RowDiffState::Matched && !field.changed {
                     continue;
                 }
@@ -471,11 +473,15 @@ impl SnapshotComparePanel {
                     display_cell(&field.expected),
                     display_cell(&field.actual)
                 );
-                card = card.child(keyed_label(text).text_color(if field.changed {
+                let color = if field.changed {
                     cx.theme().warning
                 } else {
                     cx.theme().muted_foreground
-                }));
+                };
+                card = card.child(scoped(
+                    ("snapshot-diff-field", field_index),
+                    keyed_label(text).text_color(color),
+                ));
             }
         }
         card
