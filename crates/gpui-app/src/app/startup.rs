@@ -19,7 +19,14 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
     // Keychain / Credential Manager. Packaged installs keep the default (keyring on).
     configure_dev_secret_store();
     let runtime = Builder::new_multi_thread().enable_all().build()?;
-    let db_runtime = runtime.block_on(DbProRuntime::new(data_dir.clone()))?;
+    let db_runtime = match runtime.block_on(DbProRuntime::new(data_dir.clone())) {
+        Ok(db_runtime) => db_runtime,
+        Err(error) if super::meta_restore::offer_restore(&data_dir)? => {
+            tracing::warn!(%error, "meta.db restored from a backup");
+            runtime.block_on(DbProRuntime::new(data_dir.clone()))?
+        }
+        Err(error) => return Err(error.into()),
+    };
     import_legacy_layouts(&runtime, &db_runtime);
 
     let capture_config = capture::CaptureConfig::from_env();

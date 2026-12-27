@@ -24,6 +24,7 @@ mod islands_modals;
 mod islands_shell;
 mod islands_welcome_center;
 pub(crate) mod keybindings;
+mod meta_restore;
 pub(crate) mod notifications;
 pub(crate) mod preferences;
 mod query_view;

@@ -2,6 +2,7 @@ use db_pro_core::domain::error::DbError;
 use db_pro_core::domain::query::QueryParam;
 
 use super::migration;
+use super::recovery;
 use super::schema::SCHEMA;
 use crate::sqlite::actor::{SqliteActor, SqliteHandle};
 
@@ -18,6 +19,7 @@ impl SQLiteMetaStore {
     }
 
     pub async fn new(db_path: &str) -> Result<Self, DbError> {
+        check_and_back_up(db_path).await?;
         let actor = SqliteActor::spawn(db_path)?;
         // Create baseline schema (all tables use IF NOT EXISTS).
         actor.execute_statement(SCHEMA.into()).await?;
@@ -100,6 +102,31 @@ impl SQLiteMetaStore {
             .await?;
         Ok(())
     }
+}
+
+/// Runs before anything writes to the file: refuses a damaged database, and keeps a copy of one
+/// that is about to be migrated.
+async fn check_and_back_up(db_path: &str) -> Result<(), DbError> {
+    if db_path == ":memory:" {
+        return Ok(());
+    }
+    let path = std::path::PathBuf::from(db_path);
+    tokio::task::spawn_blocking(move || {
+        if let Some(damage) = recovery::damage(&path)? {
+            let hint = match recovery::latest_backup(&path)? {
+                Some(backup) => format!("The latest backup is {}.", backup.display()),
+                None => "There is no backup.".to_owned(),
+            };
+            return Err(DbError::Internal(format!(
+                "{} is damaged: {damage}. {hint}",
+                path.display()
+            )));
+        }
+        recovery::backup_before_migration(&path, migration::LATEST_VERSION)?;
+        Ok(())
+    })
+    .await
+    .map_err(|error| DbError::Internal(format!("meta.db check failed: {error}")))?
 }
 
 fn legacy_diagram_layout_key(connection_id: &str) -> String {
