@@ -163,6 +163,8 @@ fn composite_and_wide_integer_types_stay_text() {
         "int4multirange",
         "Array(Int64)",
         "STRUCT(a INTEGER, b VARCHAR)",
+        "STRUCT<a INT64, ok BOOL>",
+        "SET('int','bool')",
         "BIGINT UNSIGNED",
         "UNSIGNED BIG INT",
         "UInt64",
@@ -196,4 +198,16 @@ fn duplicate_column_names_get_distinct_fields() {
     let schema = batch.schema();
     let names: Vec<&str> = schema.fields().iter().map(|field| field.name().as_str()).collect();
     assert_eq!(names, ["id", "id_2", "id_2_2"]);
+}
+
+#[test]
+fn a_generated_suffix_skips_a_later_column_that_already_has_it() {
+    let column = |name| ExportColumn {
+        name,
+        data_type: "int8",
+        nullable: true,
+    };
+    let columns = [column("id_2"), column("id"), column("id")];
+    let keys = crate::application::result_export::unique_column_keys(&columns);
+    assert_eq!(keys, ["id_2", "id", "id_3"]);
 }

@@ -19,7 +19,7 @@ use parquet::arrow::ArrowWriter;
 use parquet::basic::Compression;
 use parquet::file::properties::WriterProperties;
 
-use super::result_export::{unique_json_keys, ExportCell, ExportColumn};
+use super::result_export::{unique_column_keys, ExportCell, ExportColumn};
 use crate::domain::error::DbError;
 
 /// Rows buffered before a row group is flushed to the sink.
@@ -39,7 +39,9 @@ enum ColumnKind {
 /// their type names contain `int`, `float`, `bool` or `bytea`.
 fn is_composite_type(lower: &str) -> bool {
     lower.starts_with('_')
-        || ["[", "array", "range", "map(", "tuple(", "enum(", "struct("]
+        // MySQL `SET(…)`: matched at the start only, so no other name ending in "set" counts.
+        || lower.starts_with("set(")
+        || ["[", "array", "range", "map(", "tuple(", "enum(", "struct(", "struct<"]
             .iter()
             .any(|token| lower.contains(token))
 }
@@ -190,7 +192,7 @@ impl<W: Write + Send> ParquetSink<W> {
         // Always nullable, regardless of what the driver reports: a cell that doesn't fit the
         // column's locked type becomes NULL (see `ColumnBuilder::append`), which would violate
         // a non-nullable field even for a column the source database declares NOT NULL.
-        let fields: Vec<Field> = unique_json_keys(columns)
+        let fields: Vec<Field> = unique_column_keys(columns)
             .into_iter()
             .zip(&kinds)
             .map(|(name, kind)| Field::new(name, kind.arrow_type(), true))

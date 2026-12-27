@@ -313,7 +313,7 @@ fn write_excel_number(
     worksheet.write_string(row, column, value).map(|_| ())
 }
 
-pub fn unique_json_keys(columns: &[ExportColumn<'_>]) -> Vec<String> {
+pub fn unique_column_keys(columns: &[ExportColumn<'_>]) -> Vec<String> {
     let mut used: HashSet<String> = HashSet::new();
     columns
         .iter()
