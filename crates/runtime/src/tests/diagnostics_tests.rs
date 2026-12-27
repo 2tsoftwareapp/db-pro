@@ -73,3 +73,20 @@ fn bundle_has_only_metadata_when_there_are_no_logs_yet() {
 
     let _ = fs::remove_dir_all(&data_dir);
 }
+
+#[test]
+fn a_bundle_saved_inside_the_log_directory_does_not_include_itself() {
+    let data_dir = temp_dir("inside-logs");
+    let log_dir = data_dir.join("logs");
+    fs::create_dir_all(&log_dir).expect("create logs dir");
+    fs::write(log_dir.join("db-pro.log.2026-12-26"), b"line").expect("write log");
+
+    let bundle_path = log_dir.join("bundle.zip");
+    build_diagnostics_bundle(&data_dir, &bundle_path, "1.0.0").expect("build bundle");
+
+    let file = fs::File::open(&bundle_path).expect("open bundle");
+    let archive = ZipArchive::new(file).expect("read bundle as zip");
+    assert_eq!(archive.len(), 2);
+
+    let _ = fs::remove_dir_all(&data_dir);
+}
