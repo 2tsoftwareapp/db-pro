@@ -224,3 +224,35 @@ fn views_and_unknown_objects_are_told_apart() {
     assert!(!view.is_table);
     assert_eq!(object_summary(&shop, "PostgreSQL", ("public", "gone")), None);
 }
+
+#[test]
+fn an_unquoted_non_ascii_table_name_is_sliced_on_character_boundaries() {
+    assert!(covers_plain_columns(
+        "CREATE UNIQUE INDEX items_order ON itëms (order_id)"
+    ));
+    assert!(!covers_plain_columns(
+        "CREATE UNIQUE INDEX items_order ON itëms (lower(order_id))"
+    ));
+}
+
+#[test]
+fn a_predicate_written_without_a_space_is_still_partial() {
+    assert!(!covers_plain_columns(
+        "CREATE UNIQUE INDEX i ON items (order_id) WHERE(active)"
+    ));
+}
+
+#[test]
+fn backticked_names_and_block_comments_are_not_read_as_sql() {
+    for definition in [
+        "CREATE UNIQUE INDEX `where` ON items (order_id)",
+        "CREATE UNIQUE INDEX i ON items (`a(b)`)",
+        "CREATE UNIQUE INDEX i ON items (order_id) /* where (lower) */",
+        "CREATE UNIQUE INDEX i ON items /* (old) */ (order_id)",
+    ] {
+        assert!(covers_plain_columns(definition), "{definition}");
+    }
+    assert!(!covers_plain_columns(
+        "CREATE UNIQUE INDEX i ON items (order_id) /* note */ WHERE active"
+    ));
+}

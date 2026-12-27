@@ -153,20 +153,21 @@ fn covers_plain_columns(definition: &str) -> bool {
     // `(order_id, lower(sku))`. `INCLUDE (...)` and `WITH (...)` clauses sit outside this list
     // and so cannot be mistaken for one.
     let is_expression = key_columns.contains('(');
+    // Split on punctuation too: `WHERE(active)` needs no space.
     let is_partial = scrubbed
-        .split_whitespace()
+        .split(|character: char| !(character.is_alphanumeric() || character == '_'))
         .any(|word| word.eq_ignore_ascii_case("where"));
     !is_expression && !is_partial
 }
 
-/// Blanks out quoted identifiers, string literals, and `--` line comments, so a standalone
-/// `where` inside one of those cannot be mistaken for the keyword.
+/// Blanks out quoted identifiers, string literals, and comments, so a `where` or a parenthesis
+/// inside one of those cannot be mistaken for SQL.
 fn strip_quoted_and_commented(definition: &str) -> String {
     let mut out = String::with_capacity(definition.len());
     let mut chars = definition.chars().peekable();
     while let Some(ch) = chars.next() {
         match ch {
-            '\'' | '"' => {
+            '\'' | '"' | '`' => {
                 out.push(' ');
                 for inner in chars.by_ref() {
                     if inner == ch {
@@ -177,6 +178,11 @@ fn strip_quoted_and_commented(definition: &str) -> String {
             '-' if chars.peek() == Some(&'-') => {
                 skip_to_end_of_line(&mut chars);
                 out.push('\n');
+            }
+            '/' if chars.peek() == Some(&'*') => {
+                chars.next();
+                out.push(' ');
+                skip_block_comment(&mut chars);
             }
             _ => out.push(ch),
         }
@@ -191,6 +197,17 @@ fn skip_to_end_of_line(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
         if inner == '\n' {
             break;
         }
+    }
+}
+
+/// Advances `chars` past the `*/` that closes a block comment, or to the end of input.
+fn skip_block_comment(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    let mut previous = ' ';
+    for inner in chars.by_ref() {
+        if previous == '*' && inner == '/' {
+            break;
+        }
+        previous = inner;
     }
 }
 
