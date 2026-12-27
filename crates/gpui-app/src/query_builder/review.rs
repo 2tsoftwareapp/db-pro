@@ -305,8 +305,13 @@ fn trimmed(raw: String) -> String {
 }
 
 /// Matches the whole base type name: `interval`, `point` and `int4range`
-/// contain "int" but are not integers.
+/// contain "int" but are not integers. `hint` is lowercased.
 fn is_integer_hint(hint: &str) -> bool {
+    // SQLite spells one of its integer types `unsigned big int`.
+    let hint = hint.strip_prefix("unsigned ").unwrap_or(hint);
+    if hint == "big int" {
+        return true;
+    }
     let base = hint
         .split(|c: char| c == '(' || c.is_whitespace())
         .next()

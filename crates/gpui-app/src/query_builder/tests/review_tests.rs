@@ -92,3 +92,14 @@ fn coerce_param_trims_typed_string_values() {
         QueryParam::Decimal("1.50".to_owned())
     );
 }
+
+#[test]
+fn coerce_param_reads_sqlite_unsigned_integer_spellings() {
+    for hint in ["UNSIGNED BIG INT", "unsigned int", "big int"] {
+        assert_eq!(
+            coerce_param(Some(hint), "42".to_owned()),
+            QueryParam::Int64(42),
+            "{hint}"
+        );
+    }
+}

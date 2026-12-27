@@ -421,3 +421,12 @@ fn dialect_numeric_type_names_are_validated() {
     assert!(type_mismatch("bigint unsigned", "18446744073709551615").is_none());
     assert!(type_mismatch("int unsigned", "-1").is_some());
 }
+
+#[test]
+fn an_unsigned_floating_column_refuses_a_negative_value() {
+    for data_type in ["double unsigned", "decimal(10,2) unsigned", "float unsigned"] {
+        assert!(type_mismatch(data_type, "-1.5").is_some(), "{data_type}");
+        assert!(type_mismatch(data_type, "1.5").is_none(), "{data_type}");
+    }
+    assert!(type_mismatch("double", "-1.5").is_none());
+}

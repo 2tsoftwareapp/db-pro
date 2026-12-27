@@ -414,7 +414,11 @@ fn type_mismatch(data_type: &str, value: &str) -> Option<String> {
         }
     } else if FLOATING_TYPE_TOKENS.contains(&base) {
         match value.parse::<f64>() {
-            Ok(parsed) if parsed.is_finite() => {}
+            Ok(parsed) if parsed.is_finite() => {
+                if is_unsigned && parsed < 0.0 {
+                    return Some(format!("\"{value}\" is negative, which {data_type} does not allow"));
+                }
+            }
             _ => return Some(format!("\"{value}\" is not a number for {data_type}")),
         }
     } else if base.contains("bool") {
