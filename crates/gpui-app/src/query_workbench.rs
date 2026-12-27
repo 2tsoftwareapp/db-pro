@@ -45,6 +45,7 @@ mod keyboard;
 mod library_layout;
 mod lifecycle;
 mod output_panel;
+mod parameter_memory;
 mod parameters;
 mod parameters_view;
 mod prediction;
@@ -140,6 +141,7 @@ mod table_view_definition_view;
 mod tabs;
 mod tabs_view;
 mod view;
+use parameter_memory::ParameterMemory;
 use parameters::QueryParameters;
 use query_origin::QueryOrigin;
 use schema::QuerySchema;
@@ -260,6 +262,8 @@ pub(crate) struct QueryWorkbench {
     rename_saved_query_request: Option<RequestId>,
     delete_saved_query_request: Option<RequestId>,
     rename_saved_query_id: Option<String>,
+    parameter_memory: ParameterMemory,
+    saved_tab_to_link: Option<(String, String)>,
     delete_saved_query_confirmation: Option<UiSavedQuerySummary>,
     saved_queries_error: Option<String>,
     history: history::QueryHistory,
@@ -368,6 +372,8 @@ impl QueryWorkbench {
             rename_saved_query_request: None,
             delete_saved_query_request: None,
             rename_saved_query_id: None,
+            parameter_memory: ParameterMemory::default(),
+            saved_tab_to_link: None,
             delete_saved_query_confirmation: None,
             saved_queries_error: None,
             history: history::QueryHistory::new(window, cx),
@@ -611,6 +617,7 @@ impl QueryWorkbench {
     }
 
     fn dispatch_or_begin_manual(&mut self, query: PendingQuery, driver: DriverType) {
+        self.remember_run_parameters();
         let begins_manual_transaction = !self.auto_commit
             && !self.active_tab().in_transaction
             && supports_manual_transactions(driver)

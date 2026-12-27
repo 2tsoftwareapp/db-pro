@@ -2,6 +2,9 @@
 
 mod draft;
 mod fields;
+mod parameters;
+
+use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use db_pro_core::domain::saved_task::{
@@ -36,6 +39,8 @@ pub(super) struct TaskEditor {
     connection_ids: Vec<String>,
     connection_select: Entity<SelectState<SearchableVec<String>>>,
     sql_input: Entity<TextareaState>,
+    parameters: Vec<parameters::ParameterField>,
+    connection_drivers: HashMap<String, String>,
     export_table: Entity<InputState>,
     export_format: Entity<SelectState<SearchableVec<String>>>,
     backup_path: Entity<InputState>,
@@ -83,9 +88,19 @@ impl TaskEditor {
 
         let payload = existing.map(|task| &task.payload);
         let sql_val = match payload {
-            Some(SavedTaskPayload::Sql { sql }) => sql.clone(),
+            Some(SavedTaskPayload::Sql { sql, .. }) => sql.clone(),
             _ => seed.initial_sql,
         };
+        let parameter_seeds = match payload {
+            Some(SavedTaskPayload::Sql { parameters, .. }) => parameters.clone(),
+            _ => Vec::new(),
+        };
+        let connection_drivers = seed
+            .connections
+            .iter()
+            .chain([seed.active_connection])
+            .map(|connection| (connection.id.clone(), connection.driver.clone()))
+            .collect();
         let (table_val, fmt_idx) = export_seed(payload);
         let (backup_val, custom_fmt) = backup_seed(payload);
         let (maint_idx, maint_target_val) = maintenance_seed(payload);
@@ -109,7 +124,17 @@ impl TaskEditor {
 
         let subscriptions = vec![
             subscribe_input(&name, cx),
-            subscribe_input(&sql_input, cx),
+            cx.subscribe_in(&sql_input, window, |this, _, event, window, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.sync_editor_parameters(window, cx);
+                }
+            }),
+            // The engine decides which spellings are placeholders.
+            cx.subscribe_in(&connection_select, window, |this, _, event, window, cx| {
+                if matches!(event, SelectEvent::<SearchableVec<String>>::Confirm(_)) {
+                    this.sync_editor_parameters(window, cx);
+                }
+            }),
             subscribe_input(&export_table, cx),
             subscribe_input(&backup_path, cx),
             subscribe_input(&schedule_minutes, cx),
@@ -123,7 +148,7 @@ impl TaskEditor {
             ),
         ];
 
-        Self {
+        let mut editor = Self {
             editing_id: existing.map(|task| task.id),
             created_at: existing.map(|task| task.created_at),
             last_run: existing.and_then(|task| task.last_run.clone()),
@@ -134,6 +159,8 @@ impl TaskEditor {
             connection_ids: conn_ids,
             connection_select,
             sql_input,
+            parameters: Vec::new(),
+            connection_drivers,
             export_table,
             export_format,
             backup_path,
@@ -147,11 +174,14 @@ impl TaskEditor {
             validation_error: None,
             picker_pending: false,
             _subscriptions: subscriptions,
-        }
+        };
+        editor.sync_parameters(&parameter_seeds, window, cx);
+        editor
     }
 
-    pub(super) fn set_sql(&self, sql: &str, window: &mut Window, cx: &mut App) {
+    pub(super) fn set_sql(&mut self, sql: &str, window: &mut Window, cx: &mut App) {
         self.sql_input.update(cx, |input, cx| input.set_value(sql, window, cx));
+        self.sync_parameters(&[], window, cx);
     }
 
     pub(super) fn set_backup_path(&self, path: &str, window: &mut Window, cx: &mut App) {
@@ -197,6 +227,7 @@ impl TaskEditor {
             description: self.description.read(cx).value().to_string(),
             connection_id: self.selected_connection_id(cx),
             sql: self.sql_input.read(cx).value().to_string(),
+            parameters: self.parameter_values(cx),
             export_table: self.export_table.read(cx).value().to_string(),
             export_format,
             backup_path: self.backup_path.read(cx).value().to_string(),
@@ -222,6 +253,7 @@ impl TaskEditor {
             description: String::new(),
             connection_id: "check".to_owned(),
             sql: self.sql_input.read(cx).value().to_string(),
+            parameters: Vec::new(),
             export_table: String::new(),
             export_format: "csv".to_owned(),
             backup_path: String::new(),
@@ -239,6 +271,15 @@ impl TaskEditor {
             missed_run_policy: MissedRunPolicy::SkipMissed,
         };
         build_payload(&data).is_ok_and(|payload| payload.is_destructive())
+    }
+}
+
+impl TasksPanel {
+    fn sync_editor_parameters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(editor) = &mut self.editor {
+            editor.sync_parameters(&[], window, cx);
+            cx.notify();
+        }
     }
 }
 

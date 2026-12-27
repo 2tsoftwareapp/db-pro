@@ -108,6 +108,7 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
                         }
                     }
                     shell.saved_tasks.update(cx, |tasks, _| tasks.load(&data_dir));
+                    shell.data_dir = Some(data_dir.clone());
                     shell.reschedule_saved_tasks(cx);
                     shell.start_idle_reaper(cx);
                     shell

@@ -68,6 +68,8 @@ pub(super) struct QueryTab {
     pub(super) suppress_change_hooks: bool,
     pub(super) applied_tab_width: u8,
     pub(super) query_parameters: QueryParameters,
+    /// The saved query this tab last opened or saved, whose parameter values it remembers.
+    pub(super) saved_query_id: Option<String>,
     pub(super) query_schema: QuerySchema,
     pub(super) running_request: Option<RequestId>,
     pub(super) running_text_version: Option<u64>,
@@ -200,6 +202,7 @@ impl QueryTab {
             suppress_change_hooks: false,
             applied_tab_width: tab_width,
             query_parameters: QueryParameters::default(),
+            saved_query_id: None,
             query_schema: QuerySchema::default(),
             running_request: None,
             running_text_version: None,

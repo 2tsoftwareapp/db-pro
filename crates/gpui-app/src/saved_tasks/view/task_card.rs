@@ -456,7 +456,7 @@ fn render_task_badges(
 
 fn payload_summary(payload: &SavedTaskPayload) -> String {
     match payload {
-        SavedTaskPayload::Sql { sql } => sql.split_whitespace().collect::<Vec<_>>().join(" "),
+        SavedTaskPayload::Sql { sql, .. } => sql.split_whitespace().collect::<Vec<_>>().join(" "),
         SavedTaskPayload::Export { table, format } => {
             format!("Export {} as {}", table.as_deref().unwrap_or("(no table)"), format)
         }

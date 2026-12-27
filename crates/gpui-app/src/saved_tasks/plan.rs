@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 use db_pro_core::domain::connection::DriverType;
 use db_pro_core::domain::history::QuerySource;
 use db_pro_core::domain::monitoring::MaintenanceAction;
+use db_pro_core::domain::query::parameter_binding::{bind_sql_parameters, ParameterDefault};
 use db_pro_core::domain::query::sql_parameters::discover_sql_parameters_for_driver;
+use db_pro_core::domain::query::QueryParam;
 use db_pro_core::domain::safety::{classify_script_safety_for_driver, StatementSafety};
 use db_pro_core::domain::saved_task::{SavedTask, SavedTaskPayload};
 use db_pro_protocol::{RequestId, UiCommand, UiConnectionSummary};
@@ -15,6 +17,11 @@ const EXPORT_ROWS: u32 = 1_000;
 #[derive(Debug, PartialEq)]
 pub(super) enum Action {
     Sql(String),
+    /// A single statement with its saved parameter values bound.
+    Bound {
+        sql: String,
+        params: Vec<QueryParam>,
+    },
     Export {
         sql: String,
         format: &'static str,
@@ -39,6 +46,26 @@ fn driver_of(label: &str) -> Result<DriverType, String> {
         "oracle" => Ok(DriverType::Oracle),
         _ => Err(format!("Unsupported database engine: {label}")),
     }
+}
+
+fn sql_action(sql: &str, parameters: &[ParameterDefault], label: &str, driver: DriverType) -> Result<Action, String> {
+    let discovered = discover_sql_parameters_for_driver(sql, label);
+    if discovered.is_empty() {
+        return Ok(Action::Sql(sql.to_owned()));
+    }
+    // A parameter with no saved value is left out, so that binding names it.
+    let values = parameters
+        .iter()
+        .filter(|parameter| !parameter.value.is_empty())
+        .map(|parameter| (parameter.name.clone(), parameter.value.clone()))
+        .collect();
+    let kinds = parameters
+        .iter()
+        .map(|parameter| (parameter.name.clone(), parameter.kind))
+        .collect();
+    let (sql, params) = bind_sql_parameters(sql, label, driver, &values, &kinds)
+        .map_err(|error| format!("Task parameters: {error}"))?;
+    Ok(Action::Bound { sql, params })
 }
 
 /// `schema.table` split into trimmed, non-empty parts.
@@ -90,14 +117,11 @@ fn maintenance(driver: DriverType, operation: &str, target: Option<&str>) -> Res
 pub(super) fn plan(task: &SavedTask, connection: &UiConnectionSummary) -> Result<Action, String> {
     let driver = driver_of(&connection.driver)?;
     match &task.payload {
-        SavedTaskPayload::Sql { sql } => {
+        SavedTaskPayload::Sql { sql, parameters } => {
             if sql.trim().is_empty() {
                 return Err("The task has no SQL.".to_owned());
             }
-            match discover_sql_parameters_for_driver(sql, &connection.driver).first() {
-                Some(parameter) => Err(format!("Tasks cannot use bind parameters ({}).", parameter.name)),
-                None => Ok(Action::Sql(sql.clone())),
-            }
+            sql_action(sql, parameters, &connection.driver, driver)
         }
         SavedTaskPayload::Export { table, format } => {
             let format = match format.trim().to_ascii_lowercase().as_str() {
@@ -136,7 +160,7 @@ pub(super) fn plan(task: &SavedTask, connection: &UiConnectionSummary) -> Result
 /// The question to ask before running, when the run can destroy something.
 pub(super) fn warning(task: &SavedTask, driver: &str) -> Option<&'static str> {
     match &task.payload {
-        SavedTaskPayload::Sql { sql } => {
+        SavedTaskPayload::Sql { sql, .. } => {
             let flagged = driver_of(driver)
                 .is_ok_and(|d| classify_script_safety_for_driver(sql, d) == Some(StatementSafety::Destructive));
             (flagged || task.payload.is_destructive()).then_some("This task changes data.")
@@ -156,6 +180,16 @@ impl Action {
                 request_id,
                 connection_id,
                 sql: sql.clone(),
+                schema: None,
+                session_id: None,
+                source: QuerySource::SavedTask,
+            },
+            Self::Bound { sql, params } => UiCommand::RunQuery {
+                request_id,
+                connection_id,
+                sql: sql.clone(),
+                params: params.clone(),
+                max_rows: None,
                 schema: None,
                 session_id: None,
                 source: QuerySource::SavedTask,

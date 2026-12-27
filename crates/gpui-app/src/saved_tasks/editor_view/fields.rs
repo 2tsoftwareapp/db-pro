@@ -116,7 +116,7 @@ impl TaskEditor {
                             .label("Use active query tab SQL")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let sql = this.query.read(cx).active_document(cx).1;
-                                if let Some(editor) = &this.editor {
+                                if let Some(editor) = &mut this.editor {
                                     editor.set_sql(&sql, window, cx);
                                 }
                                 cx.notify();
@@ -124,6 +124,7 @@ impl TaskEditor {
                     ),
             )
             .child(Textarea::new(&self.sql_input).h(px(110.)).w_full())
+            .children(self.render_parameter_fields(cx))
             .into_any_element()
     }
 

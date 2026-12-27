@@ -111,6 +111,8 @@ struct MigrationShell {
     palette: command_palette::Palette,
     quick_open_cache: HashMap<String, command_palette::QuickOpenConnectionCache>,
     session_sync: Option<session_restore::SessionSync>,
+    /// Where editors keep remembered parameter values. `None` outside the running app.
+    data_dir: Option<std::path::PathBuf>,
     pending_session_restore: Option<session_restore::WorkspaceSession>,
     restoring_session: Option<session_restore::WorkspaceSession>,
     pending_reconnect_ids: Vec<String>,
@@ -216,6 +218,7 @@ impl MigrationShell {
             palette: command_palette::Palette::default(),
             quick_open_cache: HashMap::new(),
             session_sync: None,
+            data_dir: None,
             pending_session_restore: None,
             restoring_session: None,
             pending_reconnect_ids: Vec::new(),

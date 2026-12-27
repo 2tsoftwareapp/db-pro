@@ -1,6 +1,7 @@
 //! Pure form validation, task construction, and seed extraction for the saved task editor.
 
 use chrono::{DateTime, Utc};
+use db_pro_core::domain::query::parameter_binding::ParameterDefault;
 use db_pro_core::domain::saved_task::{
     MissedRunPolicy, SavedTask, SavedTaskKind, SavedTaskPayload, SavedTaskRun, TaskSchedule,
 };
@@ -23,6 +24,7 @@ pub(in crate::saved_tasks) struct TaskDraftData {
     pub(in crate::saved_tasks) description: String,
     pub(in crate::saved_tasks) connection_id: String,
     pub(in crate::saved_tasks) sql: String,
+    pub(in crate::saved_tasks) parameters: Vec<ParameterDefault>,
     pub(in crate::saved_tasks) export_table: String,
     pub(in crate::saved_tasks) export_format: String,
     pub(in crate::saved_tasks) backup_path: String,
@@ -67,7 +69,10 @@ pub(super) fn build_payload(data: &TaskDraftData) -> Result<SavedTaskPayload, St
             if data.sql.trim().is_empty() {
                 return Err("SQL payload cannot be empty.".to_owned());
             }
-            Ok(SavedTaskPayload::Sql { sql: data.sql.clone() })
+            Ok(SavedTaskPayload::Sql {
+                sql: data.sql.clone(),
+                parameters: data.parameters.clone(),
+            })
         }
         SavedTaskKind::Export => {
             let table = data.export_table.trim();

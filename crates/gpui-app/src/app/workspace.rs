@@ -66,6 +66,9 @@ impl MigrationShell {
             .and_then(|session| session.workspace_for(&connection_id))
             .cloned();
         let query = cx.new(|cx| QueryWorkbench::new(self.bridge.sender(), connection.clone(), window, cx));
+        if let Some(data_dir) = &self.data_dir {
+            query.update(cx, |query, _| query.set_parameter_memory(data_dir));
+        }
         let mongodb = (connection.driver == "MongoDB")
             .then(|| cx.new(|cx| MongoWorkbench::new(self.bridge.sender(), connection.clone(), window, cx)));
         if let Some(saved_ws) = &saved {

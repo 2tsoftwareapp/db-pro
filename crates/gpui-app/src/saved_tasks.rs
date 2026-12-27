@@ -482,6 +482,13 @@ impl SavedTasks {
                 changed
             }
             UiEvent::QueryMultiCompleted { request_id, output } => self.complete_query(*request_id, output),
+            UiEvent::QueryCompleted { request_id, result, .. } => self.on_task_finished(
+                *request_id,
+                Ok(format!(
+                    "1 statement(s) finished · {} row(s) returned",
+                    result.row_count
+                )),
+            ),
             UiEvent::BackupCompleted {
                 request_id,
                 output_path,
