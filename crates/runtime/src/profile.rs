@@ -4,9 +4,12 @@
 //! user did not choose: a connection that now points somewhere else loses its stored password,
 //! and `env:` references are read only when the caller asks for it.
 
+use std::io::Write as _;
+use std::path::Path;
+
 use db_pro_core::domain::connection::{Connection, ConnectionConfig};
 use db_pro_core::domain::error::DbError;
-use db_pro_core::domain::history::Settings;
+use db_pro_core::domain::history::{SavedQuery, Settings};
 use db_pro_core::ports::settings_repository::SettingsRepository;
 use serde::{Deserialize, Serialize};
 
@@ -74,6 +77,8 @@ pub struct ImportedConnection {
     pub target: String,
     /// The environment variable read for its password.
     pub reads_variable: Option<String>,
+    /// The environment variable asked for that is not set.
+    pub unset_variable: Option<String>,
     /// The password still has to be entered; holds the reference from the profile.
     pub missing_secret: Option<String>,
     /// An overwrite that points somewhere else, so the stored password is removed.
@@ -91,6 +96,8 @@ pub enum ProfileError {
     Api(DbErrorDto),
     #[error("{0}")]
     Store(#[from] DbError),
+    #[error("could not write the profile: {0}")]
+    File(std::io::Error),
 }
 
 impl From<DbErrorDto> for ProfileError {
@@ -143,6 +150,7 @@ pub async fn export_profile(app: &DbProRuntime) -> Result<WorkspaceProfile, Prof
 }
 
 /// Whether the password of `old` would now be sent somewhere else, or less protected.
+/// `database` is left out: the same server, reached the same way, keeps the password.
 fn points_elsewhere(old: &ConnectionConfig, new: &ConnectionConfig) -> bool {
     let target = |config: &ConnectionConfig| {
         serde_json::json!([
@@ -166,7 +174,52 @@ fn free_name(taken: &[String], name: &str) -> String {
         .unwrap_or_else(|| name.to_owned())
 }
 
+/// The queries of `entry` that the connection does not hold yet. An identical query is already
+/// there; a different one keeps its own entry.
+fn new_queries<'a>(present: &[SavedQuery], entry: &'a ProfileConnection) -> Vec<&'a ProfileQuery> {
+    entry
+        .saved_queries
+        .iter()
+        .filter(|query| {
+            !present
+                .iter()
+                .any(|saved| saved.name == query.name && saved.sql == query.sql && saved.folder == query.folder)
+        })
+        .collect()
+}
+
+/// Writes the profile readable by its owner only, as saved query text may hold secrets. The file
+/// appears whole or not at all. Without `replace`, an existing file is an error.
+pub fn write_profile(file: &Path, profile: &WorkspaceProfile, replace: bool) -> Result<(), ProfileError> {
+    let text = serde_json::to_string_pretty(profile)?;
+    if !replace && file.exists() {
+        return Err(ProfileError::File(std::io::ErrorKind::AlreadyExists.into()));
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let partial = file.with_extension(format!("partial-{}", std::process::id()));
+    let written = options
+        .open(&partial)
+        .and_then(|mut out| out.write_all(text.as_bytes()))
+        .and_then(|()| std::fs::rename(&partial, file));
+    if let Err(error) = written {
+        if let Err(cleanup) = std::fs::remove_file(&partial) {
+            if cleanup.kind() != std::io::ErrorKind::NotFound {
+                tracing::warn!(%cleanup, "a partial profile file could not be removed");
+            }
+        }
+        return Err(ProfileError::File(error));
+    }
+    Ok(())
+}
+
 /// Imports `profile`, or with `dry_run` only says what importing it would do.
+///
+/// Connections are imported one at a time, not in a transaction: a failure leaves the earlier
+/// ones in place, and an overwrite that fails after its passwords were removed leaves that
+/// connection without them. Importing the same profile again completes the job.
 pub async fn import_profile(
     app: &DbProRuntime,
     profile: &WorkspaceProfile,
@@ -203,6 +256,10 @@ pub async fn import_profile(
         let password = reads_variable
             .as_ref()
             .and_then(|variable| std::env::var(variable).ok());
+        let (reads_variable, unset_variable) = match password {
+            Some(_) => (reads_variable, None),
+            None => (None, reads_variable),
+        };
         // Any overwrite that moves the connection drops its database and SSH passwords.
         let password_cleared =
             action == ImportAction::Overwrite && same_name.is_some_and(|old| points_elsewhere(&old.config, &config));
@@ -215,7 +272,15 @@ pub async fn import_profile(
             _ => entry.secret_ref.clone(),
         };
 
-        let mut queries_added = 0;
+        // What a dry run reports: every query of a new connection, or those an overwrite adds.
+        let mut queries_added = match (&action, same_name) {
+            (ImportAction::Skip, _) => 0,
+            (ImportAction::Overwrite, Some(old)) if options.dry_run => {
+                let present = app.query_api().list_saved_queries(&old.id.to_string()).await?;
+                new_queries(&present, entry).len()
+            }
+            _ => entry.saved_queries.len(),
+        };
         if action != ImportAction::Skip && !options.dry_run {
             let id = match (&action, same_name) {
                 (ImportAction::Overwrite, Some(old)) => {
@@ -236,17 +301,12 @@ pub async fn import_profile(
             };
             let queries = app.query_api();
             let present = queries.list_saved_queries(&id).await?;
-            for query in &entry.saved_queries {
-                // An identical query is already there; a different one keeps its own entry.
-                let duplicate = present
-                    .iter()
-                    .any(|saved| saved.name == query.name && saved.sql == query.sql && saved.folder == query.folder);
-                if !duplicate {
-                    queries
-                        .save_query(&id, &query.name, &query.sql, query.folder.as_deref())
-                        .await?;
-                    queries_added += 1;
-                }
+            let added = new_queries(&present, entry);
+            queries_added = added.len();
+            for query in added {
+                queries
+                    .save_query(&id, &query.name, &query.sql, query.folder.as_deref())
+                    .await?;
             }
         }
         report.push(ImportedConnection {
@@ -256,6 +316,7 @@ pub async fn import_profile(
                 format!("{}:{}/{}", config.host, config.port, config.database)
             },
             reads_variable,
+            unset_variable,
             name: config.name,
             action,
             missing_secret,

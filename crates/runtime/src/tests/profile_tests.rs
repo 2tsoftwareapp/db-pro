@@ -109,3 +109,54 @@ fn a_newer_or_foreign_file_is_refused() {
     assert!(matches!(newer, Err(ProfileError::UnsupportedVersion(2))));
     assert!(matches!(parse_profile("{}"), Err(ProfileError::Format(_))));
 }
+
+#[tokio::test]
+async fn a_dry_run_counts_the_queries_it_would_add() {
+    let app = runtime().await;
+    let created = app
+        .connection_api()
+        .create_detail(server("prod", "db.internal"), "database-s3cret")
+        .await
+        .expect("created");
+    app.query_api()
+        .save_query(&created.id.to_string(), "all", "SELECT 1", None)
+        .await
+        .expect("saved");
+    let mut profile = export_profile(&app).await.expect("exports");
+    profile.connections[0].saved_queries.push(ProfileQuery {
+        name: "two".to_owned(),
+        sql: "SELECT 2".to_owned(),
+        folder: None,
+    });
+    let dry = |on_conflict| ImportOptions {
+        on_conflict,
+        dry_run: true,
+        ..Default::default()
+    };
+
+    let overwrite = import_profile(&app, &profile, dry(OnConflict::Overwrite))
+        .await
+        .expect("previews");
+    assert_eq!(overwrite[0].queries_added, 1);
+    let renamed = import_profile(&app, &profile, dry(OnConflict::Rename))
+        .await
+        .expect("previews");
+    assert_eq!(renamed[0].queries_added, 2);
+}
+
+#[tokio::test]
+async fn a_written_profile_is_private_and_replaced_only_when_asked() {
+    let profile = export_profile(&*runtime().await).await.expect("exports");
+    let file = std::env::temp_dir().join(format!("dbpro-profile-{}.json", uuid::Uuid::new_v4()));
+
+    write_profile(&file, &profile, false).expect("written");
+    assert!(write_profile(&file, &profile, false).is_err());
+    write_profile(&file, &profile, true).expect("replaced");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(&file).expect("metadata").permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    std::fs::remove_file(&file).expect("removed");
+}
