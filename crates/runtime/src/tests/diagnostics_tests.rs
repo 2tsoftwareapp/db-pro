@@ -3,7 +3,7 @@ use std::io::Read;
 
 use zip::ZipArchive;
 
-use super::{build_diagnostics_bundle, open_log};
+use super::{build_diagnostics_bundle, diagnostics_metadata_json, open_log, LogFile};
 
 fn temp_dir(label: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("db-pro-diagnostics-test-{label}-{}", uuid::Uuid::new_v4()));
@@ -95,5 +95,28 @@ fn a_bundle_saved_inside_the_log_directory_does_not_include_itself() {
 fn a_log_rotated_away_after_listing_is_skipped() {
     let bundle = std::env::temp_dir().join("db-pro-bundle.zip");
     let gone = std::env::temp_dir().join(format!("db-pro-gone-{}.log", uuid::Uuid::new_v4()));
-    assert!(open_log(&gone, &bundle).expect("not an error").is_none());
+    assert!(matches!(open_log(&gone, &bundle).expect("not an error"), LogFile::Gone));
+}
+
+#[test]
+fn the_metadata_names_the_logs_that_were_skipped() {
+    let metadata = diagnostics_metadata_json("1.0.0", &["db-pro.log.1".to_owned()]).expect("serializes");
+    let value: serde_json::Value = serde_json::from_str(&metadata).expect("json");
+    assert_eq!(value["skipped_logs"], serde_json::json!(["db-pro.log.1"]));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_dangling_link_in_the_log_directory_is_left_out() {
+    let data_dir = temp_dir("dangling");
+    let logs = data_dir.join("logs");
+    fs::create_dir_all(&logs).expect("log directory");
+    std::os::unix::fs::symlink(data_dir.join("nowhere"), logs.join("gone.log")).expect("symlink");
+    let bundle = data_dir.join("bundle.zip");
+
+    build_diagnostics_bundle(&data_dir, &bundle, "1.0.0").expect("export succeeds");
+
+    let mut archive = ZipArchive::new(fs::File::open(&bundle).expect("bundle")).expect("zip");
+    assert_eq!(archive.len(), 1);
+    assert!(archive.by_name("diagnostics.json").is_ok());
 }

@@ -109,3 +109,12 @@ fn coerce_param_reads_sqlite_unsigned_integer_spellings() {
         );
     }
 }
+
+#[test]
+fn coerce_param_keeps_an_out_of_range_integer_as_text() {
+    let too_large = "18446744073709551615".to_owned();
+    assert_eq!(
+        coerce_param(Some("unsigned big int"), too_large.clone()),
+        QueryParam::Text(too_large)
+    );
+}

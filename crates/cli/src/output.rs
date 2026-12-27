@@ -134,9 +134,13 @@ fn render_table(out: &mut impl Write, result: &QueryResult) -> std::io::Result<(
     write_row_count(out, result.row_count)
 }
 
-/// A line break or tab inside a cell would break the column alignment of a table.
+/// A line break or tab inside a cell would break the column alignment of a table. Backslashes are
+/// escaped too, so that a literal `\n` does not read as a line break.
 fn one_line(text: &str) -> String {
-    text.replace('\n', "\\n").replace('\r', "\\r").replace('\t', "\\t")
+    text.replace('\\', "\\\\")
+        .replace('\n', "\\n")
+        .replace('\r', "\\r")
+        .replace('\t', "\\t")
 }
 
 fn write_row_count(out: &mut impl Write, row_count: u64) -> std::io::Result<()> {

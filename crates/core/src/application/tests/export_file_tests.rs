@@ -89,3 +89,16 @@ fn rows_in_memory_become_a_file_with_the_chosen_options() {
     assert!(write_rows_to_file(&path, false, &columns, rows(), settings).is_err());
     std::fs::remove_file(&path).expect("clean up");
 }
+
+#[test]
+fn publishing_with_replace_overwrites_the_existing_file() {
+    let destination = std::env::temp_dir().join(format!("db-pro-replace-{}.csv", uuid::Uuid::new_v4()));
+    std::fs::write(&destination, "old content").expect("existing file");
+
+    let mut file = ExportFile::create(&destination, true).expect("creates");
+    std::io::Write::write_all(&mut file, b"new").expect("writes");
+    file.publish().expect("publishes");
+
+    assert_eq!(std::fs::read_to_string(&destination).expect("reads"), "new");
+    std::fs::remove_file(destination).expect("cleanup");
+}

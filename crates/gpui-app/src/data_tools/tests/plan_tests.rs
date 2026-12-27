@@ -430,3 +430,11 @@ fn an_unsigned_floating_column_refuses_a_negative_value() {
     }
     assert!(type_mismatch("double", "-1.5").is_none());
 }
+
+/// `-0` is zero, which an unsigned column holds.
+#[test]
+fn an_unsigned_column_takes_negative_zero() {
+    for value in ["-0", "-0.0"] {
+        assert!(type_mismatch("decimal unsigned", value).is_none(), "{value}");
+    }
+}

@@ -128,3 +128,71 @@ async fn a_timed_out_statement_is_cancelled_and_frees_the_connection() {
     let response = session.respond_to_line(next).await.expect("answered");
     assert_eq!(response["result"]["isError"], false, "{response}");
 }
+
+/// The server-side cancel has to stop the statement, not only drop the wait for it. Runs when
+/// `variable` names a disposable server, for example `postgres://user:pass@localhost:5432/db`.
+async fn assert_a_timed_out_statement_frees_the_connection(variable: &str, driver: DriverType, sleep: &str) {
+    let Some(snippet) = std::env::var(variable)
+        .ok()
+        .and_then(|url| db_pro_core::domain::cloud_presets::parse_connection_snippet(&url).ok())
+        .filter(|snippet| snippet.driver == driver)
+    else {
+        eprintln!("{variable} names no {driver:?} server; cancellation evidence was not collected");
+        return;
+    };
+    let id = uuid::Uuid::new_v4();
+    let app = DbProRuntime::new(std::env::temp_dir().join(format!("db-pro-mcp-server-{id}")))
+        .await
+        .expect("runtime initializes");
+    let config = ConnectionConfig {
+        name: "mcp-server".to_owned(),
+        driver,
+        host: snippet.host,
+        port: snippet.port,
+        database: snippet.database,
+        username: snippet.username,
+        ssl_mode: db_pro_core::domain::connection::SslMode::Disable,
+        ..Default::default()
+    };
+    let password = snippet.password.unwrap_or_default();
+    let created = app
+        .connection_api()
+        .create_detail(config, &password)
+        .await
+        .expect("created");
+    let connection_id = created.id.to_string();
+    app.connection_api().connect(&connection_id).await.expect("connects");
+    let mut session = session(&app, &connection_id);
+    session.driver = driver;
+    session.timeout = Duration::from_millis(500);
+    let call = |sql: &str| {
+        serde_json::json!({"id": 1, "method": "tools/call",
+            "params": {"name": "run_readonly_query", "arguments": {"sql": sql}}})
+        .to_string()
+    };
+
+    let started = std::time::Instant::now();
+    let response = session.respond_to_line(&call(sleep)).await.expect("answered");
+    assert_eq!(response["result"]["content"][0]["text"], "query timed out after 500ms");
+
+    session.timeout = Duration::from_secs(5);
+    let response = session.respond_to_line(&call("SELECT 1")).await.expect("answered");
+    assert_eq!(response["result"]["isError"], false, "{response}");
+    assert!(
+        started.elapsed() < Duration::from_secs(8),
+        "the statement was not cancelled"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL server in DATABASE_URL"]
+async fn a_timed_out_postgres_statement_is_cancelled() {
+    assert_a_timed_out_statement_frees_the_connection("DATABASE_URL", DriverType::Postgres, "SELECT pg_sleep(20)")
+        .await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable MySQL server in MYSQL_URL"]
+async fn a_timed_out_mysql_statement_is_cancelled() {
+    assert_a_timed_out_statement_frees_the_connection("MYSQL_URL", DriverType::Mysql, "SELECT SLEEP(20)").await;
+}
