@@ -52,6 +52,22 @@ jobs:
           --health-timeout 5s
           --health-retries 5
 
+      # For the MySQL statement cancellation test in crates/cli (MYSQL_URL).
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: dbpro_root
+          MYSQL_DATABASE: dbpro_fixture
+          MYSQL_USER: dbpro
+          MYSQL_PASSWORD: dbpro_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -u dbpro -pdbpro_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
       # Passwordless `reviewer` superuser for review_regressions.rs.
       postgres-review:
         image: postgres:16
@@ -84,6 +100,7 @@ jobs:
 
     env:
       DATABASE_URL: postgres://dbpro:dbpro_test@localhost:5432/dbpro_fixture
+      MYSQL_URL: mysql://dbpro:dbpro_test@127.0.0.1:3306/dbpro_fixture
       DATA_DIFF_TARGET_DATABASE: dbpro_fixture_diff
       PGDATABASE: dbpro_fixture
       PGHOST: localhost

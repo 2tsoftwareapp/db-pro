@@ -118,5 +118,13 @@ fn a_dangling_link_in_the_log_directory_is_left_out() {
 
     let mut archive = ZipArchive::new(fs::File::open(&bundle).expect("bundle")).expect("zip");
     assert_eq!(archive.len(), 1);
-    assert!(archive.by_name("diagnostics.json").is_ok());
+    let mut metadata = String::new();
+    std::io::Read::read_to_string(
+        &mut archive.by_name("diagnostics.json").expect("metadata"),
+        &mut metadata,
+    )
+    .expect("readable");
+    let metadata: serde_json::Value = serde_json::from_str(&metadata).expect("json");
+    // A link is never a log, so it is not reported as one that rotated away.
+    assert_eq!(metadata["skipped_logs"], serde_json::json!([]));
 }

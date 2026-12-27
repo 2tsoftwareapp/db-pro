@@ -6,6 +6,7 @@ use gpui_kit::{App, Context, Entity, Window};
 use super::table_data_preview::{visible_preview_rows, TableDataPreview};
 use super::table_links::referencing_tables;
 use super::QueryWorkbench;
+use crate::app::notifications::FeedbackLevel;
 
 const STILL_LOADING: &str = "Table data or structure is still loading";
 const EXPORT_RUNNING: &str = "Wait for the export to finish, or stop it, before editing rows.";
@@ -43,15 +44,17 @@ impl QueryWorkbench {
     }
 
     /// The preview, when a form may open over it now.
-    fn preview_for_new_form(&mut self) -> Option<&mut TableDataPreview> {
+    fn preview_for_new_form(&mut self, cx: &mut Context<Self>) -> Option<&mut TableDataPreview> {
         if self.connection.readonly {
             return None;
         }
         // Opening a form closes the Export panel, which would hide a running export.
         if self.panel_export_running() {
-            if let Some(preview) = &mut self.table_preview {
-                preview.edit.error = Some(EXPORT_RUNNING.to_owned());
+            match &mut self.table_preview {
+                Some(preview) => preview.edit.error = Some(EXPORT_RUNNING.to_owned()),
+                None => self.push_toast(FeedbackLevel::Warning, "Export running", EXPORT_RUNNING),
             }
+            cx.notify();
             return None;
         }
         self.table_preview.as_mut().filter(|preview| {
@@ -74,7 +77,7 @@ impl QueryWorkbench {
     }
 
     pub(super) fn begin_table_preview_insert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(preview) = self.preview_for_new_form() else {
+        let Some(preview) = self.preview_for_new_form(cx) else {
             return;
         };
         match &preview.table_info {
@@ -86,7 +89,7 @@ impl QueryWorkbench {
     }
 
     pub(super) fn begin_batch_insert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(preview) = self.preview_for_new_form() else {
+        let Some(preview) = self.preview_for_new_form(cx) else {
             return;
         };
         match &preview.table_info {
@@ -98,7 +101,7 @@ impl QueryWorkbench {
     }
 
     pub(super) fn begin_rows_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(preview) = self.preview_for_new_form() else {
+        let Some(preview) = self.preview_for_new_form(cx) else {
             return;
         };
         let (Some(result), Some(info)) = (&preview.result, &preview.table_info) else {
