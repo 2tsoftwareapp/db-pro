@@ -149,6 +149,32 @@ impl ConnectionService {
         Ok(connection)
     }
 
+    /// Saves a connection whose password the user has yet to enter, as a profile import does.
+    pub async fn create_awaiting_password(&self, mut config: ConnectionConfig) -> Result<Connection, DbError> {
+        let _write_guard = self.write_ops.lock().await;
+        validate_config(&config)?;
+        if let Some(ssh_tunnel) = config.ssh_tunnel.as_mut() {
+            ssh_tunnel.password = None;
+        }
+        let connection = Connection::new(config);
+        self.repo.save(&connection).await?;
+        Ok(connection)
+    }
+
+    /// Removes the stored database and SSH passwords of a connection.
+    pub async fn forget_passwords(&self, id: &ConnectionId) -> Result<(), DbError> {
+        let _write_guard = self.write_ops.lock().await;
+        let mut connection = self
+            .repo
+            .get(id)
+            .await?
+            .ok_or_else(|| DbError::NotFound(format!("connection {id}")))?;
+        let key = connection.secret_ref.take().unwrap_or_else(|| Self::secret_key(id));
+        self.secrets.delete_secret(&key).await?;
+        self.secrets.delete_secret(&Self::ssh_secret_key(id)).await?;
+        self.repo.save(&connection).await
+    }
+
     pub async fn list(&self) -> Result<Vec<Connection>, DbError> {
         self.repo.list().await
     }

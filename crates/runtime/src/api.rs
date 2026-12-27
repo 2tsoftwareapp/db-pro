@@ -239,6 +239,15 @@ impl ConnectionApi {
             .map_err(Into::into)
     }
 
+    pub(crate) async fn create_awaiting_password(&self, config: ConnectionConfig) -> Result<Connection, DbErrorDto> {
+        self.service.create_awaiting_password(config).await.map_err(Into::into)
+    }
+
+    pub(crate) async fn forget_passwords(&self, connection_id: &str) -> Result<(), DbErrorDto> {
+        let connection_id = parse_connection_id(connection_id)?;
+        self.service.forget_passwords(&connection_id).await.map_err(Into::into)
+    }
+
     pub async fn create_detail(&self, config: ConnectionConfig, password: &str) -> Result<Connection, DbErrorDto> {
         self.service.create(config, password).await.map_err(Into::into)
     }
