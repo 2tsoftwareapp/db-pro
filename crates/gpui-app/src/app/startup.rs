@@ -22,11 +22,14 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
     let runtime = Builder::new_multi_thread().enable_all().build()?;
     let db_runtime = match runtime.block_on(DbProRuntime::new(data_dir.clone())) {
         Ok(db_runtime) => db_runtime,
-        Err(error) if super::meta_restore::offer_restore(&data_dir)? => {
-            tracing::warn!(%error, "meta.db restored from a backup");
+        Err(error) => {
+            // Logged first: a failing restore would otherwise replace this error with its own.
+            tracing::error!(%error, "DB Pro could not start");
+            if !super::meta_restore::offer_restore(&data_dir)? {
+                return Err(error.into());
+            }
             runtime.block_on(DbProRuntime::new(data_dir.clone()))?
         }
-        Err(error) => return Err(error.into()),
     };
     import_legacy_layouts(&runtime, &db_runtime);
 

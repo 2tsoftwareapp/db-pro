@@ -70,6 +70,16 @@ fn damage_is_found_and_a_backup_brings_the_data_back() {
 }
 
 #[test]
+fn a_restore_that_cannot_read_its_backup_leaves_the_database_in_place() {
+    let path = meta_path();
+    database_at(&path, 1);
+
+    restore(&path, &path.with_file_name("no-such-backup.db")).expect_err("nothing to restore");
+
+    assert_eq!(marker(&path), "kept");
+}
+
+#[test]
 fn an_emptied_database_with_a_backup_is_reported() {
     let path = meta_path();
     database_at(&path, 1);
