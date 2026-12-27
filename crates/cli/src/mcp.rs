@@ -74,7 +74,16 @@ struct Session<'a> {
 async fn serve_stdio(mut session: Session<'_>) {
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut stdout = std::io::stdout();
-    while let Ok(Some(line)) = lines.next_line().await {
+    loop {
+        let line = match lines.next_line().await {
+            Ok(Some(line)) => line,
+            Ok(None) => break,
+            Err(error) => {
+                // stderr only: stdout carries the JSON-RPC stream.
+                eprintln!("error: MCP server stopped, could not read stdin: {error}");
+                break;
+            }
+        };
         if let Some(response) = session.respond_to_line(&line).await {
             write_response(&mut stdout, response);
         }
@@ -96,15 +105,10 @@ impl Session<'_> {
             Ok(message) => message,
             Err(error) => return Some(protocol::error(Value::Null, protocol::PARSE_ERROR, error.to_string())),
         };
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
         let request: Request = match serde_json::from_value(message) {
             Ok(request) => request,
-            Err(error) => {
-                return Some(protocol::error(
-                    Value::Null,
-                    protocol::INVALID_REQUEST,
-                    error.to_string(),
-                ))
-            }
+            Err(error) => return Some(protocol::error(id, protocol::INVALID_REQUEST, error.to_string())),
         };
 
         if request.method == "initialize" {

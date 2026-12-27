@@ -107,11 +107,12 @@ fn render_table(out: &mut impl Write, result: &QueryResult) -> std::io::Result<(
     if result.columns.is_empty() {
         return write_row_count(out, result.row_count);
     }
-    let headers: Vec<&str> = result.columns.iter().map(|column| column.name.as_str()).collect();
+    let headers: Vec<String> = result.columns.iter().map(|column| one_line(&column.name)).collect();
+    let headers: Vec<&str> = headers.iter().map(String::as_str).collect();
     let rows: Vec<Vec<String>> = result
         .rows
         .iter()
-        .map(|row| row.0.iter().map(cell_display).collect())
+        .map(|row| row.0.iter().map(|cell| one_line(&cell_display(cell))).collect())
         .collect();
 
     let mut widths: Vec<usize> = headers.iter().map(|header| header.width()).collect();
@@ -131,6 +132,11 @@ fn render_table(out: &mut impl Write, result: &QueryResult) -> std::io::Result<(
         write_table_row(out, &cells, &widths)?;
     }
     write_row_count(out, result.row_count)
+}
+
+/// A line break or tab inside a cell would break the column alignment of a table.
+fn one_line(text: &str) -> String {
+    text.replace('\n', "\\n").replace('\r', "\\r").replace('\t', "\\t")
 }
 
 fn write_row_count(out: &mut impl Write, row_count: u64) -> std::io::Result<()> {

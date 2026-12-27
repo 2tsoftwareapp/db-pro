@@ -43,9 +43,10 @@ async fn dump(app: &DbProRuntime, connection: &str) -> ExitCode {
             Ok(ddl) => ddl,
             Err(error) => return report(&error),
         };
+        // Flushed per schema, so a failure on the last one is reported like any other.
         let mut out = std::io::stdout().lock();
         let separator = if index > 0 { "\n" } else { "" };
-        if let Err(error) = writeln!(out, "{separator}-- schema: {schema}\n{ddl}") {
+        if let Err(error) = writeln!(out, "{separator}-- schema: {schema}\n{ddl}").and_then(|()| out.flush()) {
             return exit_code_for_write(Err(error));
         }
     }
