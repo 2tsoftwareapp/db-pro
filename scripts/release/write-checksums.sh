@@ -38,6 +38,7 @@ fi
 
 # Release artifacts in a stable sorted order.
 archives=(
+    "db-pro-v${version}.cdx.json"
     "db-pro-v${version}-linux-x86_64.AppImage"
     "db-pro-v${version}-linux-x86_64.tar.gz"
     "db-pro-v${version}-macos-arm64.tar.gz"
@@ -46,7 +47,7 @@ archives=(
 
 for name in "${archives[@]}"; do
     if [[ ! -f "${artifacts_dir}/${name}" ]]; then
-        echo "::error::expected release archive is missing: ${artifacts_dir}/${name}" >&2
+        echo "::error::expected release artifact is missing: ${artifacts_dir}/${name}" >&2
         exit 1
     fi
 done
