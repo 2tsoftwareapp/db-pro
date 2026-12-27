@@ -101,3 +101,25 @@ fn a_closed_pipe_keeps_its_error_kind_through_csv() {
         assert_eq!(error.kind(), ErrorKind::BrokenPipe, "{format:?}");
     }
 }
+
+#[test]
+fn a_table_cell_with_line_breaks_stays_on_one_row() {
+    use db_pro_core::domain::query::{ColumnMeta, Row};
+
+    let result = QueryResult {
+        columns: vec![ColumnMeta {
+            name: "note".to_owned(),
+            data_type: "text".to_owned(),
+            nullable: true,
+        }],
+        rows: vec![Row(vec![CellValue::Text("a\nb\tc".to_owned())])],
+        row_count: 1,
+        duration_ms: 0,
+    };
+    let mut out = Vec::new();
+    render_query_result(&mut out, &result, OutputFormat::Table).expect("render");
+
+    let text = String::from_utf8(out).expect("utf8");
+    assert!(text.contains("a\\nb\\tc"), "{text}");
+    assert_eq!(text.lines().count(), 4, "{text}");
+}

@@ -2,7 +2,7 @@ use std::future::Future;
 use std::time::Duration;
 
 use db_pro_core::domain::safety::{classify_statement_safety_for_driver, StatementSafety};
-use db_pro_runtime::{DbErrorDto, DbProRuntime, TableSummary};
+use db_pro_runtime::{DbErrorDto, DbProRuntime, QueryApi, TableSummary};
 use serde_json::{json, Value};
 
 use super::protocol::ToolDef;
@@ -159,15 +159,34 @@ async fn explain_query(
     // The service rejects multi-statement input before it reaches the driver.
     let query_api = app.query_api();
     let plan = query_api.explain(connection_id, sql, &[], false, None);
-    within(timeout, plan).await
+    within(&query_api, connection_id, timeout, plan).await
 }
 
-/// Bounds a driver call by the server's `--timeout-ms`.
-async fn within<T>(timeout: Duration, call: impl Future<Output = Result<T, DbErrorDto>>) -> Result<T, String> {
-    match tokio::time::timeout(timeout, call).await {
-        Ok(result) => result.map_err(dto_message),
-        Err(_) => Err(format!("query timed out after {}ms", timeout.as_millis())),
+/// How long a cancelled statement gets to stop before the timeout is reported anyway.
+const CANCEL_SETTLE_TIME: Duration = Duration::from_secs(2);
+
+/// Bounds a driver call by the server's `--timeout-ms`, cancelling the statement on expiry:
+/// only dropping the future would leave it running on the database.
+async fn within<T>(
+    query_api: &QueryApi,
+    connection_id: &str,
+    timeout: Duration,
+    call: impl Future<Output = Result<T, DbErrorDto>>,
+) -> Result<T, String> {
+    tokio::pin!(call);
+    if let Ok(result) = tokio::time::timeout(timeout, &mut call).await {
+        return result.map_err(dto_message);
     }
+    let timed_out = format!("query timed out after {}ms", timeout.as_millis());
+    if let Err(error) = query_api.cancel(connection_id).await {
+        return Err(format!(
+            "{timed_out}; it could not be cancelled and may still be running: {}",
+            error.message
+        ));
+    }
+    // Let the driver unwind; its result no longer matters.
+    let _ = tokio::time::timeout(CANCEL_SETTLE_TIME, call).await;
+    Err(timed_out)
 }
 
 async fn run_readonly_query(
@@ -184,7 +203,7 @@ async fn run_readonly_query(
     }
     let query_api = app.query_api();
     let execution = query_api.execute_page_with_params(connection_id, sql, &[], None, None, Some(max_rows));
-    let page = within(timeout, execution).await?;
+    let page = within(&query_api, connection_id, timeout, execution).await?;
     Ok(json!({
         "columns": page.result.columns.iter().map(|column| &column.name).collect::<Vec<_>>(),
         "row_count": page.result.row_count,

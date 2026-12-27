@@ -77,8 +77,9 @@ async fn distinguishes_bad_json_from_a_bad_request() {
     let response = session.respond_to_line("{not json").await.expect("error");
     assert_eq!(response["error"]["code"], protocol::PARSE_ERROR);
 
-    let response = session.respond_to_line(r#"{"id":1}"#).await.expect("error");
+    let response = session.respond_to_line(r#"{"id":7}"#).await.expect("error");
     assert_eq!(response["error"]["code"], protocol::INVALID_REQUEST);
+    assert_eq!(response["id"], 7);
 }
 
 #[tokio::test]
@@ -108,4 +109,22 @@ async fn multi_statement_input_is_refused_by_both_sql_tools() {
         let text = response["result"]["content"][0]["text"].as_str().unwrap_or_default();
         assert!(text.contains("multi-statement"), "{response}");
     }
+}
+
+#[tokio::test]
+async fn a_timed_out_statement_is_cancelled_and_frees_the_connection() {
+    let (app, id) = test_runtime().await;
+    let mut session = session(&app, &id);
+    session.timeout = Duration::from_millis(300);
+    let endless = r#"{"id":1,"method":"tools/call","params":{"name":"run_readonly_query","arguments":{"sql":"WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT count(*) FROM n"}}}"#;
+
+    let response = session.respond_to_line(endless).await.expect("answered");
+    let text = response["result"]["content"][0]["text"].as_str().unwrap_or_default();
+    assert_eq!(text, "query timed out after 300ms");
+
+    session.timeout = Duration::from_secs(5);
+    let next =
+        r#"{"id":2,"method":"tools/call","params":{"name":"run_readonly_query","arguments":{"sql":"SELECT 1"}}}"#;
+    let response = session.respond_to_line(next).await.expect("answered");
+    assert_eq!(response["result"]["isError"], false, "{response}");
 }
