@@ -1,7 +1,8 @@
+use std::future::Future;
 use std::time::Duration;
 
 use db_pro_core::domain::safety::{classify_statement_safety_for_driver, StatementSafety};
-use db_pro_runtime::{DbErrorDto, DbProRuntime};
+use db_pro_runtime::{DbErrorDto, DbProRuntime, TableSummary};
 use serde_json::{json, Value};
 
 use super::protocol::ToolDef;
@@ -73,7 +74,7 @@ pub async fn dispatch(
     match tool {
         "list_schemas" => list_schemas(app, connection_id).await,
         "describe_table" => describe_table(app, connection_id, arguments).await,
-        "explain_query" => explain_query(app, connection_id, arguments).await,
+        "explain_query" => explain_query(app, connection_id, arguments, timeout).await,
         "run_readonly_query" => run_readonly_query(app, connection_id, driver, arguments, timeout, max_rows).await,
         other => Err(format!("unknown tool \"{other}\"")),
     }
@@ -121,31 +122,52 @@ async fn describe_table(app: &DbProRuntime, connection_id: &str, arguments: &Val
         .into_iter()
         .find(|candidate| candidate.schema == schema && candidate.name == table)
         .ok_or_else(|| format!("no table \"{schema}.{table}\" was found"))?;
-    Ok(json!({
-        "schema": found.schema,
-        "table": found.name,
-        "row_count": found.row_count,
-        "columns": found.columns.iter().map(|column| json!({
+    Ok(table_description(&found))
+}
+
+fn table_description(table: &TableSummary) -> Value {
+    json!({
+        "schema": table.schema,
+        "table": table.name,
+        "row_count": table.row_count,
+        "columns": table.columns.iter().map(|column| json!({
             "name": column.name,
             "data_type": column.data_type,
             "nullable": column.nullable,
         })).collect::<Vec<_>>(),
-        "foreign_keys": found.foreign_keys.iter().map(|key| json!({
+        "primary_key": table.columns.iter()
+            .filter(|column| column.is_primary_key)
+            .map(|column| &column.name)
+            .collect::<Vec<_>>(),
+        "foreign_keys": table.foreign_keys.iter().map(|key| json!({
             "columns": key.from_columns,
             "references_schema": key.to_schema,
             "references_table": key.to_table,
             "references_columns": key.to_columns,
         })).collect::<Vec<_>>(),
-    }))
+    })
 }
 
-async fn explain_query(app: &DbProRuntime, connection_id: &str, arguments: &Value) -> Result<Value, String> {
+async fn explain_query(
+    app: &DbProRuntime,
+    connection_id: &str,
+    arguments: &Value,
+    timeout: Duration,
+) -> Result<Value, String> {
     let sql = required_str(arguments, "sql")?;
     // `analyze: false`: a plan only, never executed, so this is safe for any statement shape.
-    app.query_api()
-        .explain(connection_id, sql, &[], false, None)
-        .await
-        .map_err(dto_message)
+    // The service rejects multi-statement input before it reaches the driver.
+    let query_api = app.query_api();
+    let plan = query_api.explain(connection_id, sql, &[], false, None);
+    within(timeout, plan).await
+}
+
+/// Bounds a driver call by the server's `--timeout-ms`.
+async fn within<T>(timeout: Duration, call: impl Future<Output = Result<T, DbErrorDto>>) -> Result<T, String> {
+    match tokio::time::timeout(timeout, call).await {
+        Ok(result) => result.map_err(dto_message),
+        Err(_) => Err(format!("query timed out after {}ms", timeout.as_millis())),
+    }
 }
 
 async fn run_readonly_query(
@@ -162,10 +184,7 @@ async fn run_readonly_query(
     }
     let query_api = app.query_api();
     let execution = query_api.execute_page_with_params(connection_id, sql, &[], None, None, Some(max_rows));
-    let page = match tokio::time::timeout(timeout, execution).await {
-        Ok(result) => result.map_err(dto_message)?,
-        Err(_) => return Err(format!("query timed out after {}ms", timeout.as_millis())),
-    };
+    let page = within(timeout, execution).await?;
     Ok(json!({
         "columns": page.result.columns.iter().map(|column| &column.name).collect::<Vec<_>>(),
         "row_count": page.result.row_count,
