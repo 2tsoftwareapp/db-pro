@@ -41,6 +41,8 @@ pub struct PreparedSql {
     pub sql: String,
     /// Bound values in left-to-right placeholder order (as text; UI maps to `QueryParam`).
     pub values: Vec<String>,
+    /// The parameter each of `values` belongs to.
+    pub names: Vec<String>,
 }
 
 struct ParameterHit {
@@ -110,6 +112,7 @@ pub fn prepare_bound_sql(
         return Ok(PreparedSql {
             sql: sql.to_owned(),
             values: Vec::new(),
+            names: Vec::new(),
         });
     }
 
@@ -137,6 +140,7 @@ pub fn prepare_bound_sql(
     Ok(PreparedSql {
         sql: out,
         values: bound,
+        names: hits.into_iter().map(|hit| hit.name).collect(),
     })
 }
 
@@ -192,6 +196,29 @@ fn scan_parameter_hits(sql: &str, record_question_mark: bool) -> Vec<ParameterHi
             in_single = true;
             i += 1;
             continue;
+        }
+
+        // A quoted identifier may contain `:` or `?`; neither is a bind there.
+        if ch == b'"' || ch == b'`' {
+            i += 1;
+            while i < bytes.len() && bytes[i] != ch {
+                i += 1;
+            }
+            i += 1;
+            continue;
+        }
+
+        if ch == b'{' {
+            if let Some(end) = braced_parameter_end(bytes, i) {
+                hits.push(ParameterHit {
+                    name: sql[i..end].to_owned(),
+                    kind: ParameterKind::Named,
+                    start: i,
+                    end,
+                });
+                i = end;
+                continue;
+            }
         }
 
         if ch == b'$' {
@@ -258,6 +285,19 @@ fn scan_parameter_hits(sql: &str, record_question_mark: bool) -> Vec<ParameterHi
     }
 
     hits
+}
+
+/// End offset (exclusive) of a `{{name}}` placeholder starting at `start`.
+fn braced_parameter_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let rest = bytes.get(start..)?.strip_prefix(b"{{")?;
+    let name = rest
+        .iter()
+        .take_while(|byte| byte.is_ascii_alphanumeric() || **byte == b'_')
+        .count();
+    let starts_well = rest
+        .first()
+        .is_some_and(|byte| byte.is_ascii_alphabetic() || *byte == b'_');
+    (starts_well && rest[name..].starts_with(b"}}")).then_some(start + 2 + name + 2)
 }
 
 /// End offset (exclusive) of a dollar-quoted literal starting at `start`, when
