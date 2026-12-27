@@ -192,6 +192,9 @@ pub struct Settings {
     pub confirm_destructive_queries: bool,
     #[serde(default = "default_true")]
     pub restore_tabs_on_startup: bool,
+    /// Ask GitHub for a newer release when the desktop app starts.
+    #[serde(default = "default_true")]
+    pub check_for_updates: bool,
     #[serde(default = "default_editor_font_size")]
     pub editor_font_size: f32,
     #[serde(default = "default_ui_zoom")]
@@ -237,6 +240,7 @@ impl Default for Settings {
             page_size: 500,
             confirm_destructive_queries: default_true(),
             restore_tabs_on_startup: default_true(),
+            check_for_updates: default_true(),
             editor_font_size: default_editor_font_size(),
             ui_zoom: default_ui_zoom(),
             tab_width: default_tab_width(),

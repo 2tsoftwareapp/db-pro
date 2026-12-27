@@ -121,7 +121,7 @@ impl<W: Write> Write for RedactingWriter<W> {
 /// Replaces credentials embedded in a log line with `[REDACTED]`: connection
 /// URI passwords (`scheme://user:PASSWORD@host`) and `key=value`/`key: value`
 /// pairs whose key names a password, token, secret, passphrase, or API key.
-fn redact(line: &str) -> String {
+pub(crate) fn redact(line: &str) -> String {
     let uri_redacted = uri_credential_pattern().replace_all(line, "$scheme$user:[REDACTED]@");
     redact_key_values(&uri_redacted)
 }

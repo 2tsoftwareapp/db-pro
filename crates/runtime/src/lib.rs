@@ -4,6 +4,7 @@ mod agent_executor;
 #[path = "agent/orchestrator.rs"]
 mod agent_orchestrator;
 mod api;
+mod crash;
 mod data_dir;
 mod diagnostics;
 mod logging;
@@ -11,6 +12,7 @@ mod schema_diagram_layout_api;
 mod schema_diagram_layout_worker;
 mod secret_status;
 mod subset_clone;
+mod update_check;
 mod worker;
 
 pub use agent::{AgentContext, AgentDraft, CodexProvider, CodexProviderError, SqlPredictionContext};
@@ -22,11 +24,13 @@ pub use api::{
     RoutineParameterSummary, SavedQuerySummary, SchemaApi, SchemaSummary, TableDataApi, TableDesignApi,
     TableMutationFailure, TableSummary, TriggerSummary, UserApi, ViewSummary,
 };
+pub use crash::{install_crash_reporter, take_unseen_crash_report};
 pub use data_dir::{choose_data_dir, resolve_data_dir};
 pub use db_pro_core::domain::agent_workflow::AgentExecutionContext;
 pub use diagnostics::{build_diagnostics_bundle, DiagnosticsBundleError};
 pub use logging::{init_logging, LoggingGuard, LoggingInitError};
 pub use schema_diagram_layout_api::SchemaDiagramLayoutApi;
+pub use update_check::{check_for_update, AvailableUpdate, UpdateCheckError};
 pub use worker::{spawn_worker, RuntimeCommand, RuntimeEvent, RuntimeRequestId};
 
 use std::path::{Path, PathBuf};

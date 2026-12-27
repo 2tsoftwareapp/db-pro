@@ -23,6 +23,8 @@ settings:
   section_advanced: "Nâng cao"
   general_confirm_destructive_queries: "Xác nhận trước khi chạy truy vấn có thể phá hủy dữ liệu"
   general_restore_tabs_on_startup: "Khôi phục các tab truy vấn khi khởi động"
+  general_check_for_updates: "Kiểm tra bản cập nhật khi khởi động"
+  general_check_for_updates_now: "Kiểm tra ngay"
   workspace_sessions_title: "PHIÊN LÀM VIỆC"
   workspace_sessions_desc: "Phiên có tên lưu bố cục và tham chiếu tab, không lưu nội dung SQL, thông tin bí mật hoặc lưới kết quả."
   workspace_session_name: "Tên phiên"

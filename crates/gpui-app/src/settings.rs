@@ -250,6 +250,7 @@ enum SettingsUpdate {
     ReduceMotion { reduce_motion: bool },
     DefaultConnection { connection_id: Option<String> },
     RestoreTabs { restore: bool },
+    CheckForUpdates { check: bool },
     Editor { font_size: f32, tab_width: u8 },
     PageSize { page_size: u32 },
     Language { language: String },
@@ -263,6 +264,7 @@ impl SettingsUpdate {
             Self::ReduceMotion { reduce_motion } => settings.reduce_motion = reduce_motion,
             Self::DefaultConnection { connection_id } => settings.default_connection_id = connection_id,
             Self::RestoreTabs { restore } => settings.restore_tabs_on_startup = restore,
+            Self::CheckForUpdates { check } => settings.check_for_updates = check,
             Self::Editor { font_size, tab_width } => {
                 settings.editor_font_size = font_size;
                 settings.tab_width = tab_width;
@@ -276,7 +278,10 @@ impl SettingsUpdate {
 
 impl EventEmitter<SettingsEvent> for SettingsPanel {}
 
+const CHECKING_FOR_UPDATES: &str = "Checking for updates\u{2026}";
+
 pub(crate) struct SettingsPanel {
+    pub(in crate::settings) update_status: Option<String>,
     pub(in crate::settings) connection: Option<UiConnectionSummary>,
     store: Arc<dyn SettingsRepository>,
     runtime_handle: Handle,
@@ -343,6 +348,7 @@ impl SettingsPanel {
             keybinding_edit_input: None,
             input_subscriptions: Vec::new(),
             load_started: false,
+            update_status: None,
             loading: false,
             saving: false,
             notice: None,
@@ -500,6 +506,41 @@ impl SettingsPanel {
             return;
         }
         self.save_settings(SettingsUpdate::RestoreTabs { restore }, "Startup settings saved", cx);
+    }
+
+    pub(in crate::settings) fn set_check_for_updates(&mut self, check: bool, cx: &mut Context<Self>) {
+        if self.loading || self.saving {
+            return;
+        }
+        self.save_settings(SettingsUpdate::CheckForUpdates { check }, "Startup settings saved", cx);
+    }
+
+    /// The check the user asked for, which also says when there is nothing new or no network.
+    pub(in crate::settings) fn check_for_updates_now(&mut self, cx: &mut Context<Self>) {
+        if self.update_status.as_deref() == Some(CHECKING_FOR_UPDATES) {
+            return;
+        }
+        self.update_status = Some(CHECKING_FOR_UPDATES.to_owned());
+        cx.notify();
+        let check = self
+            .runtime_handle
+            .spawn(db_pro_runtime::check_for_update(env!("CARGO_PKG_VERSION")));
+        cx.spawn(async move |this, cx| {
+            let status = match check.await {
+                Ok(Ok(Some(update))) => format!("{} is available: {}", update.version, update.page_url),
+                Ok(Ok(None)) => "DB Pro is up to date.".to_owned(),
+                Ok(Err(error)) => format!("Could not check for updates: {error}"),
+                Err(error) => format!("Could not check for updates: {error}"),
+            };
+            let shown = this.update(cx, |panel, cx| {
+                panel.update_status = Some(status);
+                cx.notify();
+            });
+            if let Err(error) = shown {
+                tracing::debug!(%error, "settings closed before the update check finished");
+            }
+        })
+        .detach();
     }
 
     pub(in crate::settings) fn toggle_default_connection(&mut self, cx: &mut Context<Self>) {

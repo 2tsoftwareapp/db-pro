@@ -23,6 +23,8 @@ settings:
   section_advanced: "詳細設定"
   general_confirm_destructive_queries: "破壊的なクエリの実行前に確認する"
   general_restore_tabs_on_startup: "起動時にクエリタブを復元する"
+  general_check_for_updates: "起動時に更新を確認"
+  general_check_for_updates_now: "今すぐ確認"
   workspace_sessions_title: "ワークスペースセッション"
   workspace_sessions_desc: "名前付きセッションにはレイアウトとタブ参照のみを保存し、SQL テキスト、秘密情報、結果グリッドは保存しません。"
   workspace_session_name: "セッション名"
