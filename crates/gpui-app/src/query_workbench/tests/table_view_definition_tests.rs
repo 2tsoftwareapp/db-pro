@@ -24,3 +24,10 @@ fn strip_trailing_semicolon_only_removes_a_single_trailing_one() {
     assert_eq!(strip_trailing_semicolon("SELECT 1"), "SELECT 1");
     assert_eq!(strip_trailing_semicolon("SELECT ';'"), "SELECT ';'");
 }
+
+#[test]
+fn a_plan_is_stale_only_once_the_sql_differs_from_what_produced_it() {
+    assert!(!is_stale_source(None, "SELECT 1"));
+    assert!(!is_stale_source(Some("SELECT 1"), "SELECT 1"));
+    assert!(is_stale_source(Some("SELECT 1"), "SELECT 2"));
+}
