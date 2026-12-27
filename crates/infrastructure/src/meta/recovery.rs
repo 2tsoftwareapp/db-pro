@@ -92,28 +92,85 @@ pub fn latest_backup(meta_path: &Path) -> Result<Option<PathBuf>, DbError> {
 }
 
 /// Puts `backup` in place of `meta.db`. The damaged file and its journals are kept; the
-/// returned path is where the database went.
+/// returned path is where the database went, or `None` when there was no database to keep.
 ///
-/// `meta.db` exists at every step: a missing one would be replaced by an empty database at the
-/// next start.
-pub fn restore(meta_path: &Path, backup: &Path) -> Result<PathBuf, DbError> {
+/// A database that exists does so at every step: a missing one would be replaced by an empty
+/// database at the next start.
+pub fn restore(meta_path: &Path, backup: &Path) -> Result<Option<PathBuf>, DbError> {
+    restore_with(meta_path, backup, |from, to| fs::rename(from, to))
+}
+
+/// `replace` is the step that puts the staged copy in place, passed in so a test can fail it.
+fn restore_with(
+    meta_path: &Path,
+    backup: &Path,
+    replace: impl FnOnce(&Path, &Path) -> io::Result<()>,
+) -> Result<Option<PathBuf>, DbError> {
     let staged = meta_path.with_extension("restoring");
-    fs::copy(backup, &staged).map_err(|error| io_error("copy", backup, &error))?;
+    let restored = fs::copy(backup, &staged)
+        .map_err(|error| io_error("copy", backup, &error))
+        .and_then(|_| swap_in(meta_path, &staged, replace));
+    if restored.is_err() {
+        match fs::remove_file(&staged) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => tracing::warn!(%error, "the staged meta.db copy could not be removed"),
+        }
+    }
+    restored
+}
+
+fn swap_in(
+    meta_path: &Path,
+    staged: &Path,
+    replace: impl FnOnce(&Path, &Path) -> io::Result<()>,
+) -> Result<Option<PathBuf>, DbError> {
     let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%S%3fZ");
     let aside = sibling(meta_path, &format!(".damaged-{stamp}"));
-    fs::copy(meta_path, &aside).map_err(|error| io_error("copy", meta_path, &error))?;
-    // A journal left beside the restored file would be replayed into it.
+    let had_database = match fs::copy(meta_path, &aside) {
+        Ok(_) => true,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        Err(error) => return Err(io_error("copy", meta_path, &error)),
+    };
+
+    let mut moved = Vec::new();
+    let swapped = move_journals(meta_path, &aside, &mut moved).and_then(|()| {
+        // Replaces the damaged file in one step.
+        replace(staged, meta_path).map_err(|error| io_error("restore", meta_path, &error))
+    });
+    match swapped {
+        Ok(()) => Ok((had_database || !moved.is_empty()).then_some(aside)),
+        Err(error) => Err(put_journals_back(&moved, error)),
+    }
+}
+
+/// A journal left beside the restored file would be replayed into it. Each one moved is recorded
+/// in `moved` as `(where it was, where it is)`.
+fn move_journals(meta_path: &Path, aside: &Path, moved: &mut Vec<(PathBuf, PathBuf)>) -> Result<(), DbError> {
     for suffix in ["-wal", "-shm", "-journal"] {
         let from = sibling(meta_path, suffix);
-        match fs::rename(&from, sibling(&aside, suffix)) {
-            Ok(()) => {}
+        let to = sibling(aside, suffix);
+        match fs::rename(&from, &to) {
+            Ok(()) => moved.push((from, to)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(io_error("rename", &from, &error)),
         }
     }
-    // Replaces the damaged file in one step.
-    fs::rename(&staged, meta_path).map_err(|error| io_error("restore", meta_path, &error))?;
-    Ok(aside)
+    Ok(())
+}
+
+/// The database was not replaced, so it needs its journals again. One that cannot be moved back
+/// is named in the error, so it can be recovered by hand.
+fn put_journals_back(moved: &[(PathBuf, PathBuf)], cause: DbError) -> DbError {
+    let stranded: Vec<String> = moved
+        .iter()
+        .filter(|(from, to)| fs::rename(to, from).is_err())
+        .map(|(from, to)| format!("{} is now at {}", from.display(), to.display()))
+        .collect();
+    if stranded.is_empty() {
+        return cause;
+    }
+    DbError::Internal(format!("{cause}; {}", stranded.join(", ")))
 }
 
 /// Oldest first: the file names start with the time of the backup.
