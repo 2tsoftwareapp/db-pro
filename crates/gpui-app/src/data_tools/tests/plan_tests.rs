@@ -403,3 +403,21 @@ fn synthetic_sql_carries_no_transaction_control() {
     assert!(!sql.contains("BEGIN;"));
     assert!(!sql.contains("COMMIT;"));
 }
+
+#[test]
+fn dialect_numeric_type_names_are_validated() {
+    for data_type in [
+        "tinyint",
+        "mediumint",
+        "int unsigned",
+        "int(10) unsigned",
+        "bigint unsigned",
+        "double",
+        "double unsigned",
+    ] {
+        assert!(type_mismatch(data_type, "abc").is_some(), "{data_type}");
+        assert!(type_mismatch(data_type, "7").is_none(), "{data_type}");
+    }
+    assert!(type_mismatch("bigint unsigned", "18446744073709551615").is_none());
+    assert!(type_mismatch("int unsigned", "-1").is_some());
+}
