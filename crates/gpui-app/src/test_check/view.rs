@@ -1,3 +1,5 @@
+use crate::ui::keyed_label;
+use crate::ui::scoped;
 use gpui_kit::component::{
     alert::Alert,
     button::{Button, ButtonVariants as _},
@@ -8,6 +10,8 @@ use gpui_kit::component::{
     tag::Tag,
     ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _,
 };
+use gpui_kit::InteractiveElement as _;
+use gpui_kit::SharedString;
 use gpui_kit::{div, AnyElement, App, Context, Div, IntoElement, ParentElement as _, Render, Styled as _, Window};
 
 use crate::app::tokens;
@@ -16,6 +20,7 @@ use super::evaluate::CheckOutcomeKind;
 use super::model::TestCheck;
 use super::{connection_label, PreflightState, Screen, TestCheckPanel};
 
+#[track_caller]
 fn section(title: &'static str) -> Div {
     div()
         .flex()
@@ -32,6 +37,7 @@ fn section(title: &'static str) -> Div {
         )
 }
 
+#[track_caller]
 fn code_block(text: impl Into<String>, cx: &App) -> impl IntoElement {
     div()
         .w_full()
@@ -189,8 +195,8 @@ impl TestCheckPanel {
                 .into_any_element();
         }
         let mut list = div().flex().flex_col().gap_2().w_full();
-        for check in &self.store.checks {
-            list = list.child(render_check_card(check, cx));
+        for (index, check) in self.store.checks.iter().enumerate() {
+            list = list.child(scoped(("test-check", index), render_check_card(check, cx)));
         }
         root.child(list).into_any_element()
     }
@@ -265,6 +271,7 @@ impl TestCheckPanel {
             let type_label = parameter.param_type.label();
             rows = rows.child(
                 div()
+                    .id(SharedString::from(token.clone()))
                     .flex()
                     .items_end()
                     .gap_2()
@@ -588,6 +595,6 @@ fn labeled_input(label: &str, state: &gpui_kit::Entity<gpui_kit::component::inpu
         .flex()
         .flex_col()
         .gap_1()
-        .child(Label::new(label.to_owned()))
+        .child(keyed_label(label.to_owned()))
         .child(Input::new(state))
 }

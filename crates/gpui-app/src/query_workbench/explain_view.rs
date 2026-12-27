@@ -1,6 +1,7 @@
 //! Explain plan tree presentation helpers and GPUI renderer over `db_pro_core::domain::explain_plan`.
 
 use crate::app::tokens;
+use crate::ui::scoped;
 use db_pro_core::domain::explain_plan::{
     parse_postgres_explain_str, parse_sqlite_explain_str, PlanFinding, PlanFindingSeverity, QueryPlan, QueryPlanNode,
     MAX_EXPLAIN_PLAN_DEPTH, MAX_EXPLAIN_PLAN_NODES, PLAN_TRUNCATION_MESSAGE,
@@ -268,6 +269,7 @@ pub(super) fn render_plan_body(
     }
 }
 
+#[track_caller]
 fn render_status_message(text: &str, color: Hsla) -> AnyElement {
     div()
         .flex_1()
@@ -352,13 +354,14 @@ fn collect_plan_rows(
     let metrics = summarize_node_metrics(node, total_val, has_runtime_stats);
     out.push(render_node_row(node, (depth, row_index), &metrics, cx));
     for (finding_idx, finding) in node.findings.iter().enumerate() {
-        out.push(render_finding_row(finding, depth, row_index * 16 + finding_idx, cx));
+        let finding_row = render_finding_row(finding, depth, row_index * 16 + finding_idx, cx);
+        out.push(scoped(("plan-finding", out.len()), finding_row).into_any_element());
     }
 
     for child in &node.children {
         if depth + 1 >= MAX_EXPLAIN_PLAN_DEPTH || budget.nodes_rendered >= MAX_EXPLAIN_PLAN_NODES {
             if !budget.truncation_shown {
-                out.push(render_truncation_row(depth, cx));
+                out.push(scoped(("plan-truncation", out.len()), render_truncation_row(depth, cx)).into_any_element());
                 budget.truncation_shown = true;
             }
             return;

@@ -1,4 +1,5 @@
 use crate::app::tokens;
+use crate::ui::scoped;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     alert::Alert,
@@ -93,7 +94,7 @@ impl FilesPanel {
             group = group.child(self.render_git_diff(diff, cx));
         }
         for (index, entry) in status.entries.iter().enumerate() {
-            group = group.child(self.git_row(index, entry, cx));
+            group = group.child(scoped(("git-row", index), self.git_row(index, entry, cx)));
         }
         column().child(group)
     }

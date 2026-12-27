@@ -359,6 +359,7 @@ fn append_patch_summary(mut card: gpui_kit::Div, agent: &AgentPanel, cx: &Contex
     ))
 }
 
+#[track_caller]
 fn code_preview(text: &str, max_height: gpui_kit::Pixels, cx: &Context<AgentPanel>) -> AnyElement {
     div()
         .max_h(max_height)

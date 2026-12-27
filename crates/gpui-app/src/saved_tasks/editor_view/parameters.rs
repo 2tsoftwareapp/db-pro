@@ -1,5 +1,6 @@
 //! Default values for the placeholders in a SQL task (#662).
 
+use crate::ui::keyed_label;
 use std::collections::HashMap;
 
 use db_pro_core::domain::query::parameter_binding::{ParameterDefault, ParameterValueKind};
@@ -78,7 +79,7 @@ impl TaskEditor {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(div().w(px(140.)).child(Label::new(field.name.clone())))
+                    .child(div().w(px(140.)).child(keyed_label(field.name.clone())))
                     .child(
                         div()
                             .w(px(260.))

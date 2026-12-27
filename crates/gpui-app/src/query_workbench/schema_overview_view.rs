@@ -1,4 +1,5 @@
 use crate::app::tokens;
+use crate::ui::scoped;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     label::Label,
@@ -35,7 +36,8 @@ impl QueryWorkbench {
                 visible
                     .map(|index| {
                         let table_index = visible_table_indices[index];
-                        this.render_schema_table_row(&summary.table_details[table_index], cx)
+                        let row = this.render_schema_table_row(&summary.table_details[table_index], cx);
+                        scoped(("schema-table", table_index), row)
                     })
                     .collect::<Vec<_>>()
             },

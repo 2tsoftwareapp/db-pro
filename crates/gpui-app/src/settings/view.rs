@@ -1,5 +1,6 @@
 use crate::app::theme::islands_palette;
 use crate::app::tokens;
+use crate::ui::keyed_label;
 use db_pro_core::domain::history::Settings;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::group_box::{GroupBox, GroupBoxVariants as _};
@@ -1189,13 +1190,6 @@ impl SettingsPanel {
         self.reset_load_state();
         self.ensure_loaded(cx);
     }
-}
-
-/// A label for a shared helper: `Label::new` takes its id from the calling line, so every
-/// label a helper builds would share one, which panics debug builds under assistive technology.
-fn keyed_label(text: String) -> Label {
-    let text = SharedString::from(text);
-    Label::new(text.clone()).id(text)
 }
 
 fn labeled_field(label: String, field: AnyElement) -> gpui_kit::Div {

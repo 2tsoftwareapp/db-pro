@@ -1,4 +1,5 @@
 use crate::app::tokens;
+use crate::ui::scoped;
 use std::collections::HashMap;
 
 use db_pro_core::domain::monitoring::{StatStatement, StatStatementSort, StatStatementsSnapshot};
@@ -125,12 +126,12 @@ impl MonitoringPanel {
             return content.child(muted(message.to_owned(), cx));
         }
         let previous_by_id = previous_totals(self.workload_previous.as_ref());
-        for statement in matching.into_iter().take(STATEMENT_CAP) {
+        for (index, statement) in matching.into_iter().take(STATEMENT_CAP).enumerate() {
             let delta = previous_by_id
                 .get(&statement.queryid)
                 .map(|previous| statement.total_time_ms - previous)
                 .filter(|delta| delta.abs() > 0.01);
-            content = content.child(render_statement(statement, delta, cx));
+            content = content.child(scoped(("statement", index), render_statement(statement, delta, cx)));
         }
         content
     }

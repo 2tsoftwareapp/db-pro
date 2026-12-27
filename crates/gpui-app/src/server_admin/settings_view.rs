@@ -325,6 +325,7 @@ fn spinner_row(text: &str, cx: &Context<ServerAdminPanel>) -> AnyElement {
         .into_any_element()
 }
 
+#[track_caller]
 fn muted(text: String, cx: &Context<ServerAdminPanel>) -> AnyElement {
     div()
         .text_size(tokens::text_caption())

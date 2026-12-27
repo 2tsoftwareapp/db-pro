@@ -1,4 +1,5 @@
 use crate::app::tokens;
+use crate::ui::scoped;
 use db_pro_core::domain::object_mutation::ObjectAction;
 use db_pro_core::domain::rls::{RlsPolicy, TableRlsState};
 use db_pro_protocol::UiCommand;
@@ -143,8 +144,11 @@ impl SecurityPanel {
                 cx,
             ));
         }
-        for policy in &state.policies {
-            content = content.child(render_policy(policy, self.mutation_busy(), cx));
+        for (index, policy) in state.policies.iter().enumerate() {
+            content = content.child(scoped(
+                ("rls-policy", index),
+                render_policy(policy, self.mutation_busy(), cx),
+            ));
         }
         content
     }

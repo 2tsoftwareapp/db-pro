@@ -3,6 +3,7 @@
 //! this single run only — nothing is inlined into the draft's SQL and the
 //! builder never auto-runs.
 
+use crate::ui::scoped;
 use std::collections::{HashMap, HashSet};
 
 use db_pro_core::domain::history::QuerySource;
@@ -164,8 +165,8 @@ impl QueryBuilderPanel {
                     .text_color(cx.theme().muted_foreground),
             );
         } else {
-            for slot in &slots {
-                group = group.child(self.param_row(slot, cx));
+            for (index, slot) in slots.iter().enumerate() {
+                group = group.child(scoped(("qb-param", index), self.param_row(slot, cx)));
             }
         }
         group = group.child(self.review_run_actions(running, cx));
@@ -370,13 +371,13 @@ const RUN_RESULT_PREVIEW_ROWS: usize = 5;
 fn render_run_result(result: &UiQueryResult, cx: &Context<QueryBuilderPanel>) -> AnyElement {
     let shown = result.rows.iter().take(RUN_RESULT_PREVIEW_ROWS);
     let mut rows_preview = div().flex().flex_col().gap_1();
-    for row in shown {
+    for (index, row) in shown.enumerate() {
         let text = row.iter().map(cell_text).collect::<Vec<_>>().join(" | ");
         rows_preview = rows_preview.child(
             div()
                 .text_size(tokens::text_caption())
                 .font_family("monospace")
-                .child(Label::new(text)),
+                .child(Label::new(text).id(("qb-run-row", index))),
         );
     }
     // `row_count` always equals `rows.len()` (the full returned set, bounded

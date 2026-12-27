@@ -7,6 +7,8 @@ use gpui_kit::component::{
     tag::Tag,
     ActiveTheme as _, Disableable as _, Sizable as _,
 };
+use gpui_kit::InteractiveElement as _;
+use gpui_kit::SharedString;
 use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
 
 use super::view::{muted, render_object_row, section, shown_total_hint};
@@ -235,6 +237,7 @@ fn render_replication_slots(inventory: &ReplicationInventory, cx: &Context<DbObj
                 Tag::secondary().outline().xsmall().child("inactive")
             };
             div()
+                .id(SharedString::from(slot.slot_name.clone()))
                 .flex()
                 .flex_wrap()
                 .items_center()

@@ -328,6 +328,7 @@ impl OrphanTagExt for gpui_kit::Div {
     }
 }
 
+#[track_caller]
 fn field_col(
     label: &'static str,
     width: gpui_kit::Pixels,

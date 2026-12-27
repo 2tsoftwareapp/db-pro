@@ -274,6 +274,7 @@ fn spinner_row(text: &str, cx: &Context<BackupPanel>) -> AnyElement {
         .into_any_element()
 }
 
+#[track_caller]
 fn path_box(path: &str, empty: &str, cx: &Context<BackupPanel>) -> AnyElement {
     if path.is_empty() {
         return muted(empty.to_owned(), cx);
@@ -291,6 +292,7 @@ fn path_box(path: &str, empty: &str, cx: &Context<BackupPanel>) -> AnyElement {
         .into_any_element()
 }
 
+#[track_caller]
 fn muted(text: String, cx: &Context<BackupPanel>) -> AnyElement {
     div()
         .text_size(tokens::text_caption())

@@ -1,6 +1,7 @@
 //! Panel root, header, feedback and the synthetic seed section.
 
 use crate::app::tokens;
+use crate::ui::scoped;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     alert::Alert,
@@ -274,7 +275,8 @@ impl DataToolsPanel {
                 .child(muted(preview.message.clone(), cx))
                 .child(muted(preview.columns.join(" | "), cx));
             for (index, row) in preview.rows.iter().take(8).enumerate() {
-                box_el = box_el.child(muted(format!("#{index}: {}", row.join(" | ")), cx));
+                let line = muted(format!("#{index}: {}", row.join(" | ")), cx);
+                box_el = box_el.child(scoped(("preview-row", index), line));
             }
             group = group.child(box_el);
         }
@@ -381,6 +383,7 @@ pub(super) fn section(title: &str) -> GroupBox {
 }
 
 /// Scrollable monospace SQL box shared by every "review before running" surface.
+#[track_caller]
 pub(super) fn sql_preview_box(sql: &str, max_h: gpui_kit::Pixels, cx: &Context<DataToolsPanel>) -> AnyElement {
     div()
         .max_h(max_h)
@@ -397,6 +400,7 @@ pub(super) fn sql_preview_box(sql: &str, max_h: gpui_kit::Pixels, cx: &Context<D
         .into_any_element()
 }
 
+#[track_caller]
 pub(super) fn muted(text: String, cx: &Context<DataToolsPanel>) -> AnyElement {
     div()
         .text_size(tokens::text_caption())

@@ -11,6 +11,7 @@ use gpui_kit::component::{
     scroll::ScrollableElement as _,
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
 };
+use gpui_kit::InteractiveElement as _;
 use gpui_kit::{div, px, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _};
 
 use super::super::QueryWorkbench;
@@ -169,6 +170,7 @@ fn display_rule(value: &str) -> &str {
 
 fn endpoint_card(title: &'static str, kind: &'static str, value: &str, cx: &Context<QueryWorkbench>) -> AnyElement {
     div()
+        .id(title)
         .flex()
         .flex_col()
         .gap_1()
@@ -191,6 +193,7 @@ fn endpoint_card(title: &'static str, kind: &'static str, value: &str, cx: &Cont
 fn rule_row(label: &'static str, value: &str, cx: &Context<QueryWorkbench>) -> AnyElement {
     let shown = display_rule(value);
     div()
+        .id(label)
         .flex()
         .items_center()
         .justify_between()
@@ -205,6 +208,7 @@ fn rule_row(label: &'static str, value: &str, cx: &Context<QueryWorkbench>) -> A
         .into_any_element()
 }
 
+#[track_caller]
 fn label_caption(text: &'static str, cx: &Context<QueryWorkbench>) -> AnyElement {
     div()
         .text_size(tokens::text_caption())

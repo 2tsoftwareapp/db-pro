@@ -1,3 +1,4 @@
+use crate::ui::keyed_label;
 use db_pro_core::domain::fdw::{FdwInventory, ForeignServer};
 use gpui_kit::component::{
     alert::Alert,
@@ -177,7 +178,7 @@ fn render_wrappers(inventory: &FdwInventory, cx: &Context<DbObjectsPanel>) -> An
     }
     group
         .children(inventory.wrappers.iter().take(FDW_WRAPPER_CAP).map(|wrapper| {
-            Label::new(format!(
+            keyed_label(format!(
                 "{} · handler {} · validator {}",
                 wrapper.name,
                 wrapper.handler.as_deref().unwrap_or("—"),
@@ -205,7 +206,7 @@ fn render_user_mappings(inventory: &FdwInventory, cx: &Context<DbObjectsPanel>) 
                 .map(|option| format!("{}={}", option.key, option.display_value()))
                 .collect::<Vec<_>>()
                 .join(", ");
-            Label::new(format!("{}@{} · {}", mapping.user_name, mapping.server_name, options))
+            keyed_label(format!("{}@{} · {}", mapping.user_name, mapping.server_name, options))
         }))
         .into_any_element()
 }
@@ -222,7 +223,7 @@ fn render_foreign_tables(inventory: &FdwInventory, cx: &Context<DbObjectsPanel>)
     }
     group
         .children(inventory.foreign_tables.iter().take(FDW_TABLE_CAP).map(|table| {
-            Label::new(format!(
+            keyed_label(format!(
                 "{}.{} → server {}",
                 table.schema, table.name, table.server_name
             ))

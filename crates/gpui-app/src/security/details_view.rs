@@ -1,4 +1,5 @@
 use crate::app::tokens;
+use crate::ui::scoped;
 use db_pro_core::domain::user::{EffectivePrivilege, Privilege, PrivilegeObjectKind, PrivilegeSource, RoleAttributes};
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
@@ -61,8 +62,9 @@ impl SecurityPanel {
                 ));
             }
             Some(privileges) => {
-                for effective in privileges {
-                    group = group.child(self.render_effective_privilege_row(effective, cx));
+                for (index, effective) in privileges.iter().enumerate() {
+                    let row = self.render_effective_privilege_row(effective, cx);
+                    group = group.child(scoped(("effective-privilege", index), row));
                 }
             }
         }
@@ -180,12 +182,10 @@ impl SecurityPanel {
                 group = group.child(muted("No role memberships.".to_owned(), cx));
             }
             Some(memberships) => {
-                for membership in memberships {
-                    group = group.child(self.render_membership_row(
-                        role,
-                        membership.role.clone(),
-                        membership.admin_option,
-                        cx,
+                for (index, membership) in memberships.iter().enumerate() {
+                    group = group.child(scoped(
+                        ("membership", index),
+                        self.render_membership_row(role, membership.role.clone(), membership.admin_option, cx),
                     ));
                 }
             }
@@ -269,8 +269,11 @@ impl SecurityPanel {
                 group = group.child(muted("No privileges listed for this role.".to_owned(), cx));
             }
             Some(privileges) => {
-                for privilege in privileges {
-                    group = group.child(self.render_privilege_row(role, privilege, cx));
+                for (index, privilege) in privileges.iter().enumerate() {
+                    group = group.child(scoped(
+                        ("privilege", index),
+                        self.render_privilege_row(role, privilege, cx),
+                    ));
                 }
             }
         }
