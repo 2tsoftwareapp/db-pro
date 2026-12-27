@@ -24,6 +24,7 @@ pub struct McpArgs {
     #[arg(long)]
     connection: String,
     /// Fail a `run_readonly_query` or `explain_query` call that has not completed within this many milliseconds.
+    /// The statement is then cancelled, which can delay the reply by up to 2 more seconds.
     #[arg(long, default_value_t = 30_000)]
     timeout_ms: u64,
     /// Row cap applied to every `run_readonly_query` call.

@@ -123,3 +123,9 @@ fn a_table_cell_with_line_breaks_stays_on_one_row() {
     assert!(text.contains("a\\nb\\tc"), "{text}");
     assert_eq!(text.lines().count(), 4, "{text}");
 }
+
+#[test]
+fn a_literal_backslash_sequence_reads_differently_from_a_line_break() {
+    assert_eq!(one_line("a\\nb"), "a\\\\nb");
+    assert_eq!(one_line("a\nb"), "a\\nb");
+}

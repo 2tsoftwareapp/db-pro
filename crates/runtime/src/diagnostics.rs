@@ -37,15 +37,12 @@ pub fn build_diagnostics_bundle(
     let mut zip = ZipWriter::new(file);
     let options = SimpleFileOptions::default();
 
-    zip.start_file("diagnostics.json", options)?;
-    zip.write_all(diagnostics_metadata_json(app_version)?.as_bytes())
-        .map_err(DiagnosticsBundleError::Write)?;
-
     // The user may save the bundle inside `logs/`; it must not be copied into itself.
     let bundle_canonical = bundle_path
         .canonicalize()
         .map_err(DiagnosticsBundleError::CreateBundle)?;
     let log_dir = data_dir.join(LOG_DIR_NAME);
+    let mut skipped = Vec::new();
     if log_dir.is_dir() {
         for entry in fs::read_dir(&log_dir).map_err(DiagnosticsBundleError::ReadLogs)? {
             let entry = entry.map_err(DiagnosticsBundleError::ReadLogs)?;
@@ -53,39 +50,54 @@ pub fn build_diagnostics_bundle(
                 continue;
             }
             let path = entry.path();
-            let Some(mut log) = open_log(&path, &bundle_canonical).map_err(DiagnosticsBundleError::ReadLogs)? else {
-                continue;
-            };
-            zip.start_file(format!("logs/{}", entry.file_name().to_string_lossy()), options)?;
-            io::copy(&mut log, &mut zip).map_err(DiagnosticsBundleError::Write)?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            match open_log(&path, &bundle_canonical).map_err(DiagnosticsBundleError::ReadLogs)? {
+                LogFile::Open(mut log) => {
+                    zip.start_file(format!("logs/{name}"), options)?;
+                    io::copy(&mut log, &mut zip).map_err(DiagnosticsBundleError::Write)?;
+                }
+                LogFile::Gone => skipped.push(name),
+                LogFile::Bundle => {}
+            }
         }
     }
 
+    // Written last, so that it can say which logs are missing from the bundle.
+    zip.start_file("diagnostics.json", options)?;
+    zip.write_all(diagnostics_metadata_json(app_version, &skipped)?.as_bytes())
+        .map_err(DiagnosticsBundleError::Write)?;
     zip.finish()?;
     Ok(())
 }
 
-/// Opens a log for the bundle. `None` for the bundle itself, and for a file that was rotated
-/// away after the directory was listed: that must not fail the whole export.
-fn open_log(path: &Path, bundle: &Path) -> io::Result<Option<fs::File>> {
+enum LogFile {
+    Open(fs::File),
+    /// Rotated away after the directory was listed: that must not fail the whole export.
+    Gone,
+    /// The bundle being written.
+    Bundle,
+}
+
+fn open_log(path: &Path, bundle: &Path) -> io::Result<LogFile> {
     let open = || {
         if path.canonicalize()? == bundle {
-            return Ok(None);
+            return Ok(LogFile::Bundle);
         }
-        fs::File::open(path).map(Some)
+        fs::File::open(path).map(LogFile::Open)
     };
     open().or_else(|error: io::Error| match error.kind() {
-        io::ErrorKind::NotFound => Ok(None),
+        io::ErrorKind::NotFound => Ok(LogFile::Gone),
         _ => Err(error),
     })
 }
 
-fn diagnostics_metadata_json(app_version: &str) -> Result<String, DiagnosticsBundleError> {
+fn diagnostics_metadata_json(app_version: &str, skipped: &[String]) -> Result<String, DiagnosticsBundleError> {
     serde_json::to_string_pretty(&serde_json::json!({
         "app_version": app_version,
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
         "generated_at": chrono::Utc::now().to_rfc3339(),
+        "skipped_logs": skipped,
     }))
     .map_err(|error| DiagnosticsBundleError::Write(error.into()))
 }

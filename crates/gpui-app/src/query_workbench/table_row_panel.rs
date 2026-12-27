@@ -8,6 +8,7 @@ use super::table_links::referencing_tables;
 use super::QueryWorkbench;
 
 const STILL_LOADING: &str = "Table data or structure is still loading";
+const EXPORT_RUNNING: &str = "Wait for the export to finish, or stop it, before editing rows.";
 
 impl QueryWorkbench {
     pub(super) fn toggle_row_check(&mut self, row: usize, cx: &mut Context<Self>) {
@@ -44,6 +45,13 @@ impl QueryWorkbench {
     /// The preview, when a form may open over it now.
     fn preview_for_new_form(&mut self) -> Option<&mut TableDataPreview> {
         if self.connection.readonly {
+            return None;
+        }
+        // Opening a form closes the Export panel, which would hide a running export.
+        if self.panel_export_running() {
+            if let Some(preview) = &mut self.table_preview {
+                preview.edit.error = Some(EXPORT_RUNNING.to_owned());
+            }
             return None;
         }
         self.table_preview.as_mut().filter(|preview| {
