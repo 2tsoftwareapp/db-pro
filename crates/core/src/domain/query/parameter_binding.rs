@@ -13,13 +13,16 @@ use crate::domain::safety::split_statements_for_driver;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ParameterValueKind {
-    #[default]
-    Text,
     Number,
     Date,
     Null,
     /// An intentional `''`: a blank `Text` value means "not filled in".
     Empty,
+    /// Also the fallback for a kind this build does not know, so that a file written by a newer
+    /// build still loads: its value is kept and bound as plain text. `serde(other)` must come last.
+    #[default]
+    #[serde(other)]
+    Text,
 }
 
 impl ParameterValueKind {

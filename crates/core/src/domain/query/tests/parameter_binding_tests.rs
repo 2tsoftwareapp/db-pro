@@ -69,3 +69,23 @@ fn an_empty_text_parameter_binds_an_empty_string_without_a_value() {
     .expect("bound");
     assert_eq!(params, [QueryParam::Text(String::new())]);
 }
+
+#[test]
+fn unknown_kind_from_a_newer_build_loads_as_text() {
+    let parsed: ParameterValueKind = serde_json::from_str("\"geometry\"").unwrap();
+    assert_eq!(parsed, ParameterValueKind::Text);
+}
+
+#[test]
+fn every_known_kind_round_trips() {
+    for kind in [
+        ParameterValueKind::Text,
+        ParameterValueKind::Number,
+        ParameterValueKind::Date,
+        ParameterValueKind::Null,
+        ParameterValueKind::Empty,
+    ] {
+        let json = serde_json::to_string(&kind).unwrap();
+        assert_eq!(serde_json::from_str::<ParameterValueKind>(&json).unwrap(), kind);
+    }
+}
