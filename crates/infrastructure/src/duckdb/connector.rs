@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::value_format::{format_date, format_interval, format_time, format_timestamp, type_name};
@@ -29,6 +29,31 @@ impl SqlDialect for DuckDbDialect {
 struct ActiveConnection {
     conn: Arc<Mutex<Connection>>,
     interrupt: Arc<duckdb::InterruptHandle>,
+    cancel: Arc<CancelState>,
+}
+
+/// DuckDB drops an interrupt that arrives before the statement starts. `cancel` records the
+/// request while an operation is queued or running so that the operation can honor it on start.
+#[derive(Default)]
+struct CancelState {
+    in_flight: AtomicUsize,
+    requested: AtomicBool,
+}
+
+/// Counts one operation as in flight for its whole life, including when the task panics.
+struct InFlight(Arc<CancelState>);
+
+impl InFlight {
+    fn begin(state: &Arc<CancelState>) -> Self {
+        state.in_flight.fetch_add(1, Ordering::SeqCst);
+        Self(Arc::clone(state))
+    }
+}
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        self.0.in_flight.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 pub struct DuckDbConnector {
@@ -59,12 +84,15 @@ impl DuckDbConnector {
             .ok_or_else(|| DbError::ConnectionFailed(format!("unknown DuckDB connection handle {}", handle.0)))
     }
 
-    fn get_interrupt(&self, handle: &ConnectionHandle) -> Result<Arc<duckdb::InterruptHandle>, DbError> {
+    fn get_interrupt(
+        &self,
+        handle: &ConnectionHandle,
+    ) -> Result<(Arc<duckdb::InterruptHandle>, Arc<CancelState>), DbError> {
         self.connections
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .get(&handle.0)
-            .map(|active| active.interrupt.clone())
+            .map(|active| (active.interrupt.clone(), active.cancel.clone()))
             .ok_or_else(|| DbError::ConnectionFailed(format!("unknown DuckDB connection handle {}", handle.0)))
     }
 
@@ -75,9 +103,19 @@ impl DuckDbConnector {
         T: Send + 'static,
     {
         let conn = self.get(handle)?;
+        let (_, cancel) = self.get_interrupt(handle)?;
+        // Counted before the task is queued, so a cancel arriving before it starts is seen.
+        let in_flight = InFlight::begin(&cancel);
         tokio::task::spawn_blocking(move || {
+            let _in_flight = in_flight;
             let guard = conn.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            f(&guard)
+            if cancel.requested.swap(false, Ordering::SeqCst) {
+                return Err(DbError::DataFailed("query cancelled before it started".to_owned()));
+            }
+            let outcome = f(&guard);
+            // A cancel aimed at this operation is spent, so it must not poison the next one.
+            cancel.requested.store(false, Ordering::SeqCst);
+            outcome
         })
         .await
         .map_err(|error| DbError::ConnectionFailed(format!("DuckDB task panicked: {error}")))?
@@ -404,6 +442,7 @@ impl DbConnector for DuckDbConnector {
                 ActiveConnection {
                     conn: Arc::new(Mutex::new(conn)),
                     interrupt,
+                    cancel: Arc::default(),
                 },
             );
         Ok(ConnectionHandle::new(id))
@@ -447,7 +486,12 @@ impl DbConnector for DuckDbConnector {
     }
 
     async fn cancel(&self, handle: &ConnectionHandle) -> Result<(), DbError> {
-        self.get_interrupt(handle)?.interrupt();
+        let (interrupt, cancel) = self.get_interrupt(handle)?;
+        // Only while something is in flight: a cancel on an idle connection must not hit a later query.
+        if cancel.in_flight.load(Ordering::SeqCst) > 0 {
+            cancel.requested.store(true, Ordering::SeqCst);
+        }
+        interrupt.interrupt();
         Ok(())
     }
 
