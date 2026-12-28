@@ -33,7 +33,11 @@ pub(crate) fn empty_state(
 
 /// A label identified by its calling line and its text. `Label::new` takes its id from the line
 /// alone, so sibling labels built by one line share an accessibility node id, which panics debug
-/// builds under assistive technology. Text that can repeat within one loop also needs [`scoped`].
+/// builds under assistive technology. Text that can repeat within one loop also needs [`scoped`],
+/// keyed by the item's own identity (not its index) when it has one.
+///
+/// A helper that forwards to this function must itself be `#[track_caller]`, or every label it
+/// builds reports the helper's line as its call site.
 #[track_caller]
 pub(crate) fn keyed_label(text: impl Into<SharedString>) -> Label {
     let text = text.into();

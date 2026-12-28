@@ -463,7 +463,7 @@ impl SnapshotComparePanel {
                     .child(Label::new(format!("Key · {}", row.key.replace('\u{1f}', " | "))).text_color(color)),
             );
         if selected {
-            for (field_index, field) in row.fields.iter().enumerate() {
+            for field in &row.fields {
                 if row.state == RowDiffState::Matched && !field.changed {
                     continue;
                 }
@@ -479,7 +479,7 @@ impl SnapshotComparePanel {
                     cx.theme().muted_foreground
                 };
                 card = card.child(scoped(
-                    ("snapshot-diff-field", field_index),
+                    (gpui_kit::ElementId::from("snapshot-diff-field"), field.column.clone()),
                     keyed_label(text).text_color(color),
                 ));
             }
