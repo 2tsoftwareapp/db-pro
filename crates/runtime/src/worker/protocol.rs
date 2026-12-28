@@ -548,101 +548,41 @@ pub enum RuntimeCommand {
     },
 }
 
+/// Matches every listed variant on its `request_id`. A variant that is neither
+/// listed nor `ParkCompletedAgentRun` does not compile.
+macro_rules! request_id_of {
+    ($command:expr, $($variant:ident)*) => {
+        match $command {
+            $(RuntimeCommand::$variant { request_id, .. })|* => Some(*request_id),
+            RuntimeCommand::ParkCompletedAgentRun { .. } => None,
+        }
+    };
+}
+
 impl RuntimeCommand {
     /// The request this command answers to; internal completions have none.
     pub(super) fn request_id(&self) -> Option<RuntimeRequestId> {
-        match self {
-            Self::AbandonStalledCommand { request_id, .. }
-            | Self::Document { request_id, .. }
-            | Self::ListConnections { request_id, .. }
-            | Self::LoadConnectionDraft { request_id, .. }
-            | Self::IntrospectSchema { request_id, .. }
-            | Self::LoadTableInfo { request_id, .. }
-            | Self::LoadTableDdl { request_id, .. }
-            | Self::LoadSchemaDdl { request_id, .. }
-            | Self::ProbeRoutineDebug { request_id, .. }
-            | Self::ExecuteDdl { request_id, .. }
-            | Self::LoadTableData { request_id, .. }
-            | Self::ListSavedQueries { request_id, .. }
-            | Self::LoadSchemaDiagramLayout { request_id, .. }
-            | Self::SaveSchemaDiagramLayout { request_id, .. }
-            | Self::LoadQueryHistory { request_id, .. }
-            | Self::ListQueryFolders { request_id, .. }
-            | Self::SaveQuery { request_id, .. }
-            | Self::CreateQueryFolder { request_id, .. }
-            | Self::RenameSavedQuery { request_id, .. }
-            | Self::DeleteSavedQuery { request_id, .. }
-            | Self::DeleteQueryFolder { request_id, .. }
-            | Self::UpdateTableRow { request_id, .. }
-            | Self::DeleteTableRow { request_id, .. }
-            | Self::InsertTableRow { request_id, .. }
-            | Self::ApplyTableChanges { request_id, .. }
-            | Self::PreviewTableChanges { request_id, .. }
-            | Self::StartAgentWorkflow { request_id, .. }
-            | Self::ContinueAgentWorkflow { request_id, .. }
-            | Self::CancelAgentWorkflow { request_id, .. }
-            | Self::CancelAgentWorkflowByRequest { request_id, .. }
-            | Self::CreateConnection { request_id, .. }
-            | Self::UpdateConnection { request_id, .. }
-            | Self::DeleteConnection { request_id, .. }
-            | Self::TestConnection { request_id, .. }
-            | Self::CancelTestConnection { request_id, .. }
-            | Self::Connect { request_id, .. }
-            | Self::Disconnect { request_id, .. }
-            | Self::Reconnect { request_id, .. }
-            | Self::ExecuteQuery { request_id, .. }
-            | Self::ExecuteQueryMulti { request_id, .. }
-            | Self::ExplainQuery { request_id, .. }
-            | Self::Backup { request_id, .. }
-            | Self::Restore { request_id, .. }
-            | Self::MonitoringSnapshot { request_id, .. }
-            | Self::MonitoringCancelBackend { request_id, .. }
-            | Self::MonitoringTerminateBackend { request_id, .. }
-            | Self::MonitoringMaintenance { request_id, .. }
-            | Self::MonitoringStatStatements { request_id, .. }
-            | Self::MonitoringResetStatStatements { request_id, .. }
-            | Self::AuditEventsLoad { request_id, .. }
-            | Self::ListPgSettings { request_id, .. }
-            | Self::SetPgSettingSession { request_id, .. }
-            | Self::ResetPgSettingSession { request_id, .. }
-            | Self::ListFdwInventory { request_id, .. }
-            | Self::CreateFdwServer { request_id, .. }
-            | Self::DropFdwServer { request_id, .. }
-            | Self::ListReplicationInventory { request_id, .. }
-            | Self::CreatePublicationAll { request_id, .. }
-            | Self::DropPublication { request_id, .. }
-            | Self::DropSubscription { request_id, .. }
-            | Self::ListEventTriggers { request_id, .. }
-            | Self::CreateEventTrigger { request_id, .. }
-            | Self::DropEventTrigger { request_id, .. }
-            | Self::AlterEventTrigger { request_id, .. }
-            | Self::ListUsers { request_id, .. }
-            | Self::CreateRole { request_id, .. }
-            | Self::DropRole { request_id, .. }
-            | Self::ListPrivileges { request_id, .. }
-            | Self::ListEffectivePrivileges { request_id, .. }
-            | Self::ListTableRls { request_id, .. }
-            | Self::LoadTableProperties { request_id, .. }
-            | Self::ApplyTableDesign { request_id, .. }
-            | Self::AlterRole { request_id, .. }
-            | Self::UpdateRolePassword { request_id, .. }
-            | Self::ListMemberships { request_id, .. }
-            | Self::GrantMembership { request_id, .. }
-            | Self::RevokeMembership { request_id, .. }
-            | Self::GrantPrivilege { request_id, .. }
-            | Self::RevokePrivilege { request_id, .. }
-            | Self::DiffTableDataKeyed { request_id, .. }
-            | Self::ExportRows { request_id, .. }
-            | Self::CancelQuery { request_id, .. }
-            | Self::CancelOperation { request_id, .. }
-            | Self::ConfigureAgent { request_id, .. }
-            | Self::ForgetAgent { request_id, .. }
-            | Self::RequestSqlPrediction { request_id, .. }
-            | Self::CancelSqlPrediction { request_id, .. }
-            | Self::RequestTableFill { request_id, .. }
-            | Self::CancelTableFill { request_id, .. } => Some(*request_id),
-            Self::ParkCompletedAgentRun { .. } => None,
-        }
+        request_id_of!(self,
+            AbandonStalledCommand Document ListConnections LoadConnectionDraft IntrospectSchema
+            LoadTableInfo LoadTableDdl LoadSchemaDdl ProbeRoutineDebug ExecuteDdl LoadTableData
+            ListSavedQueries LoadSchemaDiagramLayout SaveSchemaDiagramLayout LoadQueryHistory
+            ListQueryFolders SaveQuery CreateQueryFolder RenameSavedQuery DeleteSavedQuery
+            DeleteQueryFolder UpdateTableRow DeleteTableRow InsertTableRow ApplyTableChanges
+            PreviewTableChanges StartAgentWorkflow ContinueAgentWorkflow CancelAgentWorkflow
+            CancelAgentWorkflowByRequest CreateConnection UpdateConnection DeleteConnection
+            TestConnection CancelTestConnection Connect Disconnect Reconnect ExecuteQuery
+            ExecuteQueryMulti ExplainQuery Backup Restore MonitoringSnapshot MonitoringCancelBackend
+            MonitoringTerminateBackend MonitoringMaintenance MonitoringStatStatements
+            MonitoringResetStatStatements AuditEventsLoad ListPgSettings SetPgSettingSession
+            ResetPgSettingSession ListFdwInventory CreateFdwServer DropFdwServer
+            ListReplicationInventory CreatePublicationAll DropPublication DropSubscription
+            ListEventTriggers CreateEventTrigger DropEventTrigger AlterEventTrigger ListUsers
+            CreateRole DropRole ListPrivileges ListEffectivePrivileges ListTableRls
+            LoadTableProperties ApplyTableDesign AlterRole UpdateRolePassword ListMemberships
+            GrantMembership RevokeMembership GrantPrivilege RevokePrivilege DiffTableDataKeyed
+            ExportRows CancelQuery CancelOperation ConfigureAgent ForgetAgent RequestSqlPrediction
+            CancelSqlPrediction RequestTableFill CancelTableFill
+        )
     }
 }
 
