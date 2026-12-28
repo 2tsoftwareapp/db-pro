@@ -41,7 +41,7 @@ fn a_failed_rotation_still_returns_the_new_report() {
     // A directory in the oldest slot cannot be removed as a file, so the rotation fails on it.
     fs::create_dir(directory.join("crash-00000000T000000000Z.txt")).expect("stuck entry");
     for index in 1..=REPORTS_KEPT {
-        fs::write(directory.join(format!("crash-0000000{index:02}T000000000Z.txt")), "old").expect("old report");
+        fs::write(directory.join(format!("crash-{index:08}T000000000Z.txt")), "old").expect("old report");
     }
 
     let path = write_report(&data_dir, "1.0.0", "boom", "", "").expect("a failed rotation is not a failed report");
