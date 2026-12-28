@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use db_pro_core::domain::agent::AgentRunId;
@@ -23,6 +23,7 @@ mod schema;
 mod security;
 mod table_design;
 mod table_fill;
+mod watchdog;
 
 use agent_lifecycle::{AgentCancellationMap, AgentProviderCallMap, AgentRunMap, AgentTargetGenerationMap};
 pub use protocol::{RuntimeCommand, RuntimeEvent, RuntimeRequestId};
@@ -98,11 +99,16 @@ impl Worker {
         mut agent_completion_rx: mpsc::Receiver<RuntimeCommand>,
     ) {
         self.initialize_agent_provider().await;
+        // Commands that arrived while an earlier one was running.
+        let mut queued = VecDeque::new();
         loop {
-            let command = tokio::select! {
-                biased;
-                command = command_rx.recv() => command,
-                completion = agent_completion_rx.recv() => completion,
+            let command = match queued.pop_front() {
+                Some(command) => Some(command),
+                None => tokio::select! {
+                    biased;
+                    command = command_rx.recv() => command,
+                    completion = agent_completion_rx.recv() => completion,
+                },
             };
             let Some(command) = command else {
                 break;
@@ -114,8 +120,30 @@ impl Worker {
                 self.agent_start_requests
                     .retain(|_, mapped_run_id| mapped_run_id != run_id);
             }
-            if !self.dispatch(command).await {
-                break;
+            let operation = watchdog::command_name(&command);
+            let request_id = command.request_id();
+            let events = self.event_tx.clone();
+            let kept = watchdog::supervise(
+                self.dispatch(command),
+                &operation,
+                &mut command_rx,
+                &mut queued,
+                &events,
+                watchdog::STALLED_AFTER,
+            )
+            .await;
+            match (kept, request_id) {
+                (Some(false), _) => break,
+                // Answer the abandoned request, so that nothing keeps waiting for it.
+                (None, Some(request_id)) => {
+                    let message = format!(
+                        "Stopped waiting for {operation}. It may or may not have taken effect; check before retrying."
+                    );
+                    if events.send(RuntimeEvent::Failed { request_id, message }).await.is_err() {
+                        break;
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -190,6 +218,8 @@ impl Worker {
     // cc-scan:allow HUGE_FUNCTION — exhaustive routing keeps each command mapped to one domain handler.
     async fn dispatch(&mut self, command: RuntimeCommand) -> bool {
         match command {
+            // Only means something while another command is stuck; see `watchdog`.
+            RuntimeCommand::AbandonStalledCommand { .. } => {}
             RuntimeCommand::ListConnections { request_id } => self.list_connections(request_id).await,
             RuntimeCommand::LoadConnectionDraft {
                 request_id,

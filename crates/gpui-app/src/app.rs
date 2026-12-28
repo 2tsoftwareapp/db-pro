@@ -33,6 +33,7 @@ mod runtime_events;
 pub(crate) mod services_panel;
 pub(crate) mod session_restore;
 mod snippets;
+mod stalled_worker;
 mod startup;
 mod startup_notices;
 mod status_bar;
@@ -100,6 +101,8 @@ struct MigrationShell {
     confirm_discard: bool,
     delete: ConnectionDelete,
     event_task: Option<Task<()>>,
+    /// The command the runtime worker is stuck on.
+    stalled_operation: Option<String>,
     /// Sent once at startup, before any workspace exists.
     agent_provider: Option<db_pro_protocol::UiEvent>,
     settings_store: Option<preferences::SettingsStore>,
@@ -212,6 +215,7 @@ impl MigrationShell {
             confirm_discard: false,
             delete: ConnectionDelete::default(),
             event_task: None,
+            stalled_operation: None,
             agent_provider: None,
             settings_store: None,
             default_connection_id: None,
@@ -685,6 +689,7 @@ impl Render for MigrationShell {
             .on_mouse_move(cx.listener(|this, _, _, _| this.last_input = std::time::Instant::now()))
             .on_scroll(cx.listener(|this, _, _, _| this.last_input = std::time::Instant::now()))
             .child(self.render_title_bar(cx))
+            .children(self.render_stalled_banner(cx))
             .child(body)
             .children(editor_modal)
             .children(welcome_modal)

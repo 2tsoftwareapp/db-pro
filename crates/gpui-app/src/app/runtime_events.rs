@@ -18,6 +18,7 @@ impl MigrationShell {
         let task_consumed = self.saved_tasks.update(cx, |tasks, cx| tasks.on_event(event, cx));
         changed |= task_consumed;
         changed |= self.handle_connection_event(event, cx);
+        changed |= self.handle_worker_event(event);
         self.record_global_outcome_toast(event, task_consumed);
         changed
     }

@@ -21,6 +21,10 @@ impl UiCommand {
 /// `f64` (`QueryParam::Float64`), so the enum cannot be `Eq`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum UiCommand {
+    /// Stop waiting for the command the worker reported as stalled.
+    AbandonStalledCommand {
+        request_id: RequestId,
+    },
     OpenQuery,
     ListConnections {
         request_id: RequestId,
@@ -578,6 +582,14 @@ pub enum UiCommand {
 #[derive(Debug, Clone, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum UiEvent {
+    /// A command has not finished, and the ones behind it are waiting.
+    WorkerStalled {
+        operation: String,
+    },
+    WorkerRecovered {
+        operation: String,
+        abandoned: bool,
+    },
     Document {
         request_id: RequestId,
         connection_id: String,

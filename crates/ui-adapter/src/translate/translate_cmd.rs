@@ -230,6 +230,7 @@ pub fn translate_command(command: UiCommand) -> Option<RuntimeCommand> {
         | UiCommand::UpdateConnection { .. }
         | UiCommand::TestConnection { .. }
         | UiCommand::CancelTestConnection { .. }
+        | UiCommand::AbandonStalledCommand { .. }
         | UiCommand::DeleteConnection { .. }
         | UiCommand::Connect { .. }
         | UiCommand::Disconnect { .. }
@@ -720,6 +721,9 @@ pub(crate) fn translate_connection_command(command: UiCommand) -> Option<Runtime
                 password,
             })
         }
+        UiCommand::AbandonStalledCommand { request_id } => Some(RuntimeCommand::AbandonStalledCommand {
+            request_id: runtime_request_id(request_id),
+        }),
         UiCommand::CancelTestConnection { request_id } => Some(RuntimeCommand::CancelTestConnection {
             request_id: runtime_request_id(request_id),
         }),
