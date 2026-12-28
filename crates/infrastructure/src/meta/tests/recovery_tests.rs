@@ -175,13 +175,32 @@ async fn opening_the_store_backs_up_an_old_schema_and_refuses_a_damaged_file() {
 fn a_database_without_recorded_versions_is_backed_up_when_it_has_tables() {
     let path = meta_path();
     let connection = Connection::open(&path).expect("open");
+    // `user_version` only makes SQLite write the file. The schema version is read from the
+    // `schema_version` table, so this database still counts as having no tables and no versions.
     connection
         .execute_batch("PRAGMA user_version = 1")
-        .expect("empty database");
-    assert_eq!(backup_before_migration(&path, 2).expect("nothing to keep"), None);
+        .expect("create a database file with no tables");
+    assert_eq!(
+        backup_before_migration(&path, 2).expect("a database without tables is not backed up"),
+        None
+    );
 
     connection
         .execute_batch("CREATE TABLE connections (id TEXT)")
         .expect("legacy table");
+    assert!(backup_before_migration(&path, 2).expect("backs up").is_some());
+}
+
+#[test]
+fn an_empty_schema_version_table_next_to_data_is_backed_up() {
+    let path = meta_path();
+    Connection::open(&path)
+        .expect("open")
+        .execute_batch(
+            "CREATE TABLE schema_version (version INTEGER, applied_at TEXT);
+             CREATE TABLE connections (id TEXT);",
+        )
+        .expect("tables with no recorded version");
+
     assert!(backup_before_migration(&path, 2).expect("backs up").is_some());
 }

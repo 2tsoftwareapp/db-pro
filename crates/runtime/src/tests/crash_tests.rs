@@ -32,3 +32,20 @@ fn only_the_newest_reports_are_kept() {
 
     assert_eq!(reports(&data_dir.join(CRASH_DIR)).expect("lists"), written[2..]);
 }
+
+#[test]
+fn a_failed_rotation_still_returns_the_new_report() {
+    let data_dir = data_dir();
+    let directory = data_dir.join(CRASH_DIR);
+    fs::create_dir_all(&directory).expect("directory");
+    // A directory in the oldest slot cannot be removed as a file, so the rotation fails on it.
+    fs::create_dir(directory.join("crash-00000000T000000000Z.txt")).expect("stuck entry");
+    for index in 1..=REPORTS_KEPT {
+        fs::write(directory.join(format!("crash-0000000{index:02}T000000000Z.txt")), "old").expect("old report");
+    }
+
+    let path = write_report(&data_dir, "1.0.0", "boom", "", "").expect("a failed rotation is not a failed report");
+
+    assert!(fs::read_to_string(&path).expect("new report kept").contains("boom"));
+    assert!(directory.join("crash-00000000T000000000Z.txt").is_dir());
+}
