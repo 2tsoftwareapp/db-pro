@@ -213,8 +213,12 @@ async fn cancel_interrupts_a_long_running_query_on_another_task() {
             .await
     });
 
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    connector.cancel(&handle).await.expect("cancel");
+    // An interrupt that arrives before DuckDB starts the statement is dropped, and
+    // a loaded runner can take any time to start it, so keep asking until it ends.
+    while !task.is_finished() {
+        connector.cancel(&handle).await.expect("cancel");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
 
     let outcome = task.await.expect("join");
     assert!(outcome.is_err(), "the interrupted query must fail, not succeed");
