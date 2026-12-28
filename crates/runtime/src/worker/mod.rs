@@ -123,12 +123,18 @@ impl Worker {
             let operation = watchdog::command_name(&command);
             let request_id = command.request_id();
             let events = self.event_tx.clone();
+            let cancels = self.cancel_handles();
+            // Abandoning drops `dispatch` mid-await. `Connect`, `TestConnection`, `ExecuteQuery`,
+            // and `ExecuteQueryMulti` spawn immediately; `Backup`/`Restore` only await the initial
+            // progress event before registering cancellation and spawning; `cancel_query` and
+            // `stop_active_agent_run` guard their in-memory flags/tokens on drop.
             let kept = watchdog::supervise(
                 self.dispatch(command),
                 &operation,
                 &mut command_rx,
                 &mut queued,
                 &events,
+                &cancels,
                 watchdog::STALLED_AFTER,
             )
             .await;
@@ -145,6 +151,15 @@ impl Worker {
                 }
                 _ => {}
             }
+        }
+    }
+
+    fn cancel_handles(&self) -> watchdog::CancelHandles {
+        watchdog::CancelHandles {
+            cancellations: Arc::clone(&self.cancellations),
+            query_cancellations: Arc::clone(&self.query_cancellations),
+            connection_test_cancellations: Arc::clone(&self.connection_test_cancellations),
+            event_tx: self.event_tx.clone(),
         }
     }
 

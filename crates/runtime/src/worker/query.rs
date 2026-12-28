@@ -325,42 +325,67 @@ impl Worker {
     /// The request stays registered until the database accepts the cancel, so a transient
     /// refusal can be retried.
     pub(super) async fn cancel_query(&self, request_id: RuntimeRequestId) {
-        let Some((run, query_api, connection_id)) = self
-            .query_cancellations
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(&request_id)
-            .map(|entry| (entry.run.clone(), entry.query_api.clone(), entry.connection_id.clone()))
-        else {
-            return;
-        };
-        run.request_cancel();
-        match query_api.cancel(&connection_id).await {
-            Ok(()) => {
-                let accepted = self
-                    .query_cancellations
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .remove(&request_id);
-                if let Some(accepted) = accepted {
-                    let _ = accepted.sender.send(());
-                }
+        cancel_query_by_id(Arc::clone(&self.query_cancellations), self.event_tx.clone(), request_id).await;
+    }
+}
+
+/// Restores `QueryRun`'s cancel flag if `cancel_query_by_id` is abandoned mid-await.
+struct WithdrawCancelOnDrop {
+    run: QueryRun,
+    armed: bool,
+}
+
+impl Drop for WithdrawCancelOnDrop {
+    fn drop(&mut self) {
+        if self.armed {
+            self.run.withdraw_cancel();
+        }
+    }
+}
+
+pub(super) async fn cancel_query_by_id(
+    query_cancellations: QueryCancelMap,
+    event_tx: mpsc::Sender<RuntimeEvent>,
+    request_id: RuntimeRequestId,
+) {
+    let Some((run, query_api, connection_id)) = query_cancellations
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(&request_id)
+        .map(|entry| (entry.run.clone(), entry.query_api.clone(), entry.connection_id.clone()))
+    else {
+        return;
+    };
+    run.request_cancel();
+    let mut withdraw_guard = WithdrawCancelOnDrop {
+        run: run.clone(),
+        armed: true,
+    };
+    match query_api.cancel(&connection_id).await {
+        Ok(()) => {
+            withdraw_guard.armed = false;
+            let accepted = query_cancellations
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .remove(&request_id);
+            if let Some(accepted) = accepted {
+                let _ = accepted.sender.send(());
             }
-            Err(error) => {
-                run.withdraw_cancel();
-                tracing::warn!(
-                    request_id = request_id.0,
-                    code = %error.code,
-                    "query cancellation was not applied"
-                );
-                let _ = self
-                    .event_tx
-                    .send(RuntimeEvent::Failed {
-                        request_id,
-                        message: format!("query cancellation failed: {}", error.message),
-                    })
-                    .await;
-            }
+        }
+        Err(error) => {
+            withdraw_guard.armed = false;
+            run.withdraw_cancel();
+            tracing::warn!(
+                request_id = request_id.0,
+                code = %error.code,
+                "query cancellation was not applied"
+            );
+            let _ = event_tx
+                .send(RuntimeEvent::Failed {
+                    request_id,
+                    message: format!("query cancellation failed: {}", error.message),
+                })
+                .await;
         }
     }
 }
