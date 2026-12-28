@@ -37,6 +37,9 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # Same as ci.yml: preflight links every test binary, and debug info makes that
+  # too large for the runner. Release builds are unaffected.
+  CARGO_PROFILE_DEV_DEBUG: "0"
   APP_NAME: "DB Pro"
 
 jobs:
