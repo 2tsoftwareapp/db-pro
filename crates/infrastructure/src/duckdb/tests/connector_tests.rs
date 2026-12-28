@@ -213,12 +213,16 @@ async fn cancel_interrupts_a_long_running_query_on_another_task() {
             .await
     });
 
-    // An interrupt that arrives before DuckDB starts the statement is dropped, and
-    // a loaded runner can take any time to start it, so keep asking until it ends.
-    while !task.is_finished() {
-        connector.cancel(&handle).await.expect("cancel");
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
+    // A cancel that lands before the statement starts is remembered, so one request is enough,
+    // but keep asking so that a regression fails here instead of hanging until the CI timeout.
+    let ended = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        while !task.is_finished() {
+            connector.cancel(&handle).await.expect("cancel");
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    assert!(ended.is_ok(), "the query was still running 30 s after cancel");
 
     let outcome = task.await.expect("join");
     assert!(outcome.is_err(), "the interrupted query must fail, not succeed");
@@ -229,6 +233,52 @@ async fn cancel_interrupts_a_long_running_query_on_another_task() {
         .await
         .expect("connection survives an interrupt");
     assert_eq!(result.rows[0].0[0], CellValue::Int64(1));
+}
+
+#[tokio::test]
+async fn cancel_on_an_idle_connection_does_not_cancel_the_next_query() {
+    let connector = DuckDbConnector::new();
+    let handle = connector.connect(&memory_config(), "").await.expect("connect");
+
+    connector.cancel(&handle).await.expect("cancel");
+
+    let result = connector
+        .query(&handle, "SELECT 1", &[])
+        .await
+        .expect("idle cancel must not stick");
+    assert_eq!(result.rows[0].0[0], CellValue::Int64(1));
+}
+
+// The test holds the connection lock across awaits on purpose: that is what keeps the query queued.
+#[allow(clippy::await_holding_lock)]
+#[tokio::test]
+async fn cancel_before_the_statement_starts_is_not_lost() {
+    let connector = std::sync::Arc::new(DuckDbConnector::new());
+    let handle = connector.connect(&memory_config(), "").await.expect("connect");
+
+    // Hold the connection so the next query is queued, then cancel while it waits.
+    let conn = connector.get(&handle).expect("conn");
+    let guard = conn.lock().unwrap();
+    let running = std::sync::Arc::clone(&connector);
+    let running_handle = handle;
+    let task = tokio::spawn(async move {
+        running
+            .query(
+                &running_handle,
+                "SELECT count(*) FROM range(100000000) t1, range(100) t2",
+                &[],
+            )
+            .await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    connector.cancel(&handle).await.expect("cancel");
+    drop(guard);
+
+    let outcome = tokio::time::timeout(std::time::Duration::from_secs(30), task)
+        .await
+        .expect("the early cancel was lost and the query ran on")
+        .expect("join");
+    assert!(outcome.is_err(), "a query cancelled while queued must fail");
 }
 
 #[tokio::test]
