@@ -431,6 +431,10 @@ pub fn translate_event(event: RuntimeEvent) -> Option<UiEvent> {
             message,
         }),
         RuntimeEvent::Failed { request_id, message } => translate_failed(request_id, message),
+        RuntimeEvent::WorkerStalled { operation } => Some(UiEvent::WorkerStalled { operation }),
+        RuntimeEvent::WorkerRecovered { operation, abandoned } => {
+            Some(UiEvent::WorkerRecovered { operation, abandoned })
+        }
     }
 }
 
