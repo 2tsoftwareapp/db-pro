@@ -175,40 +175,69 @@ async fn full_event_channel_retries_stall_warning_without_blocking_work() {
 }
 
 #[tokio::test]
-async fn queued_commands_stop_draining_at_channel_capacity() {
+async fn full_queue_rejects_excess_commands_and_keeps_abandon_and_cancels_working() {
     let (command_tx, mut command_rx) = mpsc::channel(2);
-    let (event_tx, _event_rx) = mpsc::channel(4);
+    let (event_tx, mut event_rx) = mpsc::channel(8);
     let cancels = empty_cancels(&event_tx);
-    let (done_tx, done_rx) = oneshot::channel();
+    let (op_tx, op_rx) = oneshot::channel();
+    cancels
+        .cancellations
+        .lock()
+        .unwrap()
+        .insert(RuntimeRequestId(50), op_tx);
+
     let supervised = tokio::spawn(async move {
         let mut queued = VecDeque::new();
         let output = supervise(
-            async move { done_rx.await.expect("completes") },
+            std::future::pending::<()>(),
             "ExecuteDdl",
             &mut command_rx,
             &mut queued,
             &event_tx,
             &cancels,
-            STALLED_AFTER,
+            Duration::from_millis(10),
         )
         .await;
         (output, queued)
     });
 
-    // First 2 fill `queued`; next 2 fill `command_rx`; the 5th hits backpressure.
-    for id in 1..=4 {
-        command_tx.send(list(id)).await.expect("fits in queued + channel");
-    }
-    // Let `supervise` drain up to its cap.
-    tokio::time::sleep(Duration::from_millis(10)).await;
-    assert!(
-        command_tx.try_send(list(5)).is_err(),
-        "command_tx must apply backpressure once queued reaches channel capacity"
-    );
+    // Wait for the stall warning, then fill `queued` to its capacity (2) and send one excess command.
+    assert!(matches!(
+        event_rx.recv().await,
+        Some(RuntimeEvent::WorkerStalled { .. })
+    ));
+    command_tx.send(list(1)).await.expect("fits in queued");
+    command_tx.send(list(2)).await.expect("fits in queued");
+    command_tx.send(list(3)).await.expect("excess command");
 
-    done_tx.send(()).expect("completes");
-    let (output, queued) = supervised.await.expect("joins");
-    assert_eq!(output, Some(()));
+    assert!(matches!(
+        event_rx.recv().await,
+        Some(RuntimeEvent::Failed { request_id, .. }) if request_id == RuntimeRequestId(3)
+    ));
+
+    // Even with `queued` full, cancels and AbandonStalledCommand must still be handled.
+    command_tx
+        .send(RuntimeCommand::CancelOperation {
+            request_id: RuntimeRequestId(50),
+        })
+        .await
+        .expect("open");
+    tokio::time::timeout(Duration::from_secs(2), op_rx)
+        .await
+        .expect("CancelOperation must still fire when queued is full")
+        .expect("signal delivered");
+
+    command_tx
+        .send(RuntimeCommand::AbandonStalledCommand {
+            request_id: RuntimeRequestId(99),
+        })
+        .await
+        .expect("open");
+    let (output, queued) = tokio::time::timeout(Duration::from_secs(2), supervised)
+        .await
+        .expect("AbandonStalledCommand must not be starved by a full queue")
+        .expect("joins");
+    assert!(output.is_none());
     assert_eq!(queued.len(), 2);
 }
 

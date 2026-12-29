@@ -68,8 +68,8 @@ pub(super) fn command_name(command: &RuntimeCommand) -> String {
 
 /// Runs `work`, the handler of one command. After `stalled_after` it says so, and from then on
 /// `AbandonStalledCommand` drops the handler. Commands that arrive meanwhile wait in `queued`
-/// up to `command_rx`'s capacity so backpressure is preserved; cancel commands for in-flight
-/// work are forwarded immediately instead of waiting behind the stalled command.
+/// up to `command_rx`'s capacity; excess request commands are rejected with `Failed` instead of
+/// growing `queued` or disabling `recv`, so abandon and cancel commands are never starved.
 ///
 /// Returns `None` when the handler was abandoned. Dropping it rolls back an open transaction,
 /// but a statement already sent to a server may still take effect.
@@ -94,13 +94,32 @@ pub(super) async fn supervise<T>(
         tokio::select! {
             biased;
             output = &mut work => break (Some(output), false),
-            command = command_rx.recv(), if open && queued.len() < max_queued => match command {
+            command = command_rx.recv(), if open => match command {
                 Some(RuntimeCommand::AbandonStalledCommand { .. }) if stalled => break (None, true),
                 Some(RuntimeCommand::AbandonStalledCommand { .. }) => {}
                 Some(RuntimeCommand::CancelOperation { request_id }) => cancels.cancel_operation(request_id),
                 Some(RuntimeCommand::CancelTestConnection { request_id }) => cancels.cancel_test_connection(request_id),
                 Some(RuntimeCommand::CancelQuery { request_id }) => cancels.spawn_cancel_query(request_id),
-                Some(command) => queued.push_back(command),
+                Some(command) if queued.len() < max_queued || command.request_id().is_none() => {
+                    queued.push_back(command);
+                }
+                Some(command) => {
+                    if let Some(request_id) = command.request_id() {
+                        let rejected = RuntimeEvent::Failed {
+                            request_id,
+                            message: format!(
+                                "Worker queue is full while waiting on {operation}. Try again after it finishes."
+                            ),
+                        };
+                        if event_tx.try_send(rejected).is_err() {
+                            tracing::debug!(
+                                request_id = request_id.0,
+                                operation,
+                                "could not deliver queue-full rejection event"
+                            );
+                        }
+                    }
+                }
                 None => open = false,
             },
             () = &mut deadline, if !stalled => {

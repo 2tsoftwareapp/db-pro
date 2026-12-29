@@ -380,12 +380,19 @@ pub(super) async fn cancel_query_by_id(
                 code = %error.code,
                 "query cancellation was not applied"
             );
-            let _ = event_tx
+            if event_tx
                 .send(RuntimeEvent::Failed {
                     request_id,
                     message: format!("query cancellation failed: {}", error.message),
                 })
-                .await;
+                .await
+                .is_err()
+            {
+                tracing::debug!(
+                    request_id = request_id.0,
+                    "the UI closed before the query cancellation failure was delivered"
+                );
+            }
         }
     }
 }

@@ -376,6 +376,7 @@ impl Worker {
         // removes the published PostgreSQL backend pid, so a late cancel can report
         // success without interrupting a lock-waiting destructive statement.
         // Guard the token so abandoning this await still cancels the spawned task.
+        // Calling cancel again on the normal return path is intentional and idempotent.
         struct CancelTokenOnDrop(tokio_util::sync::CancellationToken);
         impl Drop for CancelTokenOnDrop {
             fn drop(&mut self) {
