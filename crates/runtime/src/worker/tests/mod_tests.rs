@@ -445,14 +445,17 @@ async fn disconnect_closes_postgres_session_and_reconnect_opens_a_new_backend_li
     use db_pro_core::domain::query::CellValue;
     use std::time::Duration;
 
-    let host = std::env::var("DB_PRO_TEST_PG_HOST").expect("DB_PRO_TEST_PG_HOST");
-    let port: u16 = std::env::var("DB_PRO_TEST_PG_PORT")
-        .expect("DB_PRO_TEST_PG_PORT")
-        .parse()
-        .expect("valid DB_PRO_TEST_PG_PORT");
-    let database = std::env::var("DB_PRO_TEST_PG_DATABASE").expect("DB_PRO_TEST_PG_DATABASE");
-    let username = std::env::var("DB_PRO_TEST_PG_USERNAME").expect("DB_PRO_TEST_PG_USERNAME");
-    let password = std::env::var("DB_PRO_TEST_PG_PASSWORD").expect("DB_PRO_TEST_PG_PASSWORD");
+    let (Ok(host), Ok(port_raw), Ok(database), Ok(username), Ok(password)) = (
+        std::env::var("DB_PRO_TEST_PG_HOST"),
+        std::env::var("DB_PRO_TEST_PG_PORT"),
+        std::env::var("DB_PRO_TEST_PG_DATABASE"),
+        std::env::var("DB_PRO_TEST_PG_USERNAME"),
+        std::env::var("DB_PRO_TEST_PG_PASSWORD"),
+    ) else {
+        eprintln!("skipping PostgreSQL disconnect proof: DB_PRO_TEST_PG_* fixture is not configured");
+        return;
+    };
+    let port: u16 = port_raw.parse().expect("valid DB_PRO_TEST_PG_PORT");
 
     let data_dir = std::env::temp_dir().join(format!("db-pro-pg-disconnect-{}", uuid::Uuid::new_v4()));
     let runtime = DbProRuntime::new(&data_dir)
