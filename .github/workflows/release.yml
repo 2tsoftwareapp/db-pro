@@ -37,6 +37,8 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # Matches ci.yml so pre-flight debug/test binaries stay small on Linux runners.
+  CARGO_PROFILE_DEV_DEBUG: "0"
   APP_NAME: "DB Pro"
 
 jobs:
