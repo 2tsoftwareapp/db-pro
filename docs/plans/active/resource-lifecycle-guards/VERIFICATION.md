@@ -1,4 +1,4 @@
 - `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo +nightly fmt --all -- --check`
 - Captures at 1280x800, light and dark: idle-disconnected banner, Settings > General.
-- Not captured: Settings > Data Grid memory presets.
-- Pending: a real idle timeout end to end, PostgreSQL and SQLite.
+- Live runtime disconnect/reconnect verified against SQLite (`disconnect_closes_sqlite_memory_and_reconnect_opens_a_new_database`) and PostgreSQL 17 (`disconnect_closes_postgres_session_and_reconnect_opens_a_new_backend_live` against `postgres:17-alpine`, confirming old `pg_backend_pid()` disappears from `pg_stat_activity` and reconnect opens a new backend).
+- Not captured / not verified in local Docker: Settings > Data Grid memory presets; live SSH tunnel teardown (no SSH server in local fixture).
