@@ -15,6 +15,7 @@ use super::{
 };
 
 pub(super) const STALLED_AFTER: Duration = Duration::from_secs(60);
+const REJECTION_RETRY_INTERVAL: Duration = Duration::from_millis(50);
 
 /// Shared cancellation maps so `supervise` can forward cancel commands while another handler is stuck.
 pub(super) struct CancelHandles {
@@ -87,7 +88,10 @@ pub(super) async fn supervise<T>(
     tokio::pin!(work);
     let deadline = tokio::time::sleep(stalled_after);
     tokio::pin!(deadline);
+    let rejection_retry = tokio::time::sleep(REJECTION_RETRY_INTERVAL);
+    tokio::pin!(rejection_retry);
     let max_queued = command_rx.max_capacity().max(1);
+    let mut pending_rejections: VecDeque<RuntimeEvent> = VecDeque::new();
     let mut stalled = false;
     let mut open = true;
     let (output, abandoned) = loop {
@@ -100,28 +104,67 @@ pub(super) async fn supervise<T>(
                 Some(RuntimeCommand::CancelOperation { request_id }) => cancels.cancel_operation(request_id),
                 Some(RuntimeCommand::CancelTestConnection { request_id }) => cancels.cancel_test_connection(request_id),
                 Some(RuntimeCommand::CancelQuery { request_id }) => cancels.spawn_cancel_query(request_id),
-                Some(command) if queued.len() < max_queued || command.request_id().is_none() => {
-                    queued.push_back(command);
-                }
-                Some(command) => {
-                    if let Some(request_id) = command.request_id() {
+                Some(command) => match command.request_id() {
+                    // Internal lifecycle commands (such as worker exit or agent completion) have
+                    // no request_id and are never user-spammed, so bypassing `max_queued` is intentional.
+                    None => queued.push_back(command),
+                    Some(_) if queued.len() < max_queued => queued.push_back(command),
+                    Some(request_id) => {
                         let rejected = RuntimeEvent::Failed {
                             request_id,
                             message: format!(
                                 "Worker queue is full while waiting on {operation}. Try again after it finishes."
                             ),
                         };
-                        if event_tx.try_send(rejected).is_err() {
-                            tracing::debug!(
-                                request_id = request_id.0,
-                                operation,
-                                "could not deliver queue-full rejection event"
-                            );
+                        match event_tx.try_send(rejected) {
+                            Ok(()) => {}
+                            Err(mpsc::error::TrySendError::Full(rejected)) => {
+                                if pending_rejections.len() < max_queued {
+                                    let was_empty = pending_rejections.is_empty();
+                                    pending_rejections.push_back(rejected);
+                                    if was_empty {
+                                        rejection_retry
+                                            .as_mut()
+                                            .reset(tokio::time::Instant::now() + REJECTION_RETRY_INTERVAL);
+                                    }
+                                } else {
+                                    tracing::debug!(
+                                        request_id = request_id.0,
+                                        operation,
+                                        "queue-full rejection buffer is full"
+                                    );
+                                }
+                            }
+                            Err(mpsc::error::TrySendError::Closed(_)) => {
+                                tracing::debug!(
+                                    request_id = request_id.0,
+                                    operation,
+                                    "the UI closed before queue-full rejection was delivered"
+                                );
+                            }
+                        }
+                    }
+                },
+                None => open = false,
+            },
+            () = &mut rejection_retry, if !pending_rejections.is_empty() => {
+                while let Some(rejected) = pending_rejections.pop_front() {
+                    match event_tx.try_send(rejected) {
+                        Ok(()) => {}
+                        Err(mpsc::error::TrySendError::Full(rejected)) => {
+                            pending_rejections.push_front(rejected);
+                            rejection_retry
+                                .as_mut()
+                                .reset(tokio::time::Instant::now() + REJECTION_RETRY_INTERVAL);
+                            break;
+                        }
+                        Err(mpsc::error::TrySendError::Closed(_)) => {
+                            pending_rejections.clear();
+                            break;
                         }
                     }
                 }
-                None => open = false,
-            },
+            }
             () = &mut deadline, if !stalled => {
                 let warning = RuntimeEvent::WorkerStalled { operation: operation.to_owned() };
                 // Never wait here: a full event channel must not stop the handler being polled.
@@ -135,6 +178,12 @@ pub(super) async fn supervise<T>(
             }
         }
     };
+    for rejected in pending_rejections {
+        if event_tx.send(rejected).await.is_err() {
+            tracing::debug!("the UI closed before pending queue-full rejections were delivered");
+            break;
+        }
+    }
     if stalled {
         let recovered = RuntimeEvent::WorkerRecovered {
             operation: operation.to_owned(),

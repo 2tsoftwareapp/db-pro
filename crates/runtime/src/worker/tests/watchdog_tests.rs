@@ -303,3 +303,56 @@ async fn cancels_fire_immediately_during_a_stall_instead_of_queuing() {
     assert_eq!(output, Some(()));
     assert!(queued.is_empty());
 }
+
+#[tokio::test(start_paused = true)]
+async fn queue_full_rejection_retries_when_event_channel_is_full() {
+    let (command_tx, mut command_rx) = mpsc::channel(1);
+    let (event_tx, mut event_rx) = mpsc::channel(1);
+    let cancels = empty_cancels(&event_tx);
+    // Fill the single event slot so the rejection's initial `try_send` returns `Full`.
+    event_tx
+        .send(RuntimeEvent::WorkerRecovered {
+            operation: "prior".to_owned(),
+            abandoned: false,
+        })
+        .await
+        .expect("fills event channel");
+
+    let (done_tx, done_rx) = oneshot::channel();
+    let supervised = tokio::spawn(async move {
+        let mut queued = VecDeque::new();
+        let output = supervise(
+            async move { done_rx.await.expect("completes") },
+            "ExecuteDdl",
+            &mut command_rx,
+            &mut queued,
+            &event_tx,
+            &cancels,
+            STALLED_AFTER,
+        )
+        .await;
+        (output, queued)
+    });
+
+    // First command fills `queued` (capacity 1); second is rejected while `event_tx` is full.
+    command_tx.send(list(1)).await.expect("fits in queued");
+    command_tx.send(list(2)).await.expect("triggers rejection");
+    tokio::task::yield_now().await;
+
+    // Drain the blocking event and advance past the rejection retry interval.
+    assert!(matches!(
+        event_rx.recv().await,
+        Some(RuntimeEvent::WorkerRecovered { .. })
+    ));
+    tokio::time::advance(REJECTION_RETRY_INTERVAL).await;
+
+    assert!(matches!(
+        event_rx.recv().await,
+        Some(RuntimeEvent::Failed { request_id, .. }) if request_id == RuntimeRequestId(2)
+    ));
+
+    done_tx.send(()).expect("completes");
+    let (output, queued) = supervised.await.expect("joins");
+    assert_eq!(output, Some(()));
+    assert_eq!(queued.len(), 1);
+}
