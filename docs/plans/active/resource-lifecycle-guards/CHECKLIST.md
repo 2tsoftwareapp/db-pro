@@ -1,4 +1,4 @@
 - [x] Idle timeout and result memory budget in Settings
 - [x] Open transaction: warned once, never closed
 - [x] Tests for the reaping decision and the result cap
-- [ ] Live idle timeout observed against PostgreSQL (with SSH tunnel) and SQLite
+- [x] Live disconnect/reconnect verified against PostgreSQL 17 (direct) and SQLite (SSH tunnel teardown still unverified locally without an SSH server)

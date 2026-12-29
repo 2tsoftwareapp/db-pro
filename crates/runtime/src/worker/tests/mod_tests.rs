@@ -440,6 +440,171 @@ async fn disconnect_closes_sqlite_memory_and_reconnect_opens_a_new_database() {
 }
 
 #[tokio::test]
+#[ignore = "requires a disposable PostgreSQL fixture configured with DB_PRO_TEST_PG_*"]
+async fn disconnect_closes_postgres_session_and_reconnect_opens_a_new_backend_live() {
+    use db_pro_core::domain::query::CellValue;
+    use std::time::Duration;
+
+    let host = std::env::var("DB_PRO_TEST_PG_HOST").expect("DB_PRO_TEST_PG_HOST");
+    let port: u16 = std::env::var("DB_PRO_TEST_PG_PORT")
+        .expect("DB_PRO_TEST_PG_PORT")
+        .parse()
+        .expect("valid DB_PRO_TEST_PG_PORT");
+    let database = std::env::var("DB_PRO_TEST_PG_DATABASE").expect("DB_PRO_TEST_PG_DATABASE");
+    let username = std::env::var("DB_PRO_TEST_PG_USERNAME").expect("DB_PRO_TEST_PG_USERNAME");
+    let password = std::env::var("DB_PRO_TEST_PG_PASSWORD").expect("DB_PRO_TEST_PG_PASSWORD");
+
+    let data_dir = std::env::temp_dir().join(format!("db-pro-pg-disconnect-{}", uuid::Uuid::new_v4()));
+    let runtime = DbProRuntime::new(&data_dir)
+        .await
+        .expect("test runtime should initialize");
+    let summary = runtime
+        .connection_api()
+        .create(
+            db_pro_core::domain::connection::ConnectionConfig {
+                name: "pg-idle-live".to_owned(),
+                host,
+                port,
+                database,
+                username,
+                driver: db_pro_core::domain::connection::DriverType::Postgres,
+                ssl_mode: db_pro_core::domain::connection::SslMode::Disable,
+                ssh_tunnel: None,
+                ssh_profile_id: None,
+                ssl_root_cert_path: None,
+                ssl_client_cert_path: None,
+                ssl_client_key_path: None,
+                query_timeout_ms: 30_000,
+                max_rows: 500,
+                color: None,
+                tags: Vec::new(),
+                group: None,
+                favorite: false,
+                environment: Default::default(),
+                readonly: false,
+                create_if_missing: false,
+                mongo: None,
+            },
+            &password,
+        )
+        .await
+        .expect("postgres connection should be saved");
+
+    let (command_tx, mut event_rx) = spawn_worker(runtime, 8);
+    let ready = tokio::time::timeout(Duration::from_secs(5), event_rx.recv())
+        .await
+        .expect("worker should announce readiness");
+    assert!(matches!(ready, Some(RuntimeEvent::AgentProviderReady { .. })));
+
+    let connection_id = summary.id;
+    let query_cmd = |request: u64, sql: &str| RuntimeCommand::ExecuteQuery {
+        request_id: RuntimeRequestId(request),
+        connection_id: connection_id.clone(),
+        sql: sql.to_owned(),
+        params: Vec::new(),
+        max_rows: None,
+        schema: None,
+        session_id: None,
+        source: db_pro_core::domain::history::QuerySource::Editor,
+    };
+
+    command_tx
+        .send(RuntimeCommand::Connect {
+            request_id: RuntimeRequestId(1),
+            connection_id: connection_id.clone(),
+        })
+        .await
+        .expect("connect reaches worker");
+    let connected = tokio::time::timeout(Duration::from_secs(10), event_rx.recv())
+        .await
+        .expect("connect finishes")
+        .expect("worker open");
+    assert!(matches!(connected, RuntimeEvent::Connected { .. }), "{connected:?}");
+
+    command_tx
+        .send(query_cmd(2, "SELECT pg_backend_pid()::bigint"))
+        .await
+        .expect("pid query reaches worker");
+    let first_pid = match tokio::time::timeout(Duration::from_secs(10), event_rx.recv())
+        .await
+        .expect("pid query finishes")
+        .expect("worker open")
+    {
+        RuntimeEvent::QueryCompleted { result, .. } => match result.rows[0].0[0] {
+            CellValue::Int64(pid) => pid,
+            ref other => panic!("expected Int64 pid, got {other:?}"),
+        },
+        other => panic!("expected QueryCompleted, got {other:?}"),
+    };
+
+    command_tx
+        .send(RuntimeCommand::Disconnect {
+            request_id: RuntimeRequestId(3),
+            connection_id: connection_id.clone(),
+        })
+        .await
+        .expect("disconnect reaches worker");
+    let disconnected = tokio::time::timeout(Duration::from_secs(10), event_rx.recv())
+        .await
+        .expect("disconnect finishes")
+        .expect("worker open");
+    assert!(matches!(
+        disconnected,
+        RuntimeEvent::OperationCompleted {
+            operation: "connection.disconnected",
+            ..
+        }
+    ));
+
+    // Reconnect must open a fresh backend session; the old backend PID must be gone.
+    command_tx
+        .send(RuntimeCommand::Connect {
+            request_id: RuntimeRequestId(4),
+            connection_id: connection_id.clone(),
+        })
+        .await
+        .expect("reconnect reaches worker");
+    let reconnected = tokio::time::timeout(Duration::from_secs(10), event_rx.recv())
+        .await
+        .expect("reconnect finishes")
+        .expect("worker open");
+    assert!(matches!(reconnected, RuntimeEvent::Connected { .. }), "{reconnected:?}");
+
+    command_tx
+        .send(query_cmd(
+            5,
+            &format!(
+                "SELECT pg_backend_pid()::bigint, \
+                 (SELECT count(*) FROM pg_stat_activity WHERE pid = {first_pid})::bigint"
+            ),
+        ))
+        .await
+        .expect("verification query reaches worker");
+    match tokio::time::timeout(Duration::from_secs(10), event_rx.recv())
+        .await
+        .expect("verification query finishes")
+        .expect("worker open")
+    {
+        RuntimeEvent::QueryCompleted { result, .. } => {
+            let new_pid = match result.rows[0].0[0] {
+                CellValue::Int64(pid) => pid,
+                ref other => panic!("expected Int64 pid, got {other:?}"),
+            };
+            let old_alive = match result.rows[0].0[1] {
+                CellValue::Int64(count) => count,
+                ref other => panic!("expected Int64 count, got {other:?}"),
+            };
+            assert_ne!(new_pid, first_pid, "reconnect must open a new PostgreSQL backend");
+            assert_eq!(old_alive, 0, "disconnected PostgreSQL backend must have exited");
+        }
+        other => panic!("expected QueryCompleted, got {other:?}"),
+    }
+
+    drop(command_tx);
+    let _ = std::fs::remove_dir_all(&data_dir);
+}
+
+#[tokio::test]
 async fn execute_query_returns_a_row_from_a_sqlite_file() {
     use std::time::Duration;
 
