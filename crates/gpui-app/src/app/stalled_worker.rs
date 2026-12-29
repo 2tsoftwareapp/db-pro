@@ -13,15 +13,9 @@ impl MigrationShell {
     pub(super) fn handle_worker_event(&mut self, event: &UiEvent) -> bool {
         match event {
             UiEvent::WorkerStalled { operation } => self.stalled_operation = Some(operation.clone()),
-            UiEvent::WorkerRecovered { operation, abandoned } => {
-                self.stalled_operation = None;
-                if *abandoned {
-                    self.feedback.notify_warning(
-                        "Stopped waiting",
-                        format!("{operation} may or may not have taken effect. Check before retrying."),
-                    );
-                }
-            }
+            // The worker already emits `Failed` for the abandoned request, which unblocks the
+            // waiting view and surfaces the message once without a duplicate warning toast.
+            UiEvent::WorkerRecovered { .. } => self.stalled_operation = None,
             _ => return false,
         }
         true

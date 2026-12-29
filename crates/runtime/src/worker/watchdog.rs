@@ -4,13 +4,43 @@
 use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::future::Future;
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::mpsc;
 
-use super::{RuntimeCommand, RuntimeEvent};
+use super::{
+    backup, connection, query, CancelMap, ConnectionTestCancelMap, QueryCancelMap, RuntimeCommand, RuntimeEvent,
+    RuntimeRequestId,
+};
 
 pub(super) const STALLED_AFTER: Duration = Duration::from_secs(60);
+
+/// Shared cancellation maps so `supervise` can forward cancel commands while another handler is stuck.
+pub(super) struct CancelHandles {
+    pub(super) cancellations: CancelMap,
+    pub(super) query_cancellations: QueryCancelMap,
+    pub(super) connection_test_cancellations: ConnectionTestCancelMap,
+    pub(super) event_tx: mpsc::Sender<RuntimeEvent>,
+}
+
+impl CancelHandles {
+    fn cancel_operation(&self, request_id: RuntimeRequestId) {
+        backup::cancel_operation_by_id(&self.cancellations, request_id);
+    }
+
+    fn cancel_test_connection(&self, request_id: RuntimeRequestId) {
+        connection::cancel_test_connection_by_id(&self.connection_test_cancellations, request_id);
+    }
+
+    fn spawn_cancel_query(&self, request_id: RuntimeRequestId) {
+        let query_cancellations = Arc::clone(&self.query_cancellations);
+        let event_tx = self.event_tx.clone();
+        tokio::spawn(async move {
+            query::cancel_query_by_id(query_cancellations, event_tx, request_id).await;
+        });
+    }
+}
 
 /// The variant name of `command`. Stops the formatting there, so that no field (a password
 /// among them) is ever written anywhere.
@@ -37,7 +67,9 @@ pub(super) fn command_name(command: &RuntimeCommand) -> String {
 }
 
 /// Runs `work`, the handler of one command. After `stalled_after` it says so, and from then on
-/// `AbandonStalledCommand` drops the handler. Commands that arrive meanwhile wait in `queued`.
+/// `AbandonStalledCommand` drops the handler. Commands that arrive meanwhile wait in `queued`
+/// up to `command_rx`'s capacity so backpressure is preserved; cancel commands for in-flight
+/// work are forwarded immediately instead of waiting behind the stalled command.
 ///
 /// Returns `None` when the handler was abandoned. Dropping it rolls back an open transaction,
 /// but a statement already sent to a server may still take effect.
@@ -49,20 +81,25 @@ pub(super) async fn supervise<T>(
     command_rx: &mut mpsc::Receiver<RuntimeCommand>,
     queued: &mut VecDeque<RuntimeCommand>,
     event_tx: &mpsc::Sender<RuntimeEvent>,
+    cancels: &CancelHandles,
     stalled_after: Duration,
 ) -> Option<T> {
     tokio::pin!(work);
     let deadline = tokio::time::sleep(stalled_after);
     tokio::pin!(deadline);
+    let max_queued = command_rx.max_capacity().max(1);
     let mut stalled = false;
     let mut open = true;
     let (output, abandoned) = loop {
         tokio::select! {
             biased;
             output = &mut work => break (Some(output), false),
-            command = command_rx.recv(), if open => match command {
+            command = command_rx.recv(), if open && queued.len() < max_queued => match command {
                 Some(RuntimeCommand::AbandonStalledCommand { .. }) if stalled => break (None, true),
                 Some(RuntimeCommand::AbandonStalledCommand { .. }) => {}
+                Some(RuntimeCommand::CancelOperation { request_id }) => cancels.cancel_operation(request_id),
+                Some(RuntimeCommand::CancelTestConnection { request_id }) => cancels.cancel_test_connection(request_id),
+                Some(RuntimeCommand::CancelQuery { request_id }) => cancels.spawn_cancel_query(request_id),
                 Some(command) => queued.push_back(command),
                 None => open = false,
             },

@@ -111,13 +111,16 @@ impl Worker {
     }
 
     pub(super) fn cancel_operation(&self, request_id: RuntimeRequestId) {
-        if let Some(sender) = self
-            .cancellations
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&request_id)
-        {
-            let _ = sender.send(());
-        }
+        cancel_operation_by_id(&self.cancellations, request_id);
+    }
+}
+
+pub(super) fn cancel_operation_by_id(cancellations: &CancelMap, request_id: RuntimeRequestId) {
+    if let Some(sender) = cancellations
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .remove(&request_id)
+    {
+        let _ = sender.send(());
     }
 }

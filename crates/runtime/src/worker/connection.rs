@@ -187,14 +187,7 @@ impl Worker {
     }
 
     pub(super) fn cancel_test_connection(&self, request_id: RuntimeRequestId) {
-        if let Some(cancel) = self
-            .connection_test_cancellations
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&request_id)
-        {
-            let _ = cancel.send(());
-        }
+        cancel_test_connection_by_id(&self.connection_test_cancellations, request_id);
     }
 
     pub(super) fn connect(&self, request_id: RuntimeRequestId, connection_id: String) {
@@ -316,6 +309,16 @@ impl Worker {
             },
         };
         let _ = self.event_tx.send(event).await;
+    }
+}
+
+pub(super) fn cancel_test_connection_by_id(cancellations: &ConnectionTestCancelMap, request_id: RuntimeRequestId) {
+    if let Some(cancel) = cancellations
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .remove(&request_id)
+    {
+        let _ = cancel.send(());
     }
 }
 

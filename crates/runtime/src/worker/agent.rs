@@ -375,6 +375,14 @@ impl Worker {
         // Signal the backend before dropping the in-flight future. Dropping first
         // removes the published PostgreSQL backend pid, so a late cancel can report
         // success without interrupting a lock-waiting destructive statement.
+        // Guard the token so abandoning this await still cancels the spawned task.
+        struct CancelTokenOnDrop(tokio_util::sync::CancellationToken);
+        impl Drop for CancelTokenOnDrop {
+            fn drop(&mut self) {
+                self.0.cancel();
+            }
+        }
+        let _cancel_on_drop = CancelTokenOnDrop(cancellation.token.clone());
         let backend_cancel_error = if let Some(connection_id) = cancellation.connection_id.clone() {
             cancel_agent_connection_backend(&self.runtime, &connection_id).await
         } else {
