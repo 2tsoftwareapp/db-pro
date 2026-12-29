@@ -33,7 +33,7 @@ impl MigrationShell {
     }
 
     pub(super) fn render_stalled_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let operation = self.stalled_operation.as_ref()?;
+        let operation = humanize_operation(self.stalled_operation.as_ref()?);
         Some(
             div()
                 .flex()
@@ -64,3 +64,33 @@ impl MigrationShell {
         )
     }
 }
+
+/// Turns a `RuntimeCommand` variant name (e.g. `ExecuteDdl`) into readable banner copy (`Execute DDL`).
+fn humanize_operation(operation: &str) -> String {
+    if operation.is_empty() || operation.contains(' ') {
+        return operation.to_owned();
+    }
+    let mut words: Vec<String> = Vec::new();
+    for ch in operation.chars() {
+        if ch.is_ascii_uppercase() || words.is_empty() {
+            words.push(String::new());
+        }
+        if let Some(last) = words.last_mut() {
+            last.push(ch);
+        }
+    }
+    words
+        .into_iter()
+        .enumerate()
+        .map(|(index, word)| match word.as_str() {
+            "Ddl" | "Sql" | "Fdw" | "Rls" | "Pg" => word.to_ascii_uppercase(),
+            _ if index == 0 => word,
+            _ => word.to_ascii_lowercase(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[cfg(test)]
+#[path = "tests/stalled_worker_tests.rs"]
+mod tests;
