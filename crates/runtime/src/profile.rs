@@ -188,22 +188,43 @@ fn new_queries<'a>(present: &[SavedQuery], entry: &'a ProfileConnection) -> Vec<
         .collect()
 }
 
+fn partial_profile_path(file: &Path) -> std::path::PathBuf {
+    let mut path = file.as_os_str().to_os_string();
+    path.push(format!(
+        ".partial-{}-{}",
+        std::process::id(),
+        uuid::Uuid::new_v4().simple()
+    ));
+    std::path::PathBuf::from(path)
+}
+
 /// Writes the profile readable by its owner only, as saved query text may hold secrets. The file
 /// appears whole or not at all. Without `replace`, an existing file is an error.
 pub fn write_profile(file: &Path, profile: &WorkspaceProfile, replace: bool) -> Result<(), ProfileError> {
     let text = serde_json::to_string_pretty(profile)?;
-    if !replace && file.exists() {
-        return Err(ProfileError::File(std::io::ErrorKind::AlreadyExists.into()));
-    }
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let partial = file.with_extension(format!("partial-{}", std::process::id()));
+    let partial = partial_profile_path(file);
     let written = options
         .open(&partial)
         .and_then(|mut out| out.write_all(text.as_bytes()))
-        .and_then(|()| std::fs::rename(&partial, file));
+        .and_then(|()| {
+            if replace {
+                std::fs::rename(&partial, file)
+            } else {
+                // `hard_link` fails atomically with `AlreadyExists` if `file` appears concurrently,
+                // avoiding the TOCTOU window of `file.exists()` followed by `rename`.
+                std::fs::hard_link(&partial, file).map(|()| {
+                    if let Err(cleanup) = std::fs::remove_file(&partial) {
+                        if cleanup.kind() != std::io::ErrorKind::NotFound {
+                            tracing::warn!(%cleanup, "a partial profile file could not be removed");
+                        }
+                    }
+                })
+            }
+        });
     if let Err(error) = written {
         if let Err(cleanup) = std::fs::remove_file(&partial) {
             if cleanup.kind() != std::io::ErrorKind::NotFound {

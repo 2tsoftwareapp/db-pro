@@ -29,9 +29,12 @@ impl MigrationShell {
         cx.spawn(async move |this, cx| match check.await {
             Ok(Ok(Some(update))) => {
                 let shown = this.update(cx, |shell, cx| {
-                    shell
-                        .feedback
-                        .notify_info(format!("DB Pro {} is available", update.version), update.page_url);
+                    shell.feedback.notify_info_with_link(
+                        format!("DB Pro {} is available", update.version),
+                        "A newer release is ready to download.",
+                        "Open release page",
+                        update.page_url,
+                    );
                     cx.notify();
                 });
                 if let Err(error) = shown {

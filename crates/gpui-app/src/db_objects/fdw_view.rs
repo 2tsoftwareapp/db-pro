@@ -207,15 +207,17 @@ fn render_user_mappings(inventory: &FdwInventory, cx: &Context<DbObjectsPanel>) 
                 .collect::<Vec<_>>()
                 .join(", ");
             let label = keyed_label(format!("{}@{} · {}", mapping.user_name, mapping.server_name, options));
-            scoped(
-                (
-                    gpui_kit::ElementId::from("fdw-mapping"),
-                    format!("{}@{}", mapping.user_name, mapping.server_name),
-                ),
-                label,
-            )
+            scoped(fdw_mapping_scope_id(&mapping.user_name, &mapping.server_name), label)
         }))
         .into_any_element()
+}
+
+fn fdw_mapping_scope_id(user_name: &str, server_name: &str) -> gpui_kit::ElementId {
+    (
+        gpui_kit::ElementId::from("fdw-mapping"),
+        format!("{user_name}@{server_name}"),
+    )
+        .into()
 }
 
 fn render_foreign_tables(inventory: &FdwInventory, cx: &Context<DbObjectsPanel>) -> AnyElement {
@@ -237,3 +239,7 @@ fn render_foreign_tables(inventory: &FdwInventory, cx: &Context<DbObjectsPanel>)
         }))
         .into_any_element()
 }
+
+#[cfg(test)]
+#[path = "tests/fdw_view_tests.rs"]
+mod tests;

@@ -160,3 +160,37 @@ async fn a_written_profile_is_private_and_replaced_only_when_asked() {
     }
     std::fs::remove_file(&file).expect("removed");
 }
+
+#[test]
+fn write_profile_preserves_extension_and_tolerates_stale_pid_partial() {
+    let dir = std::env::temp_dir().join(format!("db-pro-profile-stale-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    let file = dir.join("workspace.json");
+    let stale_old_format = file.with_extension(format!("partial-{}", std::process::id()));
+    std::fs::write(&stale_old_format, "stale").expect("stale");
+
+    let profile = WorkspaceProfile {
+        schema_version: PROFILE_SCHEMA_VERSION,
+        connections: Vec::new(),
+        preferences: Settings::default(),
+    };
+    write_profile(&file, &profile, false).expect("writes despite stale partial");
+    assert!(file.exists());
+    assert!(
+        partial_profile_path(&file)
+            .to_string_lossy()
+            .starts_with(&format!("{}.partial-", file.display())),
+        "partial path must append a suffix instead of replacing the extension"
+    );
+
+    // Second write with replace=false must fail atomically and leave no new partial behind.
+    let err = write_profile(&file, &profile, false).expect_err("must not overwrite");
+    assert!(matches!(err, ProfileError::File(io) if io.kind() == std::io::ErrorKind::AlreadyExists));
+    let leftovers: Vec<_> = std::fs::read_dir(&dir)
+        .expect("read_dir")
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().contains("workspace.json.partial-"))
+        .collect();
+    assert!(leftovers.is_empty(), "partial file must be cleaned up on error");
+    let _ = std::fs::remove_dir_all(&dir);
+}
