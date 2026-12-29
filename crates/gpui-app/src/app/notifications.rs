@@ -64,10 +64,17 @@ pub(crate) struct FeedbackEntry {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ToastAction {
+    pub(crate) label: String,
+    pub(crate) url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct QueuedToast {
     pub(crate) level: FeedbackLevel,
     pub(crate) title: String,
     pub(crate) message: String,
+    pub(crate) action: Option<ToastAction>,
 }
 
 #[derive(Debug, Default)]
@@ -184,6 +191,33 @@ impl FeedbackState {
         self.push_toast(FeedbackLevel::Info, title, message);
     }
 
+    pub(crate) fn notify_info_with_link(
+        &mut self,
+        title: impl Into<String>,
+        message: impl Into<String>,
+        action_label: impl Into<String>,
+        url: impl Into<String>,
+    ) {
+        let title = title.into();
+        let message = message.into();
+        let url = url.into();
+        let detail = format!("{message} ({url})");
+        if self.popover_open {
+            self.log.push_read(FeedbackLevel::Info, title.clone(), detail);
+        } else {
+            self.log.push(FeedbackLevel::Info, title.clone(), detail);
+        }
+        self.pending_toasts.push(QueuedToast {
+            level: FeedbackLevel::Info,
+            title,
+            message,
+            action: Some(ToastAction {
+                label: action_label.into(),
+                url,
+            }),
+        });
+    }
+
     pub(crate) fn push_toast(&mut self, level: FeedbackLevel, title: impl Into<String>, message: impl Into<String>) {
         let title = title.into();
         let message = message.into();
@@ -192,7 +226,12 @@ impl FeedbackState {
         } else {
             self.log.push(level, title.clone(), message.clone());
         }
-        self.pending_toasts.push(QueuedToast { level, title, message });
+        self.pending_toasts.push(QueuedToast {
+            level,
+            title,
+            message,
+            action: None,
+        });
     }
 
     pub(crate) fn flush_toasts(&mut self, window: &mut Window, cx: &mut App) {
@@ -230,18 +269,26 @@ impl FeedbackState {
 }
 
 fn build_notification(toast: QueuedToast) -> Notification {
-    let note = match toast.level {
+    let mut note = match toast.level {
         FeedbackLevel::Info => Notification::info(toast.message),
         FeedbackLevel::Success => Notification::success(toast.message),
         FeedbackLevel::Warning => Notification::warning(toast.message),
         FeedbackLevel::Error => Notification::error(toast.message),
     }
     .placement(Anchor::BottomRight);
-    if toast.title.is_empty() {
-        note
-    } else {
-        note.title(toast.title)
+    if !toast.title.is_empty() {
+        note = note.title(toast.title);
     }
+    if let Some(action) = toast.action {
+        note = note.action(move |_, _, _| {
+            let url = action.url.clone();
+            Button::new("toast-open-url")
+                .outline()
+                .label(action.label.clone())
+                .on_click(move |_, _, cx| cx.open_url(&url))
+        });
+    }
+    note
 }
 
 impl MigrationShell {

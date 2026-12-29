@@ -463,10 +463,14 @@ impl SnapshotComparePanel {
                     .child(Label::new(format!("Key · {}", row.key.replace('\u{1f}', " | "))).text_color(color)),
             );
         if selected {
+            let mut seen_columns: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
             for field in &row.fields {
                 if row.state == RowDiffState::Matched && !field.changed {
                     continue;
                 }
+                let occurrence = seen_columns.entry(field.column.as_str()).or_insert(0);
+                let scope_id = diff_field_scope_id(&field.column, *occurrence);
+                *occurrence += 1;
                 let text = format!(
                     "{} · expected {} · actual {}",
                     field.column,
@@ -478,10 +482,7 @@ impl SnapshotComparePanel {
                 } else {
                     cx.theme().muted_foreground
                 };
-                card = card.child(scoped(
-                    (gpui_kit::ElementId::from("snapshot-diff-field"), field.column.clone()),
-                    keyed_label(text).text_color(color),
-                ));
+                card = card.child(scoped(scope_id, keyed_label(text).text_color(color)));
             }
         }
         card
@@ -606,3 +607,16 @@ fn filter_button(
     };
     button.on_click(cx.listener(move |this, _, _, cx| this.set_diff_filter(state, cx)))
 }
+
+fn diff_field_scope_id(column: &str, occurrence: usize) -> gpui_kit::ElementId {
+    let key = if occurrence == 0 {
+        column.to_owned()
+    } else {
+        format!("{column}#{occurrence}")
+    };
+    (gpui_kit::ElementId::from("snapshot-diff-field"), key).into()
+}
+
+#[cfg(test)]
+#[path = "tests/view_tests.rs"]
+mod tests;

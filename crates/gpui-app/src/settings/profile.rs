@@ -68,12 +68,17 @@ fn describe(connection: &ImportedConnection) -> (String, Option<String>) {
 }
 
 impl SettingsPanel {
-    fn profile_runtime(&self, cx: &Context<Self>) -> Option<Arc<DbProRuntime>> {
-        cx.try_global::<ProfilePort>().map(|port| Arc::clone(&port.0))
+    fn require_profile_runtime(&mut self, cx: &mut Context<Self>) -> Option<Arc<DbProRuntime>> {
+        if let Some(port) = cx.try_global::<ProfilePort>() {
+            return Some(Arc::clone(&port.0));
+        }
+        self.profile.status = Some(Err("Workspace profile service is unavailable.".to_owned()));
+        cx.notify();
+        None
     }
 
     fn export_workspace_profile(&mut self, cx: &mut Context<Self>) {
-        let Some(runtime) = self.profile_runtime(cx) else {
+        let Some(runtime) = self.require_profile_runtime(cx) else {
             return;
         };
         let handle = self.runtime_handle.clone();
@@ -117,6 +122,9 @@ impl SettingsPanel {
     }
 
     fn choose_profile_to_import(&mut self, cx: &mut Context<Self>) {
+        if self.require_profile_runtime(cx).is_none() {
+            return;
+        }
         self.profile.busy = true;
         self.profile.status = None;
         self.profile.pending = None;
@@ -161,7 +169,7 @@ impl SettingsPanel {
         dry_run: bool,
         cx: &mut Context<Self>,
     ) {
-        let Some(runtime) = self.profile_runtime(cx) else {
+        let Some(runtime) = self.require_profile_runtime(cx) else {
             return;
         };
         let options = ImportOptions {
