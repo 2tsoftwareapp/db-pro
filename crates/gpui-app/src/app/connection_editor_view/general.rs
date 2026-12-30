@@ -255,20 +255,18 @@ impl MigrationShell {
                     .text_size(tokens::welcome_ui())
                     .line_height(tokens::dialog_line_body())
                     .border_color(cx.theme().border)
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(self.render_read_only(editor, cx))
-                            .child(
+                    .child(div().flex().items_center().gap_2().when(
+                        editor.template.driver != UiDriver::Oracle,
+                        |row| {
+                            row.child(self.render_read_only(editor, cx)).child(
                                 div()
                                     .font_family(cx.theme().mono_font_family.clone())
                                     .text_size(tokens::welcome_caption())
                                     .text_color(cx.theme().warning)
                                     .child("Safe guard"),
-                            ),
-                    )
+                            )
+                        },
+                    ))
                     .child(keychain),
             )
             .into_any_element()

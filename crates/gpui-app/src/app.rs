@@ -45,7 +45,7 @@ mod workspace_lifecycle;
 pub(crate) mod workspace_section;
 mod workspace_tabs_view;
 
-use crate::connection_editor::ConnectionEditor;
+use crate::connection_editor::{default_ssl_mode, ConnectionEditor};
 use connection_delete::ConnectionDelete;
 use connection_fields::validate_connection_draft;
 use keybindings::WorkbenchIntent;
@@ -324,15 +324,11 @@ impl MigrationShell {
             db_pro_protocol::UiDriver::MongoDb => "27017".to_owned(),
             db_pro_protocol::UiDriver::DuckDb => String::new(),
         };
-        if matches!(
+        draft.ssl_mode = default_ssl_mode(driver);
+        draft.create_if_missing = matches!(
             driver,
             db_pro_protocol::UiDriver::Sqlite | db_pro_protocol::UiDriver::DuckDb
-        ) {
-            draft.ssl_mode = db_pro_protocol::UiSslMode::Disable;
-            draft.create_if_missing = true;
-        } else {
-            draft.ssl_mode = db_pro_protocol::UiSslMode::Require;
-        }
+        );
         self.pending_editor_load_request = None;
         self.pending_editor_duplicate = false;
         self.open_editor_with_draft(draft, window, cx);
@@ -924,11 +920,7 @@ fn draft_from_uri(parsed: crate::connection_editor::ParsedUriFields) -> UiConnec
         database: parsed.database,
         username: parsed.username,
         password: parsed.password.unwrap_or_default(),
-        ssl_mode: parsed.ssl_mode.unwrap_or(if is_sqlite {
-            db_pro_protocol::UiSslMode::Disable
-        } else {
-            db_pro_protocol::UiSslMode::Require
-        }),
+        ssl_mode: parsed.ssl_mode.unwrap_or_else(|| default_ssl_mode(driver)),
         create_if_missing: is_sqlite,
         ..UiConnectionDraft::default()
     }

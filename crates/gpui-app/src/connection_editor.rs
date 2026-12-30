@@ -329,6 +329,7 @@ impl ConnectionEditor {
         if self.url_only_mode {
             apply_parsed_uri_to_draft(self.uri_input.read(cx).value().trim(), &mut draft);
         }
+        normalize_draft(&mut draft);
         draft
     }
 
@@ -426,11 +427,9 @@ impl ConnectionEditor {
 
     pub(crate) fn switch_driver<T: 'static>(&mut self, driver: UiDriver, window: &mut Window, cx: &mut Context<T>) {
         self.template.driver = driver;
-        if self.editing_id.is_none()
-            && !matches!(driver, UiDriver::Sqlite | UiDriver::DuckDb | UiDriver::MongoDb)
-            && self.template.ssl_mode == UiSslMode::Disable
-        {
-            self.template.ssl_mode = UiSslMode::Require;
+        // A cloud preset carries its own TLS requirement.
+        if self.editing_id.is_none() && self.template.cloud_preset.is_empty() {
+            self.template.ssl_mode = default_ssl_mode(driver);
         }
         if let Some(port_field) = self.fields.iter().find(|field| field.key == FieldKey::Port) {
             if let FieldState::Single(state) = &port_field.state {
@@ -610,6 +609,33 @@ pub(crate) fn format_connection_url_preview(draft: &UiConnectionDraft) -> String
             };
             format!("{scheme}://{user_part}{host}{port_part}/{db}")
         }
+    }
+}
+
+/// Drops pasted spaces and settings the driver rejects. The password is left untouched.
+fn normalize_draft(draft: &mut UiConnectionDraft) {
+    for value in [
+        &mut draft.host,
+        &mut draft.port,
+        &mut draft.database,
+        &mut draft.username,
+    ] {
+        if value.trim().len() != value.len() {
+            *value = value.trim().to_owned();
+        }
+    }
+    // The option is hidden for Oracle, so an earlier saved value must not keep blocking it.
+    if draft.driver == UiDriver::Oracle {
+        draft.readonly = false;
+    }
+}
+
+/// TLS is opt-in: most servers here are local or plain TCP. MySQL keeps it because without TLS
+/// its default authentication needs RSA support, which this build leaves out.
+pub(crate) fn default_ssl_mode(driver: UiDriver) -> UiSslMode {
+    match driver {
+        UiDriver::Mysql => UiSslMode::Require,
+        _ => UiSslMode::Disable,
     }
 }
 

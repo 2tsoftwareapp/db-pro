@@ -113,3 +113,28 @@ fn format_connection_url_preview_omits_password() {
     };
     assert_eq!(format_connection_url_preview(&sqlite), "sqlite:///tmp/demo.db");
 }
+
+#[test]
+fn draft_is_normalized_before_it_is_used() {
+    use super::normalize_draft;
+    let mut draft = UiConnectionDraft {
+        driver: UiDriver::Oracle,
+        database: "FREEPDB1 ".to_owned(),
+        username: " app ".to_owned(),
+        password: " secret ".to_owned(),
+        readonly: true,
+        ..UiConnectionDraft::default()
+    };
+    normalize_draft(&mut draft);
+    assert_eq!((draft.database.as_str(), draft.username.as_str()), ("FREEPDB1", "app"));
+    assert_eq!(draft.password, " secret ");
+    assert!(!draft.readonly);
+}
+
+#[test]
+fn only_mysql_asks_for_tls_by_default() {
+    use super::default_ssl_mode;
+    assert_eq!(default_ssl_mode(UiDriver::Mysql), UiSslMode::Require);
+    assert_eq!(default_ssl_mode(UiDriver::Postgres), UiSslMode::Disable);
+    assert_eq!(default_ssl_mode(UiDriver::Oracle), UiSslMode::Disable);
+}

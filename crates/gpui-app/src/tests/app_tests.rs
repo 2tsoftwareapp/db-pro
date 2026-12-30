@@ -5,14 +5,14 @@ fn draft(url: &str) -> UiConnectionDraft {
 }
 
 #[test]
-fn quick_connect_url_fills_a_server_draft_with_tls_by_default() {
+fn quick_connect_url_fills_a_server_draft_without_tls_by_default() {
     let draft = draft("postgres://alice:test-only@db.example.test:5433/shop");
 
     assert_eq!(draft.driver, db_pro_protocol::UiDriver::Postgres);
     assert_eq!((draft.host.as_str(), draft.port.as_str()), ("db.example.test", "5433"));
     assert_eq!((draft.database.as_str(), draft.username.as_str()), ("shop", "alice"));
     assert_eq!(draft.password, "test-only");
-    assert_eq!(draft.ssl_mode, db_pro_protocol::UiSslMode::Require);
+    assert_eq!(draft.ssl_mode, db_pro_protocol::UiSslMode::Disable);
     assert!(!draft.create_if_missing);
 }
 
