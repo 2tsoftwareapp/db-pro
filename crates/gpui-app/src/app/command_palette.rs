@@ -172,6 +172,52 @@ pub(super) struct QuickOpenConnectionCache {
     pub(super) workspace_files: Vec<String>,
 }
 
+struct QuickOpenCandidateCacheKey {
+    connections: Vec<UiConnectionSummary>,
+    workspace: Option<(String, String, String, String)>,
+    connection_cache: Option<QuickOpenConnectionCache>,
+}
+
+impl QuickOpenCandidateCacheKey {
+    fn matches(
+        &self,
+        connections: &[UiConnectionSummary],
+        workspace: Option<&(String, String, String, String)>,
+        connection_cache: Option<&QuickOpenConnectionCache>,
+    ) -> bool {
+        self.connections == connections
+            && self.workspace.as_ref() == workspace
+            && quick_open_connection_caches_match(self.connection_cache.as_ref(), connection_cache)
+    }
+}
+
+fn quick_open_connection_caches_match(
+    cached: Option<&QuickOpenConnectionCache>,
+    current: Option<&QuickOpenConnectionCache>,
+) -> bool {
+    match (cached, current) {
+        (Some(cached), Some(current)) => {
+            let schema_matches = match (&cached.schema, &current.schema) {
+                (Some(cached), Some(current)) => Arc::ptr_eq(cached, current),
+                (None, None) => true,
+                _ => false,
+            };
+            schema_matches
+                && cached.saved_queries == current.saved_queries
+                && cached.history == current.history
+                && cached.tabs == current.tabs
+                && cached.workspace_files == current.workspace_files
+        }
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+struct QuickOpenCandidateCache {
+    key: QuickOpenCandidateCacheKey,
+    candidates: Vec<(QuickOpenKind, PaletteEntry)>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum PaletteMode {
     QuickOpen { scope: QuickOpenScope },
@@ -246,6 +292,7 @@ pub(super) struct Palette {
     pub(super) state: Option<Entity<CommandState>>,
     pub(super) mode: PaletteMode,
     pub(super) query: String,
+    quick_open_candidates: Option<QuickOpenCandidateCache>,
     _shortcut: Option<Subscription>,
 }
 
@@ -446,34 +493,60 @@ impl MigrationShell {
         entries
     }
 
-    fn build_quick_open_entries(&self, scope: QuickOpenScope, query: &str, cx: &App) -> Vec<PaletteEntry> {
-        let mut candidates = Vec::new();
-        self.collect_connection_candidates(&mut candidates);
-        if let Some(workspace) = self.active_workspace() {
-            let conn_id = &workspace.connection.id;
-            let driver = workspace.connection.driver.as_str();
+    fn build_quick_open_entries(&mut self, scope: QuickOpenScope, query: &str, cx: &App) -> Vec<PaletteEntry> {
+        let workspace_inputs = self.active_workspace().map(|workspace| {
+            let conn_id = workspace.connection.id.clone();
+            let driver = workspace.connection.driver.clone();
             let (active_id, active_sql) = workspace.query.read(cx).active_document(cx);
-            let active_preview = collapse_whitespace(&active_sql, 60);
-            candidates.push((
-                QuickOpenKind::Tab,
-                PaletteEntry {
-                    icon: QuickOpenKind::Tab.icon(),
-                    title: active_id,
-                    subtitle: if active_preview.is_empty() {
-                        "Active SQL tab".to_owned()
-                    } else {
-                        active_preview
+            (conn_id, driver, active_id, active_sql)
+        });
+        let connections = self.connections.as_deref().unwrap_or_default();
+        let connection_cache = workspace_inputs
+            .as_ref()
+            .and_then(|(conn_id, _, _, _)| self.quick_open_cache.get(conn_id));
+        let rebuild = self.palette.quick_open_candidates.as_ref().is_none_or(|cached| {
+            !cached
+                .key
+                .matches(connections, workspace_inputs.as_ref(), connection_cache)
+        });
+        if rebuild {
+            let mut candidates = Vec::new();
+            self.collect_connection_candidates(&mut candidates);
+            if let Some((conn_id, driver, active_id, active_sql)) = workspace_inputs.as_ref() {
+                let active_preview = collapse_whitespace(active_sql, 60);
+                candidates.push((
+                    QuickOpenKind::Tab,
+                    PaletteEntry {
+                        icon: QuickOpenKind::Tab.icon(),
+                        title: active_id.clone(),
+                        subtitle: if active_preview.is_empty() {
+                            "Active SQL tab".to_owned()
+                        } else {
+                            active_preview
+                        },
+                        preview_detail: collapse_whitespace(active_sql, 180),
+                        shortcut: None,
+                        action: PaletteAction::Section(WorkspaceSection::Query),
                     },
-                    preview_detail: collapse_whitespace(&active_sql, 180),
-                    shortcut: None,
-                    action: PaletteAction::Section(WorkspaceSection::Query),
-                },
-            ));
-            if let Some(cache) = self.quick_open_cache.get(conn_id) {
-                collect_cached_candidates(cache, driver, &mut candidates);
+                ));
+                if let Some(cache) = self.quick_open_cache.get(conn_id) {
+                    collect_cached_candidates(cache, driver, &mut candidates);
+                }
             }
+            let key = QuickOpenCandidateCacheKey {
+                connections: connections.to_vec(),
+                workspace: workspace_inputs.clone(),
+                connection_cache: connection_cache.cloned(),
+            };
+            self.palette.quick_open_candidates = Some(QuickOpenCandidateCache { key, candidates });
         }
-        rank_quick_open_candidates(&candidates, query, scope, QUICK_OPEN_LIMIT)
+        let candidates = &self
+            .palette
+            .quick_open_candidates
+            .as_ref()
+            .expect("candidate cache was populated")
+            .candidates;
+        rank_quick_open_candidates(candidates, query, scope, QUICK_OPEN_LIMIT)
     }
 
     fn collect_connection_candidates(&self, out: &mut Vec<(QuickOpenKind, PaletteEntry)>) {

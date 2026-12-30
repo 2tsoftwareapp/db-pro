@@ -25,11 +25,11 @@ const PALETTE_MODAL_WIDTH: f32 = 680.0;
 const PALETTE_MODAL_HEIGHT: f32 = 500.0;
 
 impl MigrationShell {
-    pub(in crate::app) fn render_palette(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let state = self.palette.state.as_ref()?;
+    pub(in crate::app) fn render_palette(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let state = self.palette.state.clone()?;
         let (entries, placeholder) = self.resolve_palette_entries(cx);
         let selected_preview = resolve_selected_preview(state.read(cx).selected_index(), &entries);
-        let command = self.build_palette_command(state, entries, placeholder, cx);
+        let command = self.build_palette_command(&state, entries, placeholder, cx);
         let is_commands = self.is_actions_or_commands();
         let scrim = gpui_kit::black().opacity(if cx.theme().is_dark() { 0.56 } else { 0.30 });
 
@@ -109,7 +109,7 @@ impl MigrationShell {
         ) || self.palette.query.trim_start().starts_with('>')
     }
 
-    fn resolve_palette_entries(&self, cx: &Context<Self>) -> (Vec<PaletteEntry>, String) {
+    fn resolve_palette_entries(&mut self, cx: &Context<Self>) -> (Vec<PaletteEntry>, String) {
         let trimmed = self.palette.query.trim_start();
         let command_prefix_query = trimmed.strip_prefix('>');
         let effective_actions = self.is_actions_or_commands();
@@ -117,7 +117,8 @@ impl MigrationShell {
             let filter = command_prefix_query.unwrap_or(&self.palette.query);
             rank_command_entries(self.build_command_entries(cx), filter)
         } else if let PaletteMode::QuickOpen { scope } = self.palette.mode {
-            self.build_quick_open_entries(scope, &self.palette.query, cx)
+            let query = self.palette.query.clone();
+            self.build_quick_open_entries(scope, &query, cx)
         } else {
             Vec::new()
         };
