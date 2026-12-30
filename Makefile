@@ -5,6 +5,8 @@ override TOOLCHAIN := $(shell sed -n 's/^[[:space:]]*channel[[:space:]]*=[[:spac
 CARGO := cargo +$(TOOLCHAIN)
 APP ?= db-pro-gpui
 ARGS ?=
+# Unbounded parallel rustc trips systemd-oomd, which kills the whole terminal.
+export CARGO_BUILD_JOBS ?= 3
 
 .PHONY: help setup doctor build release run run-release check fmt fmt-check lint test verify require-pin
 
