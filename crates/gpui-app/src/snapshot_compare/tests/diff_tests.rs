@@ -167,3 +167,37 @@ fn compute_diff_treats_null_and_empty_string_as_different() {
     assert_eq!(field.expected, None);
     assert_eq!(field.actual, Some(String::new()));
 }
+
+#[test]
+fn compute_diff_uses_first_duplicate_column_and_keeps_missing_columns_empty() {
+    let expected = rec(
+        "expected",
+        &["id"],
+        &["id", "status", "status"],
+        vec![vec![Some("1"), Some("expected-first"), Some("expected-second")]],
+        false,
+    );
+    let actual = rec(
+        "actual",
+        &["id"],
+        &["id", "status", "status"],
+        vec![vec![Some("1"), Some("actual-first"), Some("actual-second")]],
+        false,
+    );
+    let mut flight = preflight(&expected, &actual);
+    flight.shared_columns.push("missing".to_owned());
+
+    let diffs = compute_diff(&expected, &actual, &flight);
+
+    assert_eq!(diffs.len(), 1);
+    assert_eq!(diffs[0].fields.len(), 3);
+    assert_eq!(diffs[0].fields[0].column, "status");
+    assert_eq!(diffs[0].fields[0].expected.as_deref(), Some("expected-first"));
+    assert_eq!(diffs[0].fields[0].actual.as_deref(), Some("actual-first"));
+    assert_eq!(diffs[0].fields[1].expected.as_deref(), Some("expected-first"));
+    assert_eq!(diffs[0].fields[1].actual.as_deref(), Some("actual-first"));
+    assert_eq!(diffs[0].fields[2].column, "missing");
+    assert_eq!(diffs[0].fields[2].expected, None);
+    assert_eq!(diffs[0].fields[2].actual, None);
+    assert!(!diffs[0].fields[2].changed);
+}

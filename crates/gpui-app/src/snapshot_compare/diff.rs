@@ -158,6 +158,8 @@ pub(super) fn compute_diff(
         .collect();
     let expected_keys = expected.key_indexes();
     let actual_keys = actual.key_indexes();
+    let expected_column_indexes = first_column_indexes(expected);
+    let actual_column_indexes = first_column_indexes(actual);
 
     let mut expected_by_key: std::collections::BTreeMap<String, &Vec<Option<String>>> = Default::default();
     for row in &expected.rows {
@@ -183,8 +185,8 @@ pub(super) fn compute_diff(
             let fields: Vec<FieldDiff> = compare_columns
                 .iter()
                 .map(|column| {
-                    let expected_value = expected_row.and_then(|row| cell(expected, row, column));
-                    let actual_value = actual_row.and_then(|row| cell(actual, row, column));
+                    let expected_value = expected_row.and_then(|row| cell(row, &expected_column_indexes, column));
+                    let actual_value = actual_row.and_then(|row| cell(row, &actual_column_indexes, column));
                     FieldDiff {
                         column: (*column).clone(),
                         changed: expected_row.is_some() && actual_row.is_some() && expected_value != actual_value,
@@ -208,9 +210,20 @@ pub(super) fn compute_diff(
         .collect()
 }
 
-fn cell(record: &SnapshotRecord, row: &[Option<String>], column: &str) -> Option<String> {
-    let index = record.columns.iter().position(|c| c == column)?;
-    row.get(index)?.clone()
+fn first_column_indexes(record: &SnapshotRecord) -> std::collections::HashMap<&str, usize> {
+    let mut indexes = std::collections::HashMap::with_capacity(record.columns.len());
+    for (index, column) in record.columns.iter().enumerate() {
+        indexes.entry(column.as_str()).or_insert(index);
+    }
+    indexes
+}
+
+fn cell(
+    row: &[Option<String>],
+    column_indexes: &std::collections::HashMap<&str, usize>,
+    column: &str,
+) -> Option<String> {
+    row.get(*column_indexes.get(column)?)?.clone()
 }
 
 #[cfg(test)]
