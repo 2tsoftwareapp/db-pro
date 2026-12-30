@@ -280,7 +280,7 @@ impl MigrationShell {
                     changed |= this.handle_runtime_event(&event, cx);
                 }
                 changed |= this.close_deferred_workspace(cx);
-                if ticks % SESSION_SNAPSHOT_TICKS == 0 {
+                if ticks.is_multiple_of(SESSION_SNAPSHOT_TICKS) {
                     this.record_session_snapshot(cx);
                 }
                 this.flush_due_session();
