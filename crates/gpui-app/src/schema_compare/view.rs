@@ -11,13 +11,14 @@ use gpui_kit::component::{
     scroll::ScrollableElement as _,
     spinner::Spinner,
     tag::Tag,
-    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _,
+    v_virtual_list, ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, App, ClipboardItem, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, StatefulInteractiveElement as _, Styled as _, Window,
+    div, px, size, AnyElement, App, ClipboardItem, Context, Div, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window,
 };
+use std::rc::Rc;
 
 use gpui_kit::component::input::Input;
 
@@ -309,7 +310,7 @@ impl SchemaComparePanel {
         if indices.is_empty() {
             group = group.child(Label::new("No objects match this filter.").text_color(cx.theme().muted_foreground));
         } else {
-            group = group.child(render_diff_rows(diff, &indices, self.selected_object, cx));
+            group = group.child(render_diff_rows(indices, cx));
         }
         group
             .child(
@@ -729,45 +730,56 @@ fn preflight_row<const N: usize>(cells: [impl Into<String>; N], header: bool, cx
     row
 }
 
-fn render_diff_rows(
-    diff: &SchemaComparison,
-    indices: &[usize],
-    selected: Option<usize>,
-    cx: &Context<SchemaComparePanel>,
-) -> AnyElement {
-    let header = diff_row(["Object", "Type", "State", "Baseline", "Candidate"], true, None, cx);
-    let rows = indices.iter().map(|&index| {
-        let object = &diff.objects[index];
-        let is_selected = selected == Some(index);
-        diff_row(
-            [
-                object.object.clone(),
-                object.kind.clone(),
-                object.state.label().to_owned(),
-                object.baseline.clone(),
-                object.candidate.clone(),
-            ],
-            false,
-            Some(object.state),
-            cx,
-        )
-        .id(("schema-diff-row", index))
-        .cursor_pointer()
-        .when(is_selected, |row| row.bg(cx.theme().primary.alpha(0.14)))
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.select_object(index);
-            cx.notify();
-        }))
-        .into_any_element()
-    });
-    div()
-        .flex()
-        .flex_col()
-        .max_h(px(320.))
-        .overflow_y_scrollbar()
-        .child(header)
-        .children(rows)
-        .into_any_element()
+fn render_diff_rows(indices: Vec<usize>, cx: &mut Context<SchemaComparePanel>) -> AnyElement {
+    // A virtual list has no content height of its own, so it needs an explicit one.
+    let row_count = indices.len() + 1;
+    let list_height = (row_count as f32 * 28.).min(320.);
+    let item_sizes = Rc::new(vec![size(px(0.), px(28.)); row_count]);
+    v_virtual_list(
+        cx.entity(),
+        "schema-diff-rows",
+        item_sizes,
+        move |this, range, _, cx| {
+            range
+                .filter_map(|position| {
+                    if position == 0 {
+                        return Some(
+                            diff_row(["Object", "Type", "State", "Baseline", "Candidate"], true, None, cx)
+                                .into_any_element(),
+                        );
+                    }
+                    let index = *indices.get(position - 1)?;
+                    let object = &this.comparison.as_ref()?.objects[index];
+                    let is_selected = this.selected_object == Some(index);
+                    Some(
+                        diff_row(
+                            [
+                                object.object.clone(),
+                                object.kind.clone(),
+                                object.state.label().to_owned(),
+                                object.baseline.clone(),
+                                object.candidate.clone(),
+                            ],
+                            false,
+                            Some(object.state),
+                            cx,
+                        )
+                        .id(("schema-diff-row", index))
+                        .cursor_pointer()
+                        .when(is_selected, |row| row.bg(cx.theme().primary.alpha(0.14)))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.select_object(index);
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        },
+    )
+    .w_full()
+    .h(px(list_height))
+    .into_any_element()
 }
 
 fn diff_row<const N: usize>(
