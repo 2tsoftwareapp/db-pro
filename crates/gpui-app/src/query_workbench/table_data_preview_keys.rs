@@ -231,7 +231,7 @@ impl QueryWorkbench {
             .selected_cell()
             .and_then(|cell| navigate_shown(cell, &rows, &columns, movement));
         if let Some((row, column)) = target {
-            preview.selection.select_cell(row, column, true, false);
+            preview.selection.select_cell(row, column, Some(&columns), false);
             preview.edit.select_cell(row, column);
             preview.record_view_row = row;
             preview.table_state = None;

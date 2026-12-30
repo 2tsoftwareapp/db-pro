@@ -1,3 +1,4 @@
+use db_pro_design_tokens as scale;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     alert::Alert,
@@ -198,7 +199,12 @@ impl QueryWorkbench {
             .flex_1()
             .min_w_0()
             .min_h_0()
-            .child(DataTable::new(table).bordered(false))
+            .child(
+                DataTable::new(table)
+                    .with_size(px(scale::FONT_SIZE_CAPTION + 2. * scale::SPACE_SM))
+                    .header_row_height(px(2. * scale::FONT_SIZE_BODY_SM * 1.5))
+                    .bordered(false),
+            )
             .into_any_element()
     }
 }

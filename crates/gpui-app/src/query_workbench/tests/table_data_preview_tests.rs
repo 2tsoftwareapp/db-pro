@@ -117,3 +117,10 @@ fn filtered_preview_indices_preserve_source_rows_for_record_and_copy() {
     assert_eq!(filtered_preview_indices(&result, "match"), vec![1, 3]);
     assert_eq!(filtered_preview_indices(&result, ""), vec![0, 1, 2, 3]);
 }
+
+#[test]
+fn copy_bounds_follow_the_pinned_order_and_ignore_hidden_cells() {
+    let shown = [3, 0, 2];
+    assert_eq!(coordinate_bounds(&[(1, 3), (2, 0), (1, 1)], &shown), Some((1, 2, 0, 1)));
+    assert_eq!(coordinate_bounds(&[(1, 1)], &shown), None);
+}

@@ -3,11 +3,12 @@
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
+    popover::{Popover, PopoverState},
     separator::Separator,
     tab::{Tab, TabBar},
     ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _,
 };
-use gpui_kit::{div, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _};
+use gpui_kit::{div, Anchor, AnyElement, Context, Entity, IntoElement as _, ParentElement as _, Styled as _};
 
 use db_pro_core::domain::schema::RelationKind;
 
@@ -81,13 +82,8 @@ fn relation_kind_label(kind: Option<RelationKind>) -> &'static str {
     }
 }
 
-/// `Update One` for one row, `Bulk Update (3)` for more.
 fn targets_label(verb: &str, rows: usize) -> String {
-    if rows > 1 {
-        format!("Bulk {verb} ({rows})")
-    } else {
-        format!("{verb} One")
-    }
+    format!("{verb} ({rows})")
 }
 
 fn save_shortcut() -> &'static str {
@@ -164,7 +160,7 @@ impl QueryWorkbench {
     pub(super) fn render_table_toolbar(&self, preview: &TableDataPreview, cx: &mut Context<Self>) -> AnyElement {
         div()
             .flex()
-            .flex_wrap()
+            .flex_nowrap()
             .items_center()
             .flex_shrink_0()
             .gap_1p5()
@@ -174,16 +170,16 @@ impl QueryWorkbench {
             .border_color(cx.theme().border)
             .children(self.render_save_actions(preview, cx))
             .child(Separator::vertical().h_4())
-            .children(self.render_row_actions(preview, cx))
+            .child(self.render_add_row(preview, cx))
             .child(Separator::vertical().h_4())
             .child(self.render_refresh_action(preview, cx))
-            .child(self.render_columns_menu(preview, cx))
             .children(
                 preview
                     .result
                     .is_some()
                     .then(|| self.render_export_action(|menu, _| menu, cx)),
             )
+            .child(self.render_more_menu(cx))
             .child(div().flex_1())
             .child(self.render_inspector_toggle(cx))
             .into_any_element()
@@ -222,26 +218,68 @@ impl QueryWorkbench {
         [save.into_any_element(), revert.into_any_element()]
     }
 
-    fn render_row_actions(&self, preview: &TableDataPreview, cx: &mut Context<Self>) -> [AnyElement; 4] {
+    fn render_add_row(&self, preview: &TableDataPreview, cx: &mut Context<Self>) -> AnyElement {
+        let blocker = self.row_edit_blocker(preview);
+        Button::new("insert-table-row")
+            .ghost()
+            .small()
+            .icon(LucideIcon::SquarePlus)
+            .label("Add row")
+            .tooltip(blocker.unwrap_or("Fill in a new row"))
+            .disabled(blocker.is_some() || preview.edit.has_open_draft())
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.begin_table_preview_insert(window, cx);
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    fn render_more_menu(&self, cx: &Context<Self>) -> AnyElement {
+        let view = cx.weak_entity();
+        Popover::new("table-more-popover")
+            .anchor(Anchor::TopRight)
+            .trigger(
+                Button::new("table-more")
+                    .ghost()
+                    .small()
+                    .icon(LucideIcon::Ellipsis)
+                    .accessibility_label("More row actions and columns")
+                    .tooltip("More row actions and columns"),
+            )
+            .content(move |_, _, cx| {
+                let menu = cx.entity();
+                div().children(view.upgrade().and_then(|view| {
+                    view.update(cx, |this, cx| {
+                        this.table_preview
+                            .as_ref()
+                            .map(|preview| this.render_more_actions(preview, menu, cx))
+                    })
+                }))
+            })
+            .into_any_element()
+    }
+
+    fn render_more_actions(
+        &self,
+        preview: &TableDataPreview,
+        menu: Entity<PopoverState>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let blocker = self.row_edit_blocker(preview);
         let blocked = blocker.is_some() || preview.edit.has_open_draft();
         let targets = preview.selection.target_rows().len();
         let button =
             |id: &'static str, icon: LucideIcon, label: String| Button::new(id).ghost().small().icon(icon).label(label);
-        let insert = button("insert-table-row", LucideIcon::SquarePlus, "Insert One".to_owned())
-            .tooltip(blocker.unwrap_or("Fill in a new row"))
-            .disabled(blocked)
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.begin_table_preview_insert(window, cx);
-                cx.notify();
-            }));
-        let insert_many = button("insert-table-rows", LucideIcon::ListPlus, "Bulk Insert".to_owned())
+        let insert_menu = menu.clone();
+        let insert_many = button("insert-table-rows", LucideIcon::ListPlus, "Bulk insert".to_owned())
             .tooltip(blocker.unwrap_or("Add many rows from JSON, or let AI generate them"))
             .disabled(blocked)
-            .on_click(cx.listener(|this, _, window, cx| {
+            .on_click(cx.listener(move |this, _, window, cx| {
+                insert_menu.update(cx, |menu, cx| menu.dismiss(window, cx));
                 this.begin_batch_insert(window, cx);
                 cx.notify();
             }));
+        let update_menu = menu.clone();
         let needs_row = blocker.or((targets == 0).then_some("Tick or select rows first"));
         let update = button(
             "update-table-rows",
@@ -250,23 +288,32 @@ impl QueryWorkbench {
         )
         .tooltip(needs_row.unwrap_or("Set columns of the ticked rows, or of the selected ones when none is ticked"))
         .disabled(blocked || targets == 0)
-        .on_click(cx.listener(|this, _, window, cx| {
+        .on_click(cx.listener(move |this, _, window, cx| {
+            update_menu.update(cx, |menu, cx| menu.dismiss(window, cx));
             this.begin_rows_update(window, cx);
             cx.notify();
         }));
         let delete = button("delete-table-row", LucideIcon::Trash, targets_label("Delete", targets))
             .tooltip(needs_row.unwrap_or("Stage these rows for deletion, or take that back"))
             .disabled(blocked || targets == 0)
-            .on_click(cx.listener(|this, _, _, cx| {
+            .on_click(cx.listener(move |this, _, window, cx| {
+                menu.update(cx, |menu, cx| menu.dismiss(window, cx));
                 this.toggle_target_rows_delete();
                 cx.notify();
             }));
-        [
-            insert.into_any_element(),
-            insert_many.into_any_element(),
-            update.into_any_element(),
-            delete.into_any_element(),
-        ]
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(insert_many)
+            .child(update)
+            .child(delete)
+            .child(Separator::horizontal())
+            .children(
+                (preview.result.is_some() && !preview.edit.has_open_draft())
+                    .then(|| self.render_columns_list(preview, cx)),
+            )
+            .into_any_element()
     }
 
     /// Why rows cannot be changed now, for tooltips.

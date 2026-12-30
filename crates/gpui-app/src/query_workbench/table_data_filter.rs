@@ -166,8 +166,7 @@ impl TableDataFilterState {
     /// Starts a condition on `column` after the filter already in the box.
     pub(super) fn focus_column(&self, column: &str, window: &mut Window, cx: &mut Context<QueryWorkbench>) {
         let text = self.where_input.read(cx).value().trim().to_owned();
-        let predicate = format!("{} ", column_text(column));
-        let text = with_predicate(&self.schema, &text, &predicate);
+        let text = column_filter_prefix(&self.schema, &text, column);
         let end = u32::try_from(text.chars().count()).unwrap_or(u32::MAX);
         self.where_input.update(cx, |input, cx| {
             input.set_value(text, window, cx);
@@ -178,6 +177,11 @@ impl TableDataFilterState {
     fn column(&self, name: &str) -> Option<&FilterColumn> {
         self.schema.column(name, true)
     }
+}
+
+fn column_filter_prefix(schema: &FilterSchema, text: &str, column: &str) -> String {
+    let predicate = format!("{} ", column_text(column));
+    with_predicate(schema, text, &predicate)
 }
 
 fn settled_order(sorts: &[UiTableDataSort], key_columns: &[String]) -> Vec<UiTableDataSort> {
