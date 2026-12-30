@@ -99,7 +99,7 @@ impl FieldKey {
             Self::Port => "5432",
             Self::Database => "Database",
             Self::Username => "Database user",
-            Self::Password => "Stored in keychain",
+            Self::Password => "Blank keeps the saved password",
             Self::Group => "Team or project",
             Self::Tags => "analytics, reporting",
             Self::SshHost => "bastion.example.com",

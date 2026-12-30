@@ -231,7 +231,7 @@ impl MigrationShell {
         let keychain = Checkbox::new("connection-save-password")
             .text_size(tokens::welcome_ui())
             .line_height(tokens::dialog_line_body())
-            .label("Save to local keychain")
+            .label("Save password")
             .checked(editor.save_password_mode == SavePasswordMode::Forever)
             .on_change(cx.listener(|this, checked, _, cx| {
                 if let Some(editor) = &mut this.editor {
