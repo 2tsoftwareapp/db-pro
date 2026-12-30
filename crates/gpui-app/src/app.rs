@@ -52,6 +52,8 @@ use keybindings::WorkbenchIntent;
 pub(crate) use startup::run;
 use workspace::ConnectionWorkspace;
 
+const SESSION_SNAPSHOT_TICKS: u32 = 25;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)]
 enum ConnectionOperation {
@@ -258,8 +260,19 @@ impl MigrationShell {
         }
         shell.bind_palette_shortcut(cx);
         shell.reschedule_saved_tasks(cx);
+        // Snapshotting serializes every tab's SQL, so it runs about once a second, not per tick.
+        cx.on_app_quit(|this, cx| {
+            this.record_session_snapshot(cx);
+            if let Some(sync) = &mut this.session_sync {
+                sync.flush_now();
+            }
+            async {}
+        })
+        .detach();
+        let mut ticks = 0u32;
         shell.event_task = Some(cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_millis(40)).await;
+            ticks = ticks.wrapping_add(1);
             let Ok(capture_window) = this.update(cx, |this, cx| {
                 let mut changed = false;
                 let events = this.bridge.drain_events(64).collect::<Vec<_>>();
@@ -267,7 +280,9 @@ impl MigrationShell {
                     changed |= this.handle_runtime_event(&event, cx);
                 }
                 changed |= this.close_deferred_workspace(cx);
-                this.record_session_snapshot(cx);
+                if ticks % SESSION_SNAPSHOT_TICKS == 0 {
+                    this.record_session_snapshot(cx);
+                }
                 this.flush_due_session();
                 if changed {
                     cx.notify();
