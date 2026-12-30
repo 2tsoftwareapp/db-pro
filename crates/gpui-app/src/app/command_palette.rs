@@ -13,7 +13,8 @@ use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Window};
 #[allow(unused_imports)]
 pub(crate) use self::candidates::score_quick_open;
 use self::candidates::{
-    append_workspace_command_entries, collapse_whitespace, collect_cached_candidates, collect_catalog_command_entries,
+    append_workspace_command_entries, collect_cached_candidates, collect_catalog_command_entries,
+    collect_tab_candidates,
 };
 #[allow(unused_imports)]
 pub(super) use self::candidates::{format_open_column_sql, format_open_table_sql, rank_quick_open_candidates};
@@ -174,20 +175,23 @@ pub(super) struct QuickOpenConnectionCache {
 
 struct QuickOpenCandidateCacheKey {
     connections: Vec<UiConnectionSummary>,
-    workspace: Option<(String, String, String, String)>,
+    workspace: Option<(String, String)>,
     connection_cache: Option<QuickOpenConnectionCache>,
+    tabs: Vec<(String, String, String)>,
 }
 
 impl QuickOpenCandidateCacheKey {
     fn matches(
         &self,
         connections: &[UiConnectionSummary],
-        workspace: Option<&(String, String, String, String)>,
+        workspace: Option<&(String, String)>,
         connection_cache: Option<&QuickOpenConnectionCache>,
+        tabs: &[(String, String, String)],
     ) -> bool {
         self.connections == connections
             && self.workspace.as_ref() == workspace
             && quick_open_connection_caches_match(self.connection_cache.as_ref(), connection_cache)
+            && self.tabs == tabs
     }
 }
 
@@ -205,7 +209,6 @@ fn quick_open_connection_caches_match(
             schema_matches
                 && cached.saved_queries == current.saved_queries
                 && cached.history == current.history
-                && cached.tabs == current.tabs
                 && cached.workspace_files == current.workspace_files
         }
         (None, None) => true,
@@ -270,6 +273,7 @@ pub(super) enum PaletteAction {
         column: String,
     },
     OpenSql(String),
+    ActivateTab(String),
     OpenWorkspaceFile(String),
     NewConnection,
     Connect(UiConnectionSummary),
@@ -494,49 +498,33 @@ impl MigrationShell {
     }
 
     fn build_quick_open_entries(&mut self, scope: QuickOpenScope, query: &str, cx: &App) -> Vec<PaletteEntry> {
-        let workspace_inputs = self.active_workspace().map(|workspace| {
-            let conn_id = workspace.connection.id.clone();
-            let driver = workspace.connection.driver.clone();
-            let (active_id, active_sql) = workspace.query.read(cx).active_document(cx);
-            (conn_id, driver, active_id, active_sql)
+        let workspace = self.active_workspace();
+        let workspace_inputs =
+            workspace.map(|workspace| (workspace.connection.id.clone(), workspace.connection.driver.clone()));
+        let tabs = workspace.map_or_else(Vec::new, |workspace| {
+            workspace.query.read(cx).quick_open_tabs_with_ids(cx)
         });
         let connections = self.connections.as_deref().unwrap_or_default();
         let connection_cache = workspace_inputs
             .as_ref()
-            .and_then(|(conn_id, _, _, _)| self.quick_open_cache.get(conn_id));
+            .and_then(|(conn_id, _)| self.quick_open_cache.get(conn_id));
         let rebuild = self.palette.quick_open_candidates.as_ref().is_none_or(|cached| {
             !cached
                 .key
-                .matches(connections, workspace_inputs.as_ref(), connection_cache)
+                .matches(connections, workspace_inputs.as_ref(), connection_cache, &tabs)
         });
         if rebuild {
             let mut candidates = Vec::new();
             self.collect_connection_candidates(&mut candidates);
-            if let Some((conn_id, driver, active_id, active_sql)) = workspace_inputs.as_ref() {
-                let active_preview = collapse_whitespace(active_sql, 60);
-                candidates.push((
-                    QuickOpenKind::Tab,
-                    PaletteEntry {
-                        icon: QuickOpenKind::Tab.icon(),
-                        title: active_id.clone(),
-                        subtitle: if active_preview.is_empty() {
-                            "Active SQL tab".to_owned()
-                        } else {
-                            active_preview
-                        },
-                        preview_detail: collapse_whitespace(active_sql, 180),
-                        shortcut: None,
-                        action: PaletteAction::Section(WorkspaceSection::Query),
-                    },
-                ));
-                if let Some(cache) = self.quick_open_cache.get(conn_id) {
-                    collect_cached_candidates(cache, driver, &mut candidates);
-                }
+            collect_tab_candidates(&tabs, &mut candidates);
+            if let (Some((_, driver)), Some(cache)) = (&workspace_inputs, connection_cache) {
+                collect_cached_candidates(cache, driver, &mut candidates);
             }
             let key = QuickOpenCandidateCacheKey {
                 connections: connections.to_vec(),
-                workspace: workspace_inputs.clone(),
+                workspace: workspace_inputs,
                 connection_cache: connection_cache.cloned(),
+                tabs,
             };
             self.palette.quick_open_candidates = Some(QuickOpenCandidateCache { key, candidates });
         }
@@ -593,11 +581,16 @@ impl MigrationShell {
             PaletteAction::NewQuery => self.with_query(window, cx, |query, window, cx| query.open_sql("", window, cx)),
             PaletteAction::Snippet(sql) => {
                 self.with_query(window, cx, move |query, window, cx| {
-                    query.insert_snippet_template(sql, window, cx);
+                    query.open_sql_snippet(sql, window, cx)
                 });
             }
             PaletteAction::OpenSql(sql) => {
                 self.with_query(window, cx, move |query, window, cx| query.open_sql(&sql, window, cx));
+            }
+            PaletteAction::ActivateTab(id) => {
+                self.with_query(window, cx, move |query, window, cx| {
+                    query.activate_query_tab_by_id(&id, window, cx)
+                });
             }
             PaletteAction::CloseQuery => self.with_query(window, cx, QueryWorkbench::request_close_active_tab),
             PaletteAction::ReopenQuery => self.with_query(window, cx, QueryWorkbench::reopen_closed_tab),

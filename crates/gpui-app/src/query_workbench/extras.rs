@@ -173,6 +173,39 @@ impl QueryWorkbench {
         }
     }
 
+    pub(crate) fn quick_open_tabs_with_ids(&self, cx: &App) -> Vec<(String, String, String)> {
+        self.tabs
+            .iter()
+            .map(|tab| {
+                (
+                    tab.id.clone(),
+                    tab.title.clone(),
+                    tab.editor.read(cx).value().to_string(),
+                )
+            })
+            .collect()
+    }
+
+    pub(crate) fn activate_query_tab_by_id(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self.tab_index(id) else {
+            return;
+        };
+        self.activate_query_tab(index);
+        if self.table_preview.is_none() {
+            self.show_schema_overview = false;
+            self.schema_diagram_focus = None;
+            self.focus_editor(window, cx);
+        }
+    }
+
+    pub(crate) fn open_sql_snippet(&mut self, template: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let tab_count = self.tabs.len();
+        self.open_sql("", window, cx);
+        if self.tabs.len() > tab_count {
+            self.insert_snippet_template(template, window, cx);
+        }
+    }
+
     pub(crate) fn open_sql(&mut self, sql: &str, window: &mut Window, cx: &mut Context<Self>) {
         // Staged table edits keep the preview open; a new tab would hide behind it.
         self.close_table_preview();

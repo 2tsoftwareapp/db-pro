@@ -26,3 +26,14 @@ fn a_shared_row_shows_the_current_statement() {
     assert_eq!(numbers(sql, 2), [2, 4]);
     assert_eq!(numbers(sql, 4), [1, 4]);
 }
+
+#[test]
+fn lens_gutter_stays_outside_sql_viewport_at_1280_by_800() {
+    let layout = Bounds::new(point(px(280.), px(160.)), size(px(1000.), px(640.)));
+    let viewport = Bounds::new(layout.origin, size(layout.size.width - LENS_GUTTER_WIDTH, px(220.)));
+    let gutter = lens_gutter_bounds(layout, viewport);
+    assert_eq!(gutter.left(), viewport.right());
+    assert_eq!(gutter.right(), layout.right());
+    assert_eq!(gutter.size.height, viewport.size.height);
+    assert!(gutter.size.width > px(100.));
+}
