@@ -11,8 +11,10 @@ pub(super) async fn execute(
 ) -> Result<(), DbError> {
     // Serialized with create/delete on the same service: the secret-store and
     // repo writes below must not interleave with another mutation (#632).
-    let _write_guard = service.write_ops.lock().await;
-    let password = password.map(|password| password_for_driver(&config, password));
+    let mut session_passwords = service.write_ops.lock().await;
+    let password = password
+        .or_else(|| session_passwords.get(id).map(String::as_str))
+        .map(|password| password_for_driver(&config, password));
     let request = UpdateRequest { id, config, password };
     let mut update = PreparedUpdate::load(service, request).await?;
 
@@ -36,6 +38,17 @@ pub(super) async fn execute(
         }
     }
 
+    // Publish the new session credential only after every rollback point.
+    if ConnectionService::requires_database_secret(&update.connection.config)
+        && ConnectionService::session_only(&update.connection.config)
+    {
+        let change = update.database_secret;
+        if let Some(password) = change.new_password.or(change.previous_password) {
+            session_passwords.insert(*id, password);
+        }
+    } else {
+        session_passwords.remove(id);
+    }
     service.invalidate_introspection_cache(id).await;
     Ok(())
 }
@@ -77,7 +90,7 @@ impl PreparedUpdate {
     }
 
     async fn apply_database_secret(&mut self, service: &ConnectionService) -> Result<(), DbError> {
-        if self.database_secret.requires_database_secret {
+        if self.database_secret.persist_password {
             if let Some(password) = self.database_secret.new_password.as_deref() {
                 if let Err(error) = service.secrets.store_secret(&self.database_secret.key, password).await {
                     service
@@ -145,7 +158,7 @@ impl PreparedUpdate {
 
 struct DatabaseSecretChange {
     key: String,
-    requires_database_secret: bool,
+    persist_password: bool,
     changed: bool,
     previous_password: Option<String>,
     new_password: Option<String>,
@@ -160,6 +173,13 @@ impl DatabaseSecretChange {
     ) -> Result<Self, DbError> {
         let previous_requires_secret = ConnectionService::requires_database_secret(&previous.config);
         let requires_database_secret = ConnectionService::requires_database_secret(&request.config);
+        let previous_session = ConnectionService::session_only(&previous.config);
+        let persist_password = requires_database_secret && !ConnectionService::session_only(&request.config);
+        if persist_password && previous_session && request.password.is_none() {
+            return Err(DbError::AuthFailed(
+                "Edit the connection and enter the password to save it.".into(),
+            ));
+        }
         if requires_database_secret
             && !previous_requires_secret
             && request.password.is_none()
@@ -174,8 +194,9 @@ impl DatabaseSecretChange {
             .secret_ref
             .clone()
             .unwrap_or_else(|| ConnectionService::secret_key(id));
-        let changed = (requires_database_secret && request.password.is_some())
-            || (!requires_database_secret && (previous_requires_secret || previous.secret_ref.is_some()));
+        let had_persistent_password = (previous_requires_secret && !previous_session) || previous.secret_ref.is_some();
+        let changed =
+            (persist_password && request.password.is_some()) || (!persist_password && had_persistent_password);
         let previous_password = if changed {
             service.secrets.retrieve_secret(&key).await?
         } else {
@@ -184,7 +205,7 @@ impl DatabaseSecretChange {
 
         Ok(Self {
             key,
-            requires_database_secret,
+            persist_password,
             changed,
             previous_password,
             new_password: request.password.map(str::to_owned),

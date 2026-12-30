@@ -32,6 +32,7 @@ mod pickers;
 #[path = "connection_editor_view/ssh_tls.rs"]
 mod ssh_tls;
 
+pub(super) use catalog::DIALOG_DRIVERS;
 use parts::{badge, tile, TileKind};
 
 impl MigrationShell {
@@ -135,7 +136,7 @@ impl MigrationShell {
                                             .font_semibold()
                                             .child("Data Sources"),
                                     )
-                                    .child(badge("6 drivers", info, cx)),
+                                    .child(badge(format!("{} drivers", DIALOG_DRIVERS.len()), info, cx)),
                             )
                             .child(
                                 div()

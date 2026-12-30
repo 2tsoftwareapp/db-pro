@@ -32,7 +32,8 @@ pub struct ConnectionService {
     /// repository. Without it, two concurrent updates (or an update racing a
     /// delete) could interleave secret writes with `repo.save` and leave the
     /// stored secret belonging to a different saved config (#632).
-    pub(super) write_ops: tokio::sync::Mutex<()>,
+    /// The same lock protects session passwords so readers see the matching profile.
+    write_ops: tokio::sync::Mutex<HashMap<ConnectionId, String>>,
 }
 
 impl ConnectionService {
@@ -49,7 +50,7 @@ impl ConnectionService {
             registry,
             introspection_cache: None,
             pending_disconnects: Mutex::new(HashMap::new()),
-            write_ops: tokio::sync::Mutex::new(()),
+            write_ops: tokio::sync::Mutex::new(HashMap::new()),
         }
     }
 
@@ -64,6 +65,13 @@ impl ConnectionService {
 
     fn ssh_secret_key(id: &ConnectionId) -> String {
         format!("connection/{}/ssh_password", id)
+    }
+
+    fn session_only(config: &ConnectionConfig) -> bool {
+        config
+            .tags
+            .iter()
+            .any(|tag| tag.eq_ignore_ascii_case("auth:session-password"))
     }
 
     fn requires_database_secret(config: &ConnectionConfig) -> bool {
@@ -95,11 +103,12 @@ impl ConnectionService {
 
     // cc-scan:allow COMPLEXITY,LONG_FUNCTION — classifier/dispatch ladder — one case per branch
     pub async fn create(&self, config: ConnectionConfig, password: &str) -> Result<Connection, DbError> {
-        let _write_guard = self.write_ops.lock().await;
+        let mut session_passwords = self.write_ops.lock().await;
         validate_config(&config)?;
         let password = password_for_driver(&config, password);
 
-        if Self::requires_database_secret(&config) && password.is_empty() {
+        let needs_password = Self::requires_database_secret(&config);
+        if needs_password && password.is_empty() {
             return Err(DbError::AuthFailed(
                 "database password is required for this connection".into(),
             ));
@@ -111,7 +120,8 @@ impl ConnectionService {
             .and_then(|ssh_tunnel| ssh_tunnel.password.clone());
         let mut connection = Connection::new(config);
         let key = Self::secret_key(&connection.id);
-        let database_secret_stored = if Self::requires_database_secret(&connection.config) {
+        let session_only = needs_password && Self::session_only(&connection.config);
+        let database_secret_stored = if needs_password && !session_only {
             self.secrets.store_secret(&key, password).await?;
             connection = connection.with_secret_ref(key.clone());
             true
@@ -146,6 +156,9 @@ impl ConnectionService {
             return Err(e);
         }
 
+        if session_only {
+            session_passwords.insert(connection.id, password.to_owned());
+        }
         Ok(connection)
     }
 
@@ -163,14 +176,17 @@ impl ConnectionService {
 
     /// Removes the stored database and SSH passwords of a connection.
     pub async fn forget_passwords(&self, id: &ConnectionId) -> Result<(), DbError> {
-        let _write_guard = self.write_ops.lock().await;
+        let mut session_passwords = self.write_ops.lock().await;
         let mut connection = self
             .repo
             .get(id)
             .await?
             .ok_or_else(|| DbError::NotFound(format!("connection {id}")))?;
-        let key = connection.secret_ref.take().unwrap_or_else(|| Self::secret_key(id));
-        self.secrets.delete_secret(&key).await?;
+        session_passwords.remove(id);
+        if !Self::session_only(&connection.config) || connection.secret_ref.is_some() {
+            let key = connection.secret_ref.take().unwrap_or_else(|| Self::secret_key(id));
+            self.secrets.delete_secret(&key).await?;
+        }
         self.secrets.delete_secret(&Self::ssh_secret_key(id)).await?;
         self.repo.save(&connection).await
     }
@@ -211,7 +227,7 @@ impl ConnectionService {
     }
 
     pub async fn delete(&self, id: &ConnectionId) -> Result<(), DbError> {
-        let _write_guard = self.write_ops.lock().await;
+        let mut session_passwords = self.write_ops.lock().await;
         if self.registry.is_active(id) || self.has_pending_disconnects(id).await {
             self.disconnect(id).await?;
         }
@@ -222,7 +238,9 @@ impl ConnectionService {
         // cannot block deleting the connection row itself.
         let mut secrets_to_clean: Vec<(String, Option<String>)> = Vec::new();
         if let Some(conn) = connection.as_ref() {
-            if Self::requires_database_secret(&conn.config) || conn.secret_ref.is_some() {
+            if (Self::requires_database_secret(&conn.config) && !Self::session_only(&conn.config))
+                || conn.secret_ref.is_some()
+            {
                 let key = conn.secret_ref.clone().unwrap_or_else(|| Self::secret_key(id));
                 let previous = match self.secrets.retrieve_secret(&key).await {
                     Ok(value) => value,
@@ -280,13 +298,35 @@ impl ConnectionService {
             return Err(error);
         }
 
+        session_passwords.remove(id);
         self.invalidate_introspection_cache(id).await;
 
         Ok(())
     }
 
+    async fn saved_password(
+        &self,
+        id: &ConnectionId,
+        connection: Option<&Connection>,
+        session_passwords: &HashMap<ConnectionId, String>,
+    ) -> Result<String, DbError> {
+        if connection.is_some_and(|profile| Self::session_only(&profile.config)) {
+            return session_passwords.get(id).cloned().ok_or_else(|| {
+                DbError::AuthFailed("Password was not saved. Edit the connection and enter the password again.".into())
+            });
+        }
+        let key = connection
+            .and_then(|profile| profile.secret_ref.clone())
+            .unwrap_or_else(|| Self::secret_key(id));
+        self.secrets
+            .retrieve_secret(&key)
+            .await?
+            .ok_or_else(|| DbError::AuthFailed("password not found in secret store".into()))
+    }
+
     /// Open a new session with the saved profile, without registering it.
     async fn open_session(&self, id: &ConnectionId) -> Result<ConnectionHandle, DbError> {
+        let session_passwords = self.write_ops.lock().await;
         let connection = self
             .repo
             .get(id)
@@ -294,18 +334,14 @@ impl ConnectionService {
             .ok_or_else(|| DbError::NotFound(format!("connection {id}")))?;
 
         let password = if Self::requires_database_secret(&connection.config) {
-            let secret_key = connection.secret_ref.clone().unwrap_or_else(|| Self::secret_key(id));
-
-            self.secrets
-                .retrieve_secret(&secret_key)
-                .await?
-                .ok_or_else(|| DbError::AuthFailed("password not found in secret store".into()))?
+            self.saved_password(id, Some(&connection), &session_passwords).await?
         } else {
             String::new()
         };
 
         let mut config = connection.config.clone();
         self.hydrate_ssh_password(id, &mut config).await?;
+        drop(session_passwords);
         CONNECTING_ID
             .scope(
                 *id,
@@ -425,16 +461,9 @@ impl ConnectionService {
         let resolved = if !Self::requires_database_secret(&config) {
             String::new()
         } else if password.is_empty() {
-            let secret_key = self
-                .repo
-                .get(id)
-                .await?
-                .and_then(|connection| connection.secret_ref)
-                .unwrap_or_else(|| Self::secret_key(id));
-            self.secrets
-                .retrieve_secret(&secret_key)
-                .await?
-                .ok_or_else(|| DbError::AuthFailed("password not found in secret store".into()))?
+            let session_passwords = self.write_ops.lock().await;
+            let saved = self.repo.get(id).await?;
+            self.saved_password(id, saved.as_ref(), &session_passwords).await?
         } else {
             password.to_string()
         };

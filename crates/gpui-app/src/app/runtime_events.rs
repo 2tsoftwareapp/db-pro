@@ -567,8 +567,7 @@ impl MigrationShell {
 
     fn mark_connection_tested(&mut self, tested_draft: Option<UiConnectionDraft>, cx: &mut Context<Self>) {
         if let (Some(editor), Some(tested_draft)) = (&mut self.editor, tested_draft) {
-            let valid = editor.test_matches_current(cx);
-            editor.set_tested(tested_draft, valid);
+            editor.set_tested(tested_draft, cx);
             editor.error = None;
         }
     }

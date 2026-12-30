@@ -17,7 +17,7 @@ use crate::connection_editor::{ConnectionEditor, DriverGroup};
 
 use super::parts::{tile, TileKind};
 
-pub(super) const DIALOG_DRIVERS: [(&str, UiDriver); 7] = [
+pub(in crate::app) const DIALOG_DRIVERS: [(&str, UiDriver); 7] = [
     ("PostgreSQL", UiDriver::Postgres),
     ("MySQL / MariaDB", UiDriver::Mysql),
     ("SQLite", UiDriver::Sqlite),
@@ -28,7 +28,7 @@ pub(super) const DIALOG_DRIVERS: [(&str, UiDriver); 7] = [
 ];
 
 const GROUPS: [(DriverGroup, &str); 3] = [
-    (DriverGroup::All, "All 7"),
+    (DriverGroup::All, "All"),
     (DriverGroup::Sql, "SQL"),
     (DriverGroup::NoSql, "NoSQL"),
 ];
@@ -197,7 +197,11 @@ fn group_chip(group: DriverGroup, label: &'static str, active: bool, cx: &mut Co
             }
             cx.notify();
         }))
-        .child(label)
+        .child(if group == DriverGroup::All {
+            format!("{label} {}", DIALOG_DRIVERS.len())
+        } else {
+            label.to_owned()
+        })
         .into_any_element()
 }
 

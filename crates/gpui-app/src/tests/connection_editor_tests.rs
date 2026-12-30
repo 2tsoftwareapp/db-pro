@@ -138,3 +138,46 @@ fn only_mysql_asks_for_tls_by_default() {
     assert_eq!(default_ssl_mode(UiDriver::Postgres), UiSslMode::Disable);
     assert_eq!(default_ssl_mode(UiDriver::Oracle), UiSslMode::Disable);
 }
+
+#[test]
+fn first_success_verifies_only_the_submitted_draft() {
+    let submitted = UiConnectionDraft::default();
+    let mut current = submitted.clone();
+    assert!(super::verified_draft(submitted.clone(), &current).is_some());
+    current.host = "changed.example".into();
+    assert!(super::verified_draft(submitted, &current).is_none());
+}
+
+#[test]
+fn editor_color_and_session_choice_round_trip_on_reopen_and_clear() {
+    use super::{ConnectionColorTag, SavePasswordMode};
+    use db_pro_protocol::UiEvent;
+    use db_pro_runtime::{RuntimeEvent, RuntimeRequestId};
+
+    for color in ConnectionColorTag::ALL {
+        let mut draft = UiConnectionDraft {
+            port: "5432".into(),
+            tags: "work, local".into(),
+            ..Default::default()
+        };
+        super::set_profile_options(&mut draft, SavePasswordMode::Session, color);
+        let (config, _) = db_pro_ui_adapter::draft_to_domain(draft).unwrap();
+        assert_eq!(config.color.as_deref(), color.name());
+        assert!(config.tags.iter().any(|tag| tag == "auth:session-password"));
+        let Some(UiEvent::ConnectionDraftLoaded { mut draft, .. }) =
+            db_pro_ui_adapter::translate_event(RuntimeEvent::ConnectionDraftLoaded {
+                request_id: RuntimeRequestId(1),
+                connection_id: "profile".into(),
+                config,
+            })
+        else {
+            panic!("expected a loaded connection draft");
+        };
+        assert_eq!(super::profile_options(&draft), (SavePasswordMode::Session, color));
+        assert_eq!(super::FieldKey::Tags.read(&draft), "work, local");
+        super::set_profile_options(&mut draft, SavePasswordMode::Forever, ConnectionColorTag::None);
+        let (config, _) = db_pro_ui_adapter::draft_to_domain(draft).unwrap();
+        assert_eq!(config.color, None);
+        assert_eq!(config.tags, ["work", "local"]);
+    }
+}

@@ -33,3 +33,11 @@ fn grouped_order_matches_the_sql_then_nosql_rendering() {
     assert_eq!(grouped.iter().filter(|d| **d == UiDriver::MongoDb).count(), 1);
     assert_eq!(grouped.len(), DIALOG_DRIVERS.len());
 }
+
+#[test]
+fn welcome_cards_match_all_selectable_drivers_including_duckdb() {
+    let cards = crate::app::connection_editor_view::DIALOG_DRIVERS;
+    let selectable = drivers(DriverGroup::All, "");
+    assert!(selectable.contains(&UiDriver::DuckDb));
+    assert_eq!(cards.map(|(_, driver)| driver).as_slice(), selectable);
+}

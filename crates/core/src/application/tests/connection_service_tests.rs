@@ -829,3 +829,114 @@ async fn connect_trims_whitespace_saved_before_the_rule() {
     let svc = build_service(connector, repo, secrets);
     assert_eq!(svc.connect(&ConnectionId::new()).await.unwrap(), ConnectionHandle(1));
 }
+
+fn profile_repo(initial: Option<Connection>) -> MockConnectionRepository {
+    let profile = Arc::new(Mutex::new(initial));
+    let mut repo = MockConnectionRepository::new();
+    let saved = profile.clone();
+    repo.expect_save().returning(move |connection| {
+        *saved.lock().unwrap() = Some(connection.clone());
+        Ok(())
+    });
+    repo.expect_get()
+        .returning(move |_| Ok(profile.lock().unwrap().clone()));
+    repo
+}
+
+#[tokio::test]
+async fn session_password_connects_and_tests_until_restart_without_persistence() {
+    let mut config = test_config();
+    config.tags.push("auth:session-password".into());
+    let mut connector = MockDbConnector::new();
+    connector.expect_connect().once().returning(|_, password| {
+        assert!(password == "temporary");
+        Ok(ConnectionHandle(1))
+    });
+    connector.expect_test_connection().once().returning(|_, password| {
+        assert!(password == "temporary");
+        Ok(())
+    });
+    let svc = build_service(connector, profile_repo(None), MockSecretStore::new());
+    let saved = svc.create(config.clone(), "temporary").await.unwrap();
+    assert!(saved.secret_ref.is_none());
+    svc.connect(&saved.id).await.unwrap();
+    svc.test_connectivity_with_secret(&saved.id, &config, "").await.unwrap();
+
+    let id = saved.id;
+    let restarted = build_service(
+        MockDbConnector::new(),
+        profile_repo(Some(saved)),
+        MockSecretStore::new(),
+    );
+    let error = restarted.connect(&id).await.unwrap_err();
+    assert!(
+        matches!(error, DbError::AuthFailed(message) if message.contains("enter") && !message.contains("temporary"))
+    );
+}
+
+#[tokio::test]
+async fn session_password_removes_saved_secret_and_keeps_blank_or_replacement_in_memory() {
+    for replacement in [None, Some("replacement")] {
+        let saved = Connection::new(test_config()).with_secret_ref("custom-key".into());
+        let id = saved.id;
+        let mut secrets = MockSecretStore::new();
+        secrets.expect_retrieve_secret().once().returning(|key| {
+            assert_eq!(key, "custom-key");
+            Ok(Some("previous".into()))
+        });
+        secrets.expect_delete_secret().once().returning(|key| {
+            assert_eq!(key, "custom-key");
+            Ok(())
+        });
+        let mut connector = MockDbConnector::new();
+        connector.expect_connect().once().returning(move |_, password| {
+            assert!(password == replacement.unwrap_or("previous"));
+            Ok(ConnectionHandle(1))
+        });
+        let svc = build_service(connector, profile_repo(Some(saved)), secrets);
+        let mut config = test_config();
+        config.tags.push("auth:session-password".into());
+        svc.update(&id, config.clone(), replacement).await.unwrap();
+        assert!(svc.get(&id).await.unwrap().unwrap().secret_ref.is_none());
+        svc.update(&id, config, None).await.unwrap();
+        svc.connect(&id).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn session_password_returns_to_store_only_when_reenabled() {
+    let mut secrets = MockSecretStore::new();
+    secrets.expect_retrieve_secret().once().returning(|_| Ok(None));
+    secrets.expect_store_secret().once().returning(|_, password| {
+        assert!(password == "temporary");
+        Ok(())
+    });
+    let svc = build_service(MockDbConnector::new(), profile_repo(None), secrets);
+    let mut config = test_config();
+    config.tags.push("auth:session-password".into());
+    let id = svc.create(config, "temporary").await.unwrap().id;
+    svc.update(&id, test_config(), None).await.unwrap();
+    assert!(svc.get(&id).await.unwrap().unwrap().secret_ref.is_some());
+}
+
+#[tokio::test]
+async fn session_password_failed_update_keeps_previous_credential() {
+    let mut config = test_config();
+    config.tags.push("auth:session-password".into());
+    let mut repo = MockConnectionRepository::new();
+    let saved = Connection::new(config.clone());
+    repo.expect_get().returning(move |_| Ok(Some(saved.clone())));
+    repo.expect_save().once().returning(|_| Ok(()));
+    repo.expect_save()
+        .once()
+        .returning(|_| Err(DbError::ConnectionLost("save failed".into())));
+    let mut connector = MockDbConnector::new();
+    connector.expect_connect().once().returning(|_, password| {
+        assert!(password == "previous");
+        Ok(ConnectionHandle(1))
+    });
+    let svc = build_service(connector, repo, MockSecretStore::new());
+    let id = svc.create(config.clone(), "previous").await.unwrap().id;
+    assert!(svc.update(&id, config, Some("replacement")).await.is_err());
+    svc.connect(&id).await.unwrap();
+}

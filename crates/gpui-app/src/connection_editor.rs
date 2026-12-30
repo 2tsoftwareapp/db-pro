@@ -134,7 +134,13 @@ impl FieldKey {
             Self::Username => draft.username.clone(),
             Self::Password => draft.password.clone(),
             Self::Group => draft.group.clone(),
-            Self::Tags => draft.tags.clone(),
+            Self::Tags => draft
+                .tags
+                .split(',')
+                .map(str::trim)
+                .filter(|tag| !tag.eq_ignore_ascii_case(SESSION_TAG) && ConnectionColorTag::from_tag(tag).is_none())
+                .collect::<Vec<_>>()
+                .join(", "),
             Self::SshHost => draft.ssh_host.clone(),
             Self::SshPort => draft.ssh_port.clone(),
             Self::SshUser => draft.ssh_user.clone(),
@@ -224,6 +230,23 @@ pub(crate) enum ConnectionColorTag {
 }
 
 impl ConnectionColorTag {
+    fn name(self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            Self::Blue => Some("blue"),
+            Self::Green => Some("green"),
+            Self::Amber => Some("amber"),
+            Self::Red => Some("red"),
+            Self::Purple => Some("purple"),
+            Self::Teal => Some("teal"),
+        }
+    }
+
+    fn from_tag(tag: &str) -> Option<Self> {
+        let name = tag.strip_prefix(COLOR_PREFIX)?;
+        Self::ALL.into_iter().find(|color| color.name() == Some(name))
+    }
+
     pub(crate) const ALL: [Self; 7] = [
         Self::None,
         Self::Blue,
@@ -245,6 +268,42 @@ impl ConnectionColorTag {
             Self::Teal => Some(theme.info),
         }
     }
+}
+
+// As with cloud presets, profile tags survive both directions of the draft protocol.
+// Only preferences belong here. The password stays in its dedicated field.
+const SESSION_TAG: &str = "auth:session-password";
+const COLOR_PREFIX: &str = "db-pro:color:";
+
+fn profile_options(draft: &UiConnectionDraft) -> (SavePasswordMode, ConnectionColorTag) {
+    let mut tags = draft.tags.split(',').map(str::trim);
+    let mode = if tags.clone().any(|tag| tag.eq_ignore_ascii_case(SESSION_TAG)) {
+        SavePasswordMode::Session
+    } else {
+        SavePasswordMode::Forever
+    };
+    (mode, tags.find_map(ConnectionColorTag::from_tag).unwrap_or_default())
+}
+
+fn set_profile_options(draft: &mut UiConnectionDraft, mode: SavePasswordMode, color: ConnectionColorTag) {
+    let mut tags = FieldKey::Tags.read(draft);
+    let mut append = |tag: &str| {
+        if !tags.is_empty() {
+            tags.push_str(", ");
+        }
+        tags.push_str(tag);
+    };
+    if mode == SavePasswordMode::Session {
+        append(SESSION_TAG);
+    }
+    if let Some(name) = color.name() {
+        append(&format!("{COLOR_PREFIX}{name}"));
+    }
+    draft.tags = tags;
+}
+
+fn verified_draft(submitted: UiConnectionDraft, current: &UiConnectionDraft) -> Option<UiConnectionDraft> {
+    (submitted == *current).then_some(submitted)
 }
 
 #[derive(Clone)]
@@ -279,6 +338,7 @@ impl ConnectionEditor {
         window: &mut Window,
         cx: &mut Context<T>,
     ) -> Self {
+        let (save_password_mode, color_tag) = profile_options(&draft);
         let fields = build_field_inputs(&draft, window, cx);
         let uri_input = cx
             .new(|cx| InputState::new(window, cx).placeholder("postgres://user:pass@host:5432/dbname?sslmode=require"));
@@ -300,8 +360,8 @@ impl ConnectionEditor {
             catalog_cursor: 0,
             active_tab: ConnectionEditorTab::General,
             url_only_mode: false,
-            save_password_mode: SavePasswordMode::Forever,
-            color_tag: ConnectionColorTag::None,
+            save_password_mode,
+            color_tag,
             fields,
             uri_input,
             driver_filter_input,
@@ -329,6 +389,7 @@ impl ConnectionEditor {
         if self.url_only_mode {
             apply_parsed_uri_to_draft(self.uri_input.read(cx).value().trim(), &mut draft);
         }
+        set_profile_options(&mut draft, self.save_password_mode, self.color_tag);
         normalize_draft(&mut draft);
         draft
     }
@@ -337,9 +398,9 @@ impl ConnectionEditor {
         self.draft(cx) != self.baseline
     }
 
-    pub(crate) fn set_tested(&mut self, draft: UiConnectionDraft, valid: bool) {
-        self.tested_draft = valid.then_some(draft);
-        self.test_valid = valid;
+    pub(crate) fn set_tested(&mut self, submitted: UiConnectionDraft, cx: &App) {
+        self.tested_draft = verified_draft(submitted, &self.draft(cx));
+        self.test_valid = self.tested_draft.is_some();
     }
 
     /// Writes a path chosen in a file dialog and invalidates the last connection test.
@@ -397,6 +458,7 @@ impl ConnectionEditor {
         self.active_tab = ConnectionEditorTab::General;
         self.driver_group = DriverGroup::All;
         self.catalog_cursor = 0;
+        (self.save_password_mode, self.color_tag) = profile_options(&draft);
         self.template = draft.clone();
         self.baseline = draft;
         self.editing_id = editing_id;
