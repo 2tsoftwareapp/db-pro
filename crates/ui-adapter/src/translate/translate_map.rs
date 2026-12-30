@@ -60,19 +60,20 @@ pub(crate) fn map_table_data_sort(sort: UiTableDataSort) -> SortClause {
     }
 }
 
-/// Grid cells are owned strings. A multi-megabyte text, JSON, or bytea value
-/// would be copied into every open result, so the UI keeps a bounded prefix.
-/// The cap and the matching `UiCell::is_truncated` check live in `db_pro_ui`
-/// so the grid can refuse to write a display-only prefix back (#537).
+// Raw clipboard paths (including inspectors) must identify partial data even
+// when the trailing ellipsis used by UiCell::is_truncated is off screen.
+const TRUNCATED_MARKER: &str = "[TRUNCATED] ";
+
 fn cap_text(mut value: String) -> String {
     if value.len() <= MAX_CELL_TEXT_BYTES {
         return value;
     }
-    let mut end = MAX_CELL_TEXT_BYTES;
+    let mut end = MAX_CELL_TEXT_BYTES - TRUNCATED_MARKER.len();
     while !value.is_char_boundary(end) {
         end -= 1;
     }
     value.truncate(end);
+    value.insert_str(0, TRUNCATED_MARKER);
     value.push('…');
     value
 }
@@ -97,14 +98,16 @@ pub(crate) fn map_cell(cell: db_pro_core::domain::query::CellValue) -> UiCell {
         | CellValue::Interval(value)
         | CellValue::Inet(value) => UiCell::Text(cap_text(value)),
         CellValue::Bytes(value) => {
-            let capped = if value.len() > MAX_CELL_TEXT_BYTES / 2 {
-                &value[..MAX_CELL_TEXT_BYTES / 2]
+            let is_truncated = value.len() > MAX_CELL_TEXT_BYTES / 2;
+            let marker = if is_truncated { TRUNCATED_MARKER } else { "" };
+            let capped = if is_truncated {
+                &value[..(MAX_CELL_TEXT_BYTES - marker.len()) / 2]
             } else {
                 value.as_slice()
             };
-            let is_truncated = capped.len() < value.len();
             let suffix_len = if is_truncated { '…'.len_utf8() } else { 0 };
-            let mut rendered = String::with_capacity(2 + capped.len() * 2 + suffix_len);
+            let mut rendered = String::with_capacity(marker.len() + 2 + capped.len() * 2 + suffix_len);
+            rendered.push_str(marker);
             rendered.push_str("\\x");
             write_hex(capped, &mut rendered);
             if is_truncated {
@@ -118,6 +121,9 @@ pub(crate) fn map_cell(cell: db_pro_core::domain::query::CellValue) -> UiCell {
 
 // cc-scan:allow COMPLEXITY — classifier/dispatch ladder — one case per branch
 pub(crate) fn ui_cell_to_domain(cell: UiCell) -> Option<CellValue> {
+    if cell.is_truncated() {
+        return None;
+    }
     match cell {
         UiCell::Null => Some(CellValue::Null),
         UiCell::Boolean(value) => Some(CellValue::Bool(value)),
@@ -202,6 +208,9 @@ fn is_text_column_type(normalized: &str) -> bool {
 
 // cc-scan:allow COMPLEXITY — classifier/dispatch ladder — one case per branch
 pub(crate) fn ui_cell_to_domain_typed(cell: UiCell, data_type: &str) -> Option<CellValue> {
+    if cell.is_truncated() {
+        return None;
+    }
     let normalized = data_type.to_ascii_lowercase();
     // #592/#587: JSON and character columns keep their exact bytes. JSON went
     // through `serde_json::Value` (rounding big numbers, reordering keys) and

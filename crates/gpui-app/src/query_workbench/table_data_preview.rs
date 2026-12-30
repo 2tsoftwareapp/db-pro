@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use db_pro_core::application::result_export::{format_clipboard_cell, parse_clipboard_field, ExportCell};
 use db_pro_protocol::{RequestId, UiCommand, UiEvent, UiQueryResult, UiTableInfo};
 use gpui_kit::component::{
     input::{InputEvent, InputState},
@@ -8,10 +9,12 @@ use gpui_kit::component::{
 use gpui_kit::{App, AppContext as _, ClipboardItem, Context, Entity, Focusable as _, Pixels, Subscription, Window};
 
 use super::cell_inspector_view::ValueInspectorState;
-use super::results_view::row_matches_filter;
+use super::export::format_copy_cell;
+use super::results_view::{check_copy_cells, row_matches_filter};
 use super::row_selection::RowClick;
 use super::table_columns::HiddenColumns;
 use super::table_data_cells::InlineEditor;
+use super::table_data_edit::{review::RowState, TableDataEdit};
 use super::table_data_grid::GridSelection;
 use super::table_data_profile_view::{create_profile_table_state, TableProfileTable};
 use super::table_ddl::TableDdl;
@@ -78,7 +81,7 @@ pub(super) struct TableDataPreview {
     pub(super) matview_refresh: Option<super::table_matview_refresh::MatviewRefresh>,
     pub(super) mode: TablePreviewMode,
     pub(super) record_view_row: usize,
-    pub(super) edit: super::table_data_edit::TableDataEdit,
+    pub(super) edit: TableDataEdit,
     pub(super) properties: super::table_properties::TablePropertiesState,
     pub(super) selection: GridSelection,
     grid: Option<(Entity<TableState<TableDataRows>>, Subscription)>,
@@ -143,7 +146,7 @@ impl TableDataPreview {
             matview_refresh: None,
             mode: TablePreviewMode::Data,
             record_view_row: 0,
-            edit: super::table_data_edit::TableDataEdit::new(),
+            edit: TableDataEdit::new(),
             properties: super::table_properties::TablePropertiesState::default(),
             selection: GridSelection::default(),
             grid: None,
@@ -371,7 +374,7 @@ impl QueryWorkbench {
         cx.notify();
     }
 
-    pub(super) fn copy_table_preview_selection(&self, include_headers: bool, cx: &mut App) {
+    pub(super) fn copy_table_preview_selection(&mut self, include_headers: bool, cx: &mut App) {
         let Some(preview) = self.table_preview.as_ref() else {
             return;
         };
@@ -405,7 +408,7 @@ impl QueryWorkbench {
             rows.push(
                 columns
                     .iter()
-                    .map(|column| result.columns[*column].name.clone())
+                    .map(|column| format_clipboard_cell(&ExportCell::Text(&result.columns[*column].name)))
                     .collect::<Vec<_>>(),
             );
         }
@@ -413,24 +416,23 @@ impl QueryWorkbench {
             if !visible_rows.contains(&row_index) {
                 continue;
             }
+            let cells = columns.iter().map(|&column| {
+                if !preview.selection.is_empty() && !preview.selection.contains(row_index, column) {
+                    return None;
+                }
+                result.rows.get(row_index)?.get(column)
+            });
+            if let Err(reason) = check_copy_cells(cells.clone().flatten()) {
+                self.push_toast(FeedbackLevel::Warning, "Cannot copy", reason);
+                return;
+            }
             rows.push(
-                columns
-                    .iter()
-                    .map(|&column_index| {
-                        if !preview.selection.is_empty() && !preview.selection.contains(row_index, column_index) {
-                            String::new()
-                        } else {
-                            result
-                                .rows
-                                .get(row_index)
-                                .and_then(|row| row.get(column_index))
-                                .map_or_else(String::new, preview_cell_text)
-                        }
-                    })
+                cells
+                    .map(|cell| cell.map_or_else(String::new, format_copy_cell))
                     .collect(),
             );
         }
-        cx.write_to_clipboard(ClipboardItem::new_string(super::table_data_grid::encode_tsv(&rows)));
+        cx.write_to_clipboard(ClipboardItem::new_string(encode_preview_tsv(&rows)));
     }
 
     pub(super) fn paste_table_preview_cells(&mut self, text: &str, cx: &App) {
@@ -457,7 +459,7 @@ impl QueryWorkbench {
             preview.edit.error = Some("Table data or structure is still loading".to_owned());
             return;
         };
-        match preview.edit.stage_pasted_cells(result, info, &rows, &columns, &values) {
+        match stage_preview_paste(&mut preview.edit, result, info, &rows, &columns, &values) {
             Ok(()) => {
                 preview.table_state = None;
                 preview.edit.error = None;
@@ -907,6 +909,56 @@ fn coordinate_bounds(coordinates: &[(usize, usize)]) -> Option<(usize, usize, us
             )
         },
     ))
+}
+
+fn encode_preview_tsv(rows: &[Vec<String>]) -> String {
+    let mut text = super::table_data_grid::encode_tsv(rows);
+    // A bare final newline is a record terminator, not an empty last cell.
+    if matches!(rows.last().map(Vec::as_slice), Some([cell]) if cell.is_empty()) {
+        text.push_str("\"\"");
+    }
+    text
+}
+
+fn stage_preview_paste(
+    edit: &mut TableDataEdit,
+    result: &UiQueryResult,
+    info: &UiTableInfo,
+    rows: &[usize],
+    columns: &[usize],
+    values: &[Vec<String>],
+) -> Result<(), String> {
+    if values
+        .iter()
+        .flatten()
+        .all(|value| parse_clipboard_field(value) == Some(value.as_str()))
+    {
+        return edit.stage_pasted_cells(result, info, rows, columns, values);
+    }
+
+    // The text-only batch cannot stage SQL NULL. Validate the entire mixed
+    // paste against the same immutable rows before touching existing edits.
+    let stage = |target: &mut TableDataEdit| {
+        let bounds_error = "The pasted cells do not fit in the rows and columns shown here";
+        for (i, fields) in values.iter().enumerate() {
+            let &row = rows.get(i).ok_or(bounds_error)?;
+            for (j, field) in fields.iter().enumerate() {
+                let &column = columns.get(j).ok_or(bounds_error)?;
+                match parse_clipboard_field(field) {
+                    None => target.stage_null(result, info, row, column)?,
+                    Some(raw) => target.stage_edit(result, info, row, column, raw)?,
+                }
+            }
+        }
+        Ok::<_, String>(())
+    };
+    for &row in rows.iter().take(values.len()) {
+        if edit.row_state(result, info, row) == RowState::Deleted {
+            return Err("This row is staged for deletion. Undo the deletion before editing it".to_owned());
+        }
+    }
+    stage(&mut TableDataEdit::new())?;
+    stage(edit)
 }
 
 pub(super) fn preview_cell_text(cell: &db_pro_protocol::UiCell) -> String {

@@ -198,6 +198,11 @@ impl QueryWorkbench {
         let Some((_, cell)) = self.selected_result_cell_data(row, col, cx) else {
             return;
         };
+        if let Err(reason) = check_copy_cells([&cell]) {
+            self.push_toast(FeedbackLevel::Warning, "Cannot copy", reason);
+            cx.notify();
+            return;
+        }
         copy_cell_to_clipboard(&cell, cx);
         self.push_toast(FeedbackLevel::Info, "Copied", "Copied cell value to clipboard.");
         cx.notify();
@@ -220,6 +225,11 @@ impl QueryWorkbench {
             };
             (result.columns.len(), row.clone())
         };
+        if let Err(reason) = check_copy_cells(&row_cells) {
+            self.push_toast(FeedbackLevel::Warning, "Cannot copy", reason);
+            cx.notify();
+            return;
+        }
         copy_row_to_clipboard(col_count, &row_cells, cx);
         self.push_toast(FeedbackLevel::Info, "Copied", "Copied row as TSV to clipboard.");
         cx.notify();
@@ -1003,6 +1013,13 @@ pub(super) fn render_typed_grid_cell(cell: &UiCell, cx: &App) -> AnyElement {
             .child(value.clone())
             .into_any_element(),
     }
+}
+
+pub(super) fn check_copy_cells<'a>(cells: impl IntoIterator<Item = &'a UiCell>) -> Result<(), &'static str> {
+    if cells.into_iter().any(UiCell::is_truncated) {
+        return Err("Some values were truncated for display. Export the complete result instead.");
+    }
+    Ok(())
 }
 
 pub(super) fn row_matches_filter(row: &[UiCell], needle: &str) -> bool {
