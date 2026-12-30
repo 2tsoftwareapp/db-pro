@@ -205,7 +205,7 @@ impl QueryWorkbench {
                 self.on_single_query_completed(*request_id, result, *truncated, origin);
             }
             UiEvent::QueryMultiCompleted { request_id, output } => {
-                self.on_query_completed(*request_id, output, false, origin);
+                self.on_query_completed(*request_id, output.clone(), false, origin);
             }
             UiEvent::QueryFailedDetailed {
                 code,
@@ -315,27 +315,28 @@ impl QueryWorkbench {
             .is_empty()
             .then(|| format!("{} rows affected", result.row_count));
         let output = single_statement_output(result, message);
-        self.on_query_completed(request_id, &output, truncated, origin)
+        self.on_query_completed(request_id, output, truncated, origin)
     }
 
     fn on_query_completed(
         &mut self,
         request_id: RequestId,
-        output: &UiQueryExecutionOutput,
+        mut output: UiQueryExecutionOutput,
         truncated: bool,
         origin: Option<&QueryOrigin>,
     ) -> bool {
-        self.settle_output(output, origin);
+        self.settle_output(&output, origin);
         let budget = self.result_memory_budget;
         let tab = self.active_tab_mut();
         tab.running_request = None;
         let has_errors = output.statements.iter().any(|statement| statement.error.is_some());
-        let mut kept = output.clone();
-        let capped = budget.and_then(|budget| super::result_budget::cap_rows(&mut kept, budget));
+        let selected_statement = first_result_statement(&output).unwrap_or(0);
+        let total_duration_ms = output.total_duration_ms;
+        let capped = budget.and_then(|budget| super::result_budget::cap_rows(&mut output, budget));
         tab.result_capped = capped.is_some();
-        tab.output = Some(Rc::new(kept));
+        tab.output = Some(Rc::new(output));
         tab.output_request = Some(request_id);
-        tab.selected_statement = first_result_statement(output).unwrap_or(0);
+        tab.selected_statement = selected_statement;
         tab.result_table = None;
         tab.result_table_key = None;
         tab.query_result_truncated = truncated || capped.is_some();
@@ -344,9 +345,9 @@ impl QueryWorkbench {
         }
         tab.error = None;
         tab.status = if has_errors {
-            format!("Completed with errors in {} ms", output.total_duration_ms)
+            format!("Completed with errors in {total_duration_ms} ms")
         } else {
-            format!("Completed in {} ms", output.total_duration_ms)
+            format!("Completed in {total_duration_ms} ms")
         };
         if let Some(rows) = capped {
             tab.pending_fetch_all = false;
