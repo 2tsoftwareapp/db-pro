@@ -20,6 +20,12 @@ members = [
 [profile.dev]
 incremental = false
 debug = "line-tables-only"
+# `make run` is the app people use: unoptimized UI code makes every interaction lag.
+opt-level = 1
+
+# Dependencies (GPUI layout, text shaping, drivers) are built once, then cached.
+[profile.dev.package."*"]
+opt-level = 2
 
 # Shipped binary: drop the symbol table (~MBs of dead weight); DWARF objects
 # stay in target-build if a crash ever needs symbolication.
