@@ -176,6 +176,8 @@ impl DbProRuntime {
         let secrets_dir = data_dir.join("secrets");
         std::fs::create_dir_all(&secrets_dir).map_err(RuntimeInitError::CreateDataDir)?;
 
+        db_pro_infrastructure::duckdb::driver::set_driver_dir(data_dir.join("drivers"));
+
         let meta_path = data_dir.join("meta.db");
         let meta_store = SQLiteMetaStore::new(&meta_path.to_string_lossy()).await?;
         let secret_store = Arc::new(build_secret_store(secrets_dir));

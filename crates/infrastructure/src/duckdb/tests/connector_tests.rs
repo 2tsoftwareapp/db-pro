@@ -2,6 +2,15 @@ use super::*;
 use db_pro_core::domain::connection::{ConnectionConfig, DriverType};
 use db_pro_core::domain::query::QueryParam;
 
+/// These tests need a real `libduckdb`; they never download one.
+fn driver_missing() -> bool {
+    let missing = std::env::var_os(super::super::driver::LIBRARY_OVERRIDE_ENV).is_none();
+    if missing {
+        eprintln!("skipped: DB_PRO_DUCKDB_LIB is unset");
+    }
+    missing
+}
+
 fn memory_config() -> ConnectionConfig {
     ConnectionConfig {
         driver: DriverType::DuckDb,
@@ -12,6 +21,9 @@ fn memory_config() -> ConnectionConfig {
 
 #[tokio::test]
 async fn connect_runs_a_query_and_disconnects_cleanly() {
+    if driver_missing() {
+        return;
+    }
     let connector = DuckDbConnector::new();
     let handle = connector.connect(&memory_config(), "").await.expect("connect");
 
@@ -34,6 +46,9 @@ async fn connect_runs_a_query_and_disconnects_cleanly() {
 
 #[tokio::test]
 async fn test_connection_never_leaves_a_handle_behind() {
+    if driver_missing() {
+        return;
+    }
     let connector = DuckDbConnector::new();
     connector
         .test_connection(&memory_config(), "")
@@ -55,6 +70,9 @@ async fn test_connection_rejects_an_empty_database() {
 
 #[tokio::test]
 async fn execute_bound_params_round_trips_through_query() {
+    if driver_missing() {
+        return;
+    }
     let connector = DuckDbConnector::new();
     let handle = connector.connect(&memory_config(), "").await.expect("connect");
 
@@ -87,6 +105,9 @@ async fn execute_bound_params_round_trips_through_query() {
 
 #[tokio::test]
 async fn execute_batch_rolls_back_atomically_on_a_later_failure() {
+    if driver_missing() {
+        return;
+    }
     let connector = DuckDbConnector::new();
     let handle = connector.connect(&memory_config(), "").await.expect("connect");
     connector
@@ -116,6 +137,9 @@ async fn execute_batch_rolls_back_atomically_on_a_later_failure() {
 
 #[tokio::test]
 async fn execute_transaction_mixes_reads_and_writes_and_commits() {
+    if driver_missing() {
+        return;
+    }
     let connector = DuckDbConnector::new();
     let handle = connector.connect(&memory_config(), "").await.expect("connect");
     connector
@@ -143,6 +167,9 @@ async fn execute_transaction_mixes_reads_and_writes_and_commits() {
 
 #[tokio::test]
 async fn introspect_reports_tables_columns_and_primary_keys() {
+    if driver_missing() {
+        return;
+    }
     let connector = DuckDbConnector::new();
     let handle = connector.connect(&memory_config(), "").await.expect("connect");
     connector
@@ -171,6 +198,9 @@ async fn introspect_reports_tables_columns_and_primary_keys() {
 
 #[tokio::test]
 async fn explain_returns_a_plan_without_running_the_query() {
+    if driver_missing() {
+        return;
+    }
     let connector = DuckDbConnector::new();
     let handle = connector.connect(&memory_config(), "").await.expect("connect");
     connector
@@ -198,6 +228,9 @@ async fn explain_returns_a_plan_without_running_the_query() {
 
 #[tokio::test]
 async fn cancel_interrupts_a_long_running_query_on_another_task() {
+    if driver_missing() {
+        return;
+    }
     let connector = std::sync::Arc::new(DuckDbConnector::new());
     let handle = connector.connect(&memory_config(), "").await.expect("connect");
 
@@ -237,6 +270,9 @@ async fn cancel_interrupts_a_long_running_query_on_another_task() {
 
 #[tokio::test]
 async fn cancel_on_an_idle_connection_does_not_cancel_the_next_query() {
+    if driver_missing() {
+        return;
+    }
     let connector = DuckDbConnector::new();
     let handle = connector.connect(&memory_config(), "").await.expect("connect");
 
@@ -253,6 +289,9 @@ async fn cancel_on_an_idle_connection_does_not_cancel_the_next_query() {
 #[allow(clippy::await_holding_lock)]
 #[tokio::test]
 async fn cancel_before_the_statement_starts_is_not_lost() {
+    if driver_missing() {
+        return;
+    }
     let connector = std::sync::Arc::new(DuckDbConnector::new());
     let handle = connector.connect(&memory_config(), "").await.expect("connect");
 
@@ -283,6 +322,9 @@ async fn cancel_before_the_statement_starts_is_not_lost() {
 
 #[tokio::test]
 async fn temporal_columns_carry_their_type_and_readable_text() {
+    if driver_missing() {
+        return;
+    }
     let connector = DuckDbConnector::new();
     let handle = connector.connect(&memory_config(), "").await.expect("connect");
 
@@ -316,6 +358,9 @@ async fn temporal_columns_carry_their_type_and_readable_text() {
 
 #[tokio::test]
 async fn a_failed_transaction_reports_the_statement_and_keeps_earlier_results() {
+    if driver_missing() {
+        return;
+    }
     let connector = DuckDbConnector::new();
     let handle = connector.connect(&memory_config(), "").await.expect("connect");
     connector
@@ -345,6 +390,9 @@ async fn a_failed_transaction_reports_the_statement_and_keeps_earlier_results() 
 
 #[tokio::test]
 async fn nested_and_precise_timestamp_columns_use_duckdb_type_names() {
+    if driver_missing() {
+        return;
+    }
     let connector = DuckDbConnector::new();
     let handle = connector.connect(&memory_config(), "").await.expect("connect");
 
@@ -370,8 +418,12 @@ async fn nested_and_precise_timestamp_columns_use_duckdb_type_names() {
     );
 }
 
-#[test]
-fn a_failed_commit_is_reported_as_rolled_back() {
+#[tokio::test]
+async fn a_failed_commit_is_reported_as_rolled_back() {
+    if driver_missing() {
+        return;
+    }
+    super::super::driver::ensure_driver().await.expect("load driver");
     let first = Connection::open_in_memory().expect("open");
     first
         .execute_batch("CREATE TABLE t (id INTEGER PRIMARY KEY)")

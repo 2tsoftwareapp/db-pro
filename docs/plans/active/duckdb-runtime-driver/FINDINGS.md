@@ -1,0 +1,5 @@
+- P1 (open): the app's own download on first connect has not been run.
+- P2: no download progress in the UI.
+- P2: the first DuckDB connection needs network access.
+- Linux only is in reach for testing; macOS/Windows loading is untested.
+- Updating DuckDB means updating together: crate pin, `api_symbols.rs`, `VERSION`, checksums.

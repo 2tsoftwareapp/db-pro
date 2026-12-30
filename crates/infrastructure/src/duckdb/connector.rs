@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use super::driver::ensure_driver;
 use super::value_format::{format_date, format_interval, format_time, format_timestamp, type_name};
 use async_trait::async_trait;
 use db_pro_core::domain::connection::{ConnectionConfig, ConnectionHandle};
@@ -122,14 +123,19 @@ impl DuckDbConnector {
     }
 }
 
-/// `":memory:"`/`"memory:"` opens an in-memory session; anything else is a file path.
-fn open_connection(database: &str) -> Result<Connection, DbError> {
-    let database = database.trim();
-    if database.is_empty() {
+/// Rejected before the driver is fetched, so a blank form never starts a download.
+fn require_database(database: &str) -> Result<(), DbError> {
+    if database.trim().is_empty() {
         return Err(DbError::ConnectionFailed(
             "DuckDB database path is empty; choose a file or select in-memory explicitly".into(),
         ));
     }
+    Ok(())
+}
+
+/// `":memory:"`/`"memory:"` opens an in-memory session; anything else is a file path.
+fn open_connection(database: &str) -> Result<Connection, DbError> {
+    let database = database.trim();
     if database.eq_ignore_ascii_case(":memory:") || database.eq_ignore_ascii_case("memory:") {
         return Connection::open_in_memory().map_err(|error| DbError::ConnectionFailed(format!("{error}")));
     }
@@ -428,6 +434,8 @@ fn introspect_primary_keys(conn: &Connection) -> Result<Vec<PrimaryKey>, DbError
 #[async_trait]
 impl DbConnector for DuckDbConnector {
     async fn connect(&self, config: &ConnectionConfig, _password: &str) -> Result<ConnectionHandle, DbError> {
+        require_database(&config.database)?;
+        ensure_driver().await?;
         let database = config.database.clone();
         let conn = tokio::task::spawn_blocking(move || open_connection(&database))
             .await
@@ -457,6 +465,8 @@ impl DbConnector for DuckDbConnector {
     }
 
     async fn test_connection(&self, config: &ConnectionConfig, _password: &str) -> Result<(), DbError> {
+        require_database(&config.database)?;
+        ensure_driver().await?;
         let database = config.database.clone();
         tokio::task::spawn_blocking(move || {
             let conn = open_connection(&database)?;

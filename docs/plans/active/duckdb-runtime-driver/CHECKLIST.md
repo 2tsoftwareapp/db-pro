@@ -1,0 +1,5 @@
+- [x] Runtime loader, checksum, cache
+- [x] Remove `bundled`
+- [x] Compile with zero warnings (infrastructure, runtime)
+- [x] DuckDB tests against a real `libduckdb`
+- [ ] First-connect download exercised in the app

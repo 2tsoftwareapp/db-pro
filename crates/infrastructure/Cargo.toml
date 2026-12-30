@@ -18,7 +18,13 @@ async-trait.workspace = true
 sqlx.workspace = true
 oracle-rs = "0.1.7"
 mongodb = "=3.10.1"
-duckdb = { version = "1", features = ["bundled"] }
+# Not compiled in: `duckdb/driver.rs` downloads libduckdb and fills the API table at runtime.
+duckdb = { version = "=1.20001.0", default-features = false, features = ["loadable-extension"] }
+libloading = "0.8"
+reqwest.workspace = true
+sha2.workspace = true
+tar = "0.4"
+flate2 = "1"
 redis = { version = "0.27", default-features = false, features = ["tokio-rustls-comp", "tls-rustls-webpki-roots"] }
 percent-encoding = "2.3"
 rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs"] }
