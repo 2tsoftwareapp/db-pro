@@ -53,6 +53,7 @@ fn mysql_test_create_and_update_preserve_tunnel_intent() {
     for command in [
         UiCommand::TestConnection {
             request_id,
+            connection_id: Some("saved".into()),
             draft: draft.clone(),
         },
         UiCommand::CreateConnection {
@@ -87,6 +88,7 @@ fn sqlserver_tunnel_reaches_explicit_domain_rejection_instead_of_direct_connect(
     for command in [
         UiCommand::TestConnection {
             request_id,
+            connection_id: Some("saved".into()),
             draft: draft.clone(),
         },
         UiCommand::CreateConnection {

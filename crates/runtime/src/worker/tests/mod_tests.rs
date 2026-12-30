@@ -202,6 +202,7 @@ async fn cancel_test_connection_command_closes_the_pending_provider_socket() {
     command_tx
         .send(RuntimeCommand::TestConnection {
             request_id,
+            connection_id: None,
             config,
             password: String::new(),
         })

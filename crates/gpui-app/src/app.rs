@@ -953,7 +953,11 @@ fn connection_command(
     editing_id: Option<String>,
 ) -> UiCommand {
     match operation {
-        ConnectionOperation::Test => UiCommand::TestConnection { request_id, draft },
+        ConnectionOperation::Test => UiCommand::TestConnection {
+            request_id,
+            connection_id: editing_id,
+            draft,
+        },
         ConnectionOperation::Apply | ConnectionOperation::SaveAndClose => match editing_id {
             Some(connection_id) => UiCommand::UpdateConnection {
                 request_id,

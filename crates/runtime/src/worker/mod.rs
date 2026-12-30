@@ -260,9 +260,10 @@ impl Worker {
             } => self.delete_connection(request_id, connection_id).await,
             RuntimeCommand::TestConnection {
                 request_id,
+                connection_id,
                 config,
                 password,
-            } => self.test_connection(request_id, config, password),
+            } => self.test_connection(request_id, connection_id, config, password),
             RuntimeCommand::CancelTestConnection { request_id } => self.cancel_test_connection(request_id),
             RuntimeCommand::Connect {
                 request_id,

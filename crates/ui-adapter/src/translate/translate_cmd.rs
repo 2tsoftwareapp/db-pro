@@ -713,10 +713,15 @@ pub(crate) fn translate_connection_command(command: UiCommand) -> Option<Runtime
                 password: password_opt,
             })
         }
-        UiCommand::TestConnection { request_id, draft } => {
+        UiCommand::TestConnection {
+            request_id,
+            connection_id,
+            draft,
+        } => {
             let (config, password) = draft_to_domain(draft)?;
             Some(RuntimeCommand::TestConnection {
                 request_id: runtime_request_id(request_id),
+                connection_id,
                 config,
                 password,
             })

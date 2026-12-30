@@ -217,6 +217,7 @@ pub enum RuntimeCommand {
     },
     TestConnection {
         request_id: RuntimeRequestId,
+        connection_id: Option<String>,
         config: db_pro_core::domain::connection::ConnectionConfig,
         password: String,
     },

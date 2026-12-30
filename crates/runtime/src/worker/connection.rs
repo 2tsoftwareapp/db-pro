@@ -146,6 +146,7 @@ impl Worker {
     pub(super) fn test_connection(
         &self,
         request_id: RuntimeRequestId,
+        connection_id: Option<String>,
         config: db_pro_core::domain::connection::ConnectionConfig,
         password: String,
     ) {
@@ -158,7 +159,13 @@ impl Worker {
         let event_tx = self.event_tx.clone();
         let cancellations = Arc::clone(&self.connection_test_cancellations);
         tokio::spawn(async move {
-            let result = await_test_or_cancel(connection_api.test(&config, &password), cancel_rx).await;
+            let test = async {
+                match &connection_id {
+                    Some(id) => connection_api.test_with_secret(id, &config, &password).await,
+                    None => connection_api.test(&config, &password).await,
+                }
+            };
+            let result = await_test_or_cancel(test, cancel_rx).await;
             cancellations
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())

@@ -226,6 +226,8 @@ pub enum UiCommand {
     },
     TestConnection {
         request_id: RequestId,
+        /// The saved connection being edited, so a blank password means "use the stored one".
+        connection_id: Option<String>,
         draft: UiConnectionDraft,
     },
     CancelTestConnection {
