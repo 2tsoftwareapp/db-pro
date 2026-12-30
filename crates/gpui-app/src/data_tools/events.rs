@@ -88,12 +88,17 @@ impl DataToolsPanel {
     fn handle_export_query_completed(&mut self, result: &UiQueryResult) {
         self.export_query_request = None;
         let row_total = result.rows.len();
-        let mut truncated_result = result.clone();
         let mut row_note = String::new();
+        let rows = result.rows.iter().take(MAX_EXPORT_ROWS).cloned().collect();
         if row_total > MAX_EXPORT_ROWS {
-            truncated_result.rows.truncate(MAX_EXPORT_ROWS);
             row_note = format!(" · truncated to first {MAX_EXPORT_ROWS} rows");
         }
+        let truncated_result = UiQueryResult {
+            columns: result.columns.clone(),
+            rows,
+            row_count: result.row_count,
+            duration_ms: result.duration_ms,
+        };
         self.render_export_result(truncated_result, format!("{row_total} rows{row_note}"));
     }
 
