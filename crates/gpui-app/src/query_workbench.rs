@@ -379,7 +379,7 @@ impl QueryWorkbench {
             parked_previews: Vec::new(),
             table_tab_order: Vec::new(),
             ddl_summary_hidden: false,
-            table_inspector_open: true,
+            table_inspector_open: false,
             table_discard_dialog: None,
             show_schema_overview: false,
             sidebar,

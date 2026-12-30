@@ -10,15 +10,19 @@ pub(super) struct GridSelection {
 }
 
 impl GridSelection {
-    pub(super) fn select_cell(&mut self, row: usize, column: usize, extend: bool, additive: bool) {
-        if extend {
+    pub(super) fn select_cell(&mut self, row: usize, column: usize, extend_over: Option<&[usize]>, additive: bool) {
+        if let Some(columns) = extend_over {
             let anchor = self.anchor.unwrap_or((row, column));
+            let Some(end) = columns.iter().position(|shown| *shown == column) else {
+                return;
+            };
+            let start = columns.iter().position(|shown| *shown == anchor.1).unwrap_or(end);
             if !additive {
                 self.cells.clear();
                 self.rows.clear();
             }
             for row in anchor.0.min(row)..=anchor.0.max(row) {
-                for column in anchor.1.min(column)..=anchor.1.max(column) {
+                for &column in &columns[start.min(end)..=start.max(end)] {
                     self.cells.insert((row, column));
                 }
             }

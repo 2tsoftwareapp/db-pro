@@ -3,15 +3,13 @@
 use std::collections::BTreeSet;
 
 use db_pro_protocol::UiColumn;
-use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
     checkbox::Checkbox,
-    popover::Popover,
     scroll::ScrollableElement as _,
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _,
 };
-use gpui_kit::{div, Anchor, AnyElement, App, Context, IntoElement as _, ParentElement as _, Styled as _, WeakEntity};
+use gpui_kit::{div, AnyElement, App, Context, IntoElement as _, ParentElement as _, Styled as _, WeakEntity};
 
 use super::table_data_preview::TableDataPreview;
 use super::QueryWorkbench;
@@ -33,6 +31,15 @@ impl HiddenColumns {
         } else {
             shown
         }
+    }
+
+    /// Kit counts fixed columns and pins that many positions from the left.
+    pub(super) fn shown_with_keys(&self, columns: &[UiColumn], keys: &[String]) -> Vec<usize> {
+        let mut shown = self.shown(columns);
+        if !keys.is_empty() {
+            shown.sort_by_key(|index| !keys.contains(&columns[*index].name));
+        }
+        shown
     }
 
     /// Flips one column. The last one on screen stays.
@@ -62,32 +69,30 @@ impl QueryWorkbench {
         let Some(result) = &preview.result else {
             return;
         };
+        let before = preview.visible_columns();
         change(&mut preview.hidden_columns, &result.columns);
         // The focused cell must stay on screen: Delete and F2 act on it.
-        let shown = preview.hidden_columns.shown(&result.columns);
+        let shown = preview.visible_columns();
         if let Some((row, column)) = preview.edit.selected_cell() {
             if !shown.contains(&column) {
-                let nearest = shown.iter().rev().find(|shown| **shown < column).or(shown.first());
-                let column = nearest.copied().unwrap_or(0);
+                let position = before.iter().position(|index| *index == column).unwrap_or(0);
+                let Some(&column) = shown.get(position.saturating_sub(1)).or(shown.first()) else {
+                    return;
+                };
                 preview.edit.select_cell(row, column);
-                preview.selection.select_cell(row, column, false, false);
+                preview.selection.select_cell(row, column, None, false);
             }
         }
         preview.table_state = None;
         cx.notify();
     }
 
-    pub(super) fn render_columns_menu(&self, preview: &TableDataPreview, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_columns_list(&self, preview: &TableDataPreview, cx: &Context<Self>) -> AnyElement {
         let columns = preview
             .result
             .as_ref()
             .map_or(&[][..], |result| result.columns.as_slice());
         let shown = preview.visible_columns();
-        let label = if shown.len() == columns.len() {
-            format!("Columns ({})", columns.len())
-        } else {
-            format!("Columns ({}/{})", shown.len(), columns.len())
-        };
         let entries: Vec<ColumnEntry> = columns
             .iter()
             .enumerate()
@@ -98,19 +103,7 @@ impl QueryWorkbench {
                 last_shown: shown == [index],
             })
             .collect();
-        let workbench = cx.weak_entity();
-        Popover::new("table-columns-popover")
-            .anchor(Anchor::TopLeft)
-            .trigger(
-                Button::new("table-columns")
-                    .ghost()
-                    .small()
-                    .icon(LucideIcon::Columns3)
-                    .label(label)
-                    .disabled(columns.is_empty() || preview.edit.has_open_draft()),
-            )
-            .content(move |_, _, cx| render_column_list(&entries, &workbench, cx))
-            .into_any_element()
+        render_column_list(&entries, &cx.weak_entity(), cx)
     }
 }
 

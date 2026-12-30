@@ -38,3 +38,14 @@ fn a_reloaded_table_never_shows_nothing() {
     hidden.toggle("id", &columns(&["id", "status"]));
     assert_eq!(hidden.shown(&columns(&["id"])), [0]);
 }
+
+#[test]
+fn visible_keys_form_a_fixed_prefix_without_changing_source_indices() {
+    let columns = columns(&["name", "id", "status", "tenant"]);
+    let keys = ["tenant".to_owned(), "id".to_owned()];
+    let mut hidden = HiddenColumns::default();
+    assert_eq!(hidden.shown_with_keys(&columns, &keys), [1, 3, 0, 2]);
+    hidden.toggle("id", &columns);
+    assert_eq!(hidden.shown_with_keys(&columns, &keys), [3, 0, 2]);
+    assert_eq!(hidden.shown_with_keys(&columns, &[]), [0, 2, 3]);
+}

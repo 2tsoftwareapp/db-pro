@@ -1,11 +1,12 @@
 //! Rows of an open table as the grid draws them.
 //!
-//! The grid shows a state column first, then the visible columns. Rows and columns are
+//! The grid shows a row number first, then the visible columns. Rows and columns are
 //! addressed outside this file by their position in the loaded page, never by where they
 //! are on screen.
 
 use std::collections::{HashMap, HashSet};
 
+use db_pro_design_tokens as scale;
 use db_pro_protocol::{UiCell, UiQueryResult, UiTableDataSort, UiTableInfo};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
@@ -13,13 +14,13 @@ use gpui_kit::component::{
     checkbox::Checkbox,
     menu::ContextMenuExt as _,
     table::{Column, ColumnSort, TableDelegate, TableState},
-    tag::Tag,
+    tooltip::Tooltip,
     ActiveTheme as _, Disableable as _, Sizable as _,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
-    Pixels, StatefulInteractiveElement as _, Styled as _, TextAlign, WeakEntity, Window,
+    div, px, AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, Pixels, StatefulInteractiveElement as _, Styled as _, TextAlign, WeakEntity, Window,
 };
 
 use super::results_view::row_matches_filter;
@@ -34,7 +35,87 @@ use super::QueryWorkbench;
 use crate::app::tokens;
 
 /// The grid shows the row number and state before the table's own columns.
-const STATE_COLUMNS: usize = 1;
+const ROW_NUMBER_COLUMNS: usize = 1;
+const SAMPLE_ROWS: usize = 64;
+const MAX_VALUE_CHARS: usize = 40;
+const CELL_INSET: f32 = 2. * scale::SPACE_SM + scale::SPACE_XS;
+
+fn row_number_width(last_row: u64) -> Pixels {
+    let digits = last_row.checked_ilog10().unwrap_or(0) + 1;
+    let controls = scale::ICON_DEFAULT + scale::ICON_TOOLBAR + 2. * scale::SPACE_XS;
+    px(controls + 2. * scale::SPACE_SM + digits as f32 * scale::GRID_HEADER_CHAR_WIDTH)
+        .clamp(tokens::grid_row_number_width(), tokens::grid_row_state_width())
+}
+
+/// Inserted rows don't have a loaded row number yet.
+fn row_marker(state: Option<RowState>) -> Option<(&'static str, &'static str)> {
+    match state {
+        Some(RowState::Clean) => None,
+        Some(RowState::Modified) => Some(("✎", "Modified")),
+        Some(RowState::Deleted) => Some(("−", "Deleted")),
+        Some(RowState::Conflict) => Some(("!", "Conflict")),
+        None => Some(("+", "New row")),
+    }
+}
+
+#[derive(Clone, Default)]
+pub(super) struct ColumnWidths {
+    fitted: HashMap<String, Pixels>,
+    manual: HashMap<String, Pixels>,
+}
+
+impl ColumnWidths {
+    pub(super) fn fit(&mut self, result: &UiQueryResult) {
+        let min_width = px(scale::GRID_HEADER_PADDING + scale::ICON_DEFAULT);
+        let max_width = px(CELL_INSET + MAX_VALUE_CHARS as f32 * scale::GRID_HEADER_CHAR_WIDTH);
+        self.fitted.clear();
+        for (index, column) in result.columns.iter().enumerate() {
+            let name = column.name.chars().count();
+            // Short labels need less than the shared grid token's 128px minimum.
+            let header = tokens::grid_column_width(name).min(px(
+                scale::GRID_HEADER_PADDING + name as f32 * scale::GRID_HEADER_CHAR_WIDTH
+            ));
+            // The second line shares space with the filter and sort controls.
+            let controls = 2. * (scale::ICON_LG + scale::SPACE_SM);
+            let type_chars = column.data_type.chars().take(14).count();
+            let type_width = px(controls + type_chars as f32 * scale::FONT_SIZE_BADGE * 0.6);
+            let chars = result
+                .rows
+                .iter()
+                .take(SAMPLE_ROWS)
+                .filter_map(|row| row.get(index))
+                .map(cell_chars)
+                .max()
+                .unwrap_or_default();
+            let content = px(CELL_INSET + chars as f32 * scale::GRID_HEADER_CHAR_WIDTH);
+            self.fitted.insert(
+                column.name.clone(),
+                header.max(type_width).max(content).clamp(min_width, max_width),
+            );
+        }
+    }
+
+    fn get(&self, name: &str) -> Pixels {
+        self.manual.get(name).copied().unwrap_or_else(|| self.fitted[name])
+    }
+
+    fn resize(&mut self, name: &str, width: Pixels) {
+        // Kit sends the entire row of widths even when only one handle moved.
+        if self.get(name) != width {
+            self.manual.insert(name.to_owned(), width);
+        }
+    }
+}
+
+fn cell_chars(cell: &UiCell) -> usize {
+    match cell {
+        UiCell::Null => 4,
+        UiCell::Boolean(_) => 5,
+        UiCell::Number(value) | UiCell::Text(value) | UiCell::Json(value) | UiCell::Bytes(value) => {
+            value.chars().take(MAX_VALUE_CHARS).count()
+        }
+    }
+}
 
 pub(super) struct TableDataRows {
     data: TableDataRowsParams,
@@ -59,8 +140,7 @@ pub(super) struct TableDataRowsParams {
     pub(super) can_check: bool,
     /// Number of rows on the pages before this one.
     pub(super) offset: u64,
-    /// Widths set by hand, by column name.
-    pub(super) widths: HashMap<String, Pixels>,
+    pub(super) widths: ColumnWidths,
 }
 
 impl TableDataRows {
@@ -98,7 +178,7 @@ impl TableDataRows {
     pub(super) fn data_column(&self, display_column: usize) -> Option<usize> {
         self.data
             .columns
-            .get(display_column.checked_sub(STATE_COLUMNS)?)
+            .get(display_column.checked_sub(ROW_NUMBER_COLUMNS)?)
             .copied()
     }
 
@@ -109,7 +189,7 @@ impl TableDataRows {
             None => row,
         };
         let column = self.data.columns.iter().position(|shown| *shown == column)?;
-        (row < self.visible_rows_count()).then_some((row, column + STATE_COLUMNS))
+        (row < self.visible_rows_count()).then_some((row, column + ROW_NUMBER_COLUMNS))
     }
 
     /// Loaded rows that match the search, or `None` without one.
@@ -135,12 +215,10 @@ impl TableDataRows {
         self.data.selection = selection;
     }
 
-    /// Names the widths of the columns on screen, leaving out the state column.
-    pub(super) fn named_widths(&self, widths: &[Pixels]) -> Vec<(String, Pixels)> {
-        let columns = self.data.columns.iter().zip(widths.iter().skip(STATE_COLUMNS));
-        columns
-            .map(|(column, width)| (self.data.result.columns[*column].name.clone(), *width))
-            .collect()
+    pub(super) fn save_widths(&self, widths: &[Pixels], saved: &mut ColumnWidths) {
+        for (column, width) in self.data.columns.iter().zip(widths.iter().skip(ROW_NUMBER_COLUMNS)) {
+            saved.resize(&self.data.result.columns[*column].name, *width);
+        }
     }
 
     fn is_highlighted(&self, row: usize) -> bool {
@@ -149,11 +227,6 @@ impl TableDataRows {
 
     fn row_state(&self, row: usize) -> RowState {
         self.data.row_states.get(row).copied().unwrap_or(RowState::Clean)
-    }
-
-    /// States are named only when some row has one, so a plain page stays compact.
-    fn names_states(&self) -> bool {
-        !self.data.inserted_rows.is_empty() || self.data.row_states.iter().any(|state| *state != RowState::Clean)
     }
 
     fn inserted_row(&self, display_row: usize) -> Option<&Vec<Option<UiCell>>> {
@@ -169,37 +242,35 @@ impl TableDataRows {
         }
     }
 
-    fn render_state(&self, display_row: usize, cx: &App) -> AnyElement {
-        let inserted = self.inserted_row(display_row).is_some();
+    fn render_row_number(&self, display_row: usize, cx: &App) -> AnyElement {
         let row = self.actual_row_index(display_row);
-        let state = row.map_or(RowState::Clean, |row| self.row_state(row));
-        let number = match row {
-            Some(row) => (self.data.offset + row as u64 + 1).to_string(),
-            None => "+".to_owned(),
-        };
-        let tag = if inserted {
-            Some(Tag::success().child("New row"))
-        } else {
-            match state {
-                RowState::Clean => None,
-                RowState::Modified => Some(Tag::warning().child("Modified")),
-                RowState::Deleted => Some(Tag::danger().child("Deleted")),
-                RowState::Conflict => Some(Tag::danger().child("Conflict")),
-            }
-        };
+        let state = row.map(|row| self.row_state(row));
+        let marker = row_marker(state).map(|(symbol, label)| {
+            let color = match state {
+                None => cx.theme().success,
+                Some(RowState::Modified) => cx.theme().warning,
+                _ => cx.theme().danger,
+            };
+            div()
+                .id(("row-marker", display_row))
+                .aria_label(label)
+                .text_color(color)
+                .font_weight(FontWeight::BOLD)
+                .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
+                .child(symbol)
+        });
         div()
             .flex()
             .items_center()
-            .gap_2()
+            .gap_1()
             .size_full()
             .px_2()
             .text_size(tokens::text_caption())
             .font_family(cx.theme().mono_font_family.clone())
             .text_color(cx.theme().muted_foreground)
             .children(row.map(|row| self.render_row_check(row)))
-            .child(number)
-            .child(div().flex_1())
-            .children(tag.map(|tag| tag.outline().xsmall()))
+            .children(row.map(|row| (self.data.offset + row as u64 + 1).to_string()))
+            .children(marker)
             .into_any_element()
     }
 
@@ -340,7 +411,7 @@ impl TableDataRows {
 
 impl TableDelegate for TableDataRows {
     fn columns_count(&self, _: &App) -> usize {
-        self.data.columns.len() + STATE_COLUMNS
+        self.data.columns.len() + ROW_NUMBER_COLUMNS
     }
 
     fn rows_count(&self, _: &App) -> usize {
@@ -348,12 +419,8 @@ impl TableDelegate for TableDataRows {
     }
 
     fn column(&self, index: usize, _: &App) -> Column {
-        if index < STATE_COLUMNS {
-            let width = if self.names_states() {
-                tokens::grid_row_state_width()
-            } else {
-                tokens::grid_row_number_width()
-            };
+        if index < ROW_NUMBER_COLUMNS {
+            let width = row_number_width(self.data.offset.saturating_add(self.data.result.rows.len() as u64));
             return Column::new("row-state", "#")
                 .width(width)
                 .min_width(width)
@@ -366,17 +433,15 @@ impl TableDelegate for TableDataRows {
             return Column::new(format!("column-{index}"), "Column");
         };
         let (column, look) = (&self.data.result.columns[data_index], &self.looks[data_index]);
-        let header_chars = column.name.chars().count() + look.type_label.chars().count();
-        let fitting = if look.is_temporal {
-            tokens::query_temporal_column_width()
-        } else {
-            tokens::grid_column_width(header_chars)
-        };
         let mut shown = Column::new(format!("column-{data_index}"), column.name.clone())
-            .width(self.data.widths.get(&column.name).copied().unwrap_or(fitting))
+            .width(self.data.widths.get(&column.name))
+            .min_width(px(scale::GRID_HEADER_PADDING))
             .sort(self.column_sort(&column.name))
             .p_0()
             .movable(false);
+        if look.is_primary_key {
+            shown = shown.fixed_left();
+        }
         if look.is_numeric {
             shown.align = TextAlign::Right;
         }
@@ -384,48 +449,73 @@ impl TableDelegate for TableDataRows {
     }
 
     fn render_th(&mut self, index: usize, _: &mut Window, cx: &mut Context<TableState<Self>>) -> impl IntoElement {
-        let header = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .size_full()
-            .min_w_0()
-            .gap_2()
-            .px_2()
-            .text_size(tokens::text_caption());
+        let header = div().flex().size_full().min_w_0().text_size(tokens::text_caption());
         let Some(data_index) = self.data_column(index) else {
             return header
+                .items_center()
+                .gap_1()
+                .px_2()
                 .text_color(cx.theme().muted_foreground)
                 .child(self.render_all_check())
                 .child("#")
-                .child(div().flex_1())
-                .when(self.names_states(), |header| header.child("State"));
+                .child(div().flex_1());
         };
         let (column, look) = (&self.data.result.columns[data_index], &self.looks[data_index]);
         let sorted = self.column_sort(&column.name) != ColumnSort::Default;
+        let workbench = self.data.workbench.clone();
+        let name = column.name.clone();
+        let filter = Button::new(("filter-table-column", data_index))
+            .ghost()
+            .xsmall()
+            .icon(LucideIcon::Funnel)
+            .accessibility_label(format!("Filter by {name}"))
+            .tooltip(format!("Filter by {name} on the server (WHERE)"))
+            .on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                let _ = workbench.update(cx, |this, cx| {
+                    if let Some(preview) = &this.table_preview {
+                        preview.filter.focus_column(&name, window, cx);
+                    }
+                });
+            });
         header
+            .pl_1p5()
+            .flex_col()
+            .justify_center()
+            .when(look.is_numeric, |header| header.items_end())
+            .when(!look.is_numeric, |header| header.items_start())
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_1()
-                    .min_w_0()
+                    .max_w_full()
                     .children(key_icon(look.is_primary_key, look.is_foreign_key, cx))
                     .child(
                         div()
                             .min_w_0()
                             .truncate()
                             .font_weight(FontWeight::MEDIUM)
+                            .text_size(tokens::text_ui())
                             .text_color(if sorted { cx.theme().blue } else { cx.theme().foreground })
                             .child(column.name.clone()),
                     ),
             )
             .child(
                 div()
-                    .flex_shrink_0()
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .text_color(type_color(look, cx))
-                    .child(look.type_label.clone()),
+                    .flex()
+                    .items_center()
+                    .max_w_full()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(tokens::text_badge())
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .child(look.type_label.clone()),
+                    )
+                    .child(filter),
             )
     }
 
@@ -484,7 +574,7 @@ impl TableDelegate for TableDataRows {
         let column = self.data_column(index);
         let content = match column {
             Some(column) => self.render_data_cell(display_row, column, cx),
-            None => self.render_state(display_row, cx),
+            None => self.render_row_number(display_row, cx),
         };
         match self.actual_row_index(display_row) {
             Some(row) => self.with_menu(content, (display_row, index), (row, column)),
@@ -508,14 +598,6 @@ impl TableDelegate for TableDataRows {
     }
 }
 
-fn type_color(look: &ColumnLook, cx: &App) -> gpui_kit::Hsla {
-    if !look.enum_labels.is_empty() {
-        cx.theme().magenta
-    } else if look.is_temporal {
-        cx.theme().cyan
-    } else if look.type_label.starts_with("bool") {
-        cx.theme().success
-    } else {
-        cx.theme().muted_foreground
-    }
-}
+#[cfg(test)]
+#[path = "tests/table_data_table_tests.rs"]
+mod tests;

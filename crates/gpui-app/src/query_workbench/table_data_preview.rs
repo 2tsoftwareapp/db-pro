@@ -1,12 +1,10 @@
-use std::collections::HashMap;
-
 use db_pro_core::application::result_export::{format_clipboard_cell, parse_clipboard_field, ExportCell};
 use db_pro_protocol::{RequestId, UiCommand, UiEvent, UiQueryResult, UiTableInfo};
 use gpui_kit::component::{
     input::{InputEvent, InputState},
     table::{TableDelegate as _, TableEvent, TableState},
 };
-use gpui_kit::{App, AppContext as _, ClipboardItem, Context, Entity, Focusable as _, Pixels, Subscription, Window};
+use gpui_kit::{App, AppContext as _, ClipboardItem, Context, Entity, Focusable as _, Subscription, Window};
 
 use super::cell_inspector_view::ValueInspectorState;
 use super::export::format_copy_cell;
@@ -20,7 +18,11 @@ use super::table_data_profile_view::{create_profile_table_state, TableProfileTab
 use super::table_ddl::TableDdl;
 use super::table_pages::TablePages;
 use super::table_tabs::TableTabKey;
-use super::{table_data_filter::TableDataFilterState, table_data_table::TableDataRows, QueryWorkbench};
+use super::{
+    table_data_filter::TableDataFilterState,
+    table_data_table::{ColumnWidths, TableDataRows},
+    QueryWorkbench,
+};
 use crate::app::notifications::FeedbackLevel;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -87,8 +89,7 @@ pub(super) struct TableDataPreview {
     grid: Option<(Entity<TableState<TableDataRows>>, Subscription)>,
     /// Another page was asked for since the grid last changed its rows.
     grid_shows_old_page: bool,
-    /// Widths set by hand, by column name.
-    column_widths: HashMap<String, Pixels>,
+    column_widths: ColumnWidths,
     pub(super) hidden_columns: HiddenColumns,
     /// The filter boxes do not know the loaded table structure yet.
     filter_columns_stale: bool,
@@ -151,7 +152,7 @@ impl TableDataPreview {
             selection: GridSelection::default(),
             grid: None,
             grid_shows_old_page: false,
-            column_widths: HashMap::new(),
+            column_widths: ColumnWidths::default(),
             hidden_columns: HiddenColumns::default(),
             filter_columns_stale: false,
         }
@@ -159,9 +160,14 @@ impl TableDataPreview {
 
     /// Positions of the columns on screen, left to right.
     pub(super) fn visible_columns(&self) -> Vec<usize> {
-        self.result
+        let keys = self
+            .table_info
             .as_ref()
-            .map_or_else(Vec::new, |result| self.hidden_columns.shown(&result.columns))
+            .and_then(|info| info.primary_key.as_deref())
+            .unwrap_or_default();
+        self.result.as_ref().map_or_else(Vec::new, |result| {
+            self.hidden_columns.shown_with_keys(&result.columns, keys)
+        })
     }
 
     pub(super) fn pages(&self) -> TablePages {
@@ -392,17 +398,14 @@ impl QueryWorkbench {
                 coordinates.push((row, column));
             }
         }
-        let Some((min_row, max_row, min_column, max_column)) = coordinate_bounds(&coordinates) else {
+        let shown = preview.visible_columns();
+        let Some((min_row, max_row, min_column, max_column)) = coordinate_bounds(&coordinates, &shown) else {
             return;
         };
         let visible_rows = visible_preview_rows(preview, cx)
             .into_iter()
             .collect::<std::collections::HashSet<_>>();
-        let columns: Vec<usize> = preview
-            .visible_columns()
-            .into_iter()
-            .filter(|column| (min_column..=max_column).contains(column))
-            .collect();
+        let columns = &shown[min_column..=max_column];
         let mut rows = Vec::new();
         if include_headers {
             rows.push(
@@ -711,6 +714,7 @@ pub(super) fn apply_table_data_loaded(preview: &mut TableDataPreview, result: &U
     if total_rows == 0 {
         preview.offset = 0;
     }
+    preview.column_widths.fit(result);
     preview.result = Some(result.clone());
     preview.profile_table = None;
     preview.total_rows = total_rows;
@@ -798,13 +802,17 @@ fn create_grid(
         TableState::new(rows, window, cx)
             .cell_selectable(true)
             .row_header(false)
+            // Or the Kit turns a second click on a cell into a row selection.
+            .row_selectable(false)
             .col_resizable(true)
     });
     let workbench = cx.weak_entity();
     let subscription = cx.subscribe_in(&table, window, move |this, table, event, window, cx| {
         if let (TableEvent::ColumnWidthsChanged(widths), Some(preview)) = (event, &mut this.table_preview) {
-            let resized = table.read(cx).delegate().named_widths(widths);
-            preview.column_widths.extend(resized);
+            table
+                .read(cx)
+                .delegate()
+                .save_widths(widths, &mut preview.column_widths);
         }
         let click = RowClick::from_modifiers(window.modifiers(), cx);
         handle_preview_table_event(event, click, table, &workbench, cx);
@@ -896,17 +904,22 @@ fn handle_preview_table_event(
     });
 }
 
-fn coordinate_bounds(coordinates: &[(usize, usize)]) -> Option<(usize, usize, usize, usize)> {
-    let first = *coordinates.first()?;
-    Some(coordinates.iter().fold(
-        (first.0, first.0, first.1, first.1),
-        |(min_row, max_row, min_column, max_column), (row, column)| {
-            (
-                min_row.min(*row),
-                max_row.max(*row),
-                min_column.min(*column),
-                max_column.max(*column),
-            )
+/// Rows keep their loaded indices, but the copied rectangle follows the visible column order.
+fn coordinate_bounds(coordinates: &[(usize, usize)], shown: &[usize]) -> Option<(usize, usize, usize, usize)> {
+    let positions: std::collections::HashMap<_, _> = shown
+        .iter()
+        .copied()
+        .enumerate()
+        .map(|(position, column)| (column, position))
+        .collect();
+    let mut cells = coordinates
+        .iter()
+        .filter_map(|&(row, column)| Some((row, *positions.get(&column)?)));
+    let (row, column) = cells.next()?;
+    Some(cells.fold(
+        (row, row, column, column),
+        |(top, bottom, left, right), (row, column)| {
+            (top.min(row), bottom.max(row), left.min(column), right.max(column))
         },
     ))
 }

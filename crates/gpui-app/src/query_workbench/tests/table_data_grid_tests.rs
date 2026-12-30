@@ -3,8 +3,8 @@ use super::*;
 #[test]
 fn shift_selection_selects_a_rectangular_range_from_the_anchor() {
     let mut selection = GridSelection::default();
-    selection.select_cell(1, 1, false, false);
-    selection.select_cell(3, 2, true, false);
+    selection.select_cell(1, 1, None, false);
+    selection.select_cell(3, 2, Some(&[0, 1, 2]), false);
 
     assert_eq!(
         selection.coordinates(4),
@@ -15,9 +15,9 @@ fn shift_selection_selects_a_rectangular_range_from_the_anchor() {
 #[test]
 fn control_selection_toggles_cells_and_rows() {
     let mut selection = GridSelection::default();
-    selection.select_cell(0, 0, false, false);
-    selection.select_cell(1, 1, false, true);
-    selection.select_cell(0, 0, false, true);
+    selection.select_cell(0, 0, None, false);
+    selection.select_cell(1, 1, None, true);
+    selection.select_cell(0, 0, None, true);
     assert_eq!(selection.coordinates(2), vec![(1, 1)]);
 
     selection.select_row(3, 2, false, false);
@@ -94,8 +94,8 @@ fn tsv_round_trip_preserves_tabs_quotes_and_newlines() {
 #[test]
 fn touched_rows_count_rows_and_single_cells_once() {
     let mut selection = GridSelection::default();
-    selection.select_cell(3, 1, false, false);
-    selection.select_cell(4, 2, true, false);
+    selection.select_cell(3, 1, None, false);
+    selection.select_cell(4, 2, Some(&[0, 1, 2]), false);
     assert_eq!(selection.touched_rows().into_iter().collect::<Vec<_>>(), [3, 4]);
     selection.select_row(7, 3, false, false);
     assert_eq!(selection.touched_rows().into_iter().collect::<Vec<_>>(), [7]);
@@ -104,7 +104,7 @@ fn touched_rows_count_rows_and_single_cells_once() {
 #[test]
 fn ticked_rows_win_over_the_selected_cells() {
     let mut selection = GridSelection::default();
-    selection.select_cell(4, 1, false, false);
+    selection.select_cell(4, 1, None, false);
     assert_eq!(selection.target_rows(), [4]);
     selection.toggle_checked(2);
     selection.toggle_checked(0);
@@ -118,7 +118,7 @@ fn ticked_rows_win_over_the_selected_cells() {
 fn moving_between_cells_keeps_the_ticks() {
     let mut selection = GridSelection::default();
     selection.toggle_checked(2);
-    selection.select_cell(4, 1, false, false);
+    selection.select_cell(4, 1, None, false);
     assert_eq!(selection.target_rows(), [2]);
 }
 
@@ -134,7 +134,7 @@ fn hidden_ticks_do_not_count_as_shown_ones() {
 #[test]
 fn ticked_rows_are_exported_over_a_touched_cell() {
     let mut selection = GridSelection::default();
-    selection.select_cell(4, 1, false, false);
+    selection.select_cell(4, 1, None, false);
     assert_eq!(selection.picked_rows().into_iter().collect::<Vec<_>>(), [4]);
     selection.toggle_checked(2);
     selection.toggle_checked(0);
@@ -151,9 +151,17 @@ fn target_rows_is_picked_rows_as_a_vec_in_every_state() {
         );
     };
     agree(&selection);
-    selection.select_cell(4, 1, false, false);
+    selection.select_cell(4, 1, None, false);
     agree(&selection);
     selection.toggle_checked(2);
     selection.toggle_checked(0);
     agree(&selection);
+}
+
+#[test]
+fn extending_across_a_pinned_key_uses_display_order() {
+    let mut selection = GridSelection::default();
+    selection.select_cell(1, 3, None, false);
+    selection.select_cell(2, 0, Some(&[3, 0, 1, 2]), false);
+    assert_eq!(selection.coordinates(4), [(1, 0), (1, 3), (2, 0), (2, 3)]);
 }

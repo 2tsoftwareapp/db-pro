@@ -61,7 +61,7 @@ fn relation_kind_labels_are_honest_about_the_object() {
 
 #[test]
 fn a_bulk_action_says_how_many_rows_it_is_about() {
-    assert_eq!(targets_label("Update", 0), "Update One");
-    assert_eq!(targets_label("Update", 1), "Update One");
-    assert_eq!(targets_label("Delete", 3), "Bulk Delete (3)");
+    assert_eq!(targets_label("Update", 0), "Update (0)");
+    assert_eq!(targets_label("Update", 1), "Update (1)");
+    assert_eq!(targets_label("Delete", 3), "Delete (3)");
 }

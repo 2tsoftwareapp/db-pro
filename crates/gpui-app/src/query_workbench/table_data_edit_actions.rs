@@ -77,7 +77,7 @@ impl QueryWorkbench {
     pub(super) fn select_table_preview_cell(&mut self, row: usize, column: usize, cx: &mut Context<Self>) {
         let table = if let Some(preview) = &mut self.table_preview {
             preview.edit.select_cell(row, column);
-            preview.selection.select_cell(row, column, false, false);
+            preview.selection.select_cell(row, column, None, false);
             preview.record_view_row = row;
             preview
                 .table_state
