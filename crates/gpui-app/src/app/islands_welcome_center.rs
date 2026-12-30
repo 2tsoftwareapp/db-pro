@@ -13,21 +13,24 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window,
 };
 
+use super::connection_editor_view::DIALOG_DRIVERS;
 use super::keybindings::{format_chord_label, resolved_shortcut};
 use super::preferences::AppSettings;
 use super::theme::{driver_accent_color, driver_short_tag, surface_card, surface_lowest};
 use super::tokens;
 use super::MigrationShell;
 
-/// The drivers this build ships, with how each one connects.
-const DRIVER_CARDS: [(UiDriver, &str, &str); 6] = [
-    (UiDriver::Postgres, "PostgreSQL", "Port 5432 \u{b7} TLS"),
-    (UiDriver::Mysql, "MySQL / MariaDB", "Port 3306 \u{b7} TLS"),
-    (UiDriver::Sqlite, "SQLite", "Local .db file"),
-    (UiDriver::SqlServer, "SQL Server", "TDS \u{b7} 1433"),
-    (UiDriver::Oracle, "Oracle", "Port 1521"),
-    (UiDriver::MongoDb, "MongoDB", "Port 27017"),
-];
+fn driver_detail(driver: UiDriver) -> &'static str {
+    match driver {
+        UiDriver::Postgres => "Port 5432 \u{b7} TLS",
+        UiDriver::Mysql => "Port 3306 \u{b7} TLS",
+        UiDriver::Sqlite => "Local .db file",
+        UiDriver::SqlServer => "TDS \u{b7} 1433",
+        UiDriver::Oracle => "Port 1521",
+        UiDriver::MongoDb => "Port 27017",
+        UiDriver::DuckDb => "Local .duckdb file",
+    }
+}
 
 /// Display label of a command's current shortcut, including user overrides.
 pub(super) fn shortcut_label(command_id: &str, cx: &Context<MigrationShell>) -> String {
@@ -157,7 +160,7 @@ impl MigrationShell {
                             .child(format!(
                                 "DB Pro {} \u{b7} {} native drivers",
                                 env!("CARGO_PKG_VERSION"),
-                                DRIVER_CARDS.len()
+                                DIALOG_DRIVERS.len()
                             )),
                     )
                     .child(
@@ -258,6 +261,7 @@ impl MigrationShell {
         detail: &'static str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let name = name.strip_prefix("Microsoft ").unwrap_or(name);
         let key = name.split(" /").next().unwrap_or(name);
         let accent = driver_accent_color(key, cx.theme());
         div()
@@ -313,9 +317,9 @@ impl MigrationShell {
     }
 
     fn render_driver_cards(&self, cx: &mut Context<Self>) -> AnyElement {
-        let cards: Vec<AnyElement> = DRIVER_CARDS
+        let cards: Vec<AnyElement> = DIALOG_DRIVERS
             .into_iter()
-            .map(|(driver, name, detail)| self.render_driver_card(driver, name, detail, cx))
+            .map(|(name, driver)| self.render_driver_card(driver, name, driver_detail(driver), cx))
             .collect();
 
         let all = Button::new("welcome-all-sources")

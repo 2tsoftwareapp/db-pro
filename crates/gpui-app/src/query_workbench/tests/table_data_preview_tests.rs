@@ -1,4 +1,53 @@
+use super::super::table_data_edit::tests::two_rows;
+use super::super::table_data_grid::parse_tsv;
 use super::*;
+use db_pro_protocol::UiCell;
+
+#[test]
+fn preview_clipboard_round_trips_null_and_literal_text() {
+    for text in ["NULL", r"\N", r"\\N", "a\tb\n\"quoted\"", ""] {
+        let (mut result, mut info) = two_rows();
+        info.columns[1].nullable = true;
+        let copied = [UiCell::Null, UiCell::Text(text.into())];
+        let rows = copied
+            .iter()
+            .map(|cell| vec![format_copy_cell(cell)])
+            .collect::<Vec<_>>();
+        let values = parse_tsv(&encode_preview_tsv(&rows));
+        let mut edit = TableDataEdit::new();
+        stage_preview_paste(&mut edit, &result, &info, &[0, 1], &[1], &values).unwrap();
+        edit.overlay(&mut result, &info);
+        assert_eq!(result.rows[0][1], copied[0]);
+        assert_eq!(result.rows[1][1], copied[1]);
+    }
+}
+
+#[test]
+fn preview_paste_never_overwrites_a_truncated_original() {
+    let (mut result, mut info) = two_rows();
+    info.columns[1].nullable = true;
+    result.rows[1][1] = UiCell::Text(format!("{}…", "x".repeat(db_pro_protocol::MAX_CELL_TEXT_BYTES)));
+    for text in ["normal\nreplacement", "normal\n\\N"] {
+        let mut edit = TableDataEdit::new();
+        let error = stage_preview_paste(&mut edit, &result, &info, &[0, 1], &[1], &parse_tsv(text)).unwrap_err();
+        assert!(error.contains("truncated"));
+        assert!(edit.mutations().is_empty());
+    }
+}
+
+#[test]
+fn preview_paste_rejects_null_in_required_column_atomically() {
+    let (result, info) = two_rows();
+    let mut edit = TableDataEdit::new();
+    edit.stage_edit(&result, &info, 0, 1, "keep").unwrap();
+    let values = parse_tsv("new\n\\N");
+    let error = stage_preview_paste(&mut edit, &result, &info, &[0, 1], &[1], &values).unwrap_err();
+    assert!(error.contains("NOT NULL"));
+    let mut shown = result.clone();
+    edit.overlay(&mut shown, &info);
+    assert_eq!(shown.rows[0][1], UiCell::Text("keep".into()));
+    assert_eq!(shown.rows[1], result.rows[1]);
+}
 
 fn total_key(
     connection_id: &str,

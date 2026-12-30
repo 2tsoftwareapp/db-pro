@@ -298,19 +298,29 @@ fn write_excel_number(
     column: u16,
     value: &str,
 ) -> Result<(), rust_xlsxwriter::XlsxError> {
-    const EXACT_LIMIT: i64 = 1_i64 << 53;
-    if let Ok(integer) = value.parse::<i64>() {
-        if (-EXACT_LIMIT..=EXACT_LIMIT).contains(&integer) {
-            return worksheet.write_number(row, column, integer as f64).map(|_| ());
-        }
-        return worksheet.write_string(row, column, value).map(|_| ());
-    }
-    if let Ok(number) = value.parse::<f64>() {
-        if number.is_finite() {
-            return worksheet.write_number(row, column, number).map(|_| ());
-        }
+    if let Some(number) = excel_number(value) {
+        return worksheet.write_number(row, column, number).map(|_| ());
     }
     worksheet.write_string(row, column, value).map(|_| ())
+}
+
+fn excel_number(value: &str) -> Option<f64> {
+    let number = value.parse::<f64>().ok()?;
+    if !number.is_finite() || number.is_subnormal() {
+        return None;
+    }
+    // Compare decimal values, never two floats that may have rounded the same way.
+    // Excel preserves at most 15 significant decimal digits on a save.
+    let decimal = if value.contains('.') && !value.contains(['e', 'E']) {
+        value.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        value
+    };
+    let digits = decimal
+        .trim_start_matches(['-', '0', '.'])
+        .bytes()
+        .filter(u8::is_ascii_digit);
+    (digits.count() <= 15 && number.to_string() == decimal).then_some(number)
 }
 
 pub fn unique_column_keys(columns: &[ExportColumn<'_>]) -> Vec<String> {
@@ -402,21 +412,46 @@ pub(super) fn format_cell_copy_field(cell: &ExportCell<'_>) -> String {
     }
 }
 
+/// Escape only literal backslash runs that would otherwise be read as NULL.
+fn clipboard_text(mut value: String) -> String {
+    if parse_clipboard_field(&value) != Some(value.as_str()) {
+        value.insert(0, '\\');
+    }
+    value
+}
+
+/// Decode a grid clipboard field, keeping literal `\N` distinct from SQL NULL.
+pub fn parse_clipboard_field(value: &str) -> Option<&str> {
+    if value == NULL_SENTINEL {
+        None
+    } else if value.starts_with(r"\\") && value.trim_start_matches('\\') == "N" {
+        Some(&value[1..])
+    } else {
+        Some(value)
+    }
+}
+
 /// Format a single cell for clipboard copy (`NULL` -> `\N`, preserving `""`).
 pub fn format_clipboard_cell(cell: &ExportCell<'_>) -> String {
     match cell {
         ExportCell::Null => NULL_SENTINEL.to_owned(),
         ExportCell::Bool(value) => value.to_string(),
         ExportCell::Number(value) | ExportCell::Text(value) | ExportCell::Json(value) | ExportCell::Bytes(value) => {
-            (*value).to_owned()
+            clipboard_text((*value).to_owned())
         }
     }
 }
 
 /// Format a single row as tab-delimited clipboard text.
 pub fn format_clipboard_row(column_count: usize, row: &[ExportCell<'_>]) -> String {
+    if column_count == 1 && matches!(row.first(), Some(ExportCell::Text(""))) {
+        return "\"\"".to_owned();
+    }
     (0..column_count)
-        .map(|idx| format_cell_delimited(row.get(idx).unwrap_or(&ExportCell::Null), '\t'))
+        .map(|idx| match row.get(idx).unwrap_or(&ExportCell::Null) {
+            ExportCell::Null => NULL_SENTINEL.to_owned(),
+            cell => clipboard_text(format_cell_delimited(cell, '\t')),
+        })
         .collect::<Vec<_>>()
         .join("\t")
 }
@@ -436,7 +471,7 @@ pub fn format_clipboard_rows_with_headers<'a, R: AsRef<[ExportCell<'a>]>>(
 ) -> String {
     let header = columns
         .iter()
-        .map(|col| escape_delimited_field(col.name, '\t'))
+        .map(|col| clipboard_text(escape_delimited_field(col.name, '\t')))
         .collect::<Vec<_>>()
         .join("\t");
     let mut lines = Vec::with_capacity(rows.len() + 1);

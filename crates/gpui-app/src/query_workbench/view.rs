@@ -19,6 +19,7 @@ pub(super) use super::results_view::QueryResultTable;
 use super::{
     cell_inspector_view::{export_inspector_bytes_dialog, render_value_inspector_dialog, ValueInspectorEvent},
     driver_type,
+    statement_lens::LENS_GUTTER_WIDTH,
     tab_state::configured_editor_font_size,
     QueryWorkbench,
 };
@@ -461,11 +462,13 @@ impl QueryWorkbench {
 
     fn render_query_editor(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let font_size = configured_editor_font_size(cx);
+        let lenses = self.render_statement_lenses(cx);
         div()
             .relative()
             .flex_shrink_0()
             .w_full()
             .h_full()
+            .when(lenses.is_some(), |panel| panel.pr(LENS_GUTTER_WIDTH))
             .capture_key_down(cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
                 this.handle_editor_capture_key_down(event, window, cx);
             }))
@@ -498,6 +501,6 @@ impl QueryWorkbench {
                     .text_size(px(font_size))
                     .aria_label("SQL query editor"),
             )
-            .children(self.render_statement_lenses(cx))
+            .children(lenses)
     }
 }

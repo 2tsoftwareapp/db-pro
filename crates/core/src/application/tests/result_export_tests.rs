@@ -117,6 +117,41 @@ fn json_export_suffixes_duplicate_columns_and_preserves_large_integers() {
 }
 
 #[test]
+fn excel_preserves_inexact_numbers_as_original_text() {
+    let mut actual = rust_xlsxwriter::Workbook::new();
+    let mut expected = rust_xlsxwriter::Workbook::new();
+    let properties = rust_xlsxwriter::DocProperties::new()
+        .set_creation_datetime(&rust_xlsxwriter::ExcelDateTime::from_ymd(2026, 1, 1).unwrap());
+    actual.set_properties(&properties);
+    expected.set_properties(&properties);
+    let sheet = actual.add_worksheet();
+    let reference = expected.add_worksheet();
+    for (row, value) in [
+        "9007199254740993",
+        "9007199254740993.00",
+        "-9223372036854775809",
+        "123456789012345678901234567890.1234",
+        "0.123456789012345678901",
+        "1.00000000000000001e12",
+        "1e-400",
+        "1e400",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        write_excel_number(sheet, row as u32, 0, value).unwrap();
+        reference.write_string(row as u32, 0, value).unwrap();
+    }
+    for (row, value) in ["42", "-1.25", "0.5000"].into_iter().enumerate() {
+        write_excel_number(sheet, row as u32, 1, value).unwrap();
+        reference
+            .write_number(row as u32, 1, value.parse::<f64>().unwrap())
+            .unwrap();
+    }
+    assert!(actual.save_to_buffer().unwrap() == expected.save_to_buffer().unwrap());
+}
+
+#[test]
 fn excel_export_produces_valid_xlsx_archive() {
     let cols = sample_columns();
     let rows = sample_rows();
@@ -171,9 +206,35 @@ fn sql_insert_quotes_non_finite_numbers() {
 }
 
 #[test]
+fn clipboard_escapes_literal_null_sentinels_only() {
+    let cells = [
+        ExportCell::Null,
+        ExportCell::Text("NULL"),
+        ExportCell::Text(r"\N"),
+        ExportCell::Text(r"\\N"),
+        ExportCell::Text(r"\Notes"),
+    ];
+    assert_eq!(format_clipboard_cell(&cells[2]), r"\\N");
+    let column = ExportColumn {
+        name: r"\N",
+        data_type: "text",
+        nullable: true,
+    };
+    assert_eq!(
+        format_clipboard_rows_with_headers(&[column], &[&cells[..1]]),
+        "\\\\N\n\\N"
+    );
+    assert_eq!(
+        format_clipboard_row(cells.len(), &cells),
+        "\\N\tNULL\t\\\\N\t\\\\\\N\t\\Notes"
+    );
+}
+
+#[test]
 fn clipboard_helpers_preserve_empty_string_and_null_sentinel() {
     assert_eq!(format_clipboard_cell(&ExportCell::Null), "\\N");
     assert_eq!(format_clipboard_cell(&ExportCell::Text("")), "");
+    assert_eq!(format_clipboard_row(1, &[ExportCell::Text("")]), "\"\"");
     assert_eq!(format_clipboard_cell(&ExportCell::Text("hello")), "hello");
 
     let cols = [

@@ -12,6 +12,48 @@ fn bytea_encoding_preserves_postgres_hex_text() {
 // #537: a value the grid cannot hold in full must be recognisable as truncated;
 // otherwise the editor stages the display prefix back over the real value.
 #[test]
+fn clipped_values_visibly_identify_incomplete_clipboard_data() {
+    for cell in [
+        CellValue::Text("x".repeat(MAX_CELL_TEXT_BYTES + 1)),
+        CellValue::Json(serde_json::json!("x".repeat(MAX_CELL_TEXT_BYTES))),
+        CellValue::Bytes(vec![0; MAX_CELL_TEXT_BYTES / 2 + 1]),
+    ] {
+        let mapped = map_cell(cell);
+        assert!(mapped.is_truncated());
+        let (UiCell::Text(raw) | UiCell::Json(raw) | UiCell::Bytes(raw)) = mapped else {
+            panic!("unexpected type")
+        };
+        assert!(raw.starts_with("[TRUNCATED] "));
+        assert!(raw.len() <= MAX_CELL_TEXT_BYTES + 2 + '…'.len_utf8());
+    }
+}
+
+#[test]
+fn display_prefixes_are_rejected_by_typed_and_untyped_writes() {
+    for (cell, kind) in [
+        (
+            CellValue::Text(format!("{}🦀", "a".repeat(MAX_CELL_TEXT_BYTES - 3))),
+            "text",
+        ),
+        (
+            CellValue::Json(serde_json::json!("x".repeat(MAX_CELL_TEXT_BYTES))),
+            "jsonb",
+        ),
+        (CellValue::Bytes(vec![0; MAX_CELL_TEXT_BYTES / 2 + 1]), "bytea"),
+    ] {
+        let mapped = map_cell(cell);
+        assert!(mapped.is_truncated());
+        assert!(ui_cell_to_domain_typed(mapped.clone(), kind).is_none(), "{kind}");
+        assert!(ui_cell_to_domain(mapped).is_none(), "{kind}");
+    }
+    let full = "x".repeat(MAX_CELL_TEXT_BYTES);
+    assert_eq!(
+        ui_cell_to_domain_typed(UiCell::Text(full.clone()), "text"),
+        Some(CellValue::Text(full))
+    );
+}
+
+#[test]
 fn oversized_text_is_marked_as_truncated() {
     let mapped = map_cell(CellValue::Text("x".repeat(70_000)));
 

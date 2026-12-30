@@ -88,22 +88,56 @@ fn quick_open_scope_filters_kinds_including_database_functions_actions_and_text(
 }
 
 #[test]
-fn text_scope_searches_in_memory_cache_entries_only() {
+fn quick_open_tab_results_activate_distinct_ids_for_identical_tabs() {
     let cache = QuickOpenConnectionCache {
-        schema: None,
-        saved_queries: vec![],
-        history: vec![],
-        tabs: vec![(
-            "Query 1".to_owned(),
-            "SELECT * FROM invoices WHERE currency = 'VND';".to_owned(),
-        )],
         workspace_files: vec!["sql/monthly_report.sql".to_owned()],
+        ..Default::default()
+    };
+    let sql = "SELECT * FROM invoices WHERE currency = 'VND';";
+    let tabs = ["query-5", "query-2"].map(|id| (id.to_owned(), "Query 1".to_owned(), sql.to_owned()));
+    let mut candidates = Vec::new();
+    collect_cached_candidates(&cache, "postgres", &mut candidates);
+    collect_tab_candidates(&tabs, &mut candidates);
+    let hits = rank_quick_open_candidates(&candidates, "currency = 'VND'", QuickOpenScope::Text, 10);
+    assert_eq!(hits.len(), 2);
+    let mut ids = hits
+        .iter()
+        .map(|hit| match &hit.action {
+            PaletteAction::ActivateTab(id) => id.as_str(),
+            _ => panic!("selecting a Tab result must reuse its open editor"),
+        })
+        .collect::<Vec<_>>();
+    ids.sort_unstable();
+    assert_eq!(ids, ["query-2", "query-5"]);
+}
+
+#[test]
+fn quick_open_history_results_keep_opening_sql() {
+    let sql = "SELECT 1;";
+    let cache = QuickOpenConnectionCache {
+        history: vec![UiQueryHistoryEntry {
+            id: "history-1".to_owned(),
+            sql: sql.to_owned(),
+            connection_id: None,
+            schema: None,
+            started_at: String::new(),
+            duration_ms: 1,
+            status: db_pro_protocol::UiQueryHistoryStatus::Success,
+            row_count: None,
+            affected_rows: None,
+            error_code: None,
+            error_summary: None,
+            source: None,
+        }],
+        ..Default::default()
     };
     let mut candidates = Vec::new();
     collect_cached_candidates(&cache, "postgres", &mut candidates);
-    let hits = rank_quick_open_candidates(&candidates, "currency = 'VND'", QuickOpenScope::Text, 10);
-    assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].title, "Query 1");
+    assert!(matches!(
+        candidates.as_slice(),
+        [(QuickOpenKind::History, PaletteEntry { action: PaletteAction::OpenSql(query), .. })]
+        if query == sql
+    ));
 }
 
 #[test]

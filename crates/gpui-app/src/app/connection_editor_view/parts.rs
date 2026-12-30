@@ -204,7 +204,7 @@ pub(super) fn button_label(text: &'static str) -> gpui_kit::Div {
 }
 
 /// Small bordered label in an accent colour.
-pub(super) fn badge(text: &'static str, accent: Hsla, cx: &Context<MigrationShell>) -> gpui_kit::Div {
+pub(super) fn badge(text: impl gpui_kit::IntoElement, accent: Hsla, cx: &Context<MigrationShell>) -> gpui_kit::Div {
     div()
         .px_1p5()
         .py_0p5()

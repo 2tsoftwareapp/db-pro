@@ -1,6 +1,21 @@
 use super::*;
 
 #[test]
+fn result_copy_rejects_partial_cells_and_whole_rows() {
+    let full = UiCell::Text("x".repeat(db_pro_protocol::MAX_CELL_TEXT_BYTES));
+    assert!(check_copy_cells([&full, &UiCell::Null]).is_ok());
+    let partial = format!("{}…", "x".repeat(db_pro_protocol::MAX_CELL_TEXT_BYTES));
+    for cell in [
+        UiCell::Text(partial.clone()),
+        UiCell::Json(partial.clone()),
+        UiCell::Bytes(partial),
+    ] {
+        assert!(check_copy_cells([&cell]).is_err());
+        assert!(check_copy_cells([&full, &cell]).is_err());
+    }
+}
+
+#[test]
 fn numeric_columns_align_by_declared_type() {
     for data_type in [
         "INTEGER",

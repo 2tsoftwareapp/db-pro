@@ -46,11 +46,11 @@ pub fn draft_to_domain(
     } else {
         draft.password.clone()
     };
-    // SQLite is file-backed; its port field is meaningless and may be blank.
-    let port = if matches!(
+    let file_backed = matches!(
         driver,
-        db_pro_core::domain::connection::DriverType::SQLite | db_pro_core::domain::connection::DriverType::MongoDb
-    ) {
+        db_pro_core::domain::connection::DriverType::SQLite | db_pro_core::domain::connection::DriverType::DuckDb
+    );
+    let port = if file_backed || draft.driver == UiDriver::MongoDb {
         0
     } else {
         draft.port.parse::<u16>().ok()?
@@ -61,7 +61,7 @@ pub fn draft_to_domain(
         UiSslMode::VerifyCa => db_pro_core::domain::connection::SslMode::VerifyCa,
         UiSslMode::VerifyFull => db_pro_core::domain::connection::SslMode::VerifyFull,
     };
-    let ssh_tunnel = if driver != db_pro_core::domain::connection::DriverType::SQLite && draft.ssh_tunnel_enabled {
+    let ssh_tunnel = if !file_backed && draft.ssh_tunnel_enabled {
         Some(db_pro_core::domain::connection::SshTunnelConfig {
             host: draft.ssh_host.clone(),
             port: draft.ssh_port.parse::<u16>().ok()?,
@@ -120,7 +120,12 @@ pub fn draft_to_domain(
             },
             query_timeout_ms: 30_000,
             max_rows: db_pro_core::domain::connection::PRODUCT_MAX_ROWS,
-            color: None,
+            color: draft.tags.split(',').find_map(|tag| {
+                tag.trim()
+                    .strip_prefix("db-pro:color:")
+                    .filter(|name| matches!(*name, "blue" | "green" | "amber" | "red" | "purple" | "teal"))
+                    .map(str::to_owned)
+            }),
             tags: {
                 let mut tags: Vec<String> = draft
                     .tags
@@ -162,7 +167,7 @@ pub fn draft_to_domain(
             create_if_missing: draft.create_if_missing,
             mongo: mongo_input.map(|(options, _, _)| options),
         },
-        if driver == db_pro_core::domain::connection::DriverType::SQLite {
+        if file_backed {
             String::new()
         } else if draft.auth_kind.eq_ignore_ascii_case("ephemeral_token") {
             // Token is for the current connect attempt only; ConnectionService will not persist it.

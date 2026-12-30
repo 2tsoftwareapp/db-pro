@@ -124,7 +124,11 @@ fn collect_query_and_file_candidates(cache: &QuickOpenConnectionCache, out: &mut
             },
         ));
     }
-    for (title, sql) in &cache.tabs {
+    collect_history_and_file_candidates(cache, out);
+}
+
+pub(super) fn collect_tab_candidates(tabs: &[(String, String, String)], out: &mut Vec<(QuickOpenKind, PaletteEntry)>) {
+    for (id, title, sql) in tabs {
         out.push((
             QuickOpenKind::Tab,
             PaletteEntry {
@@ -133,11 +137,10 @@ fn collect_query_and_file_candidates(cache: &QuickOpenConnectionCache, out: &mut
                 subtitle: format!("Tab · {}", first_line_preview(sql, 56)),
                 preview_detail: collapse_whitespace(sql, 180),
                 shortcut: None,
-                action: PaletteAction::OpenSql(sql.clone()),
+                action: PaletteAction::ActivateTab(id.clone()),
             },
         ));
     }
-    collect_history_and_file_candidates(cache, out);
 }
 
 fn collect_history_and_file_candidates(cache: &QuickOpenConnectionCache, out: &mut Vec<(QuickOpenKind, PaletteEntry)>) {

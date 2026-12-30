@@ -255,3 +255,29 @@ fn an_export_keeps_its_rows_options_and_leave_to_replace() {
     });
     assert!(matches!(stop, Some(RuntimeCommand::CancelOperation { request_id }) if request_id.0 == 9));
 }
+
+#[test]
+fn duckdb_file_draft_accepts_blank_port_and_ignores_network_secrets() {
+    let draft = UiConnectionDraft {
+        driver: UiDriver::DuckDb,
+        database: "local.duckdb".into(),
+        password: "unused".into(),
+        ssh_tunnel_enabled: true,
+        ..Default::default()
+    };
+    let (config, password) = draft_to_domain(draft).expect("DuckDB accepts a file path");
+    assert_eq!(config.port, 0);
+    assert!(config.ssh_tunnel.is_none());
+    assert!(password.is_empty());
+}
+
+#[test]
+fn connection_color_is_mapped_to_profile() {
+    let draft = UiConnectionDraft {
+        driver: UiDriver::Sqlite,
+        tags: "work, db-pro:color:teal".into(),
+        ..Default::default()
+    };
+    let (config, _) = draft_to_domain(draft).unwrap();
+    assert_eq!(config.color.as_deref(), Some("teal"));
+}
