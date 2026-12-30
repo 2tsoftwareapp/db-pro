@@ -102,8 +102,12 @@ pub(crate) fn map_cell(cell: db_pro_core::domain::query::CellValue) -> UiCell {
             } else {
                 value.as_slice()
             };
-            let mut rendered = format!("\\x{}", hex_encode(capped));
-            if capped.len() < value.len() {
+            let is_truncated = capped.len() < value.len();
+            let suffix_len = if is_truncated { '…'.len_utf8() } else { 0 };
+            let mut rendered = String::with_capacity(2 + capped.len() * 2 + suffix_len);
+            rendered.push_str("\\x");
+            write_hex(capped, &mut rendered);
+            if is_truncated {
                 rendered.push('…');
             }
             UiCell::Bytes(rendered)
@@ -353,7 +357,18 @@ pub(crate) fn map_query_result(result: db_pro_core::domain::query::QueryResult) 
 }
 
 pub(crate) fn hex_encode(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    let mut encoded = String::with_capacity(bytes.len().saturating_mul(2));
+    write_hex(bytes, &mut encoded);
+    encoded
+}
+
+fn write_hex(bytes: &[u8], output: &mut String) {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+
+    for &byte in bytes {
+        output.push(char::from(HEX[usize::from(byte >> 4)]));
+        output.push(char::from(HEX[usize::from(byte & 0x0f)]));
+    }
 }
 
 pub(crate) fn query_history_entry(

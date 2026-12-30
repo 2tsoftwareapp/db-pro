@@ -2,6 +2,13 @@
 use super::*;
 use db_pro_core::domain::query::CellValue;
 
+#[test]
+fn bytea_encoding_preserves_postgres_hex_text() {
+    let mapped = map_cell(CellValue::Bytes(vec![0x00, 0x0f, 0x10, 0xab, 0xff]));
+
+    assert_eq!(mapped, UiCell::Bytes("\\x000f10abff".to_owned()));
+}
+
 // #537: a value the grid cannot hold in full must be recognisable as truncated;
 // otherwise the editor stages the display prefix back over the real value.
 #[test]
