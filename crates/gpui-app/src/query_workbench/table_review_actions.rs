@@ -119,6 +119,7 @@ impl QueryWorkbench {
             offset: 0,
             condition: Some(condition),
             sorts: Vec::new(),
+            known_total: None,
         });
         conflict.live = match sent {
             Ok(()) => LiveRow::Loading(request_id),
@@ -162,6 +163,7 @@ impl QueryWorkbench {
         preview.edit.keep_database_values();
         preview.table_state = None;
         if row_is_gone {
+            preview.cached_total = None;
             self.load_table_preview_page();
         }
     }

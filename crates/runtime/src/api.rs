@@ -878,10 +878,20 @@ impl TableDataApi {
         sorts: &[SortClause],
         limit: u64,
         offset: u64,
+        known_total: Option<u64>,
     ) -> Result<(QueryResult, u64), DbErrorDto> {
         let connection_id = parse_connection_id(connection_id)?;
         self.service
-            .fetch_rows_matching(&connection_id, schema, table, condition, sorts, limit, offset)
+            .fetch_rows_matching(
+                &connection_id,
+                schema,
+                table,
+                condition,
+                sorts,
+                limit,
+                offset,
+                known_total,
+            )
             .await
             .map_err(Into::into)
     }

@@ -73,6 +73,7 @@ pub enum RuntimeCommand {
         offset: u64,
         condition: Option<RowCondition>,
         sorts: Vec<SortClause>,
+        known_total: Option<u64>,
     },
     ListSavedQueries {
         request_id: RuntimeRequestId,

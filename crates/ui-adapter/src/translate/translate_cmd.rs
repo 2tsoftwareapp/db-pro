@@ -655,6 +655,7 @@ pub(crate) fn translate_schema_command(command: UiCommand) -> Option<RuntimeComm
             offset,
             condition,
             sorts,
+            known_total,
         } => Some(RuntimeCommand::LoadTableData {
             request_id: runtime_request_id(request_id),
             connection_id,
@@ -664,6 +665,7 @@ pub(crate) fn translate_schema_command(command: UiCommand) -> Option<RuntimeComm
             offset,
             condition: condition.map(map_row_condition),
             sorts: sorts.into_iter().map(map_table_data_sort).collect(),
+            known_total,
         }),
         _ => None,
     }

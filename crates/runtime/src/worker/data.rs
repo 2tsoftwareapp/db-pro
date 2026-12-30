@@ -13,6 +13,7 @@ pub(super) struct LoadTableDataArgs {
     pub(super) offset: u64,
     pub(super) condition: Option<RowCondition>,
     pub(super) sorts: Vec<SortClause>,
+    pub(super) known_total: Option<u64>,
 }
 
 pub(super) struct UpdateTableRowArgs {
@@ -73,6 +74,7 @@ impl Worker {
             offset,
             condition,
             sorts,
+            known_total,
         } = args;
         let event = match self
             .runtime
@@ -85,6 +87,7 @@ impl Worker {
                 &sorts,
                 limit,
                 offset,
+                known_total,
             )
             .await
         {

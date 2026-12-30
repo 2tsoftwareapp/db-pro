@@ -345,6 +345,7 @@ impl Worker {
                 offset,
                 condition,
                 sorts,
+                known_total,
             } => {
                 self.load_table_data(data::LoadTableDataArgs {
                     request_id,
@@ -355,6 +356,7 @@ impl Worker {
                     offset,
                     condition,
                     sorts,
+                    known_total,
                 })
                 .await
             }

@@ -223,7 +223,11 @@ impl QueryWorkbench {
         if preview.edit.is_pending() {
             return;
         }
+        let previous_condition = preview.filter.condition().cloned();
         if preview.filter.apply(cx) {
+            if preview.filter.condition() != previous_condition.as_ref() {
+                preview.cached_total = None;
+            }
             preview.offset = 0;
             self.load_table_preview_page();
         }

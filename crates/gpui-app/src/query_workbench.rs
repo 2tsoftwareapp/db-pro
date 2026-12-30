@@ -442,6 +442,7 @@ impl QueryWorkbench {
         if self.on_routine_debug_event(event) {
             return true;
         }
+        self.forget_table_totals(event);
         if self.on_destroy_event(event) {
             return true;
         }

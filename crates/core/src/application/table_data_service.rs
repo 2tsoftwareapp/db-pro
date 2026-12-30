@@ -138,7 +138,7 @@ impl TableDataService {
         let dialect = self.connector.dialect(&handle)?;
         let select = sql_builder::build_select(dialect.as_ref(), schema, table, filters, sorts, limit, offset)?;
         let count = sql_builder::build_count(dialect.as_ref(), schema, table, filters);
-        self.read_page(&handle, select, count).await
+        self.read_page(&handle, select, count, None).await
     }
 
     /// Reads one page of rows matching a boolean condition, with the total match count.
@@ -153,6 +153,7 @@ impl TableDataService {
         sorts: &[SortClause],
         limit: u64,
         offset: u64,
+        known_total: Option<u64>,
     ) -> Result<(QueryResult, u64), DbError> {
         let handle = self.resolve_handle(connection_id)?;
         let dialect = self.connector.dialect(&handle)?;
@@ -165,7 +166,7 @@ impl TableDataService {
             sql_builder::RowWindow { limit, offset },
         )?;
         let count = sql_builder::build_count_matching(dialect.as_ref(), schema, table, condition)?;
-        self.read_page(&handle, select, count).await
+        self.read_page(&handle, select, count, known_total).await
     }
 
     async fn read_page(
@@ -173,13 +174,18 @@ impl TableDataService {
         handle: &crate::domain::connection::ConnectionHandle,
         (select_sql, select_params): (String, Vec<QueryParam>),
         (count_sql, count_params): (String, Vec<QueryParam>),
+        known_total: Option<u64>,
     ) -> Result<(QueryResult, u64), DbError> {
-        let count_result = self.connector.query(handle, &count_sql, &count_params).await?;
-        count_result.validate().map_err(DbError::QueryFailed)?;
+        let total_count = if let Some(total_count) = known_total {
+            total_count
+        } else {
+            let count_result = self.connector.query(handle, &count_sql, &count_params).await?;
+            count_result.validate().map_err(DbError::QueryFailed)?;
+            parse_total_count(&count_result)?
+        };
         let data_result = self.connector.query(handle, &select_sql, &select_params).await?;
         data_result.validate().map_err(DbError::QueryFailed)?;
 
-        let total_count = parse_total_count(&count_result)?;
         Ok((data_result, total_count))
     }
 

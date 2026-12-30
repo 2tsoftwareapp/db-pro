@@ -57,6 +57,9 @@ pub(super) struct TableDataPreview {
     pub(super) schema: String,
     pub(super) table: String,
     pub(super) request_id: Option<RequestId>,
+    request_total_key: Option<TableDataTotalKey>,
+    request_known_total: Option<u64>,
+    pub(super) cached_total: Option<(TableDataTotalKey, u64)>,
     pub(super) result: Option<UiQueryResult>,
     pub(super) total_rows: u64,
     pub(super) offset: u64,
@@ -88,6 +91,18 @@ pub(super) struct TableDataPreview {
     filter_columns_stale: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct TableDataTotalKey {
+    connection_id: String,
+    schema: String,
+    table: String,
+    condition: Option<db_pro_protocol::UiRowCondition>,
+}
+
+fn reusable_table_total(cached: Option<&(TableDataTotalKey, u64)>, requested: &TableDataTotalKey) -> Option<u64> {
+    cached.filter(|(key, _)| key == requested).map(|(_, total)| *total)
+}
+
 impl TableDataPreview {
     fn new(
         schema: String,
@@ -108,6 +123,9 @@ impl TableDataPreview {
             schema,
             table,
             request_id: None,
+            request_total_key: None,
+            request_known_total: None,
+            cached_total: None,
             result: None,
             total_rows: 0,
             offset: 0,
@@ -300,6 +318,9 @@ impl QueryWorkbench {
         {
             return;
         }
+        if let Some(preview) = &mut self.table_preview {
+            preview.cached_total = None;
+        }
         self.load_table_preview_info();
         self.load_table_preview_page();
     }
@@ -473,6 +494,14 @@ impl QueryWorkbench {
         }
         preview.edit.close_delete_confirmation();
         let request_id = self.bridge.next_request_id();
+        let condition = preview.filter.condition().cloned();
+        let total_key = TableDataTotalKey {
+            connection_id: self.connection.id.clone(),
+            schema: preview.schema.clone(),
+            table: preview.table.clone(),
+            condition: condition.clone(),
+        };
+        let known_total = reusable_table_total(preview.cached_total.as_ref(), &total_key);
         let command = UiCommand::LoadTableData {
             request_id,
             connection_id: self.connection.id.clone(),
@@ -480,8 +509,9 @@ impl QueryWorkbench {
             table: preview.table.clone(),
             limit: preview.page_size,
             offset: preview.offset,
-            condition: preview.filter.condition().cloned(),
+            condition,
             sorts: preview.filter.load_order(),
+            known_total,
         };
         preview.error = None;
         preview.result = None;
@@ -491,9 +521,16 @@ impl QueryWorkbench {
         preview.edit.reset_selection();
         preview.selection.clear();
         match self.bridge.send(command) {
-            Ok(()) => preview.request_id = Some(request_id),
+            Ok(()) => {
+                preview.request_id = Some(request_id);
+                preview.request_total_key = Some(total_key);
+                preview.request_known_total = known_total;
+            }
             Err(_) => {
                 preview.request_id = None;
+                preview.request_total_key = None;
+                preview.request_known_total = None;
+                preview.cached_total = None;
                 preview.error = Some("Runtime command channel is closed".to_owned());
             }
         }
@@ -539,7 +576,18 @@ impl QueryWorkbench {
                     result,
                     total_rows,
                 } if preview.request_id == Some(*request_id) => {
-                    reload_clamped_page = apply_table_data_loaded(preview, result, *total_rows);
+                    let retry_with_count =
+                        result.rows.is_empty() && preview.offset > 0 && preview.request_known_total.is_some();
+                    let total_key = preview.request_total_key.take();
+                    preview.request_known_total = None;
+                    if retry_with_count {
+                        preview.request_id = None;
+                        preview.cached_total = None;
+                        reload_clamped_page = true;
+                    } else {
+                        reload_clamped_page = apply_table_data_loaded(preview, result, *total_rows);
+                        preview.cached_total = total_key.map(|key| (key, *total_rows));
+                    }
                     true
                 }
                 _ if preview.ddl.on_event(event) => true,
@@ -550,6 +598,9 @@ impl QueryWorkbench {
                 }
                 UiEvent::QueryFailed { request_id, message } if preview.request_id == Some(*request_id) => {
                     preview.request_id = None;
+                    preview.request_total_key = None;
+                    preview.request_known_total = None;
+                    preview.cached_total = None;
                     preview.error = Some(message.clone());
                     true
                 }
@@ -560,6 +611,23 @@ impl QueryWorkbench {
             self.load_table_preview_page();
         }
         handled
+    }
+
+    /// A statement run from anywhere may have added or removed rows, so no open table may keep
+    /// reusing its total.
+    pub(super) fn forget_table_totals(&mut self, event: &UiEvent) {
+        if !matches!(
+            event,
+            UiEvent::QueryCompleted { .. }
+                | UiEvent::QueryMultiCompleted { .. }
+                | UiEvent::QueryFailedDetailed { .. }
+                | UiEvent::QueryCancelled { .. }
+        ) {
+            return;
+        }
+        for preview in self.table_preview.iter_mut().chain(self.parked_previews.iter_mut()) {
+            preview.cached_total = None;
+        }
     }
 
     fn handle_table_changes_applied(&mut self, event: &UiEvent) -> bool {
@@ -575,6 +643,7 @@ impl QueryWorkbench {
         let sent = preview.edit.staged_summary();
         let table = format!("{}.{}", preview.schema, preview.table);
         preview.edit.clear();
+        preview.cached_total = None;
         preview.table_state = None;
         preview.profile_table = None;
         self.push_toast(FeedbackLevel::Success, "Changes saved", format!("{sent} in {table}."));
@@ -602,6 +671,7 @@ impl QueryWorkbench {
         }
         preview.edit.apply_request = None;
         preview.edit.outcome_unknown = !rolled_back;
+        preview.cached_total = None;
         preview.edit.refreshed_after_unknown = false;
         let conflicts = *rolled_back && code == "CONFLICT" && preview.edit.mark_conflict(*statement_index);
         preview.edit.error = match (conflicts, *rolled_back) {

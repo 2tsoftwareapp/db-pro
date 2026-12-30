@@ -82,6 +82,7 @@ pub enum UiCommand {
         offset: u64,
         condition: Option<UiRowCondition>,
         sorts: Vec<UiTableDataSort>,
+        known_total: Option<u64>,
     },
     ApplyTableChanges {
         request_id: RequestId,
