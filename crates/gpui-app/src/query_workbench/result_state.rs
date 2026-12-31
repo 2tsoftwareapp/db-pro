@@ -1,4 +1,8 @@
-use db_pro_core::domain::{connection::DriverType, safety::split_statements_for_driver};
+use db_pro_core::domain::{
+    connection::DriverType,
+    safety::split_statements_for_driver,
+    sql_syntax::{tokenize_sql, SqlSyntaxDialect, SqlTokenKind},
+};
 use db_pro_protocol::{UiQueryExecutionOutput, UiStatementOutput};
 
 use super::statement_sections::{executed_statements, format_elapsed};
@@ -49,7 +53,7 @@ impl QueryMessage {
         let section = self.section.map(|number| format!("§{number} ")).unwrap_or_default();
         let subject = format!("{section}{}", self.statement);
         match &self.error {
-            Some(error) => format!("{subject} failed: {error}"),
+            Some(error) => format!("{subject} failed: {}", super::query_failure::server_message(error)),
             None => {
                 let rows = self
                     .row_summary
@@ -103,12 +107,8 @@ pub(super) fn statement_summary(sql: &str) -> String {
         Some(table) => format!("{} {table}", verb.to_ascii_uppercase()),
         None => verb.to_ascii_uppercase(),
     };
-    let mut end = label.len().min(28);
-    while !label.is_char_boundary(end) {
-        end -= 1;
-    }
-    if end < label.len() {
-        format!("{}…", &label[..end.saturating_sub(1)])
+    if label.chars().nth(28).is_some() {
+        label.chars().take(27).chain(['…']).collect()
     } else {
         label
     }
@@ -172,6 +172,65 @@ fn message_for_statement(
         server_messages: statement.message.iter().cloned().collect(),
         error,
     }
+}
+
+/// Only an outer source can name the result. In particular, skip FROM inside CTEs,
+/// scalar subqueries, strings and comments, and don't label a derived table by its alias.
+pub(super) fn result_name(sql: &str, driver: DriverType) -> Option<String> {
+    let words = outer_words(sql, driver)?;
+    let verb = words.iter().position(|word| {
+        matches!(
+            word.to_ascii_uppercase().as_str(),
+            "SELECT" | "INSERT" | "UPDATE" | "DELETE"
+        )
+    })?;
+    let source = source_index(&words, verb)?;
+    let table = *words.get(source)?;
+    let is_call = words.get(source + 1) == Some(&"(") && !words[verb].eq_ignore_ascii_case("insert");
+    if table == "(" || is_call {
+        return None;
+    }
+    let name = table.trim_matches(['"', '`', '[', ']']);
+    if !name.starts_with(|first: char| first.is_alphabetic() || first == '_') {
+        return None;
+    }
+    let joined = words[source + 1..].iter().any(|word| word.eq_ignore_ascii_case("join"));
+    Some(if joined { format!("{name} (+)") } else { name.to_owned() })
+}
+
+/// The tokens outside every parenthesis, plus the parentheses that open and close them.
+fn outer_words(sql: &str, driver: DriverType) -> Option<Vec<&str>> {
+    let mut depth = 0usize;
+    let mut words = Vec::new();
+    for token in tokenize_sql(sql, SqlSyntaxDialect::from_driver(driver)) {
+        if matches!(token.kind, SqlTokenKind::Comment | SqlTokenKind::Whitespace) {
+            continue;
+        }
+        let word = &sql[token.range.0..token.range.1];
+        if depth == 0 {
+            words.push(word);
+        }
+        match word {
+            "(" => depth += 1,
+            ")" => depth = depth.checked_sub(1)?,
+            _ => {}
+        }
+    }
+    Some(words)
+}
+
+/// Position of the table name the statement reads or writes, past any schema prefix.
+fn source_index(words: &[&str], verb: usize) -> Option<usize> {
+    let after = |keyword: &str| Some(words.iter().position(|word| word.eq_ignore_ascii_case(keyword))? + 1);
+    let mut source = match words[verb].to_ascii_uppercase().as_str() {
+        "UPDATE" => verb + 1,
+        "INSERT" => after("into")?,
+        _ => after("from")?,
+    };
+    while words.get(source + 1) == Some(&".") {
+        source += 2;
+    }
+    Some(source)
 }
 
 pub(super) fn result_tab_label(sql: &str, statement: &UiStatementOutput) -> String {

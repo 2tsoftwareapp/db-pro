@@ -1,9 +1,48 @@
 use db_pro_protocol::{UiConnectionDraft, UiDriver, UiSslMode};
 
 use super::{
-    apply_parsed_uri_to_draft, clamp_catalog_cursor, default_port_for_driver, format_connection_url_preview,
-    parse_connection_uri,
+    apply_parsed_uri_to_draft, clamp_catalog_cursor, default_port_for_driver, driver_category_changed,
+    format_connection_url_preview, parse_connection_uri, ConnectionColorTag, FieldKey,
 };
+
+#[test]
+fn switching_driver_categories_clears_database_but_same_category_keeps_it() {
+    for server in [
+        UiDriver::Postgres,
+        UiDriver::Mysql,
+        UiDriver::SqlServer,
+        UiDriver::Oracle,
+        UiDriver::MongoDb,
+    ] {
+        assert!(driver_category_changed(server, UiDriver::Sqlite));
+        assert!(driver_category_changed(UiDriver::DuckDb, server));
+        assert!(!driver_category_changed(UiDriver::Postgres, server));
+        assert!(!driver_category_changed(server, server));
+    }
+    assert!(!driver_category_changed(UiDriver::Sqlite, UiDriver::DuckDb));
+    assert!(!driver_category_changed(UiDriver::DuckDb, UiDriver::Sqlite));
+    assert!(!driver_category_changed(UiDriver::Sqlite, UiDriver::Sqlite));
+    assert!(!driver_category_changed(UiDriver::DuckDb, UiDriver::DuckDb));
+}
+
+#[test]
+fn only_password_hint_depends_on_editing_a_saved_connection() {
+    assert_eq!(FieldKey::Password.placeholder(false), "Password");
+    assert_eq!(FieldKey::Password.placeholder(true), "Unchanged if blank");
+    for key in FieldKey::ALL {
+        if key != FieldKey::Password {
+            assert_eq!(key.placeholder(false), key.placeholder(true));
+        }
+    }
+}
+
+#[test]
+fn swatch_labels_include_the_clear_choice() {
+    assert_eq!(
+        ConnectionColorTag::ALL.map(ConnectionColorTag::label),
+        ["No colour", "Blue", "Green", "Amber", "Red", "Purple", "Teal"]
+    );
+}
 
 #[test]
 fn catalog_cursor_moves_within_bounds_and_saturates() {

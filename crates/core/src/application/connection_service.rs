@@ -11,6 +11,8 @@ use super::registry::{ConnectionRegistry, RegisterResult};
 mod connection_update;
 
 const CLOSE_LOST_SESSION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+const DATABASE_PASSWORD_REQUIRED: &str =
+    "Database password is required. Choose \"No password\" if the server does not ask for one.";
 
 tokio::task_local! {
     static CONNECTING_ID: ConnectionId;
@@ -75,6 +77,9 @@ impl ConnectionService {
     }
 
     fn requires_database_secret(config: &ConnectionConfig) -> bool {
+        if uses_no_password(config) {
+            return false;
+        }
         if config.driver == DriverType::MongoDb {
             return !config.username.is_empty();
         }
@@ -109,9 +114,7 @@ impl ConnectionService {
 
         let needs_password = Self::requires_database_secret(&config);
         if needs_password && password.is_empty() {
-            return Err(DbError::AuthFailed(
-                "database password is required for this connection".into(),
-            ));
+            return Err(DbError::AuthFailed(DATABASE_PASSWORD_REQUIRED.into()));
         }
 
         let ssh_password = config
@@ -132,9 +135,7 @@ impl ConnectionService {
         let ssh_key = Self::ssh_secret_key(&connection.id);
         if let Some(ssh_password) = ssh_password.as_deref() {
             if let Err(error) = self.secrets.store_secret(&ssh_key, ssh_password).await {
-                if let Err(cleanup_error) = self.secrets.delete_secret(&key).await {
-                    tracing::error!("failed to clean up database secret after SSH secret failure: {cleanup_error}");
-                }
+                self.remove_created_secret(&key, database_secret_stored).await;
                 return Err(error);
             }
         }
@@ -143,16 +144,8 @@ impl ConnectionService {
         }
 
         if let Err(e) = self.repo.save(&connection).await {
-            if database_secret_stored {
-                if let Err(cleanup_err) = self.secrets.delete_secret(&key).await {
-                    tracing::error!("failed to clean up orphan secret after repo save failure: {cleanup_err}");
-                }
-            }
-            if ssh_password.is_some() {
-                if let Err(cleanup_err) = self.secrets.delete_secret(&ssh_key).await {
-                    tracing::error!("failed to clean up orphan SSH secret after repo save failure: {cleanup_err}");
-                }
-            }
+            self.remove_created_secret(&key, database_secret_stored).await;
+            self.remove_created_secret(&ssh_key, ssh_password.is_some()).await;
             return Err(e);
         }
 
@@ -160,6 +153,18 @@ impl ConnectionService {
             session_passwords.insert(connection.id, password.to_owned());
         }
         Ok(connection)
+    }
+
+    async fn remove_created_secret(&self, key: &str, stored: bool) {
+        if stored {
+            if let Err(error) = self.secrets.delete_secret(key).await {
+                tracing::error!(
+                    secret_key = %key,
+                    %error,
+                    "failed to clean up secret after connection creation failed"
+                );
+            }
+        }
     }
 
     /// Saves a connection whose password the user has yet to enter, as a profile import does.
@@ -443,9 +448,11 @@ impl ConnectionService {
 
     pub async fn test_connectivity(&self, config: &ConnectionConfig, password: &str) -> Result<(), DbError> {
         validate_config(config)?;
-        self.connector
-            .test_connection(config, password_for_driver(config, password))
-            .await
+        let password = password_for_driver(config, password);
+        if Self::requires_database_secret(config) && password.is_empty() {
+            return Err(DbError::AuthFailed(DATABASE_PASSWORD_REQUIRED.into()));
+        }
+        self.connector.test_connection(config, password).await
     }
 
     pub async fn test_connectivity_with_secret(
@@ -481,11 +488,17 @@ pub(super) fn normalize_password(password: &str) -> &str {
 }
 
 pub(super) fn password_for_driver<'a>(config: &ConnectionConfig, password: &'a str) -> &'a str {
-    if config.driver == DriverType::MongoDb {
+    if uses_no_password(config) {
+        ""
+    } else if config.driver == DriverType::MongoDb {
         password
     } else {
         normalize_password(password)
     }
+}
+
+fn uses_no_password(config: &ConnectionConfig) -> bool {
+    config.tags.iter().any(|tag| tag.eq_ignore_ascii_case("auth:none"))
 }
 
 fn validate_config(config: &ConnectionConfig) -> Result<(), DbError> {

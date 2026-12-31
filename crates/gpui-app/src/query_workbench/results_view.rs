@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use db_pro_design_tokens as scale;
 use db_pro_protocol::{UiCell, UiExportSource, UiQueryExecutionOutput, UiQueryResult, UiStatementOutput};
 use gpui_kit::{
     assets::IconName as LucideIcon,
@@ -10,12 +11,12 @@ use gpui_kit::{
         label::Label,
         table::{Column, ColumnSort, DataTable, TableDelegate, TableEvent, TableState},
         tag::Tag,
-        ActiveTheme as _, Disableable as _, Icon, Sizable as _,
+        ActiveTheme as _, Disableable as _, Sizable as _,
     },
     div,
     gpui::prelude::FluentBuilder as _,
-    AnyElement, App, AppContext as _, Context, Div, Focusable as _, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Stateful, Styled as _, TextAlign, Window,
+    px, AnyElement, App, AppContext as _, Context, Div, Focusable as _, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Pixels, Stateful, Styled as _, TextAlign, Window,
 };
 
 use super::{
@@ -27,6 +28,7 @@ use super::{
     result_pager::ResultPages,
     result_sort::sorted_order,
     row_selection::{RowClick, RowSelection},
+    table_data_table::{fitted_widths, GRID_HEADER_HEIGHT, GRID_ROW_HEIGHT},
     QueryWorkbench,
 };
 use crate::app::{notifications::FeedbackLevel, tokens};
@@ -53,6 +55,9 @@ impl QueryWorkbench {
         let page = self.active_tab_mut().pending_result_page.take();
         let table = cx.new(|cx| {
             let mut delegate = QueryResultTable::new(output, result_index);
+            if let Some(saved) = self.active_tab().result_widths.get(&result_index) {
+                delegate.restore_widths(saved);
+            }
             delegate.set_filter(&filter_text);
             delegate.set_row_limit(page_size);
             if let Some(page) = page {
@@ -61,10 +66,18 @@ impl QueryWorkbench {
             TableState::new(delegate, window, cx)
                 .cell_selectable(true)
                 .row_header(false)
+                .row_selectable(false)
                 .col_resizable(true)
         });
         let tab_id = self.active_tab().id.clone();
-        let sub = cx.subscribe_in(&table, window, move |this, _, event: &TableEvent, window, cx| {
+        let sub = cx.subscribe_in(&table, window, move |this, table, event: &TableEvent, window, cx| {
+            if let TableEvent::ColumnWidthsChanged(widths) = event {
+                if let Some(index) = this.tab_index(&tab_id) {
+                    let saved = this.tabs[index].result_widths.entry(result_index).or_default();
+                    table.update(cx, |table, _| table.delegate_mut().save_widths(widths, saved));
+                }
+                return;
+            }
             this.handle_result_table_event(&tab_id, event, window, cx);
         });
         let tab = self.active_tab_mut();
@@ -502,11 +515,13 @@ impl QueryWorkbench {
                 return self.render_result_chart_panel(result, window, cx);
             }
             if let Some(table) = &self.active_tab().result_table {
-                let grid = div()
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .child(DataTable::new(table).stripe(true).bordered(false));
+                let grid = div().flex_1().min_w_0().min_h_0().child(
+                    DataTable::new(table)
+                        .with_size(px(GRID_ROW_HEIGHT))
+                        .header_row_height(px(GRID_HEADER_HEIGHT))
+                        .stripe(true)
+                        .bordered(false),
+                );
                 let drawer = self.render_result_record_drawer(table, cx);
                 return div()
                     .flex()
@@ -572,7 +587,10 @@ impl QueryWorkbench {
     }
 }
 
+pub(super) type ManualWidths = std::collections::HashMap<usize, (String, Pixels)>;
+
 pub(super) struct QueryResultTable {
+    widths: Vec<Pixels>,
     output: Rc<UiQueryExecutionOutput>,
     result_index: usize,
     order: Option<Vec<usize>>,
@@ -585,7 +603,14 @@ pub(super) struct QueryResultTable {
 
 impl QueryResultTable {
     pub(super) fn new(output: Rc<UiQueryExecutionOutput>, result_index: usize) -> Self {
+        let widths = output
+            .statements
+            .get(result_index)
+            .and_then(|statement| statement.result_set.as_ref())
+            .map(|result| fitted_widths(result).collect())
+            .unwrap_or_default();
         Self {
+            widths,
             output,
             result_index,
             order: None,
@@ -594,6 +619,35 @@ impl QueryResultTable {
             visible_indices: None,
             pages: ResultPages::new(None),
             selection: RowSelection::default(),
+        }
+    }
+
+    fn restore_widths(&mut self, saved: &ManualWidths) {
+        for (&index, (name, width)) in saved {
+            if self
+                .result()
+                .and_then(|result| result.columns.get(index))
+                .is_some_and(|column| column.name == *name)
+            {
+                self.widths[index] = *width;
+            }
+        }
+    }
+
+    fn save_widths(&mut self, widths: &[Pixels], saved: &mut ManualWidths) {
+        for (index, &width) in widths
+            .iter()
+            .skip(ROW_NUMBER_COLUMNS)
+            .take(self.widths.len())
+            .enumerate()
+        {
+            if self.widths[index] != width {
+                let Some(column) = self.result().and_then(|result| result.columns.get(index)) else {
+                    continue;
+                };
+                saved.insert(index, (column.name.clone(), width));
+                self.widths[index] = width;
+            }
         }
     }
 
@@ -763,9 +817,18 @@ impl TableDelegate for QueryResultTable {
 
     fn column(&self, col_ix: usize, _: &App) -> Column {
         let Some(data_ix) = col_ix.checked_sub(ROW_NUMBER_COLUMNS) else {
+            let digits = self
+                .total_rows_count()
+                .unwrap_or_default()
+                .checked_ilog10()
+                .unwrap_or_default()
+                + 1;
+            let width = px(2. * scale::SPACE_SM + digits.max(3) as f32 * scale::GRID_HEADER_CHAR_WIDTH)
+                .min(tokens::query_row_number_width());
             return Column::new("row-number", "#")
-                .width(tokens::query_row_number_width())
-                .min_width(tokens::query_row_number_width())
+                .width(width)
+                .min_width(width)
+                .p_0()
                 .fixed_left()
                 .resizable(false)
                 .movable(false);
@@ -773,14 +836,18 @@ impl TableDelegate for QueryResultTable {
         let Some(column) = self.result().and_then(|result| result.columns.get(data_ix)) else {
             return Column::new(format!("column-{data_ix}"), "Column");
         };
-        let data_type = column.data_type.clone();
-        let numeric = is_numeric_column(&data_type);
-        let mut column = Column::new(format!("column-{data_ix}"), column.name.clone());
-        column.width = if is_temporal_column(&data_type) {
-            tokens::query_temporal_column_width()
-        } else {
-            tokens::query_column_width()
-        };
+        let width = self.widths.get(data_ix).copied().unwrap_or_else(|| {
+            if is_temporal_column(&column.data_type) {
+                tokens::query_temporal_column_width()
+            } else {
+                tokens::query_column_width()
+            }
+        });
+        let numeric = is_numeric_column(&column.data_type);
+        let mut column = Column::new(format!("column-{data_ix}"), column.name.clone())
+            .width(width)
+            .min_width(px(scale::GRID_HEADER_PADDING))
+            .p_0();
         if numeric {
             column.align = TextAlign::Right;
         }
@@ -797,38 +864,41 @@ impl TableDelegate for QueryResultTable {
     }
 
     fn render_th(&mut self, col_ix: usize, _: &mut Window, cx: &mut Context<TableState<Self>>) -> impl IntoElement {
-        let header = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .w_full()
-            .min_w_0()
-            .gap_2()
-            .text_size(tokens::text_caption());
+        let header = div().flex().size_full().min_w_0().text_size(tokens::text_caption());
         let column = col_ix
             .checked_sub(ROW_NUMBER_COLUMNS)
             .and_then(|data_ix| self.result()?.columns.get(data_ix));
         let Some(column) = column else {
-            return header.justify_end().text_color(cx.theme().muted_foreground).child("#");
+            return header
+                .items_center()
+                .pr_2()
+                .justify_end()
+                .text_color(cx.theme().muted_foreground)
+                .child("#");
         };
+        let numeric = is_numeric_column(&column.data_type);
         header
+            .pl_1p5()
+            .flex_col()
+            .justify_center()
+            .when(numeric, |header| header.items_end())
+            .when(!numeric, |header| header.items_start())
             .child(
                 div()
-                    .min_w_0()
+                    .max_w_full()
                     .truncate()
+                    .text_size(tokens::text_ui())
                     .text_color(cx.theme().foreground)
                     .font_weight(FontWeight::MEDIUM)
                     .child(column.name.clone()),
             )
             .child(
                 div()
-                    .flex_shrink_0()
+                    .max_w_full()
+                    .truncate()
+                    .text_size(tokens::text_badge())
                     .font_family(cx.theme().mono_font_family.clone())
-                    .text_color(if is_temporal_column(&column.data_type) {
-                        cx.theme().cyan
-                    } else {
-                        cx.theme().muted_foreground
-                    })
+                    .text_color(cx.theme().muted_foreground)
                     .child(column.data_type.to_ascii_lowercase()),
             )
     }
@@ -906,12 +976,11 @@ impl QueryResultTable {
     }
 }
 
-/// Row number with the eye that opens the record beside the grid.
 fn render_row_number(number: usize, selected: bool, cx: &App) -> AnyElement {
     div()
         .flex()
         .items_center()
-        .justify_between()
+        .justify_end()
         .size_full()
         .px_2()
         .text_size(tokens::text_caption())
@@ -922,7 +991,6 @@ fn render_row_number(number: usize, selected: bool, cx: &App) -> AnyElement {
             cx.theme().muted_foreground
         })
         .when(selected, |cell| cell.border_l_2().border_color(cx.theme().blue))
-        .child(Icon::new(LucideIcon::Eye).xsmall())
         .child(number.to_string())
         .into_any_element()
 }
@@ -1040,10 +1108,10 @@ pub(super) fn statement_has_output(statement: &UiStatementOutput) -> bool {
 }
 
 fn statement_summary(statement: &UiStatementOutput) -> String {
-    if let Some(result) = &statement.result_set {
-        format!("{} row(s) · {} ms", result.row_count, result.duration_ms)
-    } else if let Some(rows) = statement.affected_rows {
-        format!("{rows} row(s) affected · {} ms", statement.duration_ms)
+    if statement.result_set.is_some() {
+        "Loading result…".to_owned()
+    } else if statement.affected_rows.is_some() {
+        "Statement completed".to_owned()
     } else if statement.error.is_some() {
         format!("Statement {} failed", statement.statement_index + 1)
     } else {

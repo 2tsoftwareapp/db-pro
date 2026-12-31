@@ -270,6 +270,7 @@ pub(super) fn render_sidebar_table_row(state: TableRowState<'_>, cx: &mut Contex
         colors.primary.opacity(0.22),
         colors.foreground,
     );
+    let toggle = cursor.clone();
     let count_color = if row.active {
         object_kind_color(ObjectKindToken::Table, cx.theme())
     } else {
@@ -293,6 +294,18 @@ pub(super) fn render_sidebar_table_row(state: TableRowState<'_>, cx: &mut Contex
         let click = (event.modifiers(), event.click_count());
         this.click_sidebar_table(&click_key, (&schema, &name), click, window, cx);
     }))
+    .child(
+        Button::new(format!("sidebar-table-toggle-{key}"))
+            .ghost()
+            .xsmall()
+            .icon(chevron(row.open, cx))
+            .accessibility_label(if row.open { "Collapse table" } else { "Expand table" })
+            .aria_expanded(row.open)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.toggle_sidebar_node(&toggle, cx);
+            })),
+    )
     .child(kind_icon(object_icon(ObjectKind::Tables), ObjectKindToken::Table, cx))
     .child(
         div()
@@ -309,10 +322,18 @@ pub(super) fn render_sidebar_table_row(state: TableRowState<'_>, cx: &mut Contex
 }
 
 fn table_count(table: &UiTableSummary, mode: SidebarObjectInfoMode) -> Option<String> {
-    match (mode, table.row_count) {
-        (SidebarObjectInfoMode::Hidden, _) => None,
-        (SidebarObjectInfoMode::RowCount, Some(count)) => Some(compact_count(count)),
-        _ => Some(format!("{} cols", table.columns.len())),
+    match mode {
+        SidebarObjectInfoMode::Hidden => None,
+        SidebarObjectInfoMode::RowCount => table.row_count.map(compact_count),
+        SidebarObjectInfoMode::ColumnCount => Some(format!("{} cols", table.columns.len())),
+    }
+}
+
+fn column_type_label(column: &UiSchemaColumn) -> String {
+    if column.nullable && !column.is_primary_key {
+        format!("{}?", column.data_type)
+    } else {
+        column.data_type.clone()
     }
 }
 
@@ -337,12 +358,6 @@ pub(super) fn render_sidebar_column_row(state: ColumnRowState<'_>, cx: &mut Cont
     let column = state.column;
     let colors = cx.theme().colors;
     let badges = column_badges(column, state.is_fk);
-    let nullable = badges.contains(&ColumnBadge::Nullable);
-    let data_type = if nullable {
-        format!("{}?", column.data_type)
-    } else {
-        column.data_type.clone()
-    };
     let element = tree_row(
         format!("sidebar-col-{}-{}", state.table_key, column.name),
         state.row.active,
@@ -363,13 +378,17 @@ pub(super) fn render_sidebar_column_row(state: ColumnRowState<'_>, cx: &mut Cont
                 colors.foreground,
             )),
     )
-    .child(trailing(data_type, colors.muted_foreground, cx));
+    .child(trailing(column_type_label(column), colors.muted_foreground, cx));
     let cursor = SidebarCursor::Column {
         table_id: state.table_key.to_owned(),
         column_index: state.index,
     };
     object_row(element, cursor, cx)
 }
+
+#[cfg(test)]
+#[path = "tests/sidebar_rows_tests.rs"]
+mod tests;
 
 /// Key for a primary key, link for a foreign key, and a plain dot otherwise.
 fn column_icon(badges: &[ColumnBadge], cx: &Context<QueryWorkbench>) -> AnyElement {

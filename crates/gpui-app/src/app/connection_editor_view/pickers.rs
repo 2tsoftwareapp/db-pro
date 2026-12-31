@@ -3,16 +3,24 @@
 use crate::app::tokens;
 use crate::app::MigrationShell;
 use crate::connection_editor::{ConnectionColorTag, ConnectionEditor};
-use gpui_kit::component::{checkbox::Checkbox, ActiveTheme as _};
+use gpui_kit::component::{checkbox::Checkbox, tooltip::Tooltip, ActiveTheme as _};
 use gpui_kit::{
-    div, AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    accesskit::Role, div, AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _,
 };
 
 impl MigrationShell {
     pub(super) fn render_color_tag_picker(&self, editor: &ConnectionEditor, cx: &mut Context<Self>) -> AnyElement {
-        let mut row = div().flex().items_center().gap_1().h_9();
+        let mut row = div()
+            .id("connection-colour")
+            .role(Role::ListBox)
+            .aria_label("Connection colour")
+            .flex()
+            .items_center()
+            .gap_1()
+            .h_9();
         for tag in ConnectionColorTag::ALL {
+            let label = tag.label();
             let selected = editor.color_tag == tag;
             let fill = tag.swatch_color(cx.theme()).unwrap_or(cx.theme().secondary);
             let ring = if selected {
@@ -23,6 +31,10 @@ impl MigrationShell {
             row = row.child(
                 div()
                     .id(format!("ds-color-tag-{tag:?}"))
+                    .role(Role::ListBoxOption)
+                    .aria_label(label)
+                    .aria_selected(selected)
+                    .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
                     .size_4()
                     .rounded_full()
                     .bg(fill)

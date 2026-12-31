@@ -30,7 +30,7 @@ pub(crate) struct StatusBarSnapshot {
     pub(crate) is_running: bool,
     pub(crate) is_restoring: bool,
     pub(crate) last_feedback: Option<(FeedbackLevel, String)>,
-    pub(crate) query_summary: Option<String>,
+    pub(crate) context_summary: Option<String>,
     pub(crate) cursor_position: Option<(usize, usize)>,
     /// `§n` of the statement under the cursor, when the script has several.
     pub(crate) cursor_statement: Option<usize>,
@@ -59,13 +59,8 @@ impl MigrationShell {
             .then(|| query.schema_status_summary(cx))
             .flatten();
         let export_summary = on_query.then(|| query.export_status_summary(cx)).flatten();
-        let query_summary = if let Some(summary) = export_summary.or(subview_summary) {
-            Some(summary)
-        } else if on_sql_editor {
-            self.last_query_summaries.get(&workspace.connection.id).cloned()
-        } else {
-            None
-        };
+        // Query rows and time are not repeated here: the result tab and statement lens show them.
+        let context_summary = export_summary.or(subview_summary);
 
         Some(StatusBarSnapshot {
             connection_name: workspace.connection.name.clone(),
@@ -77,7 +72,7 @@ impl MigrationShell {
             is_running,
             is_restoring: self.restoring_session.is_some(),
             last_feedback: self.status_feedback(),
-            query_summary,
+            context_summary,
             cursor_position,
             cursor_statement: on_sql_editor.then(|| query.cursor_statement(cx)).flatten(),
             schema_summary,
@@ -252,7 +247,7 @@ impl MigrationShell {
             .flex()
             .items_center()
             .gap_2()
-            .when_some(snapshot.query_summary.as_ref(), |this, summary| {
+            .when_some(snapshot.context_summary.as_ref(), |this, summary| {
                 this.child(div().text_color(cx.theme().muted_foreground).child(summary.clone()))
                     .child(render_status_sep(cx))
             })
@@ -281,8 +276,6 @@ impl MigrationShell {
                 )
                 .child(render_status_sep(cx))
             })
-            .child(div().text_color(cx.theme().muted_foreground).child("UTF-8"))
-            .child(render_status_sep(cx))
             .child(self.render_panel_toggles(snapshot, cx))
             .child(render_status_sep(cx))
             .child(ui_font(self.render_notifications_bell("workspace-status-bell", cx), cx))

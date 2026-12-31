@@ -138,6 +138,7 @@ alerts:
   verified_desc: "データベースサーバーへの接続と検証が正常に行われました。"
 
 common:
+  done: "完了"
   save: "保存"
   cancel: "キャンセル"
   close: "閉じる"
@@ -706,6 +707,8 @@ gpui:
   palette_scope_connections: "接続"
   palette_scope_files: "ファイル"
   palette_footer_hint: "↑↓ 移動 · ↵ 開く · Tab 範囲 · > コマンド · Esc 閉じる"
+  palette_commands_footer_hint: "↑↓ 移動 · ↵ 実行 · Tab 範囲 · Esc 閉じる"
+  palette_empty: "選択した範囲に一致する項目がありません"
   keybindings_empty: "一致するコマンドがありません。"
   keybindings_record_hint: "キーを押す… または入力"
   keybindings_conflict_with: "競合"

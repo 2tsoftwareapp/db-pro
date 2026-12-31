@@ -118,7 +118,7 @@ const ADMIN_ITEMS: [RailSpec; 6] = [
     ),
     (
         RailTarget::Section(WorkspaceSection::TestCheck),
-        IconName::ListChecks,
+        IconName::FlaskConical,
         "gpui.section_test_check",
         None,
     ),

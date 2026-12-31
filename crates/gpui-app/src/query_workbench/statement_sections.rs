@@ -25,6 +25,8 @@ pub(super) struct StatementKey {
 pub(super) struct StatementSection {
     /// One-based number shown as `§n`.
     pub(super) number: usize,
+    /// Captured separately because running a section excludes its heading from the SQL.
+    pub(super) title: Option<String>,
     pub(super) key: StatementKey,
     /// Byte range of the statement text, without its trailing separator.
     pub(super) range: Range<usize>,
@@ -36,6 +38,16 @@ impl StatementSection {
     pub(super) fn text(&self) -> &str {
         &self.key.text
     }
+}
+
+fn result_title(before: &str) -> Option<String> {
+    let (above, indent) = before.rsplit_once('\n')?;
+    if !indent.trim().is_empty() {
+        return None;
+    }
+    let line = above.rsplit('\n').next()?.trim();
+    let title = line.strip_prefix("--")?.trim_start().strip_prefix("title:")?.trim();
+    (!title.is_empty()).then(|| title.to_owned())
 }
 
 pub(super) fn statement_sections(buffer: &str, driver: Option<DriverType>) -> Vec<StatementSection> {
@@ -64,6 +76,7 @@ pub(super) fn statement_sections(buffer: &str, driver: Option<DriverType>) -> Ve
             };
             *copy += 1;
             let mut start_row = row_of(range.start);
+            let title = result_title(&buffer[..range.start]);
             while start_row > first_free_row && !is_blank(start_row - 1) {
                 start_row -= 1;
             }
@@ -71,6 +84,7 @@ pub(super) fn statement_sections(buffer: &str, driver: Option<DriverType>) -> Ve
             first_free_row = end_row;
             StatementSection {
                 number: index + 1,
+                title,
                 key,
                 range,
                 rows: start_row..end_row,
@@ -101,7 +115,7 @@ pub(super) fn sections_in(sections: &[StatementSection], range: &Range<usize>) -
 pub(super) enum StatementRun {
     Queued,
     Running { since: Instant },
-    Done { elapsed: Duration },
+    Done { elapsed: Duration, rows: Option<u64> },
     Failed { line: Option<usize> },
 }
 
@@ -135,7 +149,13 @@ impl StatementRuns {
     pub(super) fn advance(&mut self, targets: &[StatementSection], index: usize, now: Instant) {
         for target in targets.iter().take(index) {
             if let Some(StatementRun::Running { since }) = self.get(&target.key) {
-                self.set(target, StatementRun::Done { elapsed: now - since });
+                self.set(
+                    target,
+                    StatementRun::Done {
+                        elapsed: now - since,
+                        rows: None,
+                    },
+                );
             }
         }
         if let Some(target) = targets.get(index) {
@@ -190,6 +210,14 @@ pub(super) fn executed_statements(sql: &str, driver: DriverType) -> Vec<(usize, 
             (offset, statement)
         })
         .collect()
+}
+
+pub(super) fn result_metric(rows: Option<u64>, elapsed: Duration) -> String {
+    let time = format_elapsed(elapsed);
+    match rows {
+        Some(rows) => format!("{rows} rows · {time}"),
+        None => time,
+    }
 }
 
 /// `<1 ms`, `14 ms`, `1.4 s` or `2 m 05 s`: whole milliseconds are the finest

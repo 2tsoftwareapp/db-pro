@@ -1,4 +1,4 @@
-//! Header, connection card and footer of the schema explorer.
+//! Header and connection card of the schema explorer.
 
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
@@ -9,7 +9,7 @@ use gpui_kit::component::{
 use gpui_kit::{div, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, WeakEntity, Window};
 
 use super::{QueryWorkbench, WorkbenchEvent};
-use crate::app::theme::{driver_accent_color, driver_short_tag, object_kind_color, surface_lowest, ObjectKindToken};
+use crate::app::theme::{driver_accent_color, driver_short_tag, surface_lowest};
 use crate::app::tokens;
 use crate::app::workspace_section::WorkspaceSection;
 
@@ -221,48 +221,6 @@ impl QueryWorkbench {
                     cx.emit(WorkbenchEvent::DisconnectWorkspace)
                 }))
             })
-            .into_any_element()
-    }
-
-    pub(super) fn render_explorer_footer(&self, cx: &mut Context<Self>) -> AnyElement {
-        let has_schema = self.active_tab().query_schema.summary.is_some();
-        let purple = object_kind_color(ObjectKindToken::Function, cx.theme());
-        let cyan = object_kind_color(ObjectKindToken::View, cx.theme());
-        div()
-            .flex()
-            .items_center()
-            .flex_shrink_0()
-            .gap_2()
-            .px_2()
-            .py_1p5()
-            .border_t_1()
-            .border_color(cx.theme().border)
-            .child(
-                Button::new("explorer-schema-er")
-                    .ghost()
-                    .small()
-                    .flex_1()
-                    .icon(Icon::new(LucideIcon::Network).text_color(purple))
-                    .label("Schema ER")
-                    .disabled(!has_schema)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        if let Some(schema) = this.current_sidebar_schema(cx) {
-                            this.open_schema_er(&schema);
-                        }
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("explorer-settings")
-                    .ghost()
-                    .small()
-                    .flex_1()
-                    .icon(Icon::new(LucideIcon::SlidersHorizontal).text_color(cyan))
-                    .label("Settings")
-                    .on_click(cx.listener(|_, _, _, cx| {
-                        cx.emit(WorkbenchEvent::SwitchSection(WorkspaceSection::Settings));
-                    })),
-            )
             .into_any_element()
     }
 }

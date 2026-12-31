@@ -4,6 +4,13 @@ use db_pro_protocol::{UiSchemaColumn, UiSchemaSummary, UiTableSummary};
 
 use super::*;
 
+#[test]
+fn failed_transaction_banner_owns_rollback_unless_the_session_is_lost() {
+    assert!(shows_failed_transaction_banner(true, false));
+    assert!(!shows_failed_transaction_banner(true, true));
+    assert!(!shows_failed_transaction_banner(false, false));
+}
+
 fn lost(kind: LostKind, verified: bool, reconnected: bool) -> LostSession {
     LostSession {
         kind,

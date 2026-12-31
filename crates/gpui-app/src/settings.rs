@@ -5,7 +5,7 @@ use db_pro_core::domain::history::Settings;
 use db_pro_core::ports::SettingsRepository;
 use db_pro_protocol::UiConnectionSummary;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::{AppContext as _, Context, Entity, EventEmitter, Subscription, Window};
+use gpui_kit::{AppContext as _, Context, Entity, EventEmitter, SharedString, Subscription, Window};
 use tokio::runtime::Handle;
 
 use crate::app::i18n::{tr, UiLanguage};
@@ -250,6 +250,51 @@ pub(crate) fn section_from_key(key: &str) -> SettingsSection {
     }
 }
 
+#[derive(Default)]
+struct PendingInputs {
+    editor: Option<(SharedString, SharedString)>,
+    page_size: Option<SharedString>,
+}
+
+impl PendingInputs {
+    fn against(
+        current: &Settings,
+        editor: Option<(SharedString, SharedString)>,
+        page_size: Option<SharedString>,
+    ) -> Self {
+        Self {
+            editor: editor.filter(|(font, tab)| {
+                font.trim().parse::<f32>().ok() != Some(current.editor_font_size)
+                    || tab.trim().parse::<u8>().ok() != Some(current.tab_width)
+            }),
+            page_size: page_size.filter(|raw| raw.trim().parse::<u32>().ok() != Some(current.page_size)),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.editor.is_none() && self.page_size.is_none()
+    }
+
+    fn validate(self) -> Result<Option<(SettingsUpdate, &'static str)>, String> {
+        let editor = self
+            .editor
+            .map(|(font, tab)| parse_editor_settings(&font, &tab))
+            .transpose()?;
+        let page_size = self.page_size.map(|raw| parse_page_size(&raw)).transpose()?;
+        Ok(match (editor, page_size) {
+            (Some((font_size, tab_width)), Some(page_size)) => Some((
+                SettingsUpdate::EditorAndPageSize((font_size, tab_width), page_size),
+                "Editor and data grid settings saved",
+            )),
+            (Some((font_size, tab_width)), None) => {
+                Some((SettingsUpdate::Editor { font_size, tab_width }, "Editor settings saved"))
+            }
+            (None, Some(page_size)) => Some((SettingsUpdate::PageSize { page_size }, "Data grid settings saved")),
+            (None, None) => None,
+        })
+    }
+}
+
 enum SettingsUpdate {
     Theme { theme: String },
     ReduceMotion { reduce_motion: bool },
@@ -258,6 +303,7 @@ enum SettingsUpdate {
     CheckForUpdates { check: bool },
     Editor { font_size: f32, tab_width: u8 },
     PageSize { page_size: u32 },
+    EditorAndPageSize((f32, u8), u32),
     IdleDisconnect { minutes: u32 },
     ResultMemory { megabytes: u32 },
     Language { language: String },
@@ -277,6 +323,10 @@ impl SettingsUpdate {
                 settings.tab_width = tab_width;
             }
             Self::PageSize { page_size } => settings.page_size = page_size,
+            Self::EditorAndPageSize((font_size, tab_width), page_size) => {
+                Self::Editor { font_size, tab_width }.apply(settings);
+                Self::PageSize { page_size }.apply(settings);
+            }
             Self::IdleDisconnect { minutes } => settings.idle_disconnect_minutes = minutes,
             Self::ResultMemory { megabytes } => settings.result_memory_mb = megabytes,
             Self::Language { language } => settings.language = language,
@@ -604,21 +654,25 @@ impl SettingsPanel {
         self.save_settings(SettingsUpdate::DefaultConnection { connection_id }, notice, cx);
     }
 
-    pub(in crate::settings) fn flush_pending_inputs(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(current) = self.settings.clone() else {
-            return true;
+    fn pending_inputs(&self, cx: &Context<Self>) -> PendingInputs {
+        let Some(current) = &self.settings else {
+            return PendingInputs::default();
         };
-        if let Some((font_size, tab_width)) = self.pending_editor_diff(&current, cx) {
-            if !self.validate_and_save_editor(font_size, tab_width, cx) {
-                return false;
-            }
+        let value = |input: &Entity<InputState>| input.read(cx).value();
+        let editor = self.font_size_input.as_ref().zip(self.tab_width_input.as_ref());
+        PendingInputs::against(
+            current,
+            editor.map(|(font, tab)| (value(font), value(tab))),
+            self.page_size_input.as_ref().map(value),
+        )
+    }
+
+    pub(in crate::settings) fn flush_pending_inputs(&mut self, cx: &mut Context<Self>) {
+        match self.pending_inputs(cx).validate() {
+            Ok(Some((update, notice))) => self.save_settings(update, notice, cx),
+            Ok(None) => {}
+            Err(message) => self.fail_validation(message, cx),
         }
-        if let Some(page_raw) = self.pending_page_size_diff(&current, cx) {
-            if !self.validate_and_save_page_size(&page_raw, cx) {
-                return false;
-            }
-        }
-        true
     }
 
     pub(in crate::settings) fn reset_pending_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -639,103 +693,34 @@ impl SettingsPanel {
         self.error = None;
     }
 
-    fn pending_editor_diff(&self, current: &Settings, cx: &Context<Self>) -> Option<(String, String)> {
-        let font_raw = self.font_size_input.as_ref()?.read(cx).value().trim().to_owned();
-        let tab_raw = self.tab_width_input.as_ref()?.read(cx).value().trim().to_owned();
-        let cur_font = format!("{}", current.editor_font_size);
-        let cur_tab = current.tab_width.to_string();
-        if font_raw == cur_font && tab_raw == cur_tab {
-            None
-        } else {
-            Some((font_raw, tab_raw))
-        }
-    }
-
-    fn pending_page_size_diff(&self, current: &Settings, cx: &Context<Self>) -> Option<String> {
-        let page_raw = self.page_size_input.as_ref()?.read(cx).value().trim().to_owned();
-        if page_raw == current.page_size.to_string() {
-            None
-        } else {
-            Some(page_raw)
-        }
-    }
-
     pub(in crate::settings) fn save_editor_settings(&mut self, cx: &mut Context<Self>) {
         if self.loading || self.saving {
             return;
         }
-        let Some(font_input) = self.font_size_input.clone() else {
+        let Some((font, tab)) = self.font_size_input.as_ref().zip(self.tab_width_input.as_ref()) else {
             return;
         };
-        let Some(tab_input) = self.tab_width_input.clone() else {
-            return;
-        };
-        let font_raw = font_input.read(cx).value().trim().to_owned();
-        let tab_raw = tab_input.read(cx).value().trim().to_owned();
-        self.validate_and_save_editor(font_raw, tab_raw, cx);
-    }
-
-    fn validate_and_save_editor(&mut self, font_raw: String, tab_raw: String, cx: &mut Context<Self>) -> bool {
-        let Ok(font_size) = font_raw.parse::<f32>() else {
-            self.fail_validation(
-                format!("Editor font size must be between {MIN_FONT_SIZE} and {MAX_FONT_SIZE} px."),
+        match parse_editor_settings(&font.read(cx).value(), &tab.read(cx).value()) {
+            Ok((font_size, tab_width)) => self.save_settings(
+                SettingsUpdate::Editor { font_size, tab_width },
+                "Editor settings saved",
                 cx,
-            );
-            return false;
-        };
-        if !font_size.is_finite() || !(MIN_FONT_SIZE..=MAX_FONT_SIZE).contains(&font_size) {
-            self.fail_validation(
-                format!("Editor font size must be between {MIN_FONT_SIZE} and {MAX_FONT_SIZE} px."),
-                cx,
-            );
-            return false;
+            ),
+            Err(message) => self.fail_validation(message, cx),
         }
-        let Ok(tab_width) = tab_raw.parse::<u8>() else {
-            self.fail_validation(
-                format!("Tab width must be from {MIN_TAB_WIDTH} to {MAX_TAB_WIDTH} spaces."),
-                cx,
-            );
-            return false;
-        };
-        if !(MIN_TAB_WIDTH..=MAX_TAB_WIDTH).contains(&tab_width) {
-            self.fail_validation(
-                format!("Tab width must be from {MIN_TAB_WIDTH} to {MAX_TAB_WIDTH} spaces."),
-                cx,
-            );
-            return false;
-        }
-        self.save_settings(
-            SettingsUpdate::Editor { font_size, tab_width },
-            "Editor settings saved",
-            cx,
-        );
-        true
     }
 
     pub(in crate::settings) fn save_page_size(&mut self, cx: &mut Context<Self>) {
         if self.loading || self.saving {
             return;
         }
-        let Some(input) = self.page_size_input.clone() else {
+        let Some(input) = &self.page_size_input else {
             return;
         };
-        let raw = input.read(cx).value().trim().to_owned();
-        self.validate_and_save_page_size(&raw, cx);
-    }
-
-    fn validate_and_save_page_size(&mut self, raw: &str, cx: &mut Context<Self>) -> bool {
-        let page_size = match raw.parse::<u32>() {
-            Ok(value) if (MIN_PAGE_SIZE..=MAX_PAGE_SIZE).contains(&value) => value,
-            _ => {
-                self.fail_validation(
-                    format!("Rows per page must be a whole number from {MIN_PAGE_SIZE} to {MAX_PAGE_SIZE}."),
-                    cx,
-                );
-                return false;
-            }
-        };
-        self.save_settings(SettingsUpdate::PageSize { page_size }, "Data grid settings saved", cx);
-        true
+        match parse_page_size(&input.read(cx).value()) {
+            Ok(page_size) => self.save_settings(SettingsUpdate::PageSize { page_size }, "Data grid settings saved", cx),
+            Err(message) => self.fail_validation(message, cx),
+        }
     }
 
     pub(in crate::settings) fn set_language(&mut self, language: UiLanguage, cx: &mut Context<Self>) {
@@ -989,6 +974,30 @@ impl SettingsPanel {
         .detach();
         cx.notify();
     }
+}
+
+fn parse_editor_settings(font: &str, tab: &str) -> Result<(f32, u8), String> {
+    let font_size = font
+        .trim()
+        .parse::<f32>()
+        .ok()
+        .filter(|value| (MIN_FONT_SIZE..=MAX_FONT_SIZE).contains(value))
+        .ok_or_else(|| format!("Editor font size must be between {MIN_FONT_SIZE} and {MAX_FONT_SIZE} px."))?;
+    let tab_width = tab
+        .trim()
+        .parse::<u8>()
+        .ok()
+        .filter(|value| (MIN_TAB_WIDTH..=MAX_TAB_WIDTH).contains(value))
+        .ok_or_else(|| format!("Tab width must be from {MIN_TAB_WIDTH} to {MAX_TAB_WIDTH} spaces."))?;
+    Ok((font_size, tab_width))
+}
+
+fn parse_page_size(raw: &str) -> Result<u32, String> {
+    raw.trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|value| (MIN_PAGE_SIZE..=MAX_PAGE_SIZE).contains(value))
+        .ok_or_else(|| format!("Rows per page must be a whole number from {MIN_PAGE_SIZE} to {MAX_PAGE_SIZE}."))
 }
 
 fn normalize_settings(settings: &mut Settings) {

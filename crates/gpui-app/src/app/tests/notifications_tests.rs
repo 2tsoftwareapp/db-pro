@@ -60,6 +60,25 @@ fn feedback_arriving_while_popover_is_open_is_read() {
 }
 
 #[test]
+fn connection_outcomes_pop_a_toast_only_when_the_editor_is_closed() {
+    let cases = [
+        (FeedbackLevel::Success, "Connection test passed"),
+        (FeedbackLevel::Error, "Connection test failed"),
+        (FeedbackLevel::Error, "Could not save connection"),
+    ];
+    for editor_open in [true, false] {
+        let mut state = FeedbackState::default();
+        for (level, title) in cases {
+            state.notify_connection_outcome(editor_open, level, title, "Detail");
+            let entry = state.latest().unwrap();
+            assert_eq!((entry.title.as_str(), entry.level), (title, level));
+        }
+        assert_eq!(state.pending_toasts.len(), if editor_open { 0 } else { cases.len() });
+        assert_eq!(state.unread_count(), cases.len());
+    }
+}
+
+#[test]
 fn short_timestamp_formats_hh_mm_and_filter_matches_errors_and_warnings() {
     assert_eq!(short_timestamp("23:43:56"), "23:43");
     assert_eq!(short_timestamp("22:51"), "22:51");

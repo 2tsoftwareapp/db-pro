@@ -26,7 +26,11 @@ const ENVIRONMENTS: [(&str, &str); 4] = [
     ("Custom", "Custom"),
 ];
 
-const AUTH_KINDS: [(&str, &str); 2] = [("password", "Password"), ("ephemeral_token", "Ephemeral token")];
+const AUTH_KINDS: [(&str, &str); 3] = [
+    ("password", "Password"),
+    ("ephemeral_token", "Ephemeral token"),
+    ("none", "No password"),
+];
 
 fn url_strip_frame(cx: &Context<MigrationShell>) -> Div {
     div()
@@ -93,15 +97,17 @@ impl MigrationShell {
                 .outline()
                 .xsmall()
                 .child(button_label("Fill fields"))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    if let Some(editor) = &mut this.editor {
-                        if editor.apply_uri_input(window, cx).is_ok() {
-                            editor.set_url_only_mode(false, window, cx);
-                        }
-                    }
-                    cx.notify();
-                })),
+                .on_click(cx.listener(|this, _, window, cx| this.fill_connection_fields(window, cx))),
         )
+    }
+
+    pub(super) fn fill_connection_fields(&mut self, window: &mut gpui_kit::Window, cx: &mut Context<Self>) {
+        if let Some(editor) = &mut self.editor {
+            if editor.apply_uri_input(window, cx).is_ok() {
+                editor.set_url_only_mode(false, window, cx);
+            }
+        }
+        cx.notify();
     }
 
     /// The strip showing the URL built from the fields.
@@ -212,7 +218,7 @@ impl MigrationShell {
     fn render_credentials_card(&self, editor: &ConnectionEditor, cx: &mut Context<Self>) -> AnyElement {
         let auth = AUTH_KINDS
             .iter()
-            .find(|(value, _)| *value == editor.template.auth_kind)
+            .find(|(value, _)| editor.template.auth_kind.eq_ignore_ascii_case(value))
             .map_or("password", |(value, _)| value);
         let auth = select(
             "connection-auth",
@@ -255,19 +261,12 @@ impl MigrationShell {
                     .text_size(tokens::welcome_ui())
                     .line_height(tokens::dialog_line_body())
                     .border_color(cx.theme().border)
-                    .child(div().flex().items_center().gap_2().when(
-                        editor.template.driver != UiDriver::Oracle,
-                        |row| {
-                            row.child(self.render_read_only(editor, cx)).child(
-                                div()
-                                    .font_family(cx.theme().mono_font_family.clone())
-                                    .text_size(tokens::welcome_caption())
-                                    .text_color(cx.theme().warning)
-                                    .child("Safe guard"),
-                            )
-                        },
-                    ))
-                    .child(keychain),
+                    .child(div().when(editor.template.driver != UiDriver::Oracle, |row| {
+                        row.child(self.render_read_only(editor, cx))
+                    }))
+                    .when(!editor.template.auth_kind.eq_ignore_ascii_case("none"), |row| {
+                        row.child(keychain)
+                    }),
             )
             .into_any_element()
     }

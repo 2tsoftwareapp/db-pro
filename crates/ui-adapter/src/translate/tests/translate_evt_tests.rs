@@ -1,6 +1,32 @@
 //! Tests for `../translate_evt.rs` (moved out of the source file).
 use super::*;
 
+#[test]
+fn connection_auth_methods_round_trip_without_conflicting_tags() {
+    use super::super::translate_cmd::draft_to_domain;
+
+    let cases = [
+        ("none", "work,auth:none", ""),
+        ("ephemeral_token", "work,auth:ephemeral-token", "typed"),
+        ("password", "work", "typed"),
+    ];
+    for (auth_kind, tags, expected_password) in cases {
+        let draft = UiConnectionDraft {
+            auth_kind: auth_kind.into(),
+            tags: "work,AUTH:NONE,AUTH:EPHEMERAL-TOKEN".into(),
+            port: "5432".into(),
+            password: "typed".into(),
+            ..Default::default()
+        };
+        let (config, password) = draft_to_domain(draft).unwrap();
+        assert_eq!(password, expected_password);
+        assert_eq!(config.tags.join(","), tags);
+        let loaded = draft_from_config(config);
+        assert_eq!(loaded.auth_kind, auth_kind);
+        assert!(loaded.password.is_empty());
+    }
+}
+
 /// One representative value per domain class, mapped through `map_cell`: the
 /// UI class is part of the shipping (non-serde) channel contract, so
 /// precision-sensitive values stay exact text, a null stays `Null`, bytes stay

@@ -3,11 +3,10 @@ use std::sync::Arc;
 
 use chrono::Local;
 use db_pro_core::domain::agent_workflow::AgentWorkflowEvent;
-use db_pro_protocol::{
-    RequestId, UiConnectionDraft, UiConnectionSummary, UiEvent, UiQueryExecutionOutput, UiQueryResult,
-};
+use db_pro_protocol::{RequestId, UiConnectionDraft, UiConnectionSummary, UiEvent};
 use gpui_kit::{App, Context};
 
+use super::notifications::FeedbackLevel;
 use super::services_panel::{push_bounded_service_log, ServiceLogEntry};
 use super::{ConnectionOperation, MigrationShell};
 
@@ -79,7 +78,6 @@ impl MigrationShell {
             changed |= mongodb.update(cx, |panel, cx| panel.on_event(event, cx));
         }
         if changed {
-            self.record_query_timing(connection_id, event);
             self.update_quick_open_cache(connection_id, event);
         }
         changed |= self.notify_secondary_workspace_panels(connection_id, event, cx);
@@ -145,20 +143,6 @@ impl MigrationShell {
                 cache.history = entries.clone();
             }
             _ => {}
-        }
-    }
-
-    fn record_query_timing(&mut self, connection_id: &str, event: &UiEvent) {
-        let summary = match event {
-            UiEvent::QueryCompleted { result, .. } => Some(format_single_query_summary(result)),
-            UiEvent::QueryMultiCompleted { output, .. } => Some(format_multi_query_summary(output)),
-            _ => None,
-        };
-        if let Some(summary) = summary {
-            self.last_query_summaries.insert(connection_id.to_owned(), summary);
-        }
-        if matches!(event, UiEvent::QueryCancelled { .. }) {
-            self.last_query_summaries.remove(connection_id);
         }
     }
 
@@ -473,7 +457,8 @@ impl MigrationShell {
             ConnectionOperation::Test => "Connection test failed",
             ConnectionOperation::Apply | ConnectionOperation::SaveAndClose => "Could not save connection",
         };
-        self.feedback.notify_error(title, message.to_owned());
+        self.feedback
+            .notify_connection_outcome(self.editor.is_some(), FeedbackLevel::Error, title, message);
         true
     }
 
@@ -523,8 +508,12 @@ impl MigrationShell {
         match (pending.operation, operation) {
             (ConnectionOperation::Test, "connection.tested") => {
                 self.mark_connection_tested(pending.tested_draft, cx);
-                self.feedback
-                    .notify_success("Connection test passed", "Connection parameters verified.");
+                self.feedback.notify_connection_outcome(
+                    self.editor.is_some(),
+                    FeedbackLevel::Success,
+                    "Connection test passed",
+                    "Connection parameters verified.",
+                );
             }
             (ConnectionOperation::Apply, "connection.created") => {
                 self.reset_editor_baseline_on_apply(cx);
@@ -633,18 +622,4 @@ fn build_query_service_log(
         }),
         _ => None,
     }
-}
-
-fn format_single_query_summary(result: &UiQueryResult) -> String {
-    format!("{} ms · {} rows", result.duration_ms, result.row_count)
-}
-
-fn format_multi_query_summary(output: &UiQueryExecutionOutput) -> String {
-    let rows: u64 = output
-        .statements
-        .iter()
-        .filter_map(|statement| statement.result_set.as_ref())
-        .map(|result| result.row_count)
-        .sum();
-    format!("{} ms · {} rows", output.total_duration_ms, rows)
 }

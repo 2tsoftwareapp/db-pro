@@ -18,7 +18,11 @@ pub(super) fn field_visible(key: FieldKey, draft: &UiConnectionDraft) -> bool {
         FieldKey::Host | FieldKey::Port => {
             !matches!(draft.driver, UiDriver::Sqlite | UiDriver::DuckDb | UiDriver::MongoDb)
         }
-        FieldKey::Username | FieldKey::Password => !matches!(draft.driver, UiDriver::Sqlite | UiDriver::DuckDb),
+        FieldKey::Username => !matches!(draft.driver, UiDriver::Sqlite | UiDriver::DuckDb),
+        FieldKey::Password => {
+            !matches!(draft.driver, UiDriver::Sqlite | UiDriver::DuckDb)
+                && !draft.auth_kind.eq_ignore_ascii_case("none")
+        }
         FieldKey::SshHost
         | FieldKey::SshPort
         | FieldKey::SshUser
@@ -119,8 +123,12 @@ pub(super) fn validate_connection_draft(draft: &UiConnectionDraft) -> Result<(),
     if draft.name.trim().is_empty() {
         return Err("Connection name is required".to_owned());
     }
-    if draft.database.trim().is_empty() {
+    let database = draft.database.trim();
+    if database.is_empty() {
         return Err("Database name or file path is required".to_owned());
+    }
+    if draft.driver == UiDriver::Sqlite {
+        validate_sqlite_path(draft, database)?;
     }
     if draft.driver == UiDriver::MongoDb {
         let (_, username, password) =
@@ -163,3 +171,23 @@ pub(super) fn validate_connection_draft(draft: &UiConnectionDraft) -> Result<(),
     }
     Ok(())
 }
+
+fn validate_sqlite_path(draft: &UiConnectionDraft, database: &str) -> Result<(), String> {
+    if (draft.create_if_missing && !draft.readonly)
+        || database.eq_ignore_ascii_case(":memory:")
+        || database.eq_ignore_ascii_case("memory:")
+        || database.starts_with("file:")
+        || std::path::Path::new(database).exists()
+    {
+        return Ok(());
+    }
+    Err(
+        "SQLite database file does not exist. Choose an existing file or turn on \
+         \"Create SQLite database file if missing\"."
+            .into(),
+    )
+}
+
+#[cfg(test)]
+#[path = "tests/connection_fields_tests.rs"]
+mod tests;

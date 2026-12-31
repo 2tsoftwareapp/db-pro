@@ -1,4 +1,4 @@
-//! "Data Sources" modal dialog: header, driver catalog on the left, tabbed form on the right,
+//! Connection dialog: header, driver catalog on the left, tabbed form on the right,
 //! and a fixed footer, so switching tabs never changes the dialog's height.
 
 use crate::app::theme::surface_card;
@@ -10,7 +10,7 @@ use gpui_kit::{
     ParentElement as _, Styled as _,
 };
 
-use super::{ConnectionOperation, MigrationShell};
+use super::MigrationShell;
 use crate::connection_editor::ConnectionEditor;
 
 #[path = "connection_editor_view/catalog.rs"]
@@ -33,7 +33,14 @@ mod pickers;
 mod ssh_tls;
 
 pub(super) use catalog::DIALOG_DRIVERS;
-use parts::{badge, tile, TileKind};
+use parts::{tile, TileKind};
+
+fn editor_title(saved_name: Option<&str>) -> String {
+    match saved_name {
+        Some(name) => format!("Edit {name}"),
+        None => "New connection".to_owned(),
+    }
+}
 
 impl MigrationShell {
     pub(super) fn render_connection_editor_modal(
@@ -56,7 +63,7 @@ impl MigrationShell {
             .shadow_lg()
             .overflow_hidden()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(self.render_editor_header(cx))
+            .child(self.render_editor_header(&editor, cx))
             .child(
                 div()
                     .flex()
@@ -83,7 +90,7 @@ impl MigrationShell {
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| this.request_close_editor(cx)),
             )
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let key = event.keystroke.key.as_str();
                 if key.eq_ignore_ascii_case("escape") {
                     this.request_close_editor(cx);
@@ -95,8 +102,8 @@ impl MigrationShell {
                 } else {
                     event.keystroke.modifiers.control
                 };
-                if primary_mod && key.eq_ignore_ascii_case("s") && this.pending_connection.is_none() {
-                    this.submit_connection(ConnectionOperation::SaveAndClose, cx);
+                if primary_mod && key.eq_ignore_ascii_case("s") {
+                    this.save_connection_editor(window, cx);
                     cx.stop_propagation();
                 }
             }))
@@ -104,48 +111,28 @@ impl MigrationShell {
             .into_any_element()
     }
 
-    fn render_editor_header(&self, cx: &mut Context<Self>) -> AnyElement {
-        let info = cx.theme().info;
+    fn render_editor_header(&self, editor: &ConnectionEditor, cx: &mut Context<Self>) -> AnyElement {
+        let saved_name = editor.editing_id.as_ref().map(|_| editor.baseline.name.as_str());
         div()
             .flex()
             .items_center()
-            .justify_between()
+            .gap_2()
             .flex_shrink_0()
             .px_6()
-            .py_4()
+            .py_2()
             .bg(cx.theme().secondary)
             .border_b_1()
             .border_color(cx.theme().border)
+            .child(tile(LucideIcon::Cable, cx.theme().info, TileKind::Header, cx))
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(tile(LucideIcon::Cable, info, TileKind::Header, cx))
-                    .child(
-                        div()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        div()
-                                            .text_size(tokens::text_title())
-                                            .line_height(tokens::dialog_line_title())
-                                            .font_semibold()
-                                            .child("Data Sources"),
-                                    )
-                                    .child(badge(format!("{} drivers", DIALOG_DRIVERS.len()), info, cx)),
-                            )
-                            .child(
-                                div()
-                                    .text_size(tokens::welcome_ui())
-                                    .line_height(tokens::dialog_line_body())
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child("SQL and document databases, local or over TLS and SSH"),
-                            ),
-                    ),
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(tokens::text_title())
+                    .line_height(tokens::dialog_line_title())
+                    .font_semibold()
+                    .child(editor_title(saved_name)),
             )
             .child(
                 Button::new("close-connection-modal")
@@ -160,3 +147,7 @@ impl MigrationShell {
             .into_any_element()
     }
 }
+
+#[cfg(test)]
+#[path = "tests/connection_editor_view_tests.rs"]
+mod tests;

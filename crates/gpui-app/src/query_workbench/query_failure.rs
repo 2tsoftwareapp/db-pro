@@ -5,7 +5,10 @@ use std::{ops::Range, time::Duration};
 use db_pro_core::domain::{
     connection::DriverType,
     sql_error_fix::{suggest_error_fix, KnownSqlNames, SqlErrorReport, SqlFixSource},
+    sql_syntax::{tokenize_sql, SqlSyntaxDialect, SqlTokenKind},
 };
+
+use gpui_kit::component::input::{Rope, RopeExt};
 
 use super::{query_origin::QueryOrigin, statement_sections::executed_statements};
 
@@ -37,6 +40,8 @@ pub(super) struct StatementFailure {
     pub(super) location: Option<(usize, usize)>,
     pub(super) elapsed: Duration,
     pub(super) fix: Option<EditorFix>,
+    /// Absolute UTF-8 bytes, independent of whether a safe replacement exists.
+    pub(super) diagnostic: Option<Range<usize>>,
     /// Editor text version the location and the fix belong to.
     pub(super) text_version: u64,
 }
@@ -67,7 +72,14 @@ impl StatementFailure {
             .and_then(|position| origin.line_column_in_statement(&sql, offset, position));
         // A rewritten parameter shifts every later position, so the server's
         // offset no longer points at the same name in the editor.
-        let fix = (context.executed_sql == origin.sql)
+        let unchanged =
+            context.executed_sql == origin.sql && origin.sql.get(offset..).is_some_and(|tail| tail.starts_with(&sql));
+        let base = origin.start + offset;
+        let diagnostic = unchanged
+            .then(|| diagnostic_bytes(&sql, context.driver, &error))
+            .flatten()
+            .map(|range| base + range.start..base + range.end);
+        let fix = unchanged
             .then(|| {
                 suggest_error_fix(
                     &SqlErrorReport {
@@ -81,13 +93,10 @@ impl StatementFailure {
                 )
             })
             .flatten()
-            .map(|fix| {
-                let base = origin.start + offset;
-                EditorFix {
-                    range: base + fix.range.start..base + fix.range.end,
-                    replacement: fix.replacement,
-                    source: fix.source,
-                }
+            .map(|fix| EditorFix {
+                range: base + fix.range.start..base + fix.range.end,
+                replacement: fix.replacement,
+                source: fix.source,
             });
         Self {
             section: origin
@@ -99,18 +108,14 @@ impl StatementFailure {
             location,
             elapsed: context.elapsed,
             fix,
+            diagnostic,
             text_version: context.text_version,
         }
     }
 
     /// First line of the engine's message, without the category DB Pro adds.
     pub(super) fn title(&self) -> &str {
-        let message = self
-            .error
-            .message
-            .strip_prefix("query syntax error: ")
-            .or_else(|| self.error.message.strip_prefix("query failed: "))
-            .unwrap_or(&self.error.message);
+        let message = server_message(&self.error.message);
         message.lines().next().unwrap_or(message)
     }
 
@@ -153,6 +158,86 @@ impl StatementFailure {
             self.copy_text()
         )
     }
+}
+
+/// Execution and provider errors can each wrap the same server message.
+pub(super) fn server_message(mut message: &str) -> &str {
+    while let Some(rest) = message
+        .strip_prefix("query failed: ")
+        .or_else(|| message.strip_prefix("query syntax error: "))
+        .or_else(|| message.strip_prefix("QUERY_FAILED: "))
+    {
+        message = rest;
+    }
+    message
+}
+
+/// GPUI's DiagnosticSet uses RopeExt positions (Unicode scalars, including for emoji).
+pub(super) fn editor_diagnostic_range(text: &Rope, bytes: Range<usize>) -> lsp_types::Range {
+    lsp_types::Range::new(text.offset_to_position(bytes.start), text.offset_to_position(bytes.end))
+}
+
+fn reported_name(message: &str) -> Option<&str> {
+    let line = message.lines().next()?;
+    for prefix in ["no such table: ", "no such column: "] {
+        if let Some((_, name)) = line.split_once(prefix) {
+            return Some(name.trim());
+        }
+    }
+    if let Some((_, rest)) = line.split_once("Unknown column '") {
+        return rest.split_once('\'').map(|(name, _)| name);
+    }
+    if let Some((_, rest)) = line.split_once("Table '") {
+        return rest.strip_suffix("' doesn't exist");
+    }
+    let before = line.strip_suffix(" does not exist")?;
+    ["column ", "relation "]
+        .into_iter()
+        .find_map(|prefix| before.split_once(prefix).map(|(_, name)| name))
+}
+
+fn diagnostic_bytes(sql: &str, driver: DriverType, error: &ReportedError) -> Option<Range<usize>> {
+    let position = match error.position {
+        Some(pos) => Some(sql.char_indices().nth(pos.checked_sub(1)?)?.0),
+        None => None,
+    };
+    let Some(path) = reported_name(&error.message) else {
+        if matches!(error.sqlstate.as_deref(), Some("42703" | "42P01")) {
+            return None;
+        }
+        // Preserve the single-character diagnostic for other positioned server errors.
+        let start = position?;
+        return Some(start..start + sql[start..].chars().next()?.len_utf8());
+    };
+    let unquote = |part: &str| part.trim_matches(['"', '`', '[', ']']).to_ascii_lowercase();
+    let expected: Vec<_> = path.split('.').map(unquote).collect();
+    let mut parts = Vec::new();
+    let mut found = None;
+    let mut path_start = 0;
+    let mut after_dot = false;
+    for token in tokenize_sql(sql, SqlSyntaxDialect::from_driver(driver)) {
+        let (start, end) = token.range;
+        let word = &sql[start..end];
+        match token.kind {
+            SqlTokenKind::Comment | SqlTokenKind::Whitespace => continue,
+            SqlTokenKind::Identifier | SqlTokenKind::Keyword | SqlTokenKind::Type | SqlTokenKind::Function => {
+                if !after_dot {
+                    path_start = start;
+                    parts.clear();
+                }
+                after_dot = false;
+                parts.push(unquote(word));
+                if !parts.ends_with(&expected) || position.is_some_and(|byte| !(path_start..end).contains(&byte)) {
+                    continue;
+                }
+                if found.replace(start..end).is_some() {
+                    return None;
+                }
+            }
+            _ => after_dot = word == ".",
+        }
+    }
+    found
 }
 
 /// Prompt behind a section's Logic button.

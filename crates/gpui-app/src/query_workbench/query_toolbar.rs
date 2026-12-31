@@ -255,19 +255,7 @@ impl QueryWorkbench {
                 running: false,
             });
         }
-        let output = tab.output.as_ref()?;
-        let rows: u64 = output
-            .statements
-            .iter()
-            .filter_map(|statement| statement.result_set.as_ref())
-            .map(|result| result.row_count)
-            .sum();
-        let elapsed = format_elapsed(std::time::Duration::from_millis(output.total_duration_ms));
-        Some(RunStatus {
-            text: format!("{elapsed} · {rows} rows"),
-            color: theme.success,
-            running: false,
-        })
+        None
     }
 
     fn render_run_status(&self, cx: &Context<Self>) -> Option<AnyElement> {
@@ -317,12 +305,12 @@ impl QueryWorkbench {
                 )
             })
             .when(in_transaction, |row| {
-                row.children(self.render_commit_rollback(busy, cx))
+                row.children(self.render_commit_rollback(busy, cx).into_iter().flatten())
             })
     }
 
-    /// Commit, plus either Rollback or, once the transaction has failed, Review rollback.
-    fn render_commit_rollback(&self, busy: bool, cx: &mut Context<Self>) -> [Button; 2] {
+    /// Commit and any rollback action that the recovery banner does not already offer.
+    fn render_commit_rollback(&self, busy: bool, cx: &mut Context<Self>) -> [Option<Button>; 2] {
         let failed = self.active_tab().tx_ledger.has_failed();
         let commit = Button::new("query-commit")
             .primary()
@@ -338,6 +326,9 @@ impl QueryWorkbench {
                 this.run_transaction_control("COMMIT");
                 cx.notify();
             }));
+        if super::recovery::shows_failed_transaction_banner(failed, self.session_lost.is_some()) {
+            return [Some(commit), None];
+        }
         let second = if failed {
             Button::new("query-review-rollback")
                 .danger()
@@ -363,7 +354,7 @@ impl QueryWorkbench {
                     cx.notify();
                 }))
         };
-        [commit, second]
+        [Some(commit), Some(second)]
     }
 
     /// Menu entry that switches the commit mode, with the reason when it cannot.

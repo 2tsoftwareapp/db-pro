@@ -1,4 +1,4 @@
-use db_pro_design_tokens as scale;
+use super::table_data_table::{GRID_HEADER_HEIGHT, GRID_ROW_HEIGHT};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     alert::Alert,
@@ -201,8 +201,8 @@ impl QueryWorkbench {
             .min_h_0()
             .child(
                 DataTable::new(table)
-                    .with_size(px(scale::FONT_SIZE_CAPTION + 2. * scale::SPACE_SM))
-                    .header_row_height(px(2. * scale::FONT_SIZE_BODY_SM * 1.5))
+                    .with_size(px(GRID_ROW_HEIGHT))
+                    .header_row_height(px(GRID_HEADER_HEIGHT))
                     .bordered(false),
             )
             .into_any_element()

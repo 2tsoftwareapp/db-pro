@@ -12,6 +12,7 @@ struct Tree {
     open_schemas: HashSet<String>,
     toggled_groups: HashSet<(String, ObjectKind)>,
     expanded_tables: HashSet<String>,
+    collapsed_column_matches: HashSet<String>,
     expanded_sections: HashSet<String>,
     visible_kinds: HashSet<ObjectKind>,
     sort_order: SidebarSortOrder,
@@ -28,6 +29,7 @@ impl Tree {
             open_schemas: HashSet::from(["public".to_owned()]),
             toggled_groups: HashSet::new(),
             expanded_tables: HashSet::new(),
+            collapsed_column_matches: HashSet::new(),
             expanded_sections: HashSet::new(),
             visible_kinds: HashSet::new(),
             sort_order: SidebarSortOrder::Default,
@@ -44,6 +46,7 @@ impl Tree {
             open_schemas: &self.open_schemas,
             toggled_groups: &self.toggled_groups,
             expanded_tables: &self.expanded_tables,
+            collapsed_column_matches: &self.collapsed_column_matches,
             expanded_sections: &self.expanded_sections,
             visible_kinds: &self.visible_kinds,
             sort_order: self.sort_order,
@@ -229,6 +232,15 @@ fn column_match_keeps_its_table_and_hides_the_other_columns() {
     let mut tree = Tree::new(summary());
     tree.filter = "email";
     assert_eq!(tree.outline(), ["public", "  Tables 1", "    customers", "      email"]);
+}
+
+#[test]
+fn collapsing_a_column_match_keeps_its_table_in_the_filtered_tree() {
+    let mut tree = Tree::new(summary());
+    tree.filter = "email";
+    tree.collapsed_column_matches.insert("public.customers".into());
+
+    assert_eq!(tree.outline(), ["public", "  Tables 1", "    customers"]);
 }
 
 #[test]

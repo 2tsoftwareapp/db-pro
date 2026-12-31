@@ -60,7 +60,8 @@ fn progress_moves_through_the_script_in_order() {
     assert_eq!(
         runs.get(&targets[0].key),
         Some(StatementRun::Done {
-            elapsed: Duration::from_millis(30)
+            elapsed: Duration::from_millis(30),
+            rows: None,
         })
     );
     assert_eq!(runs.running_index(&targets), Some(1));
@@ -100,4 +101,16 @@ fn elapsed_time_uses_one_unit_that_fits() {
     assert_eq!(format_elapsed(Duration::from_millis(14)), "14 ms");
     assert_eq!(format_elapsed(Duration::from_millis(1_449)), "1.4 s");
     assert_eq!(format_elapsed(Duration::from_millis(125_000)), "2 m 05 s");
+}
+
+#[test]
+fn only_the_direct_heading_supplies_a_result_title_even_for_single_runs() {
+    let script =
+        "-- title: Khách hàng\r\n  SELECT * FROM customers;\n-- title: Ignore\n\nSELECT 1;\n-- title:    \nSELECT 2;";
+    let items = sections(script);
+    assert_eq!(items[0].title.as_deref(), Some("Khách hàng"));
+    assert_eq!(items[1].title, None);
+    assert_eq!(items[2].title, None);
+    assert_eq!(sections_in(&items, &items[0].range)[0].title, items[0].title);
+    assert_eq!(items[0].text(), "SELECT * FROM customers");
 }

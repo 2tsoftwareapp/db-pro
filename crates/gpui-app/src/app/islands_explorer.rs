@@ -8,6 +8,7 @@ use gpui_kit::component::{
     input::Input,
     menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
     scroll::ScrollableElement as _,
+    tooltip::Tooltip,
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
@@ -18,7 +19,9 @@ use gpui_kit::{
 
 use super::connection_menu::{connection_menu_entries, ConnectionMenuState, MenuEntry};
 use super::islands_shell::LEFT_ISLAND_WIDTH;
-use super::islands_welcome_center::{button_label, mono_hint, render_icon_tile, shortcut_label};
+use super::islands_welcome_center::{
+    button_label, mono_hint, render_icon_tile, saved_connection_target, shortcut_label,
+};
 use super::preferences::pinned_default_connection_id;
 use super::theme::{driver_accent_color, driver_short_tag, surface_lowest, IslandsPalette};
 use super::tokens;
@@ -328,6 +331,7 @@ impl MigrationShell {
         let selected = conn.clone();
         let menu_conn = conn.clone();
         let shell = cx.entity().downgrade();
+        let tooltip = format!("{} · {}", conn.name, saved_connection_target(conn));
 
         div()
             .id(format!("explorer-saved-{}", conn.id))
@@ -343,6 +347,7 @@ impl MigrationShell {
             .border_color(palette.button_border)
             .cursor_pointer()
             .hover(|s| s.bg(palette.button_hover_bg))
+            .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.open_connection(selected.clone(), cx);
             }))

@@ -15,7 +15,7 @@ use super::{
     execution_events::now_ms,
     query_failure::{FailureContext, ReportedError, StatementFailure},
     query_origin::QueryOrigin,
-    result_state::{MessageTag, QueryMessage},
+    result_state::{result_name, MessageTag, QueryMessage},
     statement_sections::{section_at, statement_sections, StatementRun, StatementSection},
     tab_state::QueryTab,
     OutputTab, QueryWorkbench,
@@ -45,6 +45,8 @@ impl QueryTab {
         self.executed_sections = origin.targets.clone();
         self.runs.begin(&origin.targets, Instant::now());
         self.failure = None;
+        self.pending_editor_jump = None;
+        self.clear_diagnostic_pending = true;
         self.pending_result_page = None;
         if self.output_tab != OutputTab::Messages {
             self.output_tab = OutputTab::Results;
@@ -61,6 +63,17 @@ impl QueryTab {
     /// Record the outcome of every statement the engine reported.
     fn settle_section_runs(&mut self, output: &UiQueryExecutionOutput, driver: DriverType) {
         let targets = std::mem::take(&mut self.executed_sections);
+        self.result_names = self
+            .statement_sql
+            .iter()
+            .enumerate()
+            .map(|(index, sql)| {
+                targets
+                    .get(index)
+                    .and_then(|section| section.title.clone())
+                    .or_else(|| result_name(sql, driver))
+            })
+            .collect();
         let failed = output.statements.iter().any(|statement| statement.error.is_some());
         // A failed batch with writes was rolled back as a whole: statements that
         // ran before the failure have no lasting result to report.
@@ -77,7 +90,12 @@ impl QueryTab {
             };
             if statement.error.is_none() && !rolled_back {
                 let elapsed = std::time::Duration::from_millis(statement.duration_ms);
-                self.runs.set(target, StatementRun::Done { elapsed });
+                let rows = statement
+                    .result_set
+                    .as_ref()
+                    .map(|result| result.row_count)
+                    .or(statement.affected_rows);
+                self.runs.set(target, StatementRun::Done { elapsed, rows });
             }
         }
         self.runs.drop_unfinished(&targets);
@@ -166,6 +184,14 @@ impl QueryWorkbench {
             error,
             &known,
         );
+        if tab.running_text_version == Some(tab.text_version)
+            && tab
+                .last_known_sql
+                .get(origin.start..)
+                .is_some_and(|text| text.starts_with(&origin.sql))
+        {
+            tab.pending_editor_jump = failure.diagnostic.clone();
+        }
         tab.record_failure(failure, reported_index);
     }
 

@@ -172,10 +172,32 @@ impl FeedbackState {
 
     /// Records a routine success in the log & status bar without popping a floating toast.
     pub(crate) fn record_success(&mut self, title: impl Into<String>, message: impl Into<String>) {
+        self.record(FeedbackLevel::Success, title, message);
+    }
+
+    fn record_error(&mut self, title: impl Into<String>, message: impl Into<String>) {
+        self.record(FeedbackLevel::Error, title, message);
+    }
+
+    pub(super) fn notify_connection_outcome(
+        &mut self,
+        editor_open: bool,
+        level: FeedbackLevel,
+        title: &str,
+        message: &str,
+    ) {
+        match (editor_open, level) {
+            (true, FeedbackLevel::Success) => self.record_success(title, message),
+            (true, FeedbackLevel::Error) => self.record_error(title, message),
+            _ => self.push_toast(level, title, message),
+        }
+    }
+
+    fn record(&mut self, level: FeedbackLevel, title: impl Into<String>, message: impl Into<String>) {
         if self.popover_open {
-            self.log.push_read(FeedbackLevel::Success, title, message);
+            self.log.push_read(level, title, message);
         } else {
-            self.log.push(FeedbackLevel::Success, title, message);
+            self.log.push(level, title, message);
         }
     }
 
