@@ -28,7 +28,15 @@ fn a_statement_without_rows_reports_what_it_changed() {
         message: None,
         error: None,
     };
-    assert_eq!(statement_metric(&statement), "3 affected");
+    assert_eq!(statement_metric(&statement), "3 affected · 1 ms");
     statement.affected_rows = None;
-    assert_eq!(statement_metric(&statement), "done");
+    statement.result_set = Some(db_pro_protocol::UiQueryResult {
+        columns: vec![],
+        rows: vec![],
+        row_count: 6,
+        duration_ms: 1,
+    });
+    assert_eq!(statement_metric(&statement), "6 rows · 1 ms");
+    statement.result_set = None;
+    assert_eq!(statement_metric(&statement), "1 ms");
 }

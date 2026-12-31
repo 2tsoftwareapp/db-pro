@@ -91,7 +91,7 @@ impl FieldKey {
         self.label()
     }
 
-    pub(crate) fn placeholder(self) -> &'static str {
+    fn placeholder(self, editing: bool) -> &'static str {
         match self {
             Self::Name => "Production analytics",
             Self::MongoUri => "mongodb://localhost:27017/",
@@ -99,7 +99,8 @@ impl FieldKey {
             Self::Port => "5432",
             Self::Database => "Database",
             Self::Username => "Database user",
-            Self::Password => "Blank keeps the saved password",
+            Self::Password if editing => "Unchanged if blank",
+            Self::Password => "Password",
             Self::Group => "Team or project",
             Self::Tags => "analytics, reporting",
             Self::SshHost => "bastion.example.com",
@@ -230,6 +231,18 @@ pub(crate) enum ConnectionColorTag {
 }
 
 impl ConnectionColorTag {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::None => "No colour",
+            Self::Blue => "Blue",
+            Self::Green => "Green",
+            Self::Amber => "Amber",
+            Self::Red => "Red",
+            Self::Purple => "Purple",
+            Self::Teal => "Teal",
+        }
+    }
+
     fn name(self) -> Option<&'static str> {
         match self {
             Self::None => None,
@@ -339,7 +352,7 @@ impl ConnectionEditor {
         cx: &mut Context<T>,
     ) -> Self {
         let (save_password_mode, color_tag) = profile_options(&draft);
-        let fields = build_field_inputs(&draft, window, cx);
+        let fields = build_field_inputs(&draft, editing_id.is_some(), window, cx);
         let uri_input = cx
             .new(|cx| InputState::new(window, cx).placeholder("postgres://user:pass@host:5432/dbname?sslmode=require"));
         let driver_filter_input = cx.new(|cx| InputState::new(window, cx).placeholder("Search drivers…"));
@@ -443,7 +456,12 @@ impl ConnectionEditor {
         for field in &self.fields {
             let value = field.key.read(&draft);
             match &field.state {
-                FieldState::Single(state) => state.update(cx, |state, cx| state.set_value(value, window, cx)),
+                FieldState::Single(state) => state.update(cx, |state, cx| {
+                    if field.key == FieldKey::Password {
+                        state.set_placeholder(field.key.placeholder(editing_id.is_some()), window, cx);
+                    }
+                    state.set_value(value, window, cx);
+                }),
                 FieldState::Multi(state) => state.update(cx, |state, cx| state.set_value(value, window, cx)),
             }
         }
@@ -488,7 +506,11 @@ impl ConnectionEditor {
     }
 
     pub(crate) fn switch_driver<T: 'static>(&mut self, driver: UiDriver, window: &mut Window, cx: &mut Context<T>) {
+        let previous_driver = self.template.driver;
         self.template.driver = driver;
+        if driver_category_changed(previous_driver, driver) {
+            self.write_single_field(FieldKey::Database, String::new(), window, cx);
+        }
         // A cloud preset carries its own TLS requirement.
         if self.editing_id.is_none() && self.template.cloud_preset.is_empty() {
             self.template.ssl_mode = default_ssl_mode(driver);
@@ -551,8 +573,14 @@ impl ConnectionEditor {
     }
 }
 
+fn driver_category_changed(previous: UiDriver, next: UiDriver) -> bool {
+    let is_file_based = |driver| matches!(driver, UiDriver::Sqlite | UiDriver::DuckDb);
+    is_file_based(previous) != is_file_based(next)
+}
+
 fn build_field_inputs<T: 'static>(
     draft: &UiConnectionDraft,
+    editing: bool,
     window: &mut Window,
     cx: &mut Context<T>,
 ) -> Vec<FieldInput> {
@@ -564,13 +592,13 @@ fn build_field_inputs<T: 'static>(
                 FieldState::Multi(cx.new(|cx| {
                     TextareaState::new(window, cx)
                         .rows(3)
-                        .placeholder(key.placeholder())
+                        .placeholder(key.placeholder(editing))
                         .default_value(value)
                 }))
             } else {
                 FieldState::Single(cx.new(|cx| {
                     InputState::new(window, cx)
-                        .placeholder(key.placeholder())
+                        .placeholder(key.placeholder(editing))
                         .masked(key.secret())
                         .default_value(value)
                 }))

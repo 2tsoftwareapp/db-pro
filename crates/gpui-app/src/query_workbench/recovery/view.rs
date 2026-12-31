@@ -13,7 +13,7 @@ use gpui_kit::{
     ParentElement as _, Styled as _,
 };
 
-use super::{LostKind, LostSession};
+use super::{shows_failed_transaction_banner, LostKind, LostSession};
 use crate::app::tokens;
 use crate::query_workbench::QueryWorkbench;
 
@@ -24,14 +24,16 @@ pub(in crate::query_workbench) fn render_recovery_banner(
     workbench: &QueryWorkbench,
     cx: &mut Context<QueryWorkbench>,
 ) -> Option<AnyElement> {
-    if let Some(lost) = &workbench.session_lost {
-        return Some(render_lost_session_banner(lost, cx));
+    if shows_failed_transaction_banner(
+        workbench.active_tab().tx_ledger.has_failed(),
+        workbench.session_lost.is_some(),
+    ) {
+        return Some(render_failed_transaction_banner(workbench, cx));
     }
-    let ledger = &workbench.active_tab().tx_ledger;
-    if !ledger.has_failed() {
-        return None;
-    }
-    Some(render_failed_transaction_banner(workbench, cx))
+    workbench
+        .session_lost
+        .as_ref()
+        .map(|lost| render_lost_session_banner(lost, cx))
 }
 
 fn banner_shell(accent: gpui_kit::Hsla, cx: &gpui_kit::App) -> gpui_kit::Div {

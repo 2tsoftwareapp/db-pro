@@ -239,13 +239,15 @@ impl MigrationShell {
                     .loading(is_saving)
                     .child(button_label("Save"))
                     .disabled(pending)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        if this.sync_url_only_before_submit(window, cx) {
-                            this.submit_connection(ConnectionOperation::SaveAndClose, cx);
-                        }
-                    })),
+                    .on_click(cx.listener(|this, _, window, cx| this.save_connection_editor(window, cx))),
             )
             .into_any_element()
+    }
+
+    pub(super) fn save_connection_editor(&mut self, window: &mut gpui_kit::Window, cx: &mut Context<Self>) {
+        if !self.confirm_discard && self.pending_connection.is_none() && self.sync_url_only_before_submit(window, cx) {
+            self.submit_connection(ConnectionOperation::SaveAndClose, cx);
+        }
     }
 
     fn sync_url_only_before_submit(&mut self, window: &mut gpui_kit::Window, cx: &mut Context<Self>) -> bool {

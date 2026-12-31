@@ -14,7 +14,8 @@ pub(super) async fn execute(
     let mut session_passwords = service.write_ops.lock().await;
     let password = password
         .or_else(|| session_passwords.get(id).map(String::as_str))
-        .map(|password| password_for_driver(&config, password));
+        .map(|password| password_for_driver(&config, password))
+        .filter(|password| !password.is_empty());
     let request = UpdateRequest { id, config, password };
     let mut update = PreparedUpdate::load(service, request).await?;
 

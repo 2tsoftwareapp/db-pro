@@ -204,7 +204,7 @@ async fn cancel_test_connection_command_closes_the_pending_provider_socket() {
             request_id,
             connection_id: None,
             config,
-            password: String::new(),
+            password: "fixture".to_owned(),
         })
         .await
         .expect("test command should reach worker");

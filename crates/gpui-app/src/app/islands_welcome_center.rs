@@ -1,6 +1,9 @@
 //! Welcome (onboarding) center: tab strip, connect actions, driver cards and quick actions.
 
-use db_pro_protocol::UiDriver;
+use std::net::Ipv6Addr;
+
+use db_pro_core::domain::connection::DriverType;
+use db_pro_protocol::{UiConnectionSummary, UiDriver};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
@@ -19,6 +22,96 @@ use super::preferences::AppSettings;
 use super::theme::{driver_accent_color, driver_short_tag, surface_card, surface_lowest};
 use super::tokens;
 use super::MigrationShell;
+
+const SAVED_CONNECTION_LIMIT: usize = 8;
+const TARGET_UNAVAILABLE: &str = "Target unavailable";
+
+fn welcome_connections(connections: &[UiConnectionSummary]) -> (&[UiConnectionSummary], usize) {
+    let (visible, remaining) = connections.split_at(connections.len().min(SAVED_CONNECTION_LIMIT));
+    (visible, remaining.len())
+}
+
+pub(super) fn saved_connection_target(connection: &UiConnectionSummary) -> String {
+    let database = connection.database.trim();
+    match DriverType::from_name(&connection.driver) {
+        Some(DriverType::SQLite | DriverType::DuckDb) => {
+            let file_name = database.rsplit(['/', '\\']).next().unwrap_or_default();
+            if database.contains("://") || database.starts_with("file:") {
+                return TARGET_UNAVAILABLE.into();
+            }
+            if file_name == ":memory:" {
+                return file_name.into();
+            }
+            safe_database_name(file_name).unwrap_or(TARGET_UNAVAILABLE).into()
+        }
+        Some(DriverType::MongoDb) => connection
+            .mongo_uri
+            .as_deref()
+            .and_then(mongo_target)
+            .or_else(|| network_target(connection))
+            .unwrap_or_else(|| TARGET_UNAVAILABLE.into()),
+        _ => network_target(connection).unwrap_or_else(|| TARGET_UNAVAILABLE.into()),
+    }
+}
+
+fn safe_database_name(name: &str) -> Option<&str> {
+    (!name.is_empty()
+        && !name.contains(['/', '\\', ':', '@', '?', '#', '%', '=', ';'])
+        && !name.chars().any(char::is_control))
+    .then_some(name)
+}
+
+fn safe_host(host: &str) -> Option<String> {
+    if !host.is_empty() && host.chars().all(|c| c.is_ascii_alphanumeric() || ".-_".contains(c)) {
+        return Some(host.into());
+    }
+    let address = host
+        .strip_prefix('[')
+        .and_then(|host| host.strip_suffix(']'))
+        .unwrap_or(host);
+    address.parse::<Ipv6Addr>().ok().map(|ip| format!("[{ip}]"))
+}
+
+fn network_target(connection: &UiConnectionSummary) -> Option<String> {
+    let mut target = safe_host(connection.host.trim())?;
+    if connection.port != 0 {
+        target.push_str(&format!(":{}", connection.port));
+    }
+    append_database(&mut target, connection.database.trim());
+    Some(target)
+}
+
+fn mongo_target(uri: &str) -> Option<String> {
+    let rest = uri
+        .strip_prefix("mongodb://")
+        .or_else(|| uri.strip_prefix("mongodb+srv://"))?;
+    let location = rest.split(['?', '#']).next()?;
+    let (authority, database) = location.split_once('/').unwrap_or((location, ""));
+    if database.contains('@') {
+        return None;
+    }
+    // Legacy URIs can contain userinfo. Only validated endpoints reach the label.
+    let hosts = authority.rsplit('@').next()?;
+    let mut endpoints = Vec::new();
+    for endpoint in hosts.split(',') {
+        if let Some(host) = safe_host(endpoint) {
+            endpoints.push(host);
+        } else {
+            let (host, port) = endpoint.rsplit_once(':')?;
+            endpoints.push(format!("{}:{}", safe_host(host)?, port.parse::<u16>().ok()?));
+        }
+    }
+    let mut target = endpoints.join(", ");
+    append_database(&mut target, database);
+    Some(target)
+}
+
+fn append_database(target: &mut String, database: &str) {
+    if let Some(database) = safe_database_name(database) {
+        target.push('/');
+        target.push_str(database);
+    }
+}
 
 fn driver_detail(driver: UiDriver) -> &'static str {
     match driver {
@@ -80,6 +173,7 @@ impl MigrationShell {
                                         .child(self.render_welcome_header(cx))
                                         .child(self.render_quick_connect(cx)),
                                 )
+                                .children(self.render_welcome_connections(cx))
                                 .child(
                                     div()
                                         .flex()
@@ -358,15 +452,6 @@ impl MigrationShell {
             .bg(surface_card(cx.theme()))
             .overflow_hidden()
             .child(render_quick_action(
-                "welcome-action-new",
-                cx,
-                Icon::new(LucideIcon::CirclePlus).text_color(cx.theme().info),
-                "Create new connection",
-                Some(shortcut_label("connection.new", cx)),
-                cx.listener(|this, _, window, cx| this.open_new_connection(window, cx)),
-            ))
-            .child(div().h_px().bg(cx.theme().border))
-            .child(render_quick_action(
                 "welcome-action-open-file",
                 cx,
                 Icon::new(LucideIcon::FolderOpen).text_color(cx.theme().warning),
@@ -395,51 +480,90 @@ impl MigrationShell {
             .into_any_element()
     }
 
-    fn render_saved_connections_summary(&self, cx: &Context<Self>) -> AnyElement {
-        let saved = self.connections.as_ref().map_or(0, Vec::len);
-        let title = if saved == 0 {
-            "No saved connections"
-        } else {
-            "Saved connections"
-        };
-        div()
+    fn render_welcome_connections(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (visible, remaining) = welcome_connections(self.connections.as_deref()?);
+        if visible.is_empty() {
+            return None;
+        }
+        let heading = div()
+            .text_size(tokens::welcome_caption())
+            .font_medium()
+            .text_color(cx.theme().muted_foreground)
+            .child("SAVED CONNECTIONS");
+        let rows = visible
+            .iter()
+            .map(|connection| self.render_welcome_connection(connection, cx));
+        let list = div()
             .flex()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .p_3()
-            .bg(surface_card(cx.theme()))
-            .rounded(cx.theme().radius_lg)
-            .border_1()
-            .border_dashed()
-            .border_color(cx.theme().border)
-            .child(
-                Icon::new(LucideIcon::Clock)
-                    .small()
-                    .text_color(cx.theme().muted_foreground),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .child(div().text_size(tokens::welcome_ui()).font_medium().child(title))
-                    .child(
-                        div()
-                            .text_size(tokens::welcome_caption())
-                            .font_family(cx.theme().mono_font_family.clone())
-                            .text_color(cx.theme().muted_foreground)
-                            .child("Saved connections appear here"),
-                    ),
-            )
-            .child(
+            .flex_col()
+            .gap_1()
+            .children(rows)
+            .children((remaining > 0).then(|| {
                 div()
                     .text_size(tokens::welcome_caption())
-                    .font_family(cx.theme().mono_font_family.clone())
                     .text_color(cx.theme().muted_foreground)
-                    .child(format!("{saved} saved")),
+                    .child(format!("{remaining} more in the sidebar"))
+            }));
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(heading)
+                .child(list)
+                .into_any_element(),
+        )
+    }
+
+    fn render_welcome_connection(&self, connection: &UiConnectionSummary, cx: &mut Context<Self>) -> Button {
+        let selected = connection.clone();
+        let tag = match DriverType::from_name(&connection.driver) {
+            Some(DriverType::DuckDb) => "DuckDB",
+            _ => driver_short_tag(&connection.driver),
+        };
+        Button::new(format!("welcome-saved-{}", connection.id))
+            .ghost()
+            .w_full()
+            .h_11()
+            .accessibility_label(connection.name.clone())
+            .on_click(cx.listener(move |this, _, _, cx| this.open_connection(selected.clone(), cx)))
+            .child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        Icon::new(LucideIcon::Database)
+                            .small()
+                            .text_color(driver_accent_color(&connection.driver, cx.theme())),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(tokens::welcome_ui())
+                                    .font_medium()
+                                    .child(connection.name.clone()),
+                            )
+                            .child(
+                                mono_hint(saved_connection_target(connection), cx)
+                                    .truncate()
+                                    .text_color(cx.theme().muted_foreground),
+                            ),
+                    )
+                    .child(
+                        mono_hint(tag, cx)
+                            .flex_shrink_0()
+                            .text_color(cx.theme().muted_foreground),
+                    ),
             )
-            .into_any_element()
     }
 
     fn render_quick_actions(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -462,10 +586,13 @@ impl MigrationShell {
             .gap_2()
             .child(render_column_heading("QUICK ACTIONS", hint, cx))
             .child(self.render_quick_actions_list(cx))
-            .child(self.render_saved_connections_summary(cx))
             .into_any_element()
     }
 }
+
+#[cfg(test)]
+#[path = "tests/islands_welcome_center_tests.rs"]
+mod tests;
 
 pub(super) fn render_icon_tile(icon: LucideIcon, accent: Hsla, cx: &Context<MigrationShell>) -> AnyElement {
     div()

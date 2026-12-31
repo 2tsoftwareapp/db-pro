@@ -20,6 +20,10 @@ use super::query_failure::ReportedError;
 use super::table_tabs::TableTabKey;
 use super::{driver_type, QueryWorkbench};
 
+pub(super) fn shows_failed_transaction_banner(transaction_failed: bool, session_lost: bool) -> bool {
+    transaction_failed && !session_lost
+}
+
 /// Why the connection stopped answering.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LostKind {

@@ -25,7 +25,7 @@ use super::{
     query_failure::StatementFailure,
     result_state::{MessageTag, QueryMessage},
     results_view::statement_has_output,
-    statement_sections::format_elapsed,
+    statement_sections::{format_elapsed, result_metric},
     tab_state::QueryTab,
     OutputTab, QueryWorkbench, WorkbenchEvent,
 };
@@ -195,7 +195,13 @@ impl QueryWorkbench {
             button.child(Icon::new(label.icon).xsmall().text_color(label.color))
         };
         button
-            .child(label.text)
+            .child(
+                div()
+                    .when(matches!(entry, OutputEntry::Result(_)), |title| {
+                        title.max_w(tokens::query_column_width()).truncate()
+                    })
+                    .child(label.text),
+            )
             .children(detail)
             .when_some(label.tooltip, |button, tooltip| button.tooltip(tooltip))
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -225,8 +231,14 @@ impl QueryWorkbench {
                     .filter(|entry| matches!(entry, OutputEntry::Result(other) if *other <= index))
                     .count();
                 let statement = tab.output.as_ref().and_then(|output| output.statements.get(index));
+                let source = statement.map_or(index, |statement| statement.statement_index);
+                let name = tab
+                    .result_names
+                    .get(source)
+                    .and_then(Option::as_deref)
+                    .map_or_else(|| format!("Result {ordinal}"), str::to_owned);
                 let detail = [
-                    section(tab.executed_section_number(index)),
+                    section(tab.executed_section_number(source)),
                     statement.map(statement_metric),
                 ]
                 .into_iter()
@@ -234,13 +246,8 @@ impl QueryWorkbench {
                 .collect::<Vec<_>>()
                 .join(" · ");
                 OutputTabLabel {
-                    tooltip: tab.statement_sql.get(index).cloned(),
-                    ..label(
-                        LucideIcon::Table2,
-                        theme.success,
-                        &format!("Result {ordinal}"),
-                        Some(detail),
-                    )
+                    tooltip: tab.statement_sql.get(source).cloned(),
+                    ..label(LucideIcon::Table2, theme.success, &name, Some(detail))
                 }
             }
             OutputEntry::Pinned(request_id, index) => {
@@ -669,18 +676,18 @@ fn render_failure_header(failure: &StatementFailure, cx: &App) -> gpui_kit::Div 
                     div()
                         .min_w_0()
                         .font_weight(FontWeight::MEDIUM)
-                        .child(format!("ERROR: {}", failure.title())),
+                        .child(failure.title().to_owned()),
                 ),
         )
         .child(
             div()
                 .flex_shrink_0()
-                .px_2()
-                .py_0p5()
-                .rounded(tokens::radius_xs())
-                .bg(accent.opacity(0.14))
-                .text_color(accent)
-                .text_size(tokens::text_caption())
+                .text_color(cx.theme().muted_foreground)
+                .text_size(if failure.error.sqlstate.is_some() {
+                    tokens::text_caption()
+                } else {
+                    tokens::text_badge()
+                })
                 .font_family(cx.theme().mono_font_family.clone())
                 .child(failure.reference()),
         )
@@ -755,10 +762,10 @@ fn render_copy_error_action(cx: &mut Context<QueryWorkbench>) -> Button {
 }
 
 fn statement_metric(statement: &UiStatementOutput) -> String {
+    let elapsed = std::time::Duration::from_millis(statement.duration_ms);
     match (&statement.result_set, statement.affected_rows) {
-        (Some(result), _) => format!("{} rows", result.row_count),
-        (None, Some(rows)) => format!("{rows} affected"),
-        (None, None) => "done".to_owned(),
+        (None, Some(rows)) => format!("{rows} affected · {}", format_elapsed(elapsed)),
+        (result, _) => result_metric(result.as_ref().map(|result| result.row_count), elapsed),
     }
 }
 

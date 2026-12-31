@@ -183,7 +183,6 @@ impl MigrationShell {
             self.workspace_close_when_done = None;
         }
         self.quick_open_cache.remove(connection_id);
-        self.last_query_summaries.remove(connection_id);
         if was_active {
             self.active_workspace_id = self
                 .workspaces

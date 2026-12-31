@@ -18,7 +18,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, size, AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, FocusHandle,
+    div, px, size, AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement as _, KeyDownEvent, Modifiers, ParentElement as _, ScrollStrategy,
     Styled as _, Subscription, Window,
 };
@@ -34,7 +34,7 @@ use super::sidebar_filter_view::PersistentFilterDialogState;
 use super::sidebar_menu::PendingExport;
 use super::sidebar_menu_model::{find_menu_item, SidebarMenuAction, SidebarMenuTarget};
 use super::sidebar_model::{
-    build_explorer_rows, is_group_open, is_open_preview_click, is_open_row, ExplorerTreeQuery, SidebarRow,
+    build_explorer_rows, is_group_open, is_open_preview_click, is_open_row, table_id, ExplorerTreeQuery, SidebarRow,
     SidebarSortOrder,
 };
 use super::sidebar_nav::{sidebar_key_effect, SidebarCursor, SidebarKey, SidebarKeyEffect};
@@ -57,6 +57,8 @@ pub(super) const SCROLLBAR_GUTTER: f32 = 10.;
 pub(super) struct SchemaSidebar {
     pub(super) filter: Option<(Entity<InputState>, Subscription)>,
     pub(super) expanded_tables: HashSet<String>,
+    /// Tables collapsed by the user while their matching columns were shown by the text filter.
+    collapsed_column_matches: HashSet<String>,
     /// Object groups flipped away from their default, by schema.
     pub(super) toggled_groups: HashSet<(String, ObjectKind)>,
     /// `Indexes`, `Foreign Keys`, and `Triggers` sub-folders opened by the user.
@@ -130,6 +132,7 @@ impl SchemaSidebar {
         Self {
             filter: None,
             expanded_tables: HashSet::new(),
+            collapsed_column_matches: HashSet::new(),
             toggled_groups: HashSet::new(),
             expanded_table_sections: HashSet::new(),
             table_scroll: VirtualListScrollHandle::new(),
@@ -175,8 +178,9 @@ impl QueryWorkbench {
             return;
         }
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Filter objects…"));
-        let subscription = cx.subscribe(&input, |_, _, event, cx| {
+        let subscription = cx.subscribe(&input, |this, _, event, cx| {
             if matches!(event, InputEvent::Change) {
+                this.sidebar.collapsed_column_matches.clear();
                 cx.notify();
             }
         });
@@ -199,7 +203,6 @@ impl QueryWorkbench {
             .when(self.is_routine_selected(), |sidebar| {
                 sidebar.child(self.render_routine_debug(cx))
             })
-            .child(self.render_explorer_footer(cx))
             .into_any_element()
     }
 
@@ -301,6 +304,7 @@ impl QueryWorkbench {
         let schema = self
             .current_sidebar_schema(cx)
             .filter(|_| no_objects && !self.connection.readonly);
+        let show_clear_filter = !no_objects && !self.sidebar_filter_text(cx).is_empty();
         crate::ui::empty_state(Some(Icon::new(LucideIcon::Table)), title, hint)
             .children(schema.map(|name| {
                 Button::new("empty-new-table")
@@ -312,6 +316,24 @@ impl QueryWorkbench {
                         this.run_sidebar_menu_action(SidebarMenuAction::NewTable, &target, window, cx);
                     }))
             }))
+            .when(show_clear_filter, |empty| {
+                empty.child(
+                    Button::new("empty-clear-filter")
+                        .secondary()
+                        .small()
+                        .label("Clear filter")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            if let Some((filter, _)) = &this.sidebar.filter {
+                                filter.update(cx, |input, cx| {
+                                    input.set_value("", window, cx);
+                                    input.focus_handle(cx).focus(window, cx);
+                                });
+                                this.sidebar.collapsed_column_matches.clear();
+                                cx.notify();
+                            }
+                        })),
+                )
+            })
             .child(
                 Button::new("empty-reload-schema")
                     .secondary()
@@ -448,12 +470,10 @@ impl QueryWorkbench {
         }
         self.sidebar.selection.select_single(table_id);
         self.select_sidebar_table(table_id, window, cx);
-        // The first click of a double-click expanded/collapsed the row; toggling again here
-        // restores it before the preview opens.
-        self.toggle_sidebar_node(&SidebarCursor::Table(table_id.to_owned()), cx);
         if is_open_preview_click(click_count, modifiers) {
             self.open_table_preview(schema.to_owned(), name.to_owned(), window, cx);
         }
+        cx.notify();
     }
 
     fn handle_sidebar_tree_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -596,7 +616,22 @@ impl QueryWorkbench {
             SidebarCursor::ObjectGroup { schema, kind } => {
                 toggle_entry(&mut self.sidebar.toggled_groups, (schema.clone(), *kind));
             }
-            SidebarCursor::Table(id) => toggle_entry(&mut self.sidebar.expanded_tables, id.clone()),
+            SidebarCursor::Table(id) => {
+                let matcher = self.sidebar_matcher(cx);
+                let column_match = !matcher.is_empty()
+                    && self.active_tab().query_schema.summary.as_ref().is_some_and(|summary| {
+                        summary.table_details.iter().any(|table| {
+                            table_id(&table.schema, &table.name) == *id
+                                && !matcher.matches_table(&table.schema, &table.name)
+                        })
+                    });
+                let toggled = if column_match {
+                    &mut self.sidebar.collapsed_column_matches
+                } else {
+                    &mut self.sidebar.expanded_tables
+                };
+                toggle_entry(toggled, id.clone());
+            }
             SidebarCursor::TableSection { table_id, section } => {
                 toggle_entry(&mut self.sidebar.expanded_table_sections, section.key_for(table_id));
             }
@@ -619,6 +654,7 @@ impl QueryWorkbench {
             open_schemas: &self.open_sidebar_schemas(cx),
             toggled_groups: &self.sidebar.toggled_groups,
             expanded_tables: &self.sidebar.expanded_tables,
+            collapsed_column_matches: &self.sidebar.collapsed_column_matches,
             expanded_sections: &self.sidebar.expanded_table_sections,
             visible_kinds: &self.sidebar.visible_kinds,
             sort_order: self.sidebar.sort_order,
@@ -655,6 +691,7 @@ impl QueryWorkbench {
             }
         }
         self.sidebar.expanded_tables = self.visible_sidebar_table_ids(cx).into_iter().collect();
+        self.sidebar.collapsed_column_matches.clear();
         cx.notify();
     }
 
@@ -666,6 +703,7 @@ impl QueryWorkbench {
 
     pub(super) fn set_sidebar_search_mode(&mut self, mode: SidebarSearchMode, cx: &mut Context<Self>) {
         self.sidebar.search_mode = mode;
+        self.sidebar.collapsed_column_matches.clear();
         cx.notify();
     }
 

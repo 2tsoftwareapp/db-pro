@@ -6,7 +6,7 @@ use db_pro_protocol::{RequestId, UiEvent, UiQueryExecutionOutput, UiQueryResult,
 use gpui_kit::Context;
 
 use super::{
-    query_failure::ReportedError,
+    query_failure::{editor_diagnostic_range, ReportedError},
     query_origin::QueryOrigin,
     result_state::{build_messages, statement_summary, MessageTag, QueryMessage, MAX_MESSAGE_LINES},
     statement_sections::format_elapsed,
@@ -21,20 +21,23 @@ impl QueryWorkbench {
             }
             let editor = tab.editor.clone();
             if tab.clear_diagnostic_pending {
-                editor.update(cx, |state, _| {
+                editor.update(cx, |state, cx| {
                     if let Some(diagnostics) = state.diagnostics_mut() {
                         diagnostics.clear();
+                        cx.notify();
                     }
                 });
                 tab.clear_diagnostic_pending = false;
             }
-            let Some((line, column, message)) = tab.pending_editor_jump.take() else {
+            let (Some(bytes), Some(failure)) = (tab.pending_editor_jump.take(), tab.failure.as_ref()) else {
                 continue;
             };
-            let text = editor.read(cx).value().to_string();
-            let (editor_position, diagnostic_range) = editor_error_positions(&text, line, column);
+            let message = failure.error.message.clone();
             editor.update(cx, |state, cx| {
-                state.set_cursor_position(editor_position, window, cx);
+                let diagnostic_range = editor_diagnostic_range(state.text(), bytes);
+                if failure.location.is_some() {
+                    state.set_cursor_position(diagnostic_range.start, window, cx);
+                }
                 let text = state.text().clone();
                 if let Some(diagnostics) = state.diagnostics_mut() {
                     diagnostics.reset(&text);
@@ -44,6 +47,7 @@ impl QueryWorkbench {
                         message,
                         ..Default::default()
                     });
+                    cx.notify();
                 }
             });
         }
@@ -216,11 +220,6 @@ impl QueryWorkbench {
                 ..
             } => {
                 let location = error_location(*position, origin);
-                let tab = self.active_tab_mut();
-                let is_current_text = tab.running_text_version == Some(tab.text_version);
-                tab.pending_editor_jump = location
-                    .filter(|_| is_current_text)
-                    .map(|(line, column)| (line, column, format!("{code}: {message}")));
                 let error = ReportedError {
                     code: code.clone(),
                     message: message.clone(),
@@ -475,26 +474,6 @@ pub(super) fn now_ms() -> u128 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |duration| duration.as_millis())
-}
-
-fn editor_error_positions(text: &str, line: usize, column: usize) -> (lsp_types::Position, lsp_types::Range) {
-    let line_index = line.saturating_sub(1);
-    let line_text = text.lines().nth(line_index).unwrap_or("");
-    let chars: Vec<char> = line_text.chars().collect();
-    let cursor_char = column.saturating_sub(1).min(chars.len());
-    let marker_char = if cursor_char == chars.len() && cursor_char > 0 {
-        cursor_char - 1
-    } else {
-        cursor_char
-    };
-    let utf16_column =
-        |char_index: usize| -> u32 { chars.iter().take(char_index).map(|ch| ch.len_utf16() as u32).sum() };
-    let cursor = lsp_types::Position::new(line_index as u32, utf16_column(cursor_char));
-    let range = lsp_types::Range::new(
-        lsp_types::Position::new(line_index as u32, utf16_column(marker_char)),
-        lsp_types::Position::new(line_index as u32, utf16_column((marker_char + 1).min(chars.len()))),
-    );
-    (cursor, range)
 }
 
 fn format_query_error(code: &str, message: &str, position: Option<usize>, location: Option<(usize, usize)>) -> String {

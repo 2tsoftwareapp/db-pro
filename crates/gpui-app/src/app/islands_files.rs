@@ -221,7 +221,6 @@ impl MigrationShell {
                     .items_center()
                     .gap_4()
                     .child("Welcome")
-                    .child("UTF-8")
                     .child(self.render_notifications_bell("welcome-status-bell", cx)),
             )
             .into_any_element()

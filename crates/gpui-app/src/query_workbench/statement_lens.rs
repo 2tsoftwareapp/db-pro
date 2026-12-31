@@ -21,7 +21,7 @@ use gpui_kit::{
 
 use super::{
     query_failure::explain_logic_prompt,
-    statement_sections::{format_elapsed, StatementRun, StatementSection},
+    statement_sections::{format_elapsed, result_metric, StatementRun, StatementSection},
     QueryWorkbench, WorkbenchEvent,
 };
 use crate::app::{theme::error_accent, tokens};
@@ -245,7 +245,7 @@ fn state_label(run: StatementRun, cx: &App) -> (String, Hsla) {
             format!("Running · {}", format_elapsed(Instant::now().duration_since(since))),
             theme.blue,
         ),
-        StatementRun::Done { elapsed } => (format_elapsed(elapsed), theme.success),
+        StatementRun::Done { elapsed, rows } => (result_metric(rows, elapsed), theme.success),
         StatementRun::Failed { line } => (
             line.map_or_else(|| "Error".to_owned(), |line| format!("Error · Ln {line}")),
             error_accent(theme),
@@ -260,7 +260,10 @@ fn logic_button(lens: &Lens, workbench: &WeakEntity<QueryWorkbench>, cx: &App) -
         .outline()
         .xsmall()
         .icon(Icon::new(LucideIcon::Sparkles).text_color(cx.theme().magenta))
-        .label("Logic")
+        .when(!matches!(lens.run, Some(StatementRun::Done { .. })), |button| {
+            button.label("Logic")
+        })
+        .accessibility_label("Explain statement logic")
         .tooltip(format!("Ask the Agent to explain §{}", section.number))
         .on_click(move |_, _, cx| {
             let _ = workbench.update(cx, |this, cx| this.ask_agent_about_section(&section, cx));
@@ -290,7 +293,10 @@ fn run_button(lens: &Lens, failed: bool, workbench: &WeakEntity<QueryWorkbench>)
     let button = Button::new(("statement-run", section.number))
         .xsmall()
         .icon(LucideIcon::Play)
-        .label(if failed { "Retry" } else { "Run" })
+        .when(!matches!(lens.run, Some(StatementRun::Done { .. })), |button| {
+            button.label(if failed { "Retry" } else { "Run" })
+        })
+        .accessibility_label(if failed { "Retry" } else { "Run" })
         .tooltip(format!("Run §{} only", section.number));
     let button = if lens.current {
         button.primary()

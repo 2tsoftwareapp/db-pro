@@ -66,33 +66,14 @@ pub(super) struct ColumnWidths {
 
 impl ColumnWidths {
     pub(super) fn fit(&mut self, result: &UiQueryResult) {
-        let min_width = px(scale::GRID_HEADER_PADDING + scale::ICON_DEFAULT);
-        let max_width = px(CELL_INSET + MAX_VALUE_CHARS as f32 * scale::GRID_HEADER_CHAR_WIDTH);
         self.fitted.clear();
-        for (index, column) in result.columns.iter().enumerate() {
-            let name = column.name.chars().count();
-            // Short labels need less than the shared grid token's 128px minimum.
-            let header = tokens::grid_column_width(name).min(px(
-                scale::GRID_HEADER_PADDING + name as f32 * scale::GRID_HEADER_CHAR_WIDTH
-            ));
-            // The second line shares space with the filter and sort controls.
-            let controls = 2. * (scale::ICON_LG + scale::SPACE_SM);
-            let type_chars = column.data_type.chars().take(14).count();
-            let type_width = px(controls + type_chars as f32 * scale::FONT_SIZE_BADGE * 0.6);
-            let chars = result
-                .rows
+        self.fitted.extend(
+            result
+                .columns
                 .iter()
-                .take(SAMPLE_ROWS)
-                .filter_map(|row| row.get(index))
-                .map(cell_chars)
-                .max()
-                .unwrap_or_default();
-            let content = px(CELL_INSET + chars as f32 * scale::GRID_HEADER_CHAR_WIDTH);
-            self.fitted.insert(
-                column.name.clone(),
-                header.max(type_width).max(content).clamp(min_width, max_width),
-            );
-        }
+                .map(|column| column.name.clone())
+                .zip(fitted_widths(result)),
+        );
     }
 
     fn get(&self, name: &str) -> Pixels {
@@ -105,6 +86,36 @@ impl ColumnWidths {
             self.manual.insert(name.to_owned(), width);
         }
     }
+}
+
+pub(super) const GRID_ROW_HEIGHT: f32 = scale::FONT_SIZE_CAPTION + 2. * scale::SPACE_SM;
+pub(super) const GRID_HEADER_HEIGHT: f32 = 2. * scale::FONT_SIZE_BODY_SM * 1.5;
+
+/// Query results can have duplicate column names, so return widths in projection order.
+pub(super) fn fitted_widths(result: &UiQueryResult) -> impl Iterator<Item = Pixels> + '_ {
+    let min_width = px(scale::GRID_HEADER_PADDING + scale::ICON_DEFAULT);
+    let max_width = px(CELL_INSET + MAX_VALUE_CHARS as f32 * scale::GRID_HEADER_CHAR_WIDTH);
+    result.columns.iter().enumerate().map(move |(index, column)| {
+        let name = column.name.chars().count();
+        // Short labels need less than the shared grid token's 128px minimum.
+        let header = tokens::grid_column_width(name).min(px(
+            scale::GRID_HEADER_PADDING + name as f32 * scale::GRID_HEADER_CHAR_WIDTH
+        ));
+        // The second line shares space with the filter and sort controls.
+        let controls = 2. * (scale::ICON_LG + scale::SPACE_SM);
+        let type_chars = column.data_type.chars().take(14).count();
+        let type_width = px(controls + type_chars as f32 * scale::FONT_SIZE_BADGE * 0.6);
+        let chars = result
+            .rows
+            .iter()
+            .take(SAMPLE_ROWS)
+            .filter_map(|row| row.get(index))
+            .map(cell_chars)
+            .max()
+            .unwrap_or_default();
+        let content = px(CELL_INSET + chars as f32 * scale::GRID_HEADER_CHAR_WIDTH);
+        header.max(type_width).max(content).clamp(min_width, max_width)
+    })
 }
 
 fn cell_chars(cell: &UiCell) -> usize {

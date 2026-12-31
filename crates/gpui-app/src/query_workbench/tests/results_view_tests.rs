@@ -97,3 +97,36 @@ fn date_and_time_columns_are_recognised_by_type() {
         assert!(!is_temporal_column(data_type), "{data_type}");
     }
 }
+
+#[test]
+fn result_widths_keep_manual_sizes_and_distinguish_duplicate_names() {
+    let mut table = numbered_table(2, 1);
+    let result = Rc::make_mut(&mut table.output).statements[0]
+        .result_set
+        .as_mut()
+        .unwrap();
+    result.columns.push(result.columns[0].clone());
+    result.rows[0].push(UiCell::Text("界".repeat(80)));
+    let mut table = QueryResultTable::new(table.output, 0);
+    assert!(table.widths[0] < table.widths[1]);
+    assert_eq!(table.widths[1], px(320.));
+    let mut saved = Default::default();
+    table.save_widths(&[px(40.), px(155.), px(320.)], &mut saved);
+    table.set_filter("1");
+    assert_eq!(table.widths[0], px(155.));
+    let mut next = QueryResultTable::new(table.output, 0);
+    next.restore_widths(&saved);
+    assert_eq!(next.widths, [px(155.), px(320.)]);
+    assert_eq!(saved.len(), 1);
+}
+
+#[test]
+fn result_number_selects_the_source_row_on_a_sorted_page() {
+    let mut table = numbered_table(5, 2);
+    table.set_sort(Some((0, true)));
+    table.go_to_page(1);
+    table.click_row(table.source_row_index(1).unwrap(), RowClick::Replace);
+    assert!(table.is_selected(1));
+    assert!(!table.is_selected(0));
+    assert_eq!(table.selected_rows_count(), 1);
+}

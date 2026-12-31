@@ -181,6 +181,7 @@ pub(super) struct ExplorerTreeQuery<'a> {
     /// Groups the user flipped away from [`ObjectKind::open_by_default`].
     pub(super) toggled_groups: &'a HashSet<(String, ObjectKind)>,
     pub(super) expanded_tables: &'a HashSet<String>,
+    pub(super) collapsed_column_matches: &'a HashSet<String>,
     /// `Indexes`, `Foreign Keys` and `Triggers` lists the user opened, by section key.
     pub(super) expanded_sections: &'a HashSet<String>,
     /// Empty shows every kind.
@@ -372,7 +373,7 @@ fn append_table_rows(
     });
     let table_matches = q.matcher.matches_table(&table.schema, &table.name);
     let expanded = q.expanded_tables.contains(&id);
-    if table_matches && !expanded {
+    if (table_matches && !expanded) || (!table_matches && q.collapsed_column_matches.contains(&id)) {
         return;
     }
     rows.extend(

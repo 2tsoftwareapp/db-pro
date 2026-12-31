@@ -652,7 +652,9 @@ fn draft_from_config(config: db_pro_core::domain::connection::ConnectionConfig) 
         .find_map(|tag| tag.strip_prefix("cloud:"))
         .unwrap_or_default()
         .to_owned();
-    let auth_kind = if config
+    let auth_kind = if config.tags.iter().any(|tag| tag.eq_ignore_ascii_case("auth:none")) {
+        "none"
+    } else if config
         .tags
         .iter()
         .any(|tag| tag.eq_ignore_ascii_case("auth:ephemeral-token"))

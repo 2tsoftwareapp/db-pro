@@ -1,21 +1,19 @@
 //! Quick Open & Command Palette overlay rendering (Search Everywhere fixed-height modal).
 
-use crate::app::theme::islands_palette;
 use crate::app::tokens;
 use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
     command::{Command, CommandItem},
     kbd::Kbd,
     label::Label,
-    ActiveTheme as _, Icon, IndexPath, Sizable as _, StyledExt as _,
+    ActiveTheme as _, Icon, IndexPath, Sizable as _,
 };
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, App, Context, InteractiveElement as _, IntoElement as _, KeyDownEvent, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window,
+    div, px, AnyElement, App, Context, FontWeight, HighlightStyle, InteractiveElement as _, IntoElement as _,
+    KeyDownEvent, ParentElement as _, StatefulInteractiveElement as _, Styled as _, StyledText, Window,
 };
 
-use super::candidates::rank_command_entries;
+use super::candidates::{rank_command_entries, title_match_ranges};
 use super::{PaletteEntry, PaletteMode, QuickOpenScope};
 use crate::app::i18n::tr;
 use crate::app::keybindings::{format_chord_label, parse_chord};
@@ -28,7 +26,6 @@ impl MigrationShell {
     pub(in crate::app) fn render_palette(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let state = self.palette.state.clone()?;
         let (entries, placeholder) = self.resolve_palette_entries(cx);
-        let selected_preview = resolve_selected_preview(state.read(cx).selected_index(), &entries);
         let command = self.build_palette_command(&state, entries, placeholder, cx);
         let is_commands = self.is_actions_or_commands();
         let scrim = gpui_kit::black().opacity(if cx.theme().is_dark() { 0.56 } else { 0.30 });
@@ -51,18 +48,12 @@ impl MigrationShell {
                     this.palette.query.clear();
                     cx.notify();
                 }))
-                .child(self.render_palette_card(command, selected_preview.as_ref(), is_commands, cx))
+                .child(self.render_palette_card(command, is_commands, cx))
                 .into_any_element(),
         )
     }
 
-    fn render_palette_card(
-        &self,
-        command: Command,
-        selected_preview: Option<&PaletteEntry>,
-        is_commands: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn render_palette_card(&self, command: Command, is_commands: bool, cx: &mut Context<Self>) -> AnyElement {
         div()
             .id("command-palette")
             .flex()
@@ -94,7 +85,6 @@ impl MigrationShell {
                     .flex_col()
                     .child(command),
             )
-            .child(render_preview_strip(selected_preview, cx))
             .child(render_palette_footer(is_commands, cx))
             .into_any_element()
     }
@@ -110,12 +100,9 @@ impl MigrationShell {
     }
 
     fn resolve_palette_entries(&mut self, cx: &Context<Self>) -> (Vec<PaletteEntry>, String) {
-        let trimmed = self.palette.query.trim_start();
-        let command_prefix_query = trimmed.strip_prefix('>');
         let effective_actions = self.is_actions_or_commands();
         let entries = if effective_actions {
-            let filter = command_prefix_query.unwrap_or(&self.palette.query);
-            rank_command_entries(self.build_command_entries(cx), filter)
+            rank_command_entries(self.build_command_entries(cx), self.palette_filter())
         } else if let PaletteMode::QuickOpen { scope } = self.palette.mode {
             let query = self.palette.query.clone();
             self.build_quick_open_entries(scope, &query, cx)
@@ -130,6 +117,11 @@ impl MigrationShell {
         (entries, placeholder)
     }
 
+    fn palette_filter(&self) -> &str {
+        let query = self.palette.query.trim_start();
+        query.strip_prefix('>').unwrap_or(query)
+    }
+
     fn build_palette_command(
         &self,
         state: &gpui_kit::Entity<gpui_kit::component::command::CommandState>,
@@ -137,18 +129,29 @@ impl MigrationShell {
         placeholder: String,
         cx: &mut Context<Self>,
     ) -> Command {
-        let items: Vec<CommandItem> = entries.iter().map(|entry| palette_entry_to_item(entry, cx)).collect();
+        let filter = self.palette_filter();
+        let items: Vec<_> = entries
+            .iter()
+            .map(|entry| palette_entry_to_item(entry, filter, cx))
+            .collect();
         let confirm = cx.weak_entity();
         let cancel = cx.weak_entity();
         let on_query_entity = cx.weak_entity();
-        let on_select_entity = cx.weak_entity();
 
         Command::new(state)
             .items(items)
             .filterable(false)
             .placeholder(placeholder)
             .h_full()
-            .max_h(px(360.))
+            .max_h(px(PALETTE_MODAL_HEIGHT))
+            .empty(|_, _, cx| {
+                div()
+                    .px_3()
+                    .py_2()
+                    .text_size(tokens::text_caption())
+                    .text_color(cx.theme().muted_foreground)
+                    .child(tr("gpui.palette_empty"))
+            })
             .bordered(false)
             .on_query(move |query, _, cx| {
                 let query = query.to_owned();
@@ -170,9 +173,6 @@ impl MigrationShell {
                         cx.notify();
                     }
                 });
-            })
-            .on_select(move |_, _, cx| {
-                let _ = on_select_entity.update(cx, |_, cx| cx.notify());
             })
             .on_confirm(move |index: IndexPath, window, cx| {
                 if let Some(entry) = entries.get(index.row).cloned() {
@@ -260,77 +260,15 @@ impl MigrationShell {
     }
 }
 
-fn resolve_selected_preview(selected: Option<IndexPath>, entries: &[PaletteEntry]) -> Option<PaletteEntry> {
-    selected
-        .and_then(|idx| entries.get(idx.row))
-        .or_else(|| entries.first())
-        .cloned()
-}
-
-fn render_preview_strip(entry: Option<&PaletteEntry>, cx: &App) -> AnyElement {
-    let palette = islands_palette(cx.theme());
-    let content = entry.map_or_else(
-        || {
-            div()
-                .text_size(tokens::text_caption())
-                .text_color(cx.theme().muted_foreground)
-                .child("No matching items in selected scope")
-                .into_any_element()
-        },
-        |entry| render_preview_content(entry, cx),
-    );
-
-    div()
-        .flex()
-        .items_center()
-        .h(px(28.))
-        .flex_shrink_0()
-        .px_3()
-        .bg(palette.shell_bg)
-        .border_t_1()
-        .border_color(palette.island_border)
-        .child(content)
-        .into_any_element()
-}
-
-fn render_preview_content(entry: &PaletteEntry, cx: &App) -> AnyElement {
-    let detail = if entry.preview_detail.is_empty() {
-        entry.subtitle.as_str()
+fn render_palette_footer(is_commands: bool, cx: &App) -> AnyElement {
+    let hint = if is_commands {
+        "gpui.palette_commands_footer_hint"
     } else {
-        entry.preview_detail.as_str()
+        "gpui.palette_footer_hint"
     };
     div()
         .flex()
         .items_center()
-        .gap_2()
-        .min_w(px(0.))
-        .w_full()
-        .child(Icon::new(entry.icon).xsmall().text_color(cx.theme().muted_foreground))
-        .child(
-            div()
-                .text_size(tokens::text_caption())
-                .font_medium()
-                .text_color(cx.theme().foreground)
-                .child(entry.title.clone()),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(0.))
-                .truncate()
-                .text_size(tokens::text_caption())
-                .text_color(cx.theme().muted_foreground)
-                .child(detail.to_owned()),
-        )
-        .into_any_element()
-}
-
-fn render_palette_footer(is_commands: bool, cx: &App) -> AnyElement {
-    let primary_action = if is_commands { "↵ Run" } else { "↵ Open" };
-    div()
-        .flex()
-        .items_center()
-        .justify_between()
         .flex_shrink_0()
         .px_3()
         .py_1p5()
@@ -338,15 +276,7 @@ fn render_palette_footer(is_commands: bool, cx: &App) -> AnyElement {
         .border_color(cx.theme().border)
         .bg(cx.theme().sidebar)
         .text_size(tokens::text_badge())
-        .text_color(cx.theme().muted_foreground)
-        .child(Label::new(tr("gpui.palette_footer_hint")).text_color(cx.theme().muted_foreground))
-        .child(
-            div()
-                .text_size(tokens::text_badge())
-                .font_medium()
-                .text_color(cx.theme().foreground)
-                .child(Label::new(primary_action)),
-        )
+        .child(Label::new(tr(hint)).text_color(cx.theme().muted_foreground))
         .into_any_element()
 }
 
@@ -364,52 +294,54 @@ fn mode_chip(
     }
 }
 
-fn palette_entry_to_item(entry: &PaletteEntry, cx: &App) -> CommandItem {
+fn palette_entry_to_item(entry: &PaletteEntry, query: &str, cx: &App) -> CommandItem {
     let icon = entry.icon;
     let title = entry.title.clone();
     let subtitle = entry.subtitle.clone();
     let shortcut = entry.shortcut.clone();
     let is_macos = cx.platform_info().is_mac();
-    let mut item = CommandItem::new().label(title.clone()).keywords([subtitle.clone()]);
-    item = item.child(move |_, cx| {
-        let mut row = div().flex().items_center().justify_between().gap_3().w_full().child(
-            div()
+    let ranges = title_match_ranges(query, &title);
+    let match_style = HighlightStyle {
+        font_weight: Some(FontWeight::BOLD),
+        ..Default::default()
+    };
+    CommandItem::new()
+        .label(title.clone())
+        .keywords([subtitle.clone()])
+        .child(move |_, cx| {
+            let mut row = div()
                 .flex()
                 .items_center()
                 .gap_2()
+                .w_full()
                 .min_w(px(0.))
-                .flex_1()
-                .child(Icon::new(icon).small().text_color(cx.theme().muted_foreground))
                 .child(
                     div()
-                        .flex()
-                        .flex_col()
+                        .flex_shrink_0()
+                        .child(Icon::new(icon).small().text_color(cx.theme().muted_foreground)),
+                )
+                .child(
+                    div().min_w(px(0.)).truncate().text_size(tokens::text_ui()).child(
+                        StyledText::new(title.clone())
+                            .with_highlights(ranges.iter().cloned().map(|range| (range, match_style))),
+                    ),
+                )
+                .child(
+                    div()
+                        .flex_1()
                         .min_w(px(0.))
-                        .child(
-                            div()
-                                .text_size(tokens::text_ui())
-                                .truncate()
-                                .child(Label::new(title.clone())),
-                        )
-                        .when(!subtitle.is_empty(), |col| {
-                            col.child(
-                                div()
-                                    .text_size(tokens::text_badge())
-                                    .text_color(cx.theme().muted_foreground)
-                                    .truncate()
-                                    .child(Label::new(subtitle.clone()).text_color(cx.theme().muted_foreground)),
-                            )
-                        }),
-                ),
-        );
-        if let Some(token) = &shortcut {
-            let kbd = match parse_chord(token) {
-                Some(chord) => Kbd::new(chord.to_keystroke(is_macos)),
-                None => Kbd::label(format_chord_label(token, is_macos)),
-            };
-            row = row.child(kbd);
-        }
-        row
-    });
-    item
+                        .truncate()
+                        .text_size(tokens::text_badge())
+                        .text_color(cx.theme().muted_foreground)
+                        .child(subtitle.clone()),
+                );
+            if let Some(token) = &shortcut {
+                let kbd = match parse_chord(token) {
+                    Some(chord) => Kbd::new(chord.to_keystroke(is_macos)),
+                    None => Kbd::label(format_chord_label(token, is_macos)),
+                };
+                row = row.child(div().flex_shrink_0().child(kbd));
+            }
+            row
+        })
 }

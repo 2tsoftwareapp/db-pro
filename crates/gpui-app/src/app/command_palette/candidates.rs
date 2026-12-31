@@ -269,43 +269,65 @@ fn score_title_match(needle: &str, title_l: &str) -> Option<u32> {
     }
 }
 
+pub(super) fn title_match_ranges(query: &str, title: &str) -> Vec<std::ops::Range<usize>> {
+    // ASCII folding preserves the original title's UTF-8 byte offsets.
+    let needle = query.trim().to_ascii_lowercase();
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    let title = title.to_ascii_lowercase();
+    if let Some(start) = title.find(&needle) {
+        let range = start..start + needle.len();
+        return Vec::from([range]);
+    }
+
+    let ranges: Vec<_> = subsequence_matches(&needle, &title).collect();
+    if ranges.len() == needle.chars().count() {
+        ranges
+    } else {
+        Vec::new()
+    }
+}
+
+fn subsequence_matches<'a>(needle: &'a str, haystack: &'a str) -> impl Iterator<Item = std::ops::Range<usize>> + 'a {
+    haystack
+        .char_indices()
+        .scan(needle.chars().peekable(), |remaining, (start, ch)| {
+            let expected = *remaining.peek()?;
+            Some((ch == expected).then(|| {
+                remaining.next();
+                start..start + ch.len_utf8()
+            }))
+        })
+        .flatten()
+}
+
 /// Scores an ordered subsequence match (e.g. `"oi"` -> `"order_items"`, `"cid"` -> `"customer_id"`).
 /// Rewards word-boundary starts (`_`, `.`, `-`, `/`, space), all-boundary acronyms, and consecutive runs.
 pub(crate) fn fuzzy_subsequence_score(needle: &str, haystack: &str) -> Option<u32> {
-    let n_chars: Vec<char> = needle.chars().collect();
-    if n_chars.is_empty() {
-        return Some(0);
-    }
-    let h_chars: Vec<char> = haystack.chars().collect();
-    let mut n_idx = 0usize;
-    let mut score = 0u32;
-    let mut boundary_hits = 0usize;
-    let mut prev_match: Option<usize> = None;
+    let mut score = 0;
+    let mut count = 0;
+    let mut boundary_hits = 0;
+    let mut prev_end = None;
 
-    for (h_idx, &ch) in h_chars.iter().enumerate() {
-        if ch != n_chars[n_idx] {
-            continue;
-        }
-        let is_boundary = h_idx == 0 || matches!(h_chars[h_idx - 1], '_' | '.' | '-' | '/' | ' ');
+    for range in subsequence_matches(needle, haystack) {
+        let is_boundary =
+            range.start == 0 || matches!(haystack.as_bytes()[range.start - 1], b'_' | b'.' | b'-' | b'/' | b' ');
         if is_boundary {
             boundary_hits += 1;
             score += 40;
         }
-        if prev_match.is_some_and(|p| p + 1 == h_idx) {
-            score += 25;
-        } else {
-            score += 5;
-        }
-        prev_match = Some(h_idx);
-        n_idx += 1;
-        if n_idx == n_chars.len() {
-            if boundary_hits == n_chars.len() && n_chars.len() >= 2 {
-                score += 8_000;
-            }
-            return Some(score);
-        }
+        score += if prev_end == Some(range.start) { 25 } else { 5 };
+        prev_end = Some(range.end);
+        count += 1;
     }
-    None
+    if count != needle.chars().count() {
+        return None;
+    }
+    if boundary_hits == count && count >= 2 {
+        score += 8_000;
+    }
+    Some(score)
 }
 
 pub(super) fn rank_command_entries(entries: Vec<PaletteEntry>, query: &str) -> Vec<PaletteEntry> {
@@ -466,3 +488,7 @@ fn command_action_for_id(command_id: &str) -> PaletteAction {
         _ => PaletteAction::ToggleTheme,
     }
 }
+
+#[cfg(test)]
+#[path = "tests/candidates_tests.rs"]
+mod tests;

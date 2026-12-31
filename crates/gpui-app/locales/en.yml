@@ -138,6 +138,7 @@ alerts:
   verified_desc: "Database server is reachable and validated."
 
 common:
+  done: "Done"
   save: "Save"
   cancel: "Cancel"
   close: "Close"
@@ -706,6 +707,8 @@ gpui:
   palette_scope_connections: "Connections"
   palette_scope_files: "Files"
   palette_footer_hint: "↑↓ Navigate · ↵ Open · Tab Scope · > Commands · Esc Close"
+  palette_commands_footer_hint: "↑↓ Navigate · ↵ Run · Tab Scope · Esc Close"
+  palette_empty: "No matching items in selected scope"
   keybindings_empty: "No matching commands found."
   keybindings_record_hint: "Press keys… or type chord"
   keybindings_conflict_with: "Conflicts with"

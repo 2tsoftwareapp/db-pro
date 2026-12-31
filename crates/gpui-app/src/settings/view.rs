@@ -384,41 +384,38 @@ impl SettingsPanel {
     }
 
     fn render_footer_actions(&self, cx: &mut Context<Self>) -> AnyElement {
+        if self.pending_inputs(cx).is_empty() {
+            return Button::new("settings-done")
+                .primary()
+                .small()
+                .label(tr("common.done"))
+                .disabled(self.saving)
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::Close)))
+                .into_any_element();
+        }
+
         div()
             .flex()
             .items_center()
             .gap_2()
             .child(
-                Button::new("settings-cancel")
+                Button::new("settings-discard")
                     .secondary()
                     .small()
-                    .label(tr("common.cancel"))
+                    .label(tr("common.discard"))
+                    .disabled(self.saving)
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.reset_pending_inputs(window, cx);
-                        cx.emit(SettingsEvent::Close);
+                        cx.notify();
                     })),
             )
             .child(
                 Button::new("settings-apply")
-                    .secondary()
-                    .small()
-                    .label("Apply")
-                    .disabled(self.loading || self.saving)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let _ = this.flush_pending_inputs(cx);
-                    })),
-            )
-            .child(
-                Button::new("settings-ok")
                     .primary()
                     .small()
-                    .label("OK")
+                    .label(tr("common.apply"))
                     .disabled(self.loading || self.saving)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        if this.flush_pending_inputs(cx) {
-                            cx.emit(SettingsEvent::Close);
-                        }
-                    })),
+                    .on_click(cx.listener(|this, _, _, cx| this.flush_pending_inputs(cx))),
             )
             .into_any_element()
     }

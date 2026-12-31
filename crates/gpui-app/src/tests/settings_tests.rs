@@ -49,3 +49,52 @@ fn nav_search_matches_labels_and_keywords() {
     assert!(nav_matches("PLUG", "Plugins", "drivers"));
     assert!(!nav_matches("oracle", "Data Grid", "rows page size"));
 }
+
+fn pending_inputs(font: &str, tab: &str, page: &str) -> super::PendingInputs {
+    let saved = super::Settings {
+        editor_font_size: 14.0,
+        tab_width: 4,
+        page_size: 100,
+        ..Default::default()
+    };
+    super::PendingInputs::against(
+        &saved,
+        Some((font.to_owned().into(), tab.to_owned().into())),
+        Some(page.to_owned().into()),
+    )
+}
+
+#[test]
+fn footer_shows_done_when_inputs_are_missing_or_match_saved_values() {
+    assert!(super::PendingInputs::against(&super::Settings::default(), None, None).is_empty());
+    assert!(pending_inputs("14", "4", "100").is_empty());
+    assert!(pending_inputs("14.0", " 4 ", "0100").is_empty());
+}
+
+#[test]
+fn footer_shows_discard_and_apply_for_each_edited_field_including_invalid_input() {
+    for (font, tab, page) in [
+        ("15", "4", "100"),
+        ("14", "2", "100"),
+        ("14", "4", "200"),
+        ("", "4", "100"),
+        ("14", "no", "100"),
+        ("14", "4", "100.5"),
+    ] {
+        assert!(!pending_inputs(font, tab, page).is_empty());
+    }
+}
+
+#[test]
+fn apply_validates_all_pending_fields_before_producing_one_update() {
+    let error = pending_inputs("16", "2", "oops").validate().err().unwrap();
+    assert_eq!(error, "Rows per page must be a whole number from 25 to 1000.");
+
+    let (update, _) = pending_inputs("16", "2", "200").validate().unwrap().unwrap();
+    let mut saved = super::Settings::default();
+    update.apply(&mut saved);
+    assert_eq!(
+        (saved.editor_font_size, saved.tab_width, saved.page_size),
+        (16.0, 2, 200)
+    );
+}

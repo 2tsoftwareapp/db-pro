@@ -844,6 +844,97 @@ fn profile_repo(initial: Option<Connection>) -> MockConnectionRepository {
 }
 
 #[tokio::test]
+async fn postgres_password_auth_rejects_empty_create_and_test_with_same_error() {
+    let svc = build_service(
+        MockDbConnector::new(),
+        MockConnectionRepository::new(),
+        MockSecretStore::new(),
+    );
+    let config = test_config();
+    let DbError::AuthFailed(create_message) = svc.create(config.clone(), "").await.unwrap_err() else {
+        panic!("expected create to require a password");
+    };
+    let DbError::AuthFailed(test_message) = svc.test_connectivity(&config, " ").await.unwrap_err() else {
+        panic!("expected test to require a password");
+    };
+    assert_eq!(create_message, test_message);
+    assert!(test_message.contains("Choose \"No password\""));
+}
+
+#[tokio::test]
+async fn postgres_no_password_creates_tests_and_connects_without_accessing_secrets() {
+    let mut config = test_config();
+    config.tags.push("auth:none".into());
+    let mut connector = MockDbConnector::new();
+    connector
+        .expect_test_connection()
+        .times(2)
+        .withf(|_, password| password.is_empty())
+        .returning(|_, _| Ok(()));
+    connector
+        .expect_connect()
+        .once()
+        .withf(|_, password| password.is_empty())
+        .returning(|_, _| Ok(ConnectionHandle(1)));
+    let svc = build_service(connector, profile_repo(None), MockSecretStore::new());
+
+    let saved = svc.create(config.clone(), "").await.unwrap();
+    assert!(saved.secret_ref.is_none());
+    svc.test_connectivity(&config, "").await.unwrap();
+    svc.test_connectivity_with_secret(&saved.id, &config, "ignored")
+        .await
+        .unwrap();
+    assert_eq!(svc.connect(&saved.id).await.unwrap(), ConnectionHandle(1));
+}
+
+#[tokio::test]
+async fn postgres_switching_password_auth_removes_and_replaces_the_saved_secret() {
+    let mut secrets = MockSecretStore::new();
+    let mut sequence = mockall::Sequence::new();
+    secrets
+        .expect_store_secret()
+        .once()
+        .in_sequence(&mut sequence)
+        .withf(|_, password| password == "old")
+        .returning(|_, _| Ok(()));
+    secrets
+        .expect_retrieve_secret()
+        .once()
+        .in_sequence(&mut sequence)
+        .returning(|_| Ok(Some("old".into())));
+    secrets
+        .expect_delete_secret()
+        .once()
+        .in_sequence(&mut sequence)
+        .returning(|_| Ok(()));
+    secrets
+        .expect_retrieve_secret()
+        .once()
+        .in_sequence(&mut sequence)
+        .returning(|_| Ok(None));
+    secrets
+        .expect_store_secret()
+        .once()
+        .in_sequence(&mut sequence)
+        .withf(|_, password| password == "new")
+        .returning(|_, _| Ok(()));
+    let svc = build_service(MockDbConnector::new(), profile_repo(None), secrets);
+    let password_config = test_config();
+    let id = svc.create(password_config.clone(), "old").await.unwrap().id;
+
+    let mut no_password_config = password_config.clone();
+    no_password_config.tags.push("auth:none".into());
+    svc.update(&id, no_password_config, None).await.unwrap();
+    assert!(svc.get(&id).await.unwrap().unwrap().secret_ref.is_none());
+    assert!(matches!(
+        svc.update(&id, password_config.clone(), Some(" ")).await,
+        Err(DbError::AuthFailed(_))
+    ));
+    svc.update(&id, password_config, Some("new")).await.unwrap();
+    assert!(svc.get(&id).await.unwrap().unwrap().secret_ref.is_some());
+}
+
+#[tokio::test]
 async fn session_password_connects_and_tests_until_restart_without_persistence() {
     let mut config = test_config();
     config.tags.push("auth:session-password".into());

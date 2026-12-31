@@ -138,6 +138,7 @@ alerts:
   verified_desc: "Máy chủ cơ sở dữ liệu hoạt động bình thường và đã sẵn sàng."
 
 common:
+  done: "Xong"
   save: "Lưu"
   cancel: "Hủy"
   close: "Đóng"
@@ -706,6 +707,8 @@ gpui:
   palette_scope_connections: "Kết nối"
   palette_scope_files: "Tệp"
   palette_footer_hint: "↑↓ Di chuyển · ↵ Mở · Tab Đổi phạm vi · > Lệnh · Esc Đóng"
+  palette_commands_footer_hint: "↑↓ Di chuyển · ↵ Chạy · Tab Đổi phạm vi · Esc Đóng"
+  palette_empty: "Không có mục nào khớp trong phạm vi đã chọn"
   keybindings_empty: "Không tìm thấy lệnh phù hợp."
   keybindings_record_hint: "Nhấn tổ hợp phím… hoặc nhập tay"
   keybindings_conflict_with: "Trùng với"

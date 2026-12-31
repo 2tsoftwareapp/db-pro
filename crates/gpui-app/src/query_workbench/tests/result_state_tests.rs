@@ -56,3 +56,45 @@ fn message_log_records_row_counts_duration_and_query_origin_error_location() {
     assert_eq!(messages[0].server_messages, ["NOTICE: row was skipped"]);
     assert_eq!(messages[0].error.as_deref(), Some("bad token (line 1, column 8)"));
 }
+
+#[test]
+fn the_error_panel_log_does_not_repeat_the_query_failure_prefix() {
+    let mut message = QueryMessage::note(MessageTag::Error, Some(2), "SELECT".into(), 0);
+    message.error = Some("QUERY_FAILED: query failed: no such table: ordes".into());
+    assert_eq!(message.text(), "§2 SELECT failed: no such table: ordes");
+}
+
+#[test]
+fn result_names_use_the_outer_table_and_only_outer_joins() {
+    for (sql, expected) in [
+        ("SELECT * FROM customers", Some("customers")),
+        (
+            "select * from public.\"Customer Orders\" c left join items i on true",
+            Some("Customer Orders (+)"),
+        ),
+        (
+            "SELECT 'FROM fake JOIN x', (SELECT 1 FROM other) FROM customers /* JOIN */",
+            Some("customers"),
+        ),
+        (
+            "WITH totals AS (SELECT * FROM orders) SELECT * FROM customers",
+            Some("customers"),
+        ),
+        ("SELECT * FROM (SELECT * FROM hidden) d", None),
+        ("SELECT * FROM generate_series(1, 2)", None),
+        ("SELECT 'from orders'", None),
+        ("UPDATE users SET a = 1 RETURNING *", Some("users")),
+    ] {
+        assert_eq!(result_name(sql, DriverType::Postgres).as_deref(), expected, "{sql}");
+    }
+}
+
+#[test]
+fn long_unicode_table_names_are_safe_in_the_message_log_and_pins() {
+    let sql = "SELECT * FROM abcd客户客户客户客户客户x";
+    assert_eq!(statement_summary(sql), "SELECT abcd客户客户客户客户客户x");
+    assert_eq!(
+        result_name(sql, DriverType::Postgres).as_deref(),
+        Some("abcd客户客户客户客户客户x")
+    );
+}

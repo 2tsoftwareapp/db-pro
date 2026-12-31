@@ -50,6 +50,7 @@ pub fn draft_to_domain(
         driver,
         db_pro_core::domain::connection::DriverType::SQLite | db_pro_core::domain::connection::DriverType::DuckDb
     );
+    let no_password = draft.auth_kind.eq_ignore_ascii_case("none");
     let port = if file_backed || draft.driver == UiDriver::MongoDb {
         0
     } else {
@@ -133,12 +134,13 @@ pub fn draft_to_domain(
                     .map(|s| s.trim().to_owned())
                     .filter(|s| !s.is_empty())
                     .collect();
-                if draft.auth_kind.eq_ignore_ascii_case("ephemeral_token") {
-                    if !tags.iter().any(|t| t.eq_ignore_ascii_case("auth:ephemeral-token")) {
-                        tags.push("auth:ephemeral-token".into());
-                    }
-                } else {
-                    tags.retain(|t| !t.eq_ignore_ascii_case("auth:ephemeral-token"));
+                tags.retain(|tag| {
+                    !tag.eq_ignore_ascii_case("auth:none") && !tag.eq_ignore_ascii_case("auth:ephemeral-token")
+                });
+                if no_password {
+                    tags.push("auth:none".into());
+                } else if draft.auth_kind.eq_ignore_ascii_case("ephemeral_token") {
+                    tags.push("auth:ephemeral-token".into());
                 }
                 if !draft.cloud_preset.is_empty() {
                     let cloud_tag = format!("cloud:{}", draft.cloud_preset);
@@ -167,11 +169,8 @@ pub fn draft_to_domain(
             create_if_missing: draft.create_if_missing,
             mongo: mongo_input.map(|(options, _, _)| options),
         },
-        if file_backed {
+        if file_backed || no_password {
             String::new()
-        } else if draft.auth_kind.eq_ignore_ascii_case("ephemeral_token") {
-            // Token is for the current connect attempt only; ConnectionService will not persist it.
-            password.clone()
         } else {
             password
         },
