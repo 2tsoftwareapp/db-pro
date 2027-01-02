@@ -167,3 +167,20 @@ fn set_diagram_pan_updates_and_clamps_offset() {
 
     assert!(super::pan::pan_limit_for_zoom(1.5) > 1000.);
 }
+
+/// Timing probe, not a pass/fail check. Run with `cargo test --release -- --ignored perf_ --nocapture`.
+#[test]
+#[ignore]
+fn perf_diagram_layout_build() {
+    for count in [1_000usize, 10_000] {
+        let mut summary = crate::query_workbench::sidebar_fixture::summary();
+        summary.table_details = (0..count)
+            .map(|i| crate::query_workbench::sidebar_fixture::table("public", &format!("table_{i}"), &["id", "name"]))
+            .collect();
+        let start = std::time::Instant::now();
+        for _ in 0..100 {
+            std::hint::black_box(DiagramLayout::build(&summary, "public", "table_0"));
+        }
+        println!("diagram layout, {count} tables: {:?} per build", start.elapsed() / 100);
+    }
+}

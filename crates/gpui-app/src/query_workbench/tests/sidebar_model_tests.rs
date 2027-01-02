@@ -315,3 +315,43 @@ fn large_schema_five_thousand_tables_builds_and_filters_fast() {
         .any(|row| matches!(row, SidebarRow::Table { id, .. } if id.ends_with("tbl_record_4999"))));
     assert!(elapsed.as_millis() < 500, "5k table filter took {elapsed:?}");
 }
+
+/// Timing probe, not a pass/fail check. Run with `cargo test --release -- --ignored perf_ --nocapture`.
+#[test]
+#[ignore]
+fn perf_explorer_rows() {
+    let columns = [
+        "id",
+        "customer_id",
+        "created_at",
+        "status",
+        "total",
+        "note",
+        "updated_at",
+        "owner",
+    ];
+    for count in [1_000usize, 10_000] {
+        let mut schema = summary();
+        schema.table_details = (0..count).map(|i| table(&format!("table_{i}"), &columns)).collect();
+        schema.tables = (0..count).map(|i| format!("public.table_{i}")).collect();
+        let mut tree = Tree::new(schema);
+        tree.filter = "table_1";
+        let start = std::time::Instant::now();
+        for _ in 0..20 {
+            std::hint::black_box(tree.rows());
+        }
+        println!(
+            "explorer rows, {count} tables, filtered: {:?} per rebuild",
+            start.elapsed() / 20
+        );
+        tree.filter = "";
+        let start = std::time::Instant::now();
+        for _ in 0..20 {
+            std::hint::black_box(tree.rows());
+        }
+        println!(
+            "explorer rows, {count} tables, unfiltered: {:?} per rebuild",
+            start.elapsed() / 20
+        );
+    }
+}
