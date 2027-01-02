@@ -266,29 +266,31 @@ impl SecurityPanel {
             .into_any_element()
     }
 
-    pub(super) fn render_rls_preview(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_rls_preview(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.rls_preview_sql.trim().is_empty() {
-            return div().into_any_element();
+            return None;
         }
         let target = self
             .rls_preview_target
             .clone()
             .unwrap_or_else(|| "Unknown RLS target".to_owned());
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .w_full()
-            .p_3()
-            .rounded(cx.theme().radius_lg)
-            .border_1()
-            .border_color(cx.theme().warning)
-            .bg(cx.theme().colors.table)
-            .child(Alert::warning("security-rls-preview-warn", "Review exact RLS SQL before applying it").small())
-            .child(muted(format!("Target: {target}"), cx))
-            .child(rls_sql_box(&self.rls_preview_sql, cx))
-            .child(self.render_rls_preview_controls(cx))
-            .into_any_element()
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .w_full()
+                .p_3()
+                .rounded(cx.theme().radius_lg)
+                .border_1()
+                .border_color(cx.theme().warning)
+                .bg(cx.theme().colors.table)
+                .child(Alert::warning("security-rls-preview-warn", "Review exact RLS SQL before applying it").small())
+                .child(muted(format!("Target: {target}"), cx))
+                .child(rls_sql_box(&self.rls_preview_sql, cx))
+                .child(self.render_rls_preview_controls(cx))
+                .into_any_element(),
+        )
     }
 
     fn render_rls_preview_controls(&self, cx: &mut Context<Self>) -> AnyElement {

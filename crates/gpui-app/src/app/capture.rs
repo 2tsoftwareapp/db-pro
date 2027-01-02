@@ -93,6 +93,8 @@ INSERT OR IGNORE INTO order_items (id, order_id, sku, product_name, quantity, un
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CaptureState {
+    /// A workspace section that needs no setup of its own.
+    Section(WorkspaceSection),
     Connections,
     WelcomePlugins,
     ConnectionEditor,
@@ -172,6 +174,9 @@ impl CaptureState {
             "er_diagram_entities" | "er-diagram-entities" => Some(Self::ErDiagramEntities),
             "saved_tasks" | "saved-tasks" | "tasks" => Some(Self::SavedTasks),
             "settings" => Some(Self::Settings),
+            "security" => Some(Self::Section(WorkspaceSection::Security)),
+            "server" => Some(Self::Section(WorkspaceSection::Server)),
+            "objects" => Some(Self::Section(WorkspaceSection::Objects)),
             "settings_plugins" | "settings-plugins" => Some(Self::SettingsPlugins),
             "palette" | "command_palette" | "quick_open" => Some(Self::Palette),
             "palette_actions" | "palette-actions" => Some(Self::PaletteActions),
@@ -706,6 +711,7 @@ impl MigrationShell {
             CaptureState::QueryBuilder => self.step_query_builder_capture(cx),
             CaptureState::SavedTasks => self.show_section(WorkspaceSection::Tasks, cx),
             CaptureState::Settings => self.show_section(WorkspaceSection::Settings, cx),
+            CaptureState::Section(section) => self.show_section(section, cx),
             CaptureState::SettingsPlugins => self.open_settings_section("plugins", true, cx),
             CaptureState::Palette | CaptureState::PaletteActions => {
                 let scope = if state == CaptureState::PaletteActions {

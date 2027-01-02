@@ -1,15 +1,14 @@
 use crate::app::tokens;
+use crate::ui;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     alert::Alert,
     button::{Button, ButtonVariants},
-    empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     group_box::{GroupBox, GroupBoxVariants as _},
     label::Label,
     scroll::ScrollableElement as _,
     spinner::Spinner,
-    tag::Tag,
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Render, Styled as _, Window};
@@ -21,20 +20,11 @@ impl Render for SecurityPanel {
         if self.supports_security() {
             self.ensure_inputs(window, cx);
         }
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .w_full()
-            .h_full()
-            .min_w(px(0.))
-            .min_h(px(0.))
-            .p_3()
-            .gap_3()
+        ui::panel_frame()
             .child(self.render_header(cx))
-            .child(self.render_feedback(cx))
-            .child(self.render_confirmation(cx))
-            .child(self.render_rls_preview(cx))
+            .children(self.render_feedback(cx))
+            .children(self.render_confirmation(cx))
+            .children(self.render_rls_preview(cx))
             .child(
                 div()
                     .flex_1()
@@ -49,69 +39,35 @@ impl Render for SecurityPanel {
 impl SecurityPanel {
     fn render_header(&self, cx: &mut Context<Self>) -> AnyElement {
         let loading = self.users_request.is_some();
-        div()
+        let actions = div()
             .flex()
-            .flex_wrap()
             .items_center()
-            .justify_between()
             .gap_2()
-            .pb_2()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .child(self.render_header_title(cx))
+            .when(loading, |row| {
+                row.child(Spinner::new().xsmall().color(cx.theme().primary))
+            })
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .when(loading, |row| {
-                        row.child(Spinner::new().xsmall().color(cx.theme().primary))
-                    })
-                    .child(
-                        Button::new("security-refresh")
-                            .secondary()
-                            .small()
-                            .icon(LucideIcon::RefreshCw)
-                            .label(if loading { "Refreshing…" } else { "Refresh roles" })
-                            .disabled(loading || !self.supports_security())
-                            .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
-                    ),
-            )
-            .into_any_element()
+                Button::new("security-refresh")
+                    .secondary()
+                    .small()
+                    .icon(LucideIcon::RefreshCw)
+                    .label(if loading { "Refreshing…" } else { "Refresh roles" })
+                    .disabled(loading || !self.supports_security())
+                    .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
+            );
+        ui::panel_header(
+            "Security",
+            self.connection.driver.clone(),
+            format!("{} · roles, privileges & row-level security", self.connection.name),
+            Some(actions.into_any_element()),
+            cx,
+        )
     }
 
-    fn render_header_title(&self, cx: &Context<Self>) -> AnyElement {
-        div()
-            .flex()
-            .flex_col()
-            .gap_0p5()
-            .min_w(px(0.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_size(tokens::text_panel_title())
-                            .font_semibold()
-                            .child(Label::new("Security")),
-                    )
-                    .child(
-                        Tag::secondary()
-                            .outline()
-                            .xsmall()
-                            .child(self.connection.driver.clone()),
-                    ),
-            )
-            .child(muted(
-                format!("{} · roles, privileges & row-level security", self.connection.name),
-                cx,
-            ))
-            .into_any_element()
-    }
-
-    fn render_feedback(&self, cx: &Context<Self>) -> AnyElement {
+    fn render_feedback(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        if self.error.is_none() && self.action_request.is_none() && self.notice.is_none() {
+            return None;
+        }
         let mut feedback = div().flex().flex_col().gap_1p5();
         if let Some(error) = &self.error {
             feedback = feedback.child(Alert::error("security-error", error.clone()).small());
@@ -129,12 +85,12 @@ impl SecurityPanel {
         if let Some(notice) = &self.notice {
             feedback = feedback.child(muted(notice.clone(), cx));
         }
-        feedback.into_any_element()
+        Some(feedback.into_any_element())
     }
 
-    fn render_confirmation(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_confirmation(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Some(pending) = &self.confirmation else {
-            return div().into_any_element();
+            return None;
         };
         let is_grant_preflight = pending.grant_preview_sql().is_some();
         let mut card = div()
@@ -167,47 +123,45 @@ impl SecurityPanel {
                 cx,
             ));
         }
-        card.child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child({
-                    let button = Button::new("security-confirm")
-                        .label(pending.confirm_label())
-                        .disabled(self.action_request.is_some())
-                        .on_click(cx.listener(|this, _, _, cx| this.confirm_action(cx)));
-                    if is_grant_preflight {
-                        button.primary()
-                    } else {
-                        button.danger()
-                    }
-                })
-                .child(
-                    Button::new("security-dismiss")
-                        .secondary()
-                        .label("Cancel")
-                        .on_click(cx.listener(|this, _, _, cx| this.dismiss_confirmation(cx))),
-                ),
+        Some(
+            card.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child({
+                        let button = Button::new("security-confirm")
+                            .label(pending.confirm_label())
+                            .disabled(self.action_request.is_some())
+                            .on_click(cx.listener(|this, _, _, cx| this.confirm_action(cx)));
+                        if is_grant_preflight {
+                            button.primary()
+                        } else {
+                            button.danger()
+                        }
+                    })
+                    .child(
+                        Button::new("security-dismiss")
+                            .secondary()
+                            .label("Cancel")
+                            .on_click(cx.listener(|this, _, _, cx| this.dismiss_confirmation(cx))),
+                    ),
+            )
+            .into_any_element(),
         )
-        .into_any_element()
     }
 
     fn render_body(&self, cx: &mut Context<Self>) -> AnyElement {
         if !self.supports_security() {
-            let msg = format!(
-                "Role and privilege administration is PostgreSQL-only. {} connections are not supported.",
+            let reason = format!(
+                "Role, privilege and row-level security tools apply to PostgreSQL connections. {} is not supported.",
                 self.connection.driver
             );
-            return div()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .pr_2()
-                .child(Alert::warning("security-unsupported", msg).small())
-                .child(render_unsupported_empty(cx))
-                .child(self.render_rls(cx))
-                .into_any_element();
+            return ui::unsupported_state(
+                Icon::new(LucideIcon::Shield).size(px(20.)),
+                "PostgreSQL security required",
+                reason,
+            );
         }
         let selected = self.selected_role.clone();
         let mut body = div().flex().flex_col().gap_3().pr_2().child(self.render_roles(cx));
@@ -221,26 +175,6 @@ impl SecurityPanel {
         }
         body.child(self.render_rls(cx)).into_any_element()
     }
-}
-
-fn render_unsupported_empty(cx: &Context<SecurityPanel>) -> AnyElement {
-    Empty::new()
-        .min_h(px(140.))
-        .header(
-            EmptyHeader::new()
-                .media(
-                    EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(
-                        Icon::new(LucideIcon::Shield)
-                            .size(px(20.))
-                            .text_color(cx.theme().muted_foreground),
-                    ),
-                )
-                .title(EmptyTitle::new().child(Label::new("PostgreSQL security required")))
-                .description(EmptyDescription::new().child(Label::new(
-                    "Role, privilege, and row-level security tools apply to PostgreSQL connections.",
-                ))),
-        )
-        .into_any_element()
 }
 
 pub(super) fn section(title: String) -> GroupBox {
