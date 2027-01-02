@@ -4,4 +4,4 @@
 - [x] Capped saved-task export says it was cut
 - [x] Sorting a result clears the display-row selection
 - [x] Shared page frame/state on Security, Objects, Server
-- [ ] Performance measurements
+- [x] Performance measurements (data-model cost only; frame times not measured)

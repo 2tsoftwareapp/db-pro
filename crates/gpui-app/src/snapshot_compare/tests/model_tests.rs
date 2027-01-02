@@ -165,3 +165,24 @@ fn tempfile_csv(contents: &str) -> TempCsv {
     file.write_all(contents.as_bytes()).expect("write temp csv");
     TempCsv(path)
 }
+
+/// Timing probe, not a pass/fail check. Run with `cargo test --release -- --ignored perf_ --nocapture`.
+#[test]
+#[ignore]
+fn perf_import_csv() {
+    for count in [10_000usize, 100_000] {
+        let path = std::env::temp_dir().join(format!("db-pro-perf-{}-{count}.csv", std::process::id()));
+        let mut body = String::from("id,name,total,status\n");
+        for i in 0..count {
+            body.push_str(&format!("{i},customer {i},{}.50,paid\n", i % 900));
+        }
+        std::fs::write(&path, body).expect("write csv");
+        let start = std::time::Instant::now();
+        std::hint::black_box(import_csv(&path, count).expect("import"));
+        println!(
+            "import {count} CSV rows (blocks the UI thread today): {:?}",
+            start.elapsed()
+        );
+        std::fs::remove_file(&path).ok();
+    }
+}
