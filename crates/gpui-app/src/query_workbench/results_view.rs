@@ -80,10 +80,22 @@ impl QueryWorkbench {
             }
             this.handle_result_table_event(&tab_id, event, window, cx);
         });
+        let tab_id = self.active_tab().id.clone();
+        let resort = cx.observe(&table, move |this, table, cx| {
+            if !table.update(cx, |table, _| table.delegate_mut().take_resorted()) {
+                return;
+            }
+            if let Some(index) = this.tab_index(&tab_id) {
+                this.tabs[index].selected_cell = None;
+                this.record_inspector_row = None;
+                table.update(cx, |table, cx| table.clear_selection(cx));
+                cx.notify();
+            }
+        });
         let tab = self.active_tab_mut();
         tab.result_table_key = Some(key);
         tab.result_table = Some(table);
-        tab.result_table_sub = Some(sub);
+        tab.result_table_sub = Some(gpui_kit::Subscription::join(sub, resort));
         tab.selected_cell = None;
         self.record_inspector_row = None;
     }
@@ -599,6 +611,7 @@ pub(super) struct QueryResultTable {
     visible_indices: Option<Vec<usize>>,
     pages: ResultPages,
     selection: RowSelection,
+    resorted: bool,
 }
 
 impl QueryResultTable {
@@ -619,6 +632,7 @@ impl QueryResultTable {
             visible_indices: None,
             pages: ResultPages::new(None),
             selection: RowSelection::default(),
+            resorted: false,
         }
     }
 
@@ -659,12 +673,19 @@ impl QueryResultTable {
         self.pages = ResultPages::new(limit);
     }
 
+    /// Whether the row order changed since the last call. Selections are display rows, so they
+    /// point at other records once it has.
+    pub(super) fn take_resorted(&mut self) -> bool {
+        std::mem::take(&mut self.resorted)
+    }
+
     pub(super) fn go_to_page(&mut self, page: usize) {
         let rows = self.filtered_rows_count().unwrap_or(0);
         self.pages.go_to(page, rows);
     }
 
     pub(super) fn set_sort(&mut self, sort: Option<(usize, bool)>) {
+        self.resorted |= self.sort != sort;
         self.sort = sort;
         self.order = match (self.sort, self.result()) {
             (Some((column, descending)), Some(result)) => Some(sorted_order(&result.rows, column, descending)),

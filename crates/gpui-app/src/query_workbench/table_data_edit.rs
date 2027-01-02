@@ -158,6 +158,11 @@ impl TableDataEdit {
         self.editing_cell.is_some() || self.panel.is_some()
     }
 
+    /// Reloading rows while a write is in flight or a draft is open would lose it.
+    pub(super) fn blocks_reload(&self) -> bool {
+        self.is_pending() || self.has_open_draft()
+    }
+
     pub(super) fn staged_cell_count(&self) -> usize {
         self.staged.iter().map(|row| row.cells.len()).sum()
     }

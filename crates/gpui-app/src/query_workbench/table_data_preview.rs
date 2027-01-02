@@ -323,7 +323,7 @@ impl QueryWorkbench {
         if self
             .table_preview
             .as_ref()
-            .is_some_and(|preview| preview.edit.is_pending())
+            .is_some_and(|preview| preview.edit.blocks_reload())
         {
             return;
         }

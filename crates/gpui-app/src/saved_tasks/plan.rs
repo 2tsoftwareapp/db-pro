@@ -12,7 +12,7 @@ use db_pro_core::domain::safety::{classify_script_safety_for_driver, StatementSa
 use db_pro_core::domain::saved_task::{SavedTask, SavedTaskPayload};
 use db_pro_protocol::{RequestId, UiCommand, UiConnectionSummary};
 
-const EXPORT_ROWS: u32 = 1_000;
+const EXPORT_QUERY_ROWS: u32 = super::export::EXPORT_ROWS + 1;
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Action {
@@ -84,9 +84,9 @@ fn name_parts(raw: &str) -> Result<Vec<&str>, String> {
 fn export_query(driver: DriverType, table: &str) -> Result<String, String> {
     let table = db_pro_core::domain::sql_dialect::quote_qualified_sql_name(driver, &name_parts(table)?);
     Ok(match driver {
-        DriverType::SqlServer => format!("SELECT TOP {EXPORT_ROWS} * FROM {table}"),
-        DriverType::Oracle => format!("SELECT * FROM {table} FETCH FIRST {EXPORT_ROWS} ROWS ONLY"),
-        _ => format!("SELECT * FROM {table} LIMIT {EXPORT_ROWS}"),
+        DriverType::SqlServer => format!("SELECT TOP {EXPORT_QUERY_ROWS} * FROM {table}"),
+        DriverType::Oracle => format!("SELECT * FROM {table} FETCH FIRST {EXPORT_QUERY_ROWS} ROWS ONLY"),
+        _ => format!("SELECT * FROM {table} LIMIT {EXPORT_QUERY_ROWS}"),
     })
 }
 

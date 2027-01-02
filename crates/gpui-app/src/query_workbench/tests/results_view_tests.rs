@@ -130,3 +130,14 @@ fn result_number_selects_the_source_row_on_a_sorted_page() {
     assert!(!table.is_selected(0));
     assert_eq!(table.selected_rows_count(), 1);
 }
+
+#[test]
+fn a_changed_sort_is_reported_once_so_the_selection_can_be_dropped() {
+    let mut table = numbered_table(3, 100);
+    assert!(!table.take_resorted());
+    table.set_sort(Some((0, true)));
+    assert!(table.take_resorted());
+    assert!(!table.take_resorted());
+    table.set_sort(Some((0, true)));
+    assert!(!table.take_resorted());
+}

@@ -116,3 +116,13 @@ fn enum_edits_accept_only_introspected_labels() {
     assert_eq!(edit.staged_count(), 1);
     assert!(edit.stage_edit(&result, &info, 0, 1, "unknown").is_err());
 }
+
+#[test]
+fn an_open_cell_draft_blocks_a_reload() {
+    let mut edit = TableDataEdit::new();
+    assert!(!edit.blocks_reload());
+    edit.begin_edit(0, 0);
+    assert!(edit.blocks_reload());
+    edit.cancel_edit();
+    assert!(!edit.blocks_reload());
+}

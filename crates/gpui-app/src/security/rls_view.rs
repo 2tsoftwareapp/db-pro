@@ -147,7 +147,7 @@ impl SecurityPanel {
         for (index, policy) in state.policies.iter().enumerate() {
             content = content.child(scoped(
                 ("rls-policy", index),
-                render_policy(policy, self.mutation_busy(), cx),
+                render_policy(state, policy, self.mutation_busy(), cx),
             ));
         }
         content
@@ -338,7 +338,12 @@ fn rls_sql_box(sql: &str, cx: &Context<SecurityPanel>) -> AnyElement {
         .into_any_element()
 }
 
-fn render_policy(policy: &RlsPolicy, mutation_busy: bool, cx: &mut Context<SecurityPanel>) -> AnyElement {
+fn render_policy(
+    state: &TableRlsState,
+    policy: &RlsPolicy,
+    mutation_busy: bool,
+    cx: &mut Context<SecurityPanel>,
+) -> AnyElement {
     let roles = if policy.roles.is_empty() {
         "PUBLIC".to_owned()
     } else {
@@ -376,13 +381,19 @@ fn render_policy(policy: &RlsPolicy, mutation_busy: bool, cx: &mut Context<Secur
             ),
             cx,
         )))
-        .child(render_policy_actions(policy, mutation_busy, cx))
+        .child(render_policy_actions(state, policy, mutation_busy, cx))
         .into_any_element()
 }
 
-fn render_policy_actions(policy: &RlsPolicy, mutation_busy: bool, cx: &mut Context<SecurityPanel>) -> AnyElement {
+fn render_policy_actions(
+    state: &TableRlsState,
+    policy: &RlsPolicy,
+    mutation_busy: bool,
+    cx: &mut Context<SecurityPanel>,
+) -> AnyElement {
     let edit_policy = policy.clone();
     let drop_policy_name = policy.name.clone();
+    let (schema, table) = (state.schema.clone(), state.table.clone());
     div()
         .flex()
         .flex_wrap()
@@ -402,9 +413,9 @@ fn render_policy_actions(policy: &RlsPolicy, mutation_busy: bool, cx: &mut Conte
                 .small()
                 .label("Drop policy…")
                 .disabled(mutation_busy)
-                .on_click(
-                    cx.listener(move |this, _, _, cx| this.preview_drop_rls_policy(drop_policy_name.clone(), cx)),
-                ),
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.preview_drop_rls_policy(&schema, &table, &drop_policy_name, cx)
+                })),
         )
         .into_any_element()
 }
