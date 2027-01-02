@@ -1,16 +1,15 @@
 use crate::app::tokens;
+use crate::ui;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{
     alert::Alert,
     button::{Button, ButtonVariants},
-    empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     group_box::{GroupBox, GroupBoxVariants as _},
     label::Label,
     scroll::ScrollableElement as _,
     spinner::Spinner,
     tab::{Tab, TabBar},
-    tag::Tag,
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _,
 };
 use gpui_kit::gpui::prelude::FluentBuilder as _;
 use gpui_kit::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Render, Styled as _, Window};
@@ -22,20 +21,11 @@ impl Render for DbObjectsPanel {
         if self.supports_database_objects() {
             self.ensure_inputs(window, cx);
         }
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .w_full()
-            .h_full()
-            .min_w(px(0.))
-            .min_h(px(0.))
-            .p_3()
-            .gap_3()
+        ui::panel_frame()
             .child(self.render_header(cx))
-            .child(self.render_section_tabs(cx))
-            .child(self.render_feedback(cx))
-            .child(self.render_confirmation(cx))
+            .children(self.supports_database_objects().then(|| self.render_section_tabs(cx)))
+            .children(self.render_feedback(cx))
+            .children(self.render_confirmation(cx))
             .child(
                 div()
                     .flex_1()
@@ -50,66 +40,31 @@ impl Render for DbObjectsPanel {
 impl DbObjectsPanel {
     fn render_header(&self, cx: &mut Context<Self>) -> AnyElement {
         let loading = self.active_inventory_loading();
-        div()
+        let actions = div()
             .flex()
-            .flex_wrap()
             .items_center()
-            .justify_between()
             .gap_2()
-            .pb_2()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .child(self.render_header_title(cx))
+            .when(loading, |row| {
+                row.child(Spinner::new().xsmall().color(cx.theme().primary))
+            })
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .when(loading, |row| {
-                        row.child(Spinner::new().xsmall().color(cx.theme().primary))
-                    })
-                    .child(
-                        Button::new("db-objects-refresh")
-                            .secondary()
-                            .icon(LucideIcon::RefreshCw)
-                            .label(if loading { "Refreshing…" } else { "Refresh" })
-                            .disabled(loading || !self.supports_database_objects())
-                            .on_click(cx.listener(|this, _, _, cx| this.refresh_active(cx))),
-                    ),
-            )
-            .into_any_element()
-    }
-
-    fn render_header_title(&self, cx: &Context<Self>) -> AnyElement {
-        let subtitle = format!(
-            "{} · PostgreSQL administration (sensitive options redacted)",
-            self.connection.name
-        );
-        div()
-            .flex()
-            .flex_col()
-            .gap_0p5()
-            .min_w(px(0.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_size(tokens::text_panel_title())
-                            .font_semibold()
-                            .child(Label::new("Database objects")),
-                    )
-                    .child(
-                        Tag::secondary()
-                            .outline()
-                            .xsmall()
-                            .child(self.connection.driver.clone()),
-                    ),
-            )
-            .child(muted(subtitle, cx))
-            .into_any_element()
+                Button::new("db-objects-refresh")
+                    .secondary()
+                    .icon(LucideIcon::RefreshCw)
+                    .label(if loading { "Refreshing…" } else { "Refresh" })
+                    .disabled(loading || !self.supports_database_objects())
+                    .on_click(cx.listener(|this, _, _, cx| this.refresh_active(cx))),
+            );
+        ui::panel_header(
+            "Database objects",
+            self.connection.driver.clone(),
+            format!(
+                "{} · PostgreSQL administration (sensitive options redacted)",
+                self.connection.name
+            ),
+            Some(actions.into_any_element()),
+            cx,
+        )
     }
 
     fn render_section_tabs(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -137,7 +92,10 @@ impl DbObjectsPanel {
             .into_any_element()
     }
 
-    fn render_feedback(&self, cx: &Context<Self>) -> AnyElement {
+    fn render_feedback(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        if self.error.is_none() && self.action_request.is_none() && self.notice.is_none() {
+            return None;
+        }
         let mut feedback = div().flex().flex_col().gap_1p5();
         if let Some(error) = &self.error {
             feedback = feedback.child(Alert::error("db-objects-error", error.clone()).small());
@@ -155,70 +113,70 @@ impl DbObjectsPanel {
         if let Some(notice) = &self.notice {
             feedback = feedback.child(muted(notice.clone(), cx));
         }
-        feedback.into_any_element()
+        Some(feedback.into_any_element())
     }
 
-    fn render_confirmation(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_confirmation(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Some(pending) = &self.confirmation else {
-            return div().into_any_element();
+            return None;
         };
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_3()
-            .rounded(cx.theme().radius_lg)
-            .border_1()
-            .border_color(cx.theme().warning)
-            .bg(cx.theme().colors.table)
-            .child(Label::new(pending.prompt()).text_color(cx.theme().warning))
-            .child(
-                div()
-                    .w_full()
-                    .p_2()
-                    .rounded(cx.theme().radius)
-                    .bg(cx.theme().secondary)
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .font_family("monospace")
-                    .text_size(tokens::text_caption())
-                    .child(Label::new(pending.sql().to_owned())),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        Button::new("db-objects-confirm")
-                            .danger()
-                            .label(pending.confirm_label())
-                            .disabled(self.action_request.is_some())
-                            .on_click(cx.listener(|this, _, _, cx| this.confirm_action(cx))),
-                    )
-                    .child(
-                        Button::new("db-objects-dismiss")
-                            .secondary()
-                            .label("Cancel")
-                            .on_click(cx.listener(|this, _, _, cx| this.dismiss_confirmation(cx))),
-                    ),
-            )
-            .into_any_element()
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .p_3()
+                .rounded(cx.theme().radius_lg)
+                .border_1()
+                .border_color(cx.theme().warning)
+                .bg(cx.theme().colors.table)
+                .child(Label::new(pending.prompt()).text_color(cx.theme().warning))
+                .child(
+                    div()
+                        .w_full()
+                        .p_2()
+                        .rounded(cx.theme().radius)
+                        .bg(cx.theme().secondary)
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .font_family("monospace")
+                        .text_size(tokens::text_caption())
+                        .child(Label::new(pending.sql().to_owned())),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            Button::new("db-objects-confirm")
+                                .danger()
+                                .label(pending.confirm_label())
+                                .disabled(self.action_request.is_some())
+                                .on_click(cx.listener(|this, _, _, cx| this.confirm_action(cx))),
+                        )
+                        .child(
+                            Button::new("db-objects-dismiss")
+                                .secondary()
+                                .label("Cancel")
+                                .on_click(cx.listener(|this, _, _, cx| this.dismiss_confirmation(cx))),
+                        ),
+                )
+                .into_any_element(),
+        )
     }
 
     fn render_body(&self, cx: &mut Context<Self>) -> AnyElement {
         if !self.supports_database_objects() {
-            let msg = format!(
-                "FDW servers, logical replication, and event triggers are PostgreSQL-only. {} is not supported.",
+            let reason = format!(
+                "FDW servers, logical replication and event triggers apply to PostgreSQL connections. {} is not supported.",
                 self.connection.driver
             );
-            return div()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .child(Alert::warning("db-objects-unsupported", msg).small())
-                .child(render_unsupported_empty(cx))
-                .into_any_element();
+            return ui::unsupported_state(
+                Icon::new(LucideIcon::Layers).size(px(20.)),
+                "PostgreSQL objects required",
+                reason,
+            );
         }
         div()
             .flex()
@@ -239,26 +197,6 @@ impl DbObjectsPanel {
             DbObjectsSection::EventTriggers => self.event_trigger_request.is_some(),
         }
     }
-}
-
-fn render_unsupported_empty(cx: &Context<DbObjectsPanel>) -> AnyElement {
-    Empty::new()
-        .min_h(px(180.))
-        .header(
-            EmptyHeader::new()
-                .media(
-                    EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(
-                        Icon::new(LucideIcon::Layers)
-                            .size(px(20.))
-                            .text_color(cx.theme().muted_foreground),
-                    ),
-                )
-                .title(EmptyTitle::new().child(Label::new("PostgreSQL objects required")))
-                .description(EmptyDescription::new().child(Label::new(
-                    "Connect to PostgreSQL to inspect and manage FDWs, replication, and event triggers.",
-                ))),
-        )
-        .into_any_element()
 }
 
 pub(super) fn section(title: String) -> GroupBox {

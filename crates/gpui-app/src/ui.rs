@@ -3,12 +3,86 @@
 
 use std::{panic::Location, sync::Arc};
 
+use crate::app::tokens;
 use gpui_kit::component::{
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     label::Label,
-    Icon,
+    tag::Tag,
+    ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
 };
-use gpui_kit::{div, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, SharedString, Stateful};
+use gpui_kit::{
+    div, px, AnyElement, App, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    Stateful, Styled as _,
+};
+
+/// The outer frame of a full-page panel: one inset and one gap between its blocks. Leave out a
+/// block with nothing to show, an empty `div` still takes a gap.
+pub(crate) fn panel_frame() -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .w_full()
+        .h_full()
+        .min_w(px(0.))
+        .min_h(px(0.))
+        .p_3()
+        .gap_3()
+}
+
+/// Title, engine badge and one line of context on the left, page actions on the right.
+pub(crate) fn panel_header(
+    title: impl Into<SharedString>,
+    engine: impl Into<SharedString>,
+    subtitle: impl Into<SharedString>,
+    actions: Option<AnyElement>,
+    cx: &App,
+) -> AnyElement {
+    let heading = div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(
+            div()
+                .text_size(tokens::text_panel_title())
+                .font_semibold()
+                .child(Label::new(title.into())),
+        )
+        .child(Tag::secondary().outline().xsmall().child(engine.into()));
+    let header = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .pb_2()
+        .border_b_1()
+        .border_color(cx.theme().border)
+        .child(
+            div().flex().flex_col().gap_0p5().min_w(px(0.)).child(heading).child(
+                div()
+                    .text_size(tokens::text_caption())
+                    .child(Label::new(subtitle.into()).text_color(cx.theme().muted_foreground)),
+            ),
+        );
+    match actions {
+        Some(actions) => header.child(actions),
+        None => header,
+    }
+    .into_any_element()
+}
+
+/// The whole page needs another engine: say it once, in the middle of the page.
+pub(crate) fn unsupported_state(
+    icon: Icon,
+    title: impl Into<SharedString>,
+    reason: impl Into<SharedString>,
+) -> AnyElement {
+    // The wrapper keeps the state under the header: `Empty` alone grows to fill a flex column.
+    div()
+        .child(empty_state(Some(icon), title, reason).min_h(px(180.)))
+        .into_any_element()
+}
 
 /// What happened and what to do next, with an optional icon. Callers size and place it.
 pub(crate) fn empty_state(

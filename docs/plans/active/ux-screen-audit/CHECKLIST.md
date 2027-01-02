@@ -3,5 +3,5 @@
 - [x] Apply, sort and reload refuse while a cell or row draft is open
 - [x] Capped saved-task export says it was cut
 - [x] Sorting a result clears the display-row selection
-- [ ] Shared page frame/state on Security, Objects, Server
+- [x] Shared page frame/state on Security, Objects, Server
 - [ ] Performance measurements
