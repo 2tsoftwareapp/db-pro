@@ -78,6 +78,19 @@ impl BackupPanel {
                 self.error = None;
                 true
             }
+            // A restore reports its end as progress, not as a completed operation.
+            UiEvent::OperationProgress { request_id, status, .. }
+                if self.pending == Some((*request_id, BackupOperation::Restore)) =>
+            {
+                let Some(notice) = restore_notice(status) else {
+                    return false;
+                };
+                self.pending = None;
+                self.restore_confirmation = false;
+                self.notice = Some(notice.to_owned());
+                self.error = None;
+                true
+            }
             UiEvent::QueryFailed { request_id, message } => self.on_failure(*request_id, message),
             _ => false,
         };
@@ -258,3 +271,15 @@ pub(crate) fn format_bytes(value: u64) -> String {
         format!("{size:.1} {}", UNITS[unit])
     }
 }
+
+fn restore_notice(status: &str) -> Option<&'static str> {
+    match status {
+        "completed" => Some("Database restored successfully."),
+        "cancelled" => Some("Restore cancelled."),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+#[path = "tests/backup_tests.rs"]
+mod tests;

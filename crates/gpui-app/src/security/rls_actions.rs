@@ -66,15 +66,17 @@ impl SecurityPanel {
         }
     }
 
-    pub(super) fn preview_drop_rls_policy(&mut self, policy_name: String, cx: &mut Context<Self>) {
-        let schema = Self::input_value(&self.rls_schema, cx);
-        let table = Self::input_value(&self.rls_table, cx);
-        match plan_drop_policy(&schema, &table, &policy_name) {
-            Ok(sql) => self.set_rls_preview(
-                sql,
-                format!("DROP POLICY {} on {}.{}", policy_name, schema.trim(), table.trim(),),
-                cx,
-            ),
+    /// `schema` and `table` come from the inspected state the policy row was listed from; the
+    /// inputs may have been retyped since.
+    pub(super) fn preview_drop_rls_policy(
+        &mut self,
+        schema: &str,
+        table: &str,
+        policy_name: &str,
+        cx: &mut Context<Self>,
+    ) {
+        match drop_policy_preview(schema, table, policy_name) {
+            Ok((sql, summary)) => self.set_rls_preview(sql, summary, cx),
             Err(error) => self.reject_rls_preview(error, cx),
         }
     }
@@ -155,3 +157,12 @@ impl SecurityPanel {
         }
     }
 }
+
+fn drop_policy_preview(schema: &str, table: &str, policy_name: &str) -> Result<(String, String), String> {
+    let sql = plan_drop_policy(schema, table, policy_name).map_err(|error| error.to_string())?;
+    Ok((sql, format!("DROP POLICY {policy_name} on {schema}.{table}")))
+}
+
+#[cfg(test)]
+#[path = "tests/rls_actions_tests.rs"]
+mod tests;

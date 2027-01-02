@@ -145,7 +145,7 @@ fn plans_quote_names_and_refuse_what_cannot_run() {
     assert_eq!(
         plan::plan(&export, &sqlite),
         Ok(plan::Action::Export {
-            sql: "SELECT * FROM \"main\".\"a\"\"b\" LIMIT 1000".into(),
+            sql: "SELECT * FROM \"main\".\"a\"\"b\" LIMIT 1001".into(),
             format: "csv",
         })
     );
@@ -172,7 +172,7 @@ fn mysql_and_mariadb_saved_exports_escape_backticks() {
         assert_eq!(
             plan::plan(&export, &connection(driver, false)),
             Ok(plan::Action::Export {
-                sql: "SELECT * FROM `sales`.`order``items` LIMIT 1000".into(),
+                sql: "SELECT * FROM `sales`.`order``items` LIMIT 1001".into(),
                 format: "csv",
             })
         );
@@ -474,4 +474,39 @@ fn take_due_tasks_noop_when_store_not_loaded_and_tx_checks_target_connection() {
     assert!(super::view::connection_holds_transaction(
         "conn-a", "conn-a", true, &tasks
     ));
+}
+
+#[test]
+fn an_export_cut_at_the_row_cap_says_so() {
+    let rows = export::EXPORT_ROWS as usize + 1;
+    let output = db_pro_protocol::UiQueryExecutionOutput {
+        statements: vec![db_pro_protocol::UiStatementOutput {
+            statement_index: 0,
+            affected_rows: None,
+            message: None,
+            duration_ms: 1,
+            result_set: Some(db_pro_protocol::UiQueryResult {
+                columns: vec![db_pro_protocol::UiColumn {
+                    name: "id".into(),
+                    data_type: "integer".into(),
+                    nullable: false,
+                }],
+                rows: vec![vec![db_pro_protocol::UiCell::Number("1".into())]; rows],
+                row_count: rows as u64,
+                duration_ms: 1,
+            }),
+            error: None,
+        }],
+        total_duration_ms: 1,
+    };
+    let path = std::env::temp_dir().join(format!("db-pro-export-cap-{}.csv", std::process::id()));
+    let message = export::write(&path, "csv", &output).expect("export written");
+    let body = std::fs::read_to_string(&path).expect("export file");
+    std::fs::remove_file(&path).ok();
+    assert_eq!(
+        body.lines().count(),
+        export::EXPORT_ROWS as usize + 1,
+        "header plus the capped rows"
+    );
+    assert!(message.contains("only the first 1000 rows"), "{message}");
 }

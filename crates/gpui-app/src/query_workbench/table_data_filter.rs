@@ -1,5 +1,6 @@
 //! State of the grid's WHERE and ORDER BY boxes.
 
+use crate::app::notifications::FeedbackLevel;
 use db_pro_core::application::driver_type_from_name;
 use db_pro_protocol::{UiCell, UiRowCondition, UiSchemaColumn, UiTableColumn, UiTableDataSort};
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -224,7 +225,15 @@ impl QueryWorkbench {
         let Some(preview) = &mut self.table_preview else {
             return;
         };
-        if preview.edit.is_pending() {
+        if preview.edit.blocks_reload() {
+            if preview.edit.has_open_draft() {
+                self.push_toast(
+                    FeedbackLevel::Info,
+                    "Finish editing first",
+                    "Save or cancel the open edit.",
+                );
+                cx.notify();
+            }
             return;
         }
         let previous_condition = preview.filter.condition().cloned();

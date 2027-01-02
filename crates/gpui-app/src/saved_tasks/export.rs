@@ -7,6 +7,9 @@ use db_pro_protocol::{UiCell, UiQueryExecutionOutput, UiQueryResult};
 use crate::query_workbench::export::delimited;
 use crate::server_admin::audit_export::write_file_atomically;
 
+/// The most rows an export writes. The query asks for one more to tell when the table is longer.
+pub(super) const EXPORT_ROWS: u32 = 1_000;
+
 /// An array of objects; a repeated column name gets a number so no value is lost.
 fn json(result: &UiQueryResult) -> Result<String, String> {
     let mut keys: Vec<String> = Vec::new();
@@ -53,6 +56,19 @@ pub(super) fn write(path: &Path, format: &str, output: &UiQueryExecutionOutput) 
         .iter()
         .find_map(|statement| statement.result_set.as_ref())
         .ok_or("The export query returned no result set.")?;
+    let cut = result.rows.len() > EXPORT_ROWS as usize;
+    let capped;
+    let result = if cut {
+        capped = UiQueryResult {
+            columns: result.columns.clone(),
+            rows: result.rows[..EXPORT_ROWS as usize].to_vec(),
+            row_count: u64::from(EXPORT_ROWS),
+            duration_ms: result.duration_ms,
+        };
+        &capped
+    } else {
+        result
+    };
     let body = match format {
         "json" => json(result)?,
         "tsv" => delimited(result, '\t'),
@@ -62,5 +78,14 @@ pub(super) fn write(path: &Path, format: &str, output: &UiQueryExecutionOutput) 
         .map_or(Ok(()), std::fs::create_dir_all)
         .and_then(|()| write_file_atomically(path, body.as_bytes()))
         .map_err(|error| format!("The export file was not written: {error}"))?;
-    Ok(format!("Exported {} rows to {}", result.rows.len(), path.display()))
+    let note = if cut {
+        format!(" — only the first {EXPORT_ROWS} rows; the table has more")
+    } else {
+        String::new()
+    };
+    Ok(format!(
+        "Exported {} rows to {}{note}",
+        result.rows.len(),
+        path.display()
+    ))
 }
